@@ -166,10 +166,10 @@ Each entry identifies the existing code, what to create and the acceptance check
 
 ### Issue 7
 
-**[#7](https://github.com/dr3whop/Relay-PC/issues/7) Windows and browser control** · After #19 and #17
+**[#7](https://github.com/dr3whop/Relay-PC/issues/7) Full PC control** · Start with the owner workflow in #19 and #17. Add general desktop actions after the first verified launch.
 
 - **Reuse** desk.py · Desk.proposal and Desk.perform
-- **Build** Add typed Windows UI Automation adapters for a selected window and a separate Playwright context for offline forms. Validate target identity and current state before each action. Prefer file APIs.
+- **Build** Implement the [desktop controller](APPS.md#full-pc-control) for screen observations, app and window selection, targeted mouse and keyboard input, browser actions and visible outcome checks. Use the owner operation record and independent Stop control for the entire sequence.
 - **Prove and recover** Fill a local form, switch window, cancel and retry. No unintended submit. A missing control stops the adapter. Retain ordinary file operations.
 
 ### Issue 13

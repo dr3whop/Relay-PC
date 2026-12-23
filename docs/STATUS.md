@@ -2,7 +2,7 @@
 
 [Start here](../README.md) · [Roadmap](PLAN.md) · [Build guide](BUILD.md) · [Changelog](../CHANGELOG.md)
 
-Relay is a Windows assistant that uses a model on the computer. The first goal is to make a single request work from beginning to end. For example, check a spreadsheet, explain a discrepancy, save a separate copy and open the verified result.
+Relay is a Windows assistant that uses a model on the computer. Full PC control is a core goal. The owner should be able to give one instruction across windows, apps and files, see progress and stop at any point. For example, check a spreadsheet, explain a discrepancy, save a separate copy and open the verified result.
 
 ## Where things stand
 
@@ -12,7 +12,7 @@ Relay is a Windows assistant that uses a model on the computer. The first goal i
 | Checked in a development environment | On the [audited revision](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9), the existing 11 tests passed on Linux with Python 3.12.16. These use simulated services. The CSV and XLSX samples returned identical totals in the existing reader. |
 | Ready to try | [First-session checklist](../FIRST_SESSION.html), [two design previews](WORKSPACE.md#try-the-designs) and [four example inputs](samples/README.md). Open HTML files from a local clone. |
 | Waiting for the PC | First Windows boot, real chat and vision quality, dedicated GPU usage, installed runtime, driver, account permissions and operation with networking blocked. |
-| Design only | Automatic action sequences, image input inside Relay, personal profiles, verified learning, app connections beyond the current tools, model swaps and rollback. |
+| Design only | [Full PC control](APPS.md#full-pc-control) including mouse, keyboard, screen and browser interaction, automatic action sequences, image input inside Relay, personal profiles, verified learning, app connections beyond the current tools, model swaps and rollback. |
 
 ## Next three results to look for
 

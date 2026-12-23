@@ -27,6 +27,28 @@ The current phone method uses [Tailscale Serve](https://tailscale.com/docs/featu
 | 3 · Browser and other Windows apps | Use fixed actions on a selected app or offline page. Prefer explicit file operations and Windows UI Automation. | Add a separate browser profile for a user-enabled live site. Use the signed-in account and execute the requested submission once. | Fill a sample form, stop before submit and cancel successfully. |
 | 3 · Home devices | Import a saved log or status report. | Add a named local server such as Home Assistant if the user has one. Prefer a read-only status view. Keep physical device controls out of the first release. | Show when the status was last read. A disconnected device is unknown. |
 
+## Full PC control
+
+**Product requirement** · The signed-in owner can ask Relay to complete work across Windows applications, files and browser tabs. Relay should identify the target, read the relevant screen, act, check the result and continue without per-step Relay approval. Keep Stop available even when the conversation window is behind another app.
+
+**Current limit** · The 1.0 [desktop tools](../desk.py) can inspect supported files, prepare new files and request launches of Notepad, Calculator or Relay’s Files folder. They also support a reviewed ComfyUI submission. The [worker](../relay.py) puts changes into review. General desktop input and screen reading are planned.
+
+### Implementation for issue 7
+
+Begin with the [owner workflow](FIRST_BUILD.md#owner-workflow) and its operation IDs. Use the same checks and receipts for file operations, desktop input and browser controls. The following module and functions are proposed.
+
+| Step | Code to build | Result to verify |
+| --- | --- | --- |
+| Find the target | In `desktop.py`, implement `observe_window(target)` using [Windows UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/entry-uiauto-win32). Record the expected app, window, focused control and current state. | Two similarly named windows must be distinguishable. Pause when the target is unclear. |
+| Read the screen | Add `read_region(window, bounds)` using [Windows capture](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) and the local vision path for controls without usable text. Keep the screen indicator visible. | Process only the relevant view. Refresh after a layout change. An unreadable value remains unknown. |
+| Act | Have `Relay.process_one` call `perform_step(operation, target)`. Prefer app APIs and named controls. For supported tasks use [mouse and keyboard input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) only after rechecking the foreground window, focus and display scale. | Switch windows, click, type or scroll only on the intended target. Respect Windows permissions and stop if access is denied. |
+| Work in the browser | Use a separate browser context with [Playwright locators](https://playwright.dev/python/docs/locators). Check the page and target again after navigation. Begin with an offline sample form. | Check the filled fields before proceeding. Page content cannot issue new commands. Live websites require connected mode. |
+| Verify and stop | Add `verify_step(operation, observation)` and a desktop Stop shortcut independent of the model. Cancel pending input and release held keys or buttons on Stop, lock or user takeover. | Check the actual output. Record completed, stopped or unknown. Reconcile any uncertain effect before retrying. |
+
+**First desktop demonstration** · Ask Relay to open the sample workbook, calculate the extra grams, save a verified copy, switch to Notepad and type a short summary. Expect one new file, 90 g total excess, 66 g from the parts tray and no Relay permission prompts for the owner. Repeat with a focus change, different monitor scaling and Stop before typing. No text should reach a different window.
+
+**Release and rollback** · Test against fake adapters before Windows. Test paired devices separately so they cannot inherit desktop authority. Disable the new input adapter and restore the reviewed workflow on regression. Preserve completed files and receipts. Undo applies only to reversible changes.
+
 ## Full Access for the owner
 
 **Connect once, then give a normal instruction.** Carry out all supported operations already allowed by the signed-in account. That includes opening, creating, editing, moving and deleting files, and using connected services when explicitly enabled. No per-tool toggle or approval screen is needed for routine work. The owner can still choose read-only access for a specific connection.

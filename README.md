@@ -2,7 +2,9 @@
 
 <img src="web/ridge.svg" alt="Relay mountain landscape" width="100%">
 
-**A personal Windows assistant that uses local AI.** Ask a question, work with files, or prepare a task on your PC. Relay uses LM Studio for the model and opens in your browser.
+**Relay is a local AI assistant for Windows. Full PC control is a core goal.** The plan is for Relay to read the screen, operate apps and browser tabs, use the mouse and keyboard, and manage files across a complete task. The signed-in owner gives one instruction and can stop the task at any time.
+
+**What works in 1.0** · Relay can read supported files, check PC status and prepare file writes or launches of Notepad, Calculator and the Relay Files folder. Writes and launches still require review. [Full desktop control](docs/APPS.md#full-pc-control) and [automatic owner actions](https://github.com/dr3whop/Relay-PC/issues/19) are planned. Relay runs through a browser with LM Studio on the PC.
 
 **Project status · December 23, 2026** | 1.0 source available | 11 simulated checks passed | Windows and GPU checks pending
 

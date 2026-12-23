@@ -50,6 +50,10 @@ Start with a question you can check. Give Relay a screenshot and a worksheet, as
 | 1.4 · Project memory | Apply validated project rules and limited style preferences without approval popups. Track, forget and restore them locally. | A new input works on the first pass. Another project and temporary chat inherit no learned rule. |
 | Every upgrade | Recheck relevant fixes when a role, model or runtime changes. | A failing rule reverts without losing the draft or changing any access. |
 
+## Full PC control
+
+[Desktop control #7](https://github.com/dr3whop/Relay-PC/issues/7) covers what Relay can operate. [Full Access #19](https://github.com/dr3whop/Relay-PC/issues/19) covers how the owner delegates it. Both are core requirements. Start with a verified file and app launch in the first owner workflow, then extend to screen reading, window switching, mouse, keyboard and browser controls. [Implementation and Windows tests](APPS.md#full-pc-control).
+
 ## Full Access · one request, no approval queue
 
 Make **[Full Access](https://github.com/dr3whop/Relay-PC/issues/19)** the default for the signed-in owner. Handle a complete task across connected apps without repeated confirmations. Choose models and tools automatically. Show progress, a persistent Stop button and a concise activity record with Undo wherever the operation can be reversed. A request to draft stays a draft. A request to send uses the connected account. If a recipient or file is genuinely ambiguous, ask only for that missing detail.

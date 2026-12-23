@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Full PC control · December 23, 2026
+
+- Made full PC control a core goal in the project overview and roadmap. Added a [desktop control plan](docs/APPS.md#full-pc-control) with Windows input, screen reading, browser actions, Stop, verification and rollback.
+- Documentation only. The 1.0 review step and existing Windows permissions remain unchanged.
+
 ## Unreleased · Project guides and example files · December 23, 2026
 
 - Added [current status](docs/STATUS.md), [a guide index](docs/README.md), setup resources, a [build plan for 22 issues](docs/BUILD.md) and the [first engineering steps](docs/FIRST_BUILD.md).
