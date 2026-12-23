@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Start and resume instructions · December 23, 2026
+
+- Added a [development checkpoint](docs/STATUS.md#implementation-checkpoint) and project instructions for starting from the latest verified result. No login trigger, background process or runtime change.
+
 ## Unreleased · Full PC control · December 23, 2026
 
 - Made full PC control a core goal in the project overview and roadmap. Added a [desktop control plan](docs/APPS.md#full-pc-control) with Windows input, screen reading, browser actions, Stop, verification and rollback.

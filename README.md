@@ -16,6 +16,7 @@
 | --- | --- |
 | Understand Relay in two minutes | [What works and what comes next](docs/STATUS.md) |
 | See the proposed interface | [Two interactive examples](docs/WORKSPACE.md#try-the-designs) with sample data, no model required |
+| Start or resume development | Open the updated local project and say **“Get to work on Relay.”** See [the current checkpoint](docs/STATUS.md#implementation-checkpoint) and [project instructions](AGENTS.md#start-or-resume-implementation). |
 | Try it on Windows | [Setup and recovery](docs/RELEASES.md) · [Downloads and requirements](docs/RESOURCES.md) · [Example files](docs/samples/README.md) |
 | See how each feature will work | [Build guide for all 22 issues](docs/BUILD.md) · [First changes in detail](docs/FIRST_BUILD.md) |
 | Report a problem or propose a change | [Open an issue](https://github.com/dr3whop/Relay-PC/issues/new/choose) · [How to contribute](CONTRIBUTING.md) |

@@ -14,6 +14,17 @@ Relay is a Windows assistant that uses a model on the computer. Full PC control 
 | Waiting for the PC | First Windows boot, real chat and vision quality, dedicated GPU usage, installed runtime, driver, account permissions and operation with networking blocked. |
 | Design only | [Full PC control](APPS.md#full-pc-control) including mouse, keyboard, screen and browser interaction, automatic action sequences, image input inside Relay, personal profiles, verified learning, app connections beyond the current tools, model swaps and rollback. |
 
+## Implementation checkpoint
+
+**Ready for the first Windows session.** Start with [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). No Windows installation or live hardware test is recorded here yet.
+
+- **Next action** · Check the existing working copy, preserve local changes, identify running jobs and verify the [backup](RELEASES.md#back-up-and-recover) before starting Relay. Then check installed tools and model files.
+- **First proof** · Follow [the baseline](FIRST_BUILD.md#baseline). Run the original simulations in the Windows app environment, test real chat in Relay, then try the covered and clear [images](samples/README.md) separately in LM Studio. Record first answers, timing and peak observed GPU memory privately.
+- **Next code change** · Start [patch 1](FIRST_BUILD.md#patch-1--test-reporting) for #2 and #15. This work can proceed in a development checkout if Windows testing is pending. Continue with offline readiness, then the [owner workflow](FIRST_BUILD.md#owner-workflow) for #19 and #17.
+- **First complete owner task** · Check a spreadsheet, create and reopen one verified copy, then open it without repeated Relay prompts. Test Stop and a restart without duplicate effects. Expand into [full PC control](APPS.md#full-pc-control).
+
+Replace this checkpoint as work advances. Record the date, branch and tested revision, issue, verified outcome, pending checks, any unfinished action and the exact next step. Keep [the changelog](../CHANGELOG.md) for history.
+
 ## Next three results to look for
 
 1. **A measured baseline** · [#1](https://github.com/dr3whop/Relay-PC/issues/1). Answer a text question and two image questions. Record accuracy, delay and observed GPU memory. A hidden digit must remain unknown.
