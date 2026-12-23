@@ -2,6 +2,7 @@
 from desk import check
 from vision_models import vision_models
 import role_registry
+import review
 
 
 ROLES = tuple(role_registry.ROLES.values())
@@ -36,6 +37,7 @@ def _validate(studio, choices):
 def configure(core, data):
     check("model" in data, "Choose a Chat model.")
     check(isinstance(data.get("fast",True), bool), "Choose a response speed.")
+    check(data.get("reviewDepth", "standard") in review.DEPTHS, "Choose a review depth.")
     choices = {role:data[role] for role in ROLES if role in data}
     _validate(core.studio, choices)
     with core.lock, core.db:
@@ -49,6 +51,8 @@ def configure(core, data):
             core.persist(role, value)
         if "fast" in data:
             core.persist("response_speed", "quick" if data["fast"] else "default")
+        if "reviewDepth" in data:
+            core.persist("review_depth", data["reviewDepth"])
         role_registry.current(core)
     return {}
 

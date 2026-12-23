@@ -72,6 +72,45 @@ test('only a live PC Memory view with a valid workspace can request learning det
   assert.doesNotMatch(panel.html,/data-learning="(undo|forget|promote|evaluate)"/);
 });
 
+test('format reminders describe fixed checks, stay separate from the calculator and follow learning controls',async()=>{
+  const {show,panel,calls}=fixture();
+  const reviewSkills=['bullets','json','words'];
+  await show(status({reviewSkills}));
+  assert.match(panel.html,/Format reminders/);
+  assert.match(panel.html,/bullet count.*JSON.*word count/);
+  assert.doesNotMatch(panel.html,/Practice only|No practice case/);
+  await show(status({reviewSkills,rule:rule('reverted'),blocked:true}));
+  assert.match(panel.html,/Format reminders/);
+  assert.match(panel.html,/Blocked/);
+  await show(status({reviewSkills,paused:true}));
+  assert.match(panel.html,/Format reminders/);
+  assert.match(panel.html,/reminders are paused/);
+  panel.click('reset');
+  assert.match(panel.html,/format reminders/);
+  const confirmation=panel.click('confirm');
+  calls.at(-1).finish(status({reviewSkills:['json'],paused:true}));
+  await confirmation;
+  assert.match(panel.html,/Learning status changed/);
+  assert.equal(calls.filter(c=>c.body.op==='reset').length,0);
+  await show(status({reviewSkills:[]}));
+  assert.doesNotMatch(panel.html,/Format reminders/);
+  await show(status({reviewSkills:['arithmetic']}));
+  assert.match(panel.html,/local arithmetic/);
+});
+
+test('unsupported format summaries never display arbitrary text or enable controls',async()=>{
+  const {show,panel,env}=fixture();
+  for(const reviewSkills of ['json',null,['json','json'],['constructor'],['<img>PRIVATE'],[['words']]]){
+    await show(status({reviewSkills}));
+    assert.match(panel.html,/role="alert"/);
+    assert.doesNotMatch(panel.html,/PRIVATE|Format reminders/);
+    assert.deepEqual([...panel.buttons.keys()],['status']);
+  }
+  env.data.workspace.memory=false;
+  await show(status({memory:false,reviewSkills:['json']}));
+  assert.doesNotMatch(panel.html,/Format reminders/);
+});
+
 test('practice, release checks and enabled rules never imply a later verified win',async()=>{
   const {show,panel,calls}=fixture();
   await show(status({rule:rule('pending')}));

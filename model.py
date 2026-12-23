@@ -10,6 +10,7 @@ from status import snapshot
 from desk import check, calculate, extract, table_summary
 from vision_images import IMAGE_TYPES, image_url
 import preferences
+import review
 
 FORMATS = {
     "docx": ("Write ONLY the document. Match the requested length and structure. "
@@ -196,7 +197,7 @@ class Studio:
         finally:
             conn.close()
 
-    def generate(self,model,messages,tools,progress,cancelled):
+    def generate(self,model,messages,tools,progress,cancelled,*,review_only=False):
         if self.offline:
             names={row["key"]:next(i["id"] for i in row["loaded_instances"]
                    if isinstance(i,dict) and i.get("id")) for row in self.offline_catalog()}
@@ -213,10 +214,13 @@ class Studio:
         if tools:
             payload["tools"]=tools
             payload["tool_choice"]="auto"
+        if review_only:
+            check(not tools, "Reviews have no tools.")
+            payload.update(temperature=0,max_tokens=1536)
         try:
-            conn,res=self.http("/v1/chat/completions",payload,timeout=600,cancelled=cancelled)
+            conn,res=self.http("/v1/chat/completions",payload,timeout=45 if review_only else 600,cancelled=cancelled)
         except ValueError as exc:
-            if "reasoning_effort" not in payload or "reasoning" not in str(exc).lower():
+            if review_only or "reasoning_effort" not in payload or "reasoning" not in str(exc).lower():
                 raise
             del payload["reasoning_effort"]
             conn,res=self.http("/v1/chat/completions",payload,timeout=600,cancelled=cancelled)
@@ -250,6 +254,8 @@ class Studio:
                     continue
                 choice=event["choices"][0]
                 delta=choice.get("delta",{})
+                if review_only and (delta.get("function_call") or delta.get("tool_calls")):
+                    raise ValueError("Review requested an action.")
                 reason=choice.get("finish_reason") or reason
                 if delta.get("reasoning_content") or delta.get("reasoning"):
                     thinking+=1
@@ -302,6 +308,75 @@ class Studio:
             conn.close()
 
 
+def _review_answer(studio, job, draft, history, log, stage, cancelled):
+    """End of a plain turn. This path cannot re-enter the tool loop or run an action."""
+    checks = job["_checks"]
+    depth = job["context"]["reviewDepth"]
+    if cancelled():
+        raise Stopped()
+    if checks.arithmetic:
+        # A long explanation can contain several numbers. Don't grade or learn from it.
+        number = re.fullmatch(r"([+-]?[0-9]{1,32})(?:\.0+)?[.]?",draft.strip("* "))
+        changed = number is not None and int(number[1]) != int(checks.arithmetic)
+        if changed:
+            job["_repaired"] = checks.kinds
+        log("Arithmetic corrected with the local calculator" if changed else "Arithmetic checked locally")
+        return checks.arithmetic
+    if not checks.kinds and depth != "deep":
+        return draft
+    stage("Checking the draft locally")
+    errors = checks.failed(draft)
+    if errors:
+        fixed = checks.unwrap(draft)
+        if fixed:
+            job["_repaired"] = errors
+            log("Format corrected · removed JSON fences and checked syntax")
+            return fixed
+    elif checks.kinds:
+        log("Requested format checked locally")
+    if depth == "quick" or (not errors and depth != "deep"):
+        if errors:
+            log("Format check failed · Quick kept the original draft")
+        return draft
+    messages = review.review_messages(job["prompt"], draft, checks, errors, history)
+    if not messages:
+        log("Review size limit reached · kept the original draft")
+        return draft
+    stage("Correcting the requested format" if errors else "Reviewing the draft locally")
+    try:
+        options = {"review_only":True} if isinstance(studio, Studio) else {}
+        reply, finish = studio.generate(job["model"], messages, [], lambda *args: None, cancelled, **options)
+        if cancelled():
+            raise Stopped()
+        if (finish != "stop" or reply.get("role","assistant") != "assistant"
+                or reply.get("tool_calls") or reply.get("function_call")
+                or not isinstance(reply.get("content"), str)):
+            raise ValueError("Incomplete review")
+        text = visible(reply["content"])
+        if not errors and text == "KEEP":
+            log("Deep review · unchanged, facts unverified")
+            return draft
+        answer = review.replacement(text, errors)
+        if not answer or len(answer) > review.MAX_INPUT or checks.failed(answer):
+            raise ValueError("Review did not pass")
+    except Stopped:
+        raise
+    except Exception:
+        if cancelled():
+            raise Stopped() from None
+        log("Format still unresolved · kept the original draft" if errors else
+            "Deep review inconclusive · kept the original draft")
+        return draft
+    if errors:
+        job["_repaired"] = errors
+        log("Format corrected and rechecked · facts unverified")
+    elif answer == draft:
+        log("Deep review · unchanged, facts unverified")
+    else:
+        log("Deep review · revised draft, facts unverified")
+    return answer
+
+
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
     mode=job["mode"]
     if mode=="launch":
@@ -329,6 +404,12 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     profile=job.get("_assistant")
     if profile:
         rules+=profile["instruction"]
+    checks=job.get("_checks")
+    if checks is not None:
+        rules+="\nIdentify the goal and constraints. Plan privately and check the result before answering."
+        if job.get("_hints"):
+            rules+="\nProject reminder: "+checks.instruction(job["_hints"])
+            log("Applied a local review reminder")
     if notes:
         rules+="\nUser preferences for context only: "+json.dumps(notes,ensure_ascii=False)[:3000]
     messages=[{"role":"system","content":rules}]
@@ -354,8 +435,13 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 and job.get("context",{}).get("printLogSha256") and not linked
                 and not job["context"].get("links") and not job["context"].get("targets")):
             from evidence import verify_print_log
+            def reread():
+                if cancelled():
+                    raise Stopped()
+                stage("Rechecking the original spreadsheet")
+                return desk.read(name)
             checked=verify_print_log(job["prompt"],name,raw,
-                expected_sha256=job["context"]["printLogSha256"],reread=lambda:desk.read(name))
+                expected_sha256=job["context"]["printLogSha256"],reread=reread)
             if checked is not None:
                 if cancelled():
                     raise Stopped()
@@ -476,7 +562,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         def interrupted():
             return cancelled() or bool(live and live.pending)
         def stream(s,force=False):
-            progress(prefix+s,force)
+            # Avoid showing a rejected first draft as the answer being checked.
+            if not (checks and not step and (checks.kinds or checks.arithmetic
+                    or job["context"]["reviewDepth"]=="deep")):
+                progress(prefix+s,force)
         try:
             answer,finish=studio.generate(job["model"],attempt,available,stream,interrupted)
         except Exception:
@@ -521,6 +610,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 return text,desk.proposal("write_file",{"name":"Relay-"+job["id"][:8]+"."+mode,"content":text})
             if mode=="comfy":
                 return text,desk.proposal("comfy",{"workflow":job["option"],"prompt":text})
+            if (checks is not None and finish=="stop" and not (step or retries or continuations
+                    or saved_steps or images or linked or job["files"] or (live and live.revisions))):
+                text=_review_answer(studio,job,text,history,log,stage,cancelled)
             return text,None
         if images and agent and not retried_pixels and not final and not prefix and len(calls)==1 and not files:
             requested=calls[0].get("function",{}).get("name")

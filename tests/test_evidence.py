@@ -212,6 +212,73 @@ class EvidenceTests(TestCase):
             self.assertEqual((result.status, result.rechecks), (expected, 1))
             self.assertEqual("73.3%" in result.answer, expected == "corrected")
 
+    def test_bad_ratio_rechecks_once_and_corrects_only_a_confirmed_result(self):
+        valid = Percentage("total excess", Decimal(66), Decimal(90), Decimal("73.3"))
+        wrong = replace(valid, value=Decimal("27.5"))
+        for retry, expected in ((valid, "corrected"), (wrong, "conflict")):
+            reader = mock.Mock(return_value=CSV)
+            with self.subTest(expected=expected), mock.patch("evidence._ratio", side_effect=[wrong, retry]) as ratio:
+                result = ask(reread=reader)
+                reader.assert_called_once_with()
+                self.assertEqual(ratio.call_count, 2)
+                self.assertEqual((result.status, result.rechecks), (expected, 1))
+                self.assertNotIn("27.5%", result.answer)
+                if expected == "corrected":
+                    self.assertEqual(result.evidence.percentages, (valid,))
+                    self.assertIn("73.3%", result.answer)
+                else:
+                    self.assertIsNone(result.evidence)
+                    self.assertNotIn("%", result.answer)
+
+    def test_inconsistent_ratio_inputs_or_undefined_result_stop_after_one_recheck(self):
+        share = Percentage("total excess", Decimal(66), Decimal(90), Decimal("73.3"))
+        for prompt, raw, wrong in (
+            (SHARE, CSV, replace(share, denominator_g=Decimal(240), value=Decimal("27.5"))),
+            (SHARE, CSV, replace(share, numerator_g=Decimal(12), value=Decimal("13.3"))),
+            (SHARE, CSV, replace(share, base="part plan")),
+            (SHARE, CSV, replace(share, unit="g")),
+            (SHARE, CSV, replace(share, value=Decimal("sNaN"))),
+            (SHARE, CSV, replace(share, value=None)),
+            (OWN, HEADER + b"Tray,0,5", Percentage("part plan", Decimal(5), Decimal(0), Decimal("0.0"))),
+            (TOTAL, CSV, Percentage("total plan", Decimal(90), Decimal(690), Decimal("13.0"))),
+        ):
+            reader = mock.Mock(return_value=raw)
+            with self.subTest(wrong=wrong), mock.patch("evidence._ratio", return_value=wrong):
+                result = ask(prompt, raw, reread=reader)
+                reader.assert_called_once_with()
+                self.assertEqual((result.status, result.rechecks), ("conflict", 1))
+                self.assertIsNone(result.evidence)
+                self.assertNotIn("%", result.answer)
+
+    def test_mixed_signs_and_ties_preserve_the_requested_base(self):
+        mixed = HEADER + b"Parts tray,0.016,0.015\nOther part,0.016,0.017"
+        reader = mock.Mock()
+        self.assertEqual(ask(SHARE, mixed, reread=reader).status, "clarify")
+        below = ask(OWN, mixed, reread=reader)
+        self.assertEqual(below.evidence.percentages[0].value, Decimal("-6.3"))
+        total = ask(TOTAL, mixed, reread=reader)
+        self.assertEqual(total.evidence.percentages[0].value, Decimal("0.0"))
+        reader.assert_not_called()
+
+    def test_ratio_conflict_respects_stop_before_source_reread(self):
+        class Stop(Exception):
+            pass
+
+        reader = mock.Mock(return_value=CSV)
+        cancelled = mock.Mock(return_value=True)
+
+        def reread():
+            if cancelled():
+                raise Stop()
+            return reader()
+
+        wrong = Percentage("total excess", Decimal(66), Decimal(90), Decimal("27.5"))
+        with mock.patch("evidence._ratio", return_value=wrong) as ratio, self.assertRaises(Stop):
+            ask(reread=reread)
+        ratio.assert_called_once()
+        cancelled.assert_called_once()
+        reader.assert_not_called()
+
     def test_stop_signal_from_authorized_reader_propagates_immediately(self):
         class Stop(Exception):
             pass

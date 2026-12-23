@@ -1182,6 +1182,7 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={},prev
         <div class="model-facts">${(info.badges||[]).map(b=>`<span>${esc(b)}</span>`).join('')}${esc(info.detail)}</div>`;
     }
   }
+  const depth=['quick','deep'].includes(data.reviewDepth)?data.reviewDepth:'standard';
   panel.innerHTML=`${fields.map(field).join('')}
     ${typeof modelRolesHTML==='function'?modelRolesHTML({registry:roleMap,models}):''}
     <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Saved changes apply to future requests.</p>
@@ -1193,6 +1194,15 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={},prev
         <option value="default" ${data.fast===false?'selected':''}>Model default</option>
       </select>
       <p id="quickHint" class="small">Quick reduces reasoning on supported models.</p>
+    </div>
+    <div class="model-field">
+      <div class="model-heading"><label for="reviewDepth">Review depth</label></div>
+      <select id="reviewDepth" aria-describedby="reviewHint">
+        <option value="quick" ${depth==='quick'?'selected':''}>Quick</option>
+        <option value="standard" ${depth==='standard'?'selected':''}>Standard</option>
+        <option value="deep" ${depth==='deep'?'selected':''}>Deep</option>
+      </select>
+      <p id="reviewHint" class="model-guide">Quick skips extra model passes. Standard tries once to fix a detected format error. Deep also reviews plain text drafts. Both use at most one extra local pass. Source checks stay on at every level.</p>
     </div>
     ${btn('saveSettings','Save model selection','Check','primary')}`;
   for(const {id,pick,models} of fields){
@@ -1637,9 +1647,10 @@ document.addEventListener('click',async ev=>{
       notify('Greeting saved.')
     }
     if(a==='saveSettings'){
-      const reasoning=$('reasoningchoice');
+      const reasoning=$('reasoningchoice'),reviewDepth=$('reviewDepth')?.value;
       await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value,
         ...(reasoning?.selectedOptions?.[0]&&!reasoning.selectedOptions[0].disabled?{reasoning_model:reasoning.value}:{}),
+        ...(['quick','standard','deep'].includes(reviewDepth)?{reviewDepth}:{}),
         vision_model:$('visionchoice').value,fast:$('responseSpeed').value==='quick'});
       online=true;closePop();await refresh(true);notify('Local model connected.')
     }

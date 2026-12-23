@@ -1259,6 +1259,33 @@ test('offline Settings reconnects without submitting a typed API token or resett
   assert.equal(count(),before+1);
 });
 
+test('review depth is accessible and persists independently of local model speed',async()=>{
+  const {el,click,calls,home}=await browser(new Map(),[],false,true,{home:{offline:true}});
+  const open=async()=>{
+    await click('settings');await settle();
+    const html=el('modelList').innerHTML;
+    assert.match(html,/<label for="reviewDepth">Review depth<\/label>/);
+    assert.match(html,/id="reviewDepth" aria-describedby="reviewHint"/);
+    assert.match(html,/id="reviewHint"[^>]*>[^<]*source checks/i);
+    return html.match(/<select id="reviewDepth"[^>]*>([\s\S]*?)<\/select>/)[1];
+  };
+  assert.match(await open(),/value="standard" selected>Standard/);
+  for(const depth of ['deep','quick','standard']){
+    el('choice').value='test';
+    el('reviewDepth').value=depth;
+    el('responseSpeed').value='default';
+    await click('saveSettings');
+    assert.deepEqual(calls.filter(c=>c.path==='/api/configure').at(-1).body,
+      {model:'test',agent_model:'',vision_model:'',fast:false,reviewDepth:depth});
+    assert.equal(home.reviewDepth,depth);
+    assert.match(await open(),new RegExp('value="'+depth+'" selected'));
+  }
+  el('reviewDepth').value='bad';
+  await click('saveSettings');
+  assert.equal(home.reviewDepth,'standard');
+  assert.equal(calls.filter(c=>c.path==='/api/submit').length,0);
+});
+
 test('only Settings requests model details and saves vision and response speed choices', async () => {
   const { el, click, calls } = await browser();
   const modelRequests=()=>calls.filter(c=>c.path==='/api/models');

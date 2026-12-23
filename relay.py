@@ -46,6 +46,7 @@ import evidence_store
 import comfy_jobs
 import role_registry
 import second_opinion
+import review
 import text_ratios
 import checked_planning
 import project_spaces
@@ -244,7 +245,7 @@ class Relay:
             return dict(r) if r else {}
 
     def pref_key(self,k):
-        if self.offline and k in ("model","agent_model","vision_model","reasoning_model","response_speed"):
+        if self.offline and k in ("model","agent_model","vision_model","reasoning_model","response_speed","review_depth"):
             return "offline."+k
         return k
 
@@ -452,6 +453,7 @@ class Relay:
                     model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
+                    reviewDepth=self.pref("review_depth") or "standard",
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
@@ -629,6 +631,14 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
+                        if (mode in ("chat","agent") and not marker and not retrying and not d.get("due")
+                                and not (files or targets or links or branch or document or ratio or "revision" in meta)
+                                and self.desktop_session(actor)):
+                            meta["reviewDepth"]=self.pref("review_depth") or "standard"
+                            if topic==jid and not meta.get("memoryOff") and review.plan(prompt).kinds:
+                                scope=learning.review_scope(self,session,project,session.get("_version",0))
+                                if scope:
+                                    meta["reviewScope"]=scope
                     if private:
                         self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",topic)
                     self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context,
@@ -914,6 +924,11 @@ class Relay:
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
+            if job["context"].get("reviewDepth") in review.DEPTHS:
+                live.status("Checking the request and planning local checks")
+                checks=job["_checks"]=review.plan(job["prompt"])
+                if job["context"].get("reviewScope"):
+                    job["_hints"]=learning.review_hints(self,job,checks.kinds)
             result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
             if document:
                 finish_document(plan)
@@ -963,6 +978,8 @@ class Relay:
                 self.live=None
         if job["context"].get("learningProbe"):
             learning.completed(self,job)
+        if job.get("_repaired") and job["context"].get("reviewScope"):
+            learning.review_completed(self,job,job["_repaired"])
         return True
 
     def interrupt(self):

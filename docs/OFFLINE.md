@@ -65,6 +65,8 @@ Each launch rechecks the kit. The bootstrap uses a separate `.venv-offline` fold
 
 ## Runtime limits
 
+The review loop uses the same local model as the original question. **Settings → Review depth** is saved separately for offline use. Changes to `web/app.js` and `web/learning.js` require the matching kit manifest. See [review and reminder behavior](WORKSPACE.md#review-a-draft-locally). No additional model, provider account or package is required.
+
 Load the verified GGUF model in LM Studio first. Choose that model in Relay’s settings on the first offline start. The offline profile saves its own model and speed preferences. It uses only the kit’s model IDs and checks for a loaded instance on the local LM Studio server before generation. Chat, image analysis, document export and local file operations remain available. Phone pairing and access, launching applications, desktop automation, external workflows and automatic helper model loading are unavailable. Queued jobs and review actions stay with their original profile. Return to that profile to continue, or cancel the job.
 
 ## Reuse assets on this PC

@@ -241,6 +241,40 @@ def exercise(core, port, phase, model_id):
     require(review["model"]==model_id and review["text"] and review["verified"] is False
             and core.job(original["id"])==saved,"The review did not preserve the original exchange.")
     result["review"]=True
+    require(call("home")["reviewDepth"]=="standard","Review depth default changed.")
+    arithmetic=task("What is 37 * 14? Reply with only a number.")
+    require(arithmetic["answer"]=="518" and any(e.startswith("Arithmetic ") for e in arithmetic["events"]),
+            "Local arithmetic check failed.")
+    call("configure",dict(model=model_id,reviewDepth="deep"))
+    planet=task("Name the sixth planet from the Sun. Reply with the planet name alone.")
+    require(planet["answer"].strip("* .\n").lower()=="saturn" and
+            any(e.startswith("Deep review") and "unverified" in e for e in planet["events"]),
+            "Deep review did not complete.")
+    call("configure",dict(model=model_id,reviewDepth="standard"))
+    # Make the first miss reproducible. Only this one draft is synthetic. The
+    # editor and next fresh turn must both use the actual isolated engine.
+    from unittest.mock import patch
+    generate=core.studio.generate
+    calls=[]
+    def inject_once(model,messages,tools,progress,cancelled,**options):
+        calls.append((bool(tools),options.get("review_only",False)))
+        if len(calls)==1:
+            return {"content":"Mars is red and has two moons."},"stop"
+        return generate(model,messages,tools,progress,cancelled,**options)
+    with patch.object(core.studio,"generate",inject_once):
+        fixed=task("Give exactly 2 bullet points about Mars. Use one short fact per bullet.")
+    require(calls==[(False,False),(False,True)] and len(fixed["answer"].splitlines())==2
+            and any(e.startswith("Format corrected") for e in fixed["events"]),
+            "Real local editor did not repair the synthetic draft.")
+    deadline=time.monotonic()+8
+    while "bullets" not in call("learning",{"op":"status"})["reviewSkills"]:
+        require(time.monotonic()<deadline,"Missing project reminder.")
+        time.sleep(.1)
+    later=task("Give exactly 3 bullets about Saturn. Use one short fact per bullet.")
+    require("Applied a local review reminder" in later["events"] and len(later["answer"].splitlines())==3,
+            "A fresh request did not apply the current count.")
+    require(not call("learning",{"op":"reset"})["reviewSkills"],"Review reminder survived reset.")
+    result["offline_review"]=True
     topic=original["topic"]
     call("conversations",dict(op="rename",topic=topic,title="Time check "+phase))
     call("conversations",dict(op="pin",topic=topic,enabled=True))
