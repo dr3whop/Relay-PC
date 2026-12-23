@@ -187,3 +187,11 @@ For recurring work, open **Schedules** in Personal on the PC. Select a separate 
 - **Pause** stops pending work. Resume schedules a future run. **Cancel schedule** leaves prior chats and saved files intact. Inspect Files after a late Stop. A copy already saved may still exist.
 
 For a restart check, use a disposable profile with a sample log. Schedule a copy two minutes ahead with Catch up once. Close Relay before the deadline, restart after it passes and reopen the result. Restart again and verify the output count, original bytes and saved hash. Repeat with the workbook grant removed. No additional file should appear.
+
+## Edit a verified PNG copy
+
+In Personal, open a finished local render from this PC sign-in. Under **Image verified**, choose **Mask a region**. Set the left and top coordinates, width, height and an opaque hex color. Compare with the original before saving. Recheck a previous copy from the same dialog.
+
+The tool supports still RGB or RGBA PNG renders up to 2,048 pixels per side. The selected rectangle becomes a solid color. Relay checks the original file identity and hash, compares every pixel outside the rectangle and reopens a new PNG. The same request reuses its copy. A mismatched source or changed result stops verification. Review Files after closing during a save.
+
+The operation runs locally without submitting another ComfyUI job. Generative inpainting and GPU model editing remain separate. A saved original may include information hidden in a copy. Review what you share.

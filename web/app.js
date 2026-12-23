@@ -60,6 +60,7 @@ const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeChec
 const assistantProfiles=typeof setupAssistantProfiles==='function'?setupAssistantProfiles():null;
 const recurrences=typeof setupRecurrences==='function'?setupRecurrences():null;
 const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
+const imageMask=typeof setupImageMask==='function'?setupImageMask():null;
 const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
@@ -155,6 +156,7 @@ function notify(m){
 }
 function popup(title,body,id='popup'){
   readAloud?.stop();
+  if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
@@ -168,6 +170,7 @@ function popup(title,body,id='popup'){
 }
 function closePop(){
   readAloud?.stop();
+  if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
@@ -181,6 +184,7 @@ function closePop(){
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
   readAloud?.stop();
+  if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   if(liveDialog==='steer')voice.cancelSteer?.();
@@ -1473,6 +1477,7 @@ document.addEventListener('click',async ev=>{
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='speak')return readAloud?.toggle(id);
+    if(a==='imageMask')return imageMask?.open(id);
     if(a==='videoFrame')return videoFrame?.open();
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);

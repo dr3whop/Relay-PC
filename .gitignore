@@ -333,3 +333,8 @@
 !/checked_planning.py
 !/tests/test_checked_planning.py
 !/tests/test_evidence_price.py
+!/image_mask.py
+!/tests/test_image_mask.py
+!/web/image-mask.js
+!/web/image-mask.css
+!/test_image_mask.js

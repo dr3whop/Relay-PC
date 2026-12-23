@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Evaluation repair · #4 and #15.** See [checked planning and costs](EVALUATION.md#checked-planning-and-costs).
+**Image edits · #16 follow-up.** See [edit a verified PNG copy](WORKSPACE.md#edit-a-verified-png-copy).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -44,10 +44,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Voice and selected media.** A synthetic phrase spoken by the installed Windows English voice lasted 4.26 seconds. The existing local Whisper decoder retained 0.9 kg at $20 per kilo. The calculator returned $18.00. Signed-in temporary Chat and Agent sessions both returned an in-memory WAV over local HTTP. A separate synthesis trace saw the loopback control and no external, nonlocal DNS or lost events. Simulations covered cancelled playback, denied recording, early key release, paired-device restrictions, transcript removal, stale requests and paused video frame selection. Real microphone capture, speaker playback and native browser video decoding are unverified.
 - **Profiles and recurring work.** The preceding voice build passed 848 Python and 261 JavaScript tests. Both disconnected launches checked the dictated price and short Word output, with no observed external or nonlocal DNS attempts or lost events. In a temporary Windows profile a daily report became due while Relay was closed. The first restart saved one workbook with 29 and 66 g, totaling 95 g. The next restart preserved its bytes and did not add another. In a separate profile Qwen3.5 9B asked one Tutor question about planned and actual weights. Disabling memory removed the active profile. Sleep, clock changes and grant removal were simulated. Physical sleep and reboot have not been exercised.
 - **First-attempt regression and retest.** One local baseline pass matched seven of eight Relay signals. An answer started a dependent job ten minutes early. A bounded scheduling solver now checks start order and worker availability independently. It matched 240 additional small schedules against a separate time-step calculation. A print-log cost route also converted 90 g to 0.09 kg and checked $1.80 at $20/kg. The repeat matched all eight Relay signals and both direct image checks. This measures Relay with its calculators, not a change in model weights.
+- **Verified region masks.** An edit in the synthetic Windows profile changed exactly 9,216 pixels of a previously saved 768 × 384 ComfyUI card. Both the immediate repeat and a recheck after restart produced the same verified copy. Independent comparison found the requested color throughout the rectangle. All other pixels and the original source bytes matched. This was a local opaque fill. GPU inpainting and live browser controls are unverified.
 
 ### Next implementation step
 
-Finish [verified region edits](BUILD.md#issue-16), then check [the optional provider](BUILD.md#issue-18) separately and rehearse [release and recovery](BUILD.md#issue-8).
+Check the [optional connected profile](BUILD.md#issue-18) separately and keep it off by default. Proceed with [release and recovery](BUILD.md#issue-8).
 
 ## Updates
 
