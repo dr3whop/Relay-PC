@@ -50,6 +50,7 @@ const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance():null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
+const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
 }):null;
@@ -158,6 +159,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function lock(){
+  opinions?.cleanup();
   workPanel?.cleanup();
   $('page').replaceChildren();topicData=[];
   homeRequest++;threadRequest++;modelRequest++;
@@ -764,7 +766,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -772,6 +774,7 @@ function renderChat(){
   ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}`;
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
+  opinions?.sync();
   workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
@@ -781,6 +784,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  opinions?.cleanup();
   workPanel?.close(false);
   pageGeneration++;
   drafts?.leave();editingDraft=false;
@@ -913,8 +917,8 @@ function modelComparison(results){
     <p class="small">Each time is the median of three runs with the model loaded. Memory includes other GPU activity. These sample checks are automated and settings may differ.</p>
     ${rows}</div></details>`;
 }
-function modelPicker(panel,{models,vision_models=[],guide={},recommended={},previous={},comparisons=[]}){
-  const preferred=data.model||recommended.model||models.find(x=>/qwen4/i.test(x));
+function modelPicker(panel,{models,vision_models=[],guide={},recommended={},previous={},comparisons=[],roleMap}){
+  const preferred=data.model||recommended.model||models[0];
   const fields=[
     {id:'choice',label:'Chat & documents',models,value:preferred,pick:recommended.model},
     {id:'agentchoice',label:'Agent',models,value:data.agent_model,pick:recommended.agent_model,inherit:'Same as chat'},
@@ -947,6 +951,7 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={},prev
     }
   }
   panel.innerHTML=`${fields.map(field).join('')}
+    ${typeof modelRolesHTML==='function'?modelRolesHTML({registry:roleMap,models}):''}
     <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Saved changes apply to future requests.</p>
     ${modelComparison(comparisons)}
     <div class="speed-field">
@@ -1362,7 +1367,9 @@ document.addEventListener('click',async ev=>{
       notify('Greeting saved.')
     }
     if(a==='saveSettings'){
+      const reasoning=$('reasoningchoice');
       await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value,
+        ...(reasoning?.selectedOptions?.[0]&&!reasoning.selectedOptions[0].disabled?{reasoning_model:reasoning.value}:{}),
         vision_model:$('visionchoice').value,fast:$('responseSpeed').value==='quick'});
       online=true;closePop();await refresh(true);notify('Local model connected.')
     }

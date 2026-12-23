@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Saved model roles and optional reviews · December 23, 2026
+
+- Inspect saved role revisions in Settings. Reasoning shares Chat by default. Restore its previous choice without changing other roles.
+- Request one read-only second opinion on a finished text exchange. Stop or dismiss it without changing your conversation.
+
 ## Unreleased · Verified local renders · December 23, 2026
 
 - ComfyUI now waits for one verified image, shows a preview and preserves the prompt ID and available seed. Recheck an interrupted result without submitting the workflow twice.

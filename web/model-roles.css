@@ -1,0 +1,18 @@
+.model-reasoning select{max-width:100%}
+.model-reasoning button{justify-self:start;max-width:100%;min-height:40px;overflow-wrap:anywhere}
+.model-reasoning #reasoningMissing{color:var(--warm)}
+.role-revisions{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.role-revisions summary{padding-block:7px;margin-bottom:0}
+.role-revisions summary:focus-visible,.model-reasoning button:focus-visible{
+  outline:3px solid var(--green);outline-offset:2px
+}
+.role-revisions dl{margin:8px 0 0;padding:0}
+.role-entry{padding-block:9px;border-top:1px solid var(--line)}
+.role-entry dt{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.role-entry dt span{font-size:12px;color:var(--green);font-weight:550}
+.role-entry dd{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin:2px 0 0;color:var(--muted);font-size:13px}
+.role-entry .role-selection{font-size:14px;color:var(--ink)}
+.role-entry code{font-size:.94em;border-radius:5px;overflow-wrap:anywhere}
+@media(max-width:520px){
+  .model-reasoning button,.role-revisions summary{min-height:44px}
+}
