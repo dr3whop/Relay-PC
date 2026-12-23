@@ -167,3 +167,19 @@ test('late or failed cell responses cannot reveal another session, topic or dial
   assert.match(nodes.evDetail.textContent,/try again/);
   assert.doesNotMatch(nodes.evDetail.textContent,/Private/);
 });
+
+test('filament costs require the verified milligrams and signed-in question rate, rounded once',()=>{
+  const {render,job,facts}=fixture();
+  facts.request={metric:'cost',dollars_per_kg:'20',part:null,compare:false};
+  facts.cost={extra_kg:'0.09',dollars:'1.80'};
+  facts.percentages=[];facts.selected=null;
+  assert.ok(render(job).includes('0.09 kg × $20 per kg = $1.80'));
+  for(const change of [()=>facts.cost.dollars='1.79',()=>facts.cost.extra_kg='0.90',()=>facts.request.dollars_per_kg='200']){
+    const saved=structuredClone(facts);
+    change();
+    assert.ok(!render(job).includes('>Checked<'));
+    Object.assign(facts,saved);
+  }
+  facts.request.dollars_per_kg='0.50';facts.cost.dollars='0.05';
+  assert.ok(render(job).includes('$0.05'));
+});

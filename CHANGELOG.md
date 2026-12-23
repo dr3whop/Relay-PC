@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Dependency and material checks · December 23, 2026
+
+- Fixed a dependency-order error on the local planning evaluation. Added checked costs for extra filament, with mass conversion, source cells and final-cent rounding.
+
 ## Unreleased · Project assistants and recurring work · December 23, 2026
 
 - Personal and named projects can opt into Tutor, Analyst, Writer or Builder guidance for plain Chat. Personal can repeat standalone Chat prompts or verified print-log reports on a daily, weekday or weekly schedule. Choose whether to skip missed work or catch up once.

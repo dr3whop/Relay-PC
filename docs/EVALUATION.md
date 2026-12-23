@@ -103,3 +103,9 @@ These extra checks are for [learning from mistakes](LEARNING.md). Keep them outs
 | Decision and reason | | | |
 
 Keep test data on the PC. Use [the patch report](PATCH_TEMPLATE.md) for a short reviewed summary. Never attach a raw trace containing user data.
+
+## Checked planning and costs
+
+The planning calculator supports one to seven jobs of known positive whole minutes, identical workers and at most one finish-to-start prerequisite per job. Use “Job Cut takes 8 min. Pack needs Cut and takes 6 min. Label is independent and takes 10 min. Two workers can run jobs concurrently. Earliest finish?” Expect 14 minutes. With one worker, expect 24. Missing jobs and cycles should be disclosed. Other work still uses ordinary Chat or Agent routing.
+
+For a single print log ask “At $20/kg what did all the extra filament cost?” Reopen the planned and used cells. Test another rate and a changed source. Rows on opposite sides of plan require clarification. Check the recorded arithmetic as well as the answer. Keep the original baseline in the comparison. See [the evaluation commands](MEASURE.md) for local model selection and private reporting.

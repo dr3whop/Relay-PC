@@ -209,7 +209,10 @@ def exercise(core, port, phase, model_id):
     require(not call("gpu")["paused"],"Process startup kept a stale GPU pause.")
     require(call("gpu",dict(op="pause"))["paused"],"GPU pause failed.")
     for mode,prompt,expected in (("chat","What percentage is 66 of 90?","73.3%"),
-                                 ("agent","What is the percentage increase from 0.24 kg to 306 g?","27.5%")):
+                                 ("agent","What is the percentage increase from 0.24 kg to 306 g?","27.5%"),
+                                 ("chat","Job Mix takes 9 min. Bake needs Mix and takes 16 min. "
+                                  "Wash is independent and takes 10 min. Two workers can run jobs concurrently. "
+                                  "Earliest finish?","Earliest finish is 25 minutes.")):
         direct=task(prompt,mode)
         require(direct["answer"].startswith(expected) and not direct["model"] and not direct.get("canReview"),
                 "The text calculation used the wrong base or route.")
@@ -271,6 +274,9 @@ def exercise(core, port, phase, model_id):
     result["crop"]=True
     data=(samples/"print-log.csv").read_bytes()
     source=call("upload?name=log.csv",data)["name"]
+    cost=task("At $20/kg what did all the extra filament cost?",files=[source])
+    require(cost["evidence"]["current"] and cost["evidence"]["evidence"]["cost"]==
+            {"extra_kg":"0.09","dollars":"1.80"} and "$1.80" in cost["answer"],"Price or source mismatch.")
     row=task("What share of the total extra grams came from the parts tray?",files=[source])
     require("73.3%" in row["answer"] and "66 g" in row["answer"],"Spreadsheet calculation differed.")
     require(row["evidence"]["current"] and row["evidence"]["status"]=="checked","Missing calculation sources.")
