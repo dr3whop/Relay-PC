@@ -183,3 +183,8 @@
 !/test_connections.js
 !/tests/fake_delivery.py
 !/tests/test_delivery.py
+!/crop_sources.py
+!/tests/test_crop_sources.py
+!/web/crop.js
+!/web/crop.css
+!/test_crop.js

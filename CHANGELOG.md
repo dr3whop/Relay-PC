@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Image selections and Agent reading · December 23, 2026
+
+- Choose **Crop** next to an attached image. Drag, use arrow keys or enter exact pixels. **Use crop** attaches a new PNG. Inspect its source from the message after sending. The original stays in Relay Files.
+- Fixed an Agent failure caused by asking a file reader for an image. A mistaken image read can get one direct visual retry. The app now keeps its web assets together until the next server restart.
+
 ## Unreleased · PC connections · December 23, 2026
 
 - **Settings → Connections** shows chat folder permissions, local Git branch pointers, Office capabilities and workflow availability. Import read-only mail or calendar snapshots on the PC. Disconnect clears the active preview while preserving the original export.

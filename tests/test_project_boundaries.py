@@ -1,6 +1,7 @@
 """Local ASGI and SQLite checks using independent synthetic clients, no live services."""
 import asyncio
 import json
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -177,6 +178,20 @@ class ProjectBoundaryTests(TestCase):
             self.api("pc","connections",expected=400,**(scope|dict(draft="b"*24)))
             self.api("pc","access",op="clear",draft=draft)
             self.api("pc","connections",expected=400,**scope)
+
+    def test_crop_is_derived_and_scoped_to_the_requesting_workspace(self):
+        raw=raster()
+        source=self.api("first","upload?name=photo.png",data=raw)["name"]
+        request=dict(name="selection.png",source=source,sourceSha256=sha256(raw).hexdigest(),
+                     crop=dict(x=1,y=2,width=5,height=2,sourceWidth=8,sourceHeight=4))
+        self.api("pc","save_crop",expected=400,**request)
+        self.api("second","save_crop",expected=400,**request)
+        result=self.api("first","save_crop",**request)
+        self.assertTrue(result["verified"])
+        self.assertEqual(self.api("first","download",name=source),raw)
+        self.assertEqual(self.api("first","crop_source",name=result["name"])["details"],result)
+        self.assertIsNone(self.api("second","crop_source",name=result["name"])["details"])
+        self.assertFalse(self.r.home(True)["items"])
 
     def turn(self, client, **params):
         params.setdefault("prompt", client + " question")

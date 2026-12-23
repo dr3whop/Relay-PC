@@ -191,6 +191,17 @@ def exercise(core, port, phase, model_id):
         else:
             require(re.search(r"\b306\b",text),"Check the clear screenshot sample.")
         result[source]=True
+    image=(samples/"clear.png").read_bytes()
+    rect=dict(x=52,y=367,width=856,height=74,sourceWidth=960,sourceHeight=500)
+    crop=call("save_crop",dict(name="selection.png",source=name,sourceSha256=sha256(image).hexdigest(),crop=rect))
+    require(crop["verified"] and crop["crop"]==rect and crop["name"]!=name,"Crop mismatch.")
+    require(call("download",{"name":name})==image,"The original screenshot changed.")
+    require(call("crop_source",{"name":crop["name"]})["details"]==crop,"Unverified crop source.")
+    selected=task("Read only the visible row. Give the item and the two numbers in order.",
+                  "agent",[crop["name"]])["answer"].casefold()
+    require("cable" in selected and re.search(r"\b200\b.*\b212\b",selected,re.S) and "306" not in selected,
+            "The Agent reading did not match the selected row.")
+    result["crop"]=True
     data=(samples/"print-log.csv").read_bytes()
     source=call("upload?name=log.csv",data)["name"]
     row=task("What share of the total extra grams came from the parts tray?",files=[source])

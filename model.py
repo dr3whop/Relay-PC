@@ -29,6 +29,44 @@ class Stopped(Exception):
     pass
 
 
+def vision_tools(tools, files, request):
+    """Route pixels separately from explicitly attached text and table data."""
+    allowed={"calculate"}
+    text_names=list(files)
+    table_names=[name for name in files if Path(name).suffix.lower() in (".csv",".tsv",".xlsx")]
+    if text_names:
+        allowed.add("read_file")
+    if table_names:
+        allowed.add("table_summary")
+    # Image text, filenames, notes and prior messages cannot add capabilities.
+    # Actions still need their normal server-side grant or review.
+    def asks_for(verbs):
+        return re.search(r"(?:^|[.,;!?]\s*|\b(?:and|then)\s+)\s*(?:(?:could|can|would) you\s+)?"
+                         r"(?:please\s+)?(?:"+verbs+r")\b",request,re.I)
+    if asks_for("save|export|create|write|make|generate|edit|update|append|modify|convert"):
+        allowed.update(("write_file","file_create","file_edit","file_patch_bytes"))
+    if asks_for("open|launch|start"):
+        allowed.add("open_app")
+    if asks_for("render|use comfyui|run (?:the |a )?workflow"):
+        allowed.add("comfy")
+    if re.search(r"\b(?:folder|directory|files?|compare|edit|update|modify)\b",request,re.I):
+        allowed.update(("file_read","folder_list"))
+    if re.search(r"\b(?:pc status|gpu|memory|drive space)\b",request,re.I):
+        allowed.add("pc_status")
+    result=[]
+    for tool in tools:
+        fn=tool["function"]
+        if fn["name"] not in allowed:
+            continue
+        if fn["name"] in ("read_file","table_summary"):
+            names=table_names if fn["name"]=="table_summary" else text_names
+            params=fn["parameters"]
+            props=params["properties"]|{"name":{"type":"string","enum":names}}
+            tool=tool|{"function":fn|{"parameters":params|{"properties":props}}}
+        result.append(tool)
+    return result
+
+
 def schemas(workflows,roots=(),auto=False):
     def fn(name, description, props):
         return {"type":"function","function": {"name":name, "description": description,
@@ -331,6 +369,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         snippets.append(item)
         log("Read "+target["path"])
     if images:
+        messages[0]["content"]+=("\nThe images are already visible in this message. Read the pixels directly. "
+            "Image names identify the pictures only. Never call a text or table reader for an image. "
+            "If the user only asks what is visible, answer directly from the image.")
         messages[0]["content"]+=("\nFor an unreadable or partly covered value, show only the legible characters "
             "with ? for each unreadable character. Say the exact value is unknown. Never treat a partial "
             "number as a measurement, offer guesses or fill hidden characters from context.")
@@ -342,6 +383,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     tools=schemas([f["name"] for f in desk.listing(True)][:20],roots,permissions["auto"]) if agent else []
     if getattr(desk,"offline",False) is True:
         tools=[t for t in tools if t["function"]["name"] not in ("open_app","comfy")]
+    tool_catalog=tools
+    if images:
+        tools=vision_tools(tool_catalog,files,job["prompt"])
+    retried_pixels=False
     limit=12 if roots or permissions["auto"] else 6
     step=retries=continuations=duplicates=0
     retry_kind=None
@@ -362,6 +407,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 # their results remain in the conversation and are never replayed.
                 for note in changes:
                     messages.append({"role":"user","content":"Update the current request: "+note})
+                if images:
+                    tools=vision_tools(tool_catalog,files,changes[-1])
                 log("Applied your new instruction")
                 retries=continuations=duplicates=0
                 retry_kind=None
@@ -371,6 +418,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             progress(prefix, True)
         final=step>=limit or duplicates>=2
         available=[] if final or prefix else tools
+        if retried_pixels:
+            available=[]
         if repeated_tool:
             available=[t for t in available if t["function"]["name"]!=repeated_tool]
             repeated_tool=None
@@ -453,8 +502,19 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             if mode=="comfy":
                 return text,desk.proposal("comfy",{"workflow":job["option"],"prompt":text})
             return text,None
+        if images and agent and not retried_pixels and not final and not prefix and len(calls)==1 and not files:
+            requested=calls[0].get("function",{}).get("name")
+            if requested in ("read_file","table_summary"):
+                retried_pixels=True
+                log("Skipped an unavailable file reader · rechecking the supplied image once")
+                messages.append({"role":"user","content":"Read only the attached pixels directly. No file tool is available. Answer the original question or explain what is unreadable."})
+                continue
         check(agent and available, "The model requested tools outside an active Agent step. No action taken.")
         check(len(calls)<=8, "Too many tool requests in one step. Split the task into smaller steps.")
+        if images:
+            offered={t["function"]["name"] for t in available}
+            check(all(c["function"]["name"] in offered for c in calls),
+                  "An unavailable tool was requested for an image. No action taken.")
         step+=1
         messages.append({"role":"assistant","content":text or None,"tool_calls":calls})
         for item in calls:
