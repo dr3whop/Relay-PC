@@ -33,6 +33,9 @@ class OfflineTrialTests(TestCase):
     def test_reject_incomplete_workload_or_extra_report_data(self):
         complete=dict.fromkeys(check.REQUIRED,True)
         self.assertEqual(check._validated("first",complete),complete)
+        with self.assertRaises(ValueError):
+            check._validated("first",complete,voice=True)
+        check._validated("first",dict(complete,dictation=True),voice=True)
         for bad in (None,{},complete,complete | {"prior_outputs":False},
                     complete | {"prior_outputs":True,"unrelated":"anything"}):
             with self.assertRaisesRegex(ValueError,"missing"):

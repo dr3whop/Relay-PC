@@ -1,4 +1,4 @@
-"""Strict text arithmetic for explicit percentage questions.
+"""Strict text arithmetic for percentage questions and mass-based prices.
 
 Consume the entire request. Ignore no qualifications. Never guess a base,
 a unit, a part name or a relation between two rows. Non-matches use the
@@ -93,12 +93,38 @@ def _answer(kind, values):
     return f"{_number(percent)}% ({_number(numerator)}{suffix} ÷ {_number(denominator)}{suffix} × 100)."
 
 
+_SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_SPOKEN = {word: str(i) for i, word in enumerate(_SMALL)}
+_SPOKEN.update({word: str(10*i) for i,word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(),2)})
+_COUNT = rf"(?:{_NUM}|[a-z]+(?: point [a-z]+)?)"
+_PRICE = re.compile(rf"use (?P<mass>{_COUNT}) *(?:kg|kilograms?) at "
+                    rf"(?:\$(?P<price>{_NUM})|(?P<spoken>{_COUNT}) dollars?) "
+                    rf"(?:a|per) (?:kg|kilo|kilogram)[.?]?")
+
+
+def _decimal(number):
+    if number[0].isdigit():
+        return Decimal(number)
+    whole, _, digit = number.partition(" point ")
+    if whole not in _SPOKEN or digit and digit not in _SMALL[:10]:
+        return None
+    return Decimal(_SPOKEN[whole] + "." + _SPOKEN.get(digit,"0"))
+
+
 def calculate(prompt):
     if not isinstance(prompt, str) or len(prompt) > 600 or not prompt.isascii():
         return None
     text = " ".join(prompt.lower().split())
     with localcontext() as context:
         context.prec = 60
+        price = _PRICE.fullmatch(text)
+        if price:
+            mass = _decimal(price["mass"])
+            rate = _decimal(price["price"] or price["spoken"])
+            if mass is None or rate is None:
+                return None
+            amount = (mass*rate).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+            return f"${amount:.2f} ({_number(mass)} kg × ${_number(rate)} per kg)."
         for kind, pattern in _PATTERNS:
             match = pattern.fullmatch(text)
             if match:

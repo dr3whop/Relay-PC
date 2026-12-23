@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Controlled Desktop practice · #7.** See [the local form](APPS.md#try-a-local-draft).
+**Local voice and media · #13.** See [voice and media controls](WORKSPACE.md#voice-and-selected-media).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -41,10 +41,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 - **Offline PDF follow-up.** An isolated first launch caught a missing execution check for edited PDFs. A dedicated regression exercised the offline job after restart, including refusal of an ordinary PDF prompt. A clean checkout matched all 53 web, dependency and workflow files byte for byte.
 - **Desktop practice.** The preceding export build passed both disconnected launches, including the edited PDF and checks on all eight prior files. On a disposable profile the real local HTTP server and queue accepted a local practice command and required all three values to be read back. Simulated Windows and browser tests covered a missing field, changed window, expired connection, partial edit, Stop and authorized retry. No submit exists. The live Firefox test remains unverified because the available Windows browser controls could not enforce URL policy.
+- **Voice and selected media.** A synthetic phrase spoken by the installed Windows English voice lasted 4.26 seconds. The existing local Whisper decoder retained 0.9 kg at $20 per kilo. The calculator returned $18.00. Signed-in temporary Chat and Agent sessions both returned an in-memory WAV over local HTTP. A separate synthesis trace saw the loopback control and no external, nonlocal DNS or lost events. Simulations covered cancelled playback, denied recording, early key release, paired-device restrictions, transcript removal, stale requests and paused video frame selection. Real microphone capture, speaker playback and native browser video decoding are unverified.
 
 ### Next implementation step
 
-Continue [local voice and selected media](BUILD.md#issue-13). Check the in-memory speech round trip, restricted routes, Stop, transcript removal and timestamped video frames. Retest concise Word requests under the disconnected workload.
+Continue with [assistant profiles and schedules](BUILD.md#issue-14). Recheck project references, authorization, daylight-saving time and the number of saved reports on restart. Keep the optional online provider separate.
 
 ## Updates
 

@@ -53,6 +53,7 @@ import library_ocr
 import table_service
 import local_form
 import form_control
+import speech_service
 import learning
 import projects
 from access import ChatAccess, Work
@@ -292,6 +293,8 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if speech_service.eligible(self,r,meta,session,project):
+                r["canSpeak"]=True
             if session and r["actor"]==session["id"] and second_opinion.eligible(self,r,meta):
                 r["canReview"]=True
                 r["reviewDigest"]=second_opinion.source_digest(r)
@@ -1248,6 +1251,7 @@ STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","se
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
+STATIC.update({"/"+name:name for name in ("read-aloud.js","video-frame.js","video-frame.css")})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
 STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-check.js")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
@@ -1361,6 +1365,9 @@ def make_app(core):
                 return JSONResponse(await temporary_chat.respond(core,session,r,d))
             if name=="format_dictation":
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
+            if name=="speak":
+                check(scope=="desktop","Listen to replies on the PC.")
+                return Response(await speech_service.respond(core,session,r,d),media_type="audio/wav")
             if name=="second_opinion":
                 check(scope=="desktop", "Request a second opinion on your PC.")
                 return JSONResponse(await second_opinion.review(core,session,r,d))
@@ -1381,9 +1388,21 @@ def make_app(core):
                 project_spaces.end_request(core,bound)
     async def safe_response(r):
         response=await respond(r)
+        local_media=(r.method=="GET" and r.url.path=="/" and response.status_code==200
+                     and response.headers.get("X-Relay-Mode") in ("offline","online"))
         response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
               "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-              "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(self), geolocation=()"})
+              "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()"})
+        if local_media:
+            response.headers["Content-Security-Policy"]+="; media-src blob:"
+        paired_mic=False
+        if not core.offline and r.method=="GET" and r.url.path=="/" and response.status_code==200:
+            try:
+                paired_mic=secure_scope(r).startswith("https://")
+            except ValueError:
+                pass
+        if local_media or paired_mic:
+            response.headers["Permissions-Policy"]="camera=(), microphone=(self), geolocation=()"
         return response
     return Starlette(routes=[Route("/{path:path}",safe_response,methods=["GET","POST"])])
 

@@ -144,6 +144,12 @@ def exercise(core, port, phase, model_id):
     for mode in ("desktop","comfy","launch"):
         call("submit",{"mode":mode,"prompt":"Check offline boundary."},400)
     result["access"]=True
+    if Path("fixture.pcm").is_file():
+        import text_ratios
+        phrase=call("transcribe",Path("fixture.pcm").read_bytes())["text"]
+        require((text_ratios.calculate(phrase) or "").startswith("$18.00 (0.9 kg"),
+                "Synthetic dictation did not preserve both amounts and price.")
+        result["dictation"]=True
     exercise_connections(call,phase)
     require(call("home")["items"]==home["items"],"Snapshot processing queued work.")
     result["local_connections"]=True
@@ -294,6 +300,8 @@ def exercise(core, port, phase, model_id):
                 "Missing owner document receipt.")
         contents=call("download",{"name":owner["output"]})
         require(len(extract(contents,"."+mode).strip())>20,"Could not reopen the owner document.")
+        if mode=="docx":
+            require(len(extract(contents,".docx").split())<=90,"Short Word note grew beyond 90 words.")
         hashes[owner["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==4,"Duplicate output names.")
     result["owner_documents"]=True
