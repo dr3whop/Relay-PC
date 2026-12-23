@@ -43,6 +43,11 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afte
 $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
 const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
+const appearance=typeof setupAppearance==='function'?setupAppearance():null;
+const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
+  onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
+}):null;
+let ignoreStyle=false;
 const connections=typeof setupConnections==='function'?setupConnections():null;
 const cropper=typeof setupCrop==='function'?setupCrop({
   popup,closePop,download:(name,signal)=>api('download',{name},null,signal),deriveOnServer:true
@@ -119,6 +124,7 @@ function lock(){
   stopUpload();previews.clear();observer?.disconnect();
   voice.cancel();voice.choices?.close();voice.clearReview?.('voice');
   drafts?.clear(data);editingDraft=false;resetDraft();
+  appearance?.sync(null);
   ticket=''; preference(authKey,null);closePop();
   $('shell').hidden=true;$('gate').hidden=false;
   data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
@@ -143,6 +149,7 @@ async function unlock(code,fromLauncher=false){
     if(code&&!home){ticket=(await api('login',{code})).token;preference(authKey,ticket)}
     if(!ticket)return;
     data=home||await api('home');lastHome=lastGood=Date.now();
+    appearance?.sync(data);
     const saved=preference(modeKey);
     mode=modeChoices().includes(saved)?saved:'chat';
     option=mode==='comfy'?availableWorkflow(preference(workflowKey)):'';
@@ -167,6 +174,7 @@ function renderSidebar(){
   $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
 function resetDraft(){
+  ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
   files=[];due=0;$('prompt').value='';
@@ -385,6 +393,11 @@ function renderComposer(){
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
+  const style=data.replyStyle;
+  if(data.pc&&style&&['chat','agent'].includes(mode)&&
+      (style.profile!=='default'||[style.tone,style.length,style.style].some(v=>v!=='auto'))){
+    $('chips').insertAdjacentHTML('beforeend',btn('ignoreStyle',ignoreStyle?'Using defaults · Undo':'Skip reply style once','SlidersHorizontal','chip'));
+  }
   if(offerWorkbook()){
     $('chips').insertAdjacentHTML('beforeend',btn('printLog','Calculate print log differences','FileSpreadsheet','chip'));
   }
@@ -465,7 +478,7 @@ function memory(){
     `<div class="stack">${rows?'<div class="list">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”')}<div class="hint">Only you can add notes on the PC. Keep passwords and sensitive details out of memory.</div></div>`)
 }
 function rich(s){
-  return String(s||'').split('```').map((part,i)=>i%2?'<pre>'+esc(part)+'</pre>':esc(part).replace(/^#{1,4} (.+)$/gm,'<b class="head">$1</b>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>')).join('');
+  return typeof formatMessage==='function'?formatMessage(s):esc(s);
 }
 function desktopStep(job){
   const p=job.plan;
@@ -752,6 +765,7 @@ async function refresh(force=false,skipThread=false){
   // Restarted servers issue fresh desktop tokens even if no messages changed.
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  appearance?.sync(data);
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     renderSidebar();
@@ -923,6 +937,8 @@ function settings(){
   <div class="stack" id="modelList"></div>
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
+  <div id="appearancePanel"></div>
+  <div id="replyPanel"></div>
   <details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
@@ -937,7 +953,8 @@ function settings(){
     <div class="split"><strong>${data.workbookCopies?'Enabled':'Disabled'}</strong>${btn('workbookAccess',data.workbookCopies?'Turn off':'Enable','FileSpreadsheet','secondary mini')}</div>
   </details>
   <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
-  <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');loadModels()
+  <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
+  appearance?.mount();replyStyle?.mount();loadModels()
 }
 function phones(){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
@@ -1027,6 +1044,7 @@ async function submit(options={}){
         delete body.draft;
       }
     }
+    if(ignoreStyle&&data.pc&&['chat','agent'].includes(kind))body.ignoreStyle=true;
     const owner=data;
     const copy=(offerWorkbook()||body.saveCopy)&&!windowChoice;
     const simple=!windowChoice&&!due&&!option&&(!pcFiles.hasGrant||body.saveCopy)&&!body.targets?.length;
@@ -1215,6 +1233,7 @@ document.addEventListener('click',async ev=>{
     if(a==='resumeDraft')await resumeDraft(id);
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
+    if(a==='ignoreStyle'){ignoreStyle=!ignoreStyle;renderComposer();focusPrompt()}
     if(a==='connections'&&data?.pc)await connections?.open();
     if(a==='saveDocument'&&offerDocument())await submit({saveCopy:true});
     if(a==='documentAccess'){

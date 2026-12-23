@@ -4,6 +4,10 @@
 
 **Design objective** · Let the user move from a question to a verifiable answer, editable work and an automatically executed action without losing the conversation. Keep Relay’s mountain mark, deep green, warm paper background and amber accents. Make a dark theme available. Show Full Access and a single Stop control. Use existing account permissions automatically.
 
+## In the app
+
+On the PC, open **Settings** and select **Appearance**. Your choices stay in this browser for the current PC session. **Focus** is temporary. Escape returns to the regular layout. **Reply style** saves the choices used for new Chat and Agent requests. Choose **Restore previous** to undo the last change. Maker, Study and Home currently set writing preferences. They have no effect on permissions or model selection.
+
 ## Try the designs
 
 Open the HTML files from a clone or a downloaded copy. They are standalone examples with invented data. No application, account or model is connected.

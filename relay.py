@@ -35,6 +35,7 @@ import connections
 import git_connection
 import snapshots
 import crop_sources
+import preferences
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -359,6 +360,7 @@ class Relay:
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
                     documentCopies=is_pc and documents.enabled(self),
+                    replyStyle=preferences.get(self,project) if is_pc else None,
                     items=items,topics=threads,notes=self.notes(project),model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
@@ -435,6 +437,8 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if origin=="desktop" and mode in ("chat","agent") and not d.get("ignoreStyle"):
+                meta["replyStyle"]=preferences.get(self,project)
             if self.offline:
                 meta["offline"]=True
             access=None
@@ -753,6 +757,8 @@ class Relay:
                   "Choose a name up to 40 characters.")
             self.persist("display_name",value.strip())
             return {"displayName":value.strip()}
+        if name=="reply_style":
+            return preferences.dispatch(self,session,project,d)
         if name=="save_crop":
             return crop_sources.save(self,session,project,d.get("source"),d.get("sourceSha256"),d.get("crop"),d.get("name"))
         if name=="crop_source":
@@ -1022,6 +1028,7 @@ STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/sty
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
 STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})
+STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):

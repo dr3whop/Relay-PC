@@ -104,7 +104,7 @@ def _stage(source, root):
     (kit/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
     modules = ("access bootstrap connections crop_sources git_connection snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
-               "document_operations edits model model_choices model_results operations projects relay speech status "
+               "document_operations edits model model_choices model_results operations preferences projects relay speech status "
                "vision_images vision_models voice_service window_capture_fallback window_control "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
