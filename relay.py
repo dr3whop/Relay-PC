@@ -30,6 +30,7 @@ from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
 from desktop_stop import emergency_stop
 import window_control
 import operations
+import document_operations as documents
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -255,6 +256,8 @@ class Relay:
                 r.pop(internal,None)
             if meta.get("workbook"):
                 r["workbook"]=True
+            if meta.get("document"):
+                r["documentCopy"]=True
             if r["mode"]=="desktop" and r["state"]=="review":
                 task=self.desktop.tasks.get(r["id"])
                 if task and session and meta.get("owner")==session["id"] and task.review:
@@ -351,6 +354,7 @@ class Relay:
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if is_pc else None,
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
+                    documentCopies=is_pc and documents.enabled(self),
                     items=items,topics=threads,notes=self.notes(project),model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
@@ -358,7 +362,7 @@ class Relay:
                     folder=str(self.desk.files) if is_pc else "",origin=self.pref("origin") if is_pc else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if is_pc else [])
 
-    def submit(self,d,session=None,*,paired=None):
+    def submit(self,d,session=None,*,paired=None,retrying=False):
         project=projects.workspace(paired is None,paired)
         actor=(paired or session or {}).get("id")
         origin="paired" if paired else "desktop" if session else "legacy"
@@ -384,7 +388,7 @@ class Relay:
         check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
               "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
-        want_open=projects.workbook_request(d,prompt,files)
+        want_open=None if retrying else projects.workbook_request(d,prompt,files)
         request_id,request_hash=projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
         if want_open is not None:
@@ -409,6 +413,7 @@ class Relay:
                 if previous:
                     check(previous.pop("request_hash")==request_hash,"This request ID belongs to a different task.")
                     return previous
+            document=documents.prepare(self,d,actor,project,origin)
             for name in files:
                 raw=projects.read(self,name,project)
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
@@ -429,7 +434,10 @@ class Relay:
             if self.offline:
                 meta["offline"]=True
             access=None
-            if want_open is not None:
+            if document:
+                meta.update(owner=actor,document=document)
+                private=True
+            elif want_open is not None:
                 grant=self.one("SELECT * FROM workbook_grant WHERE project=?",project)
                 check(grant.get("enabled"),"Enable verified workbook copies in Local settings.")
                 fingerprint=hashlib.sha256(raw).hexdigest()
@@ -453,6 +461,8 @@ class Relay:
                 if access and (access.roots or access.auto):
                     meta.update(owner=owner,**access.snapshot(targets))
                     private=True
+            if mode in documents.FORMATS and d.get("saveCopy") is False:
+                meta["draftOnly"]=True
             check(not targets or "revision" in meta,"Choose the files again under File access.")
             # Save an opt-in with its new chat, never independently of a failed submission.
             try:
@@ -628,11 +638,26 @@ class Relay:
             if job["mode"]=="desktop":
                 self.desktop_step(job,live,log,cancelled)
                 return True
+            document="document" in job["context"]
+            if document:
+                documents.validate(self,job)
+                def finish_document(plan):
+                    def guard():
+                        if cancelled():
+                            raise Stopped()
+                    answer,output=documents.execute(self,job,plan,guard,log,live.status)
+                    with self.lock:
+                        guard()
+                        self.update(jid,answer=answer,output=output,state="done",plan=None)
+                if documents.has_receipt(self,jid):
+                    finish_document(None)
+                    return True
             paired=job["origin"]=="paired"
             if paired:
                 check(self.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
                                job["actor"],time.time()),"The paired connection expired.")
-            desk=projects.ProjectDesk(self,job["project"] if paired else projects.OWNER)
+            desk=projects.ProjectDesk(self,job["project"] if paired else projects.OWNER,
+                                      inputs=job["context"]["document"]["inputs"] if document else None)
             past=self.many("SELECT prompt,answer FROM jobs WHERE topic=? AND state='done' ORDER BY created DESC LIMIT 8",job["topic"])
             hist=history_window(past)
             work=self.work_for(job,cancelled)
@@ -648,9 +673,12 @@ class Relay:
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
             result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in self.notes(job["project"])],on_progress,log,cancelled,work,linked,live)
+            if document:
+                finish_document(plan)
+                return True
             with self.lock:
                 if not cancelled():
-                    if plan and plan["kind"]=="write_file" and work:
+                    if plan and plan["kind"]=="write_file" and work and not job["context"].get("draftOnly"):
                         saved=work.autosave(plan)
                         if saved:
                             status,filename=saved
@@ -721,6 +749,9 @@ class Relay:
                   "Choose a name up to 40 characters.")
             self.persist("display_name",value.strip())
             return {"displayName":value.strip()}
+        if name=="document_access":
+            check(pc,"Change document copy access from the PC.")
+            return documents.set_enabled(self,session["id"],d.get("enabled"))
         if name=="workbook_access":
             check(pc and self.desktop_session(session.get("id")) and type(d.get("enabled")) is bool,
                   "Change workbook access from your signed-in PC.")
@@ -893,16 +924,25 @@ class Relay:
                     return {}
                 if op=="retry":
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
-                    if "workbook" in job["context"]:
+                    if "workbook" in job["context"] or "document" in job["context"]:
                         check(pc and session["id"]==job["actor"],"Use the original PC session.")
-                        self.check_workbook(job)
+                        last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",
+                                      job["topic"])
+                        check(last.get("id")==jid and not self.one("""SELECT 1 FROM jobs WHERE topic=?
+                              AND state IN ('running','queued','review','applying')""",job["topic"]),
+                              "This chat has newer or unfinished work. Check existing copies before starting a new request.")
+                        if "workbook" in job["context"]:
+                            self.check_workbook(job)
+                        else:
+                            documents.validate(self,job)
                         check(self.running!=jid,"Wait for the previous task to stop.")
                         self.update(jid,state="queued",due=time.time(),error="",plan=None)
                         self.wake.set()
                         return {"id":jid,"topic":job["topic"]}
                     check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
                     return self.submit(dict(links=job["context"].get("links",[]),
-                        **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,paired=None if pc else session)
+                        **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,
+                        paired=None if pc else session,retrying=True)
                 check(state=="review" and op=="approve" and job["plan"],"This request is no longer waiting for approval.")
                 kind=job["plan"]["kind"]
                 check(not self.offline or kind in ("write_file","pc_write"),OFFLINE_LIMIT)
@@ -913,7 +953,7 @@ class Relay:
                     grant.require(job["plan"]["revision"])
                 if d.get("allowChat") is True:
                     check(pc and kind in ("pc_write","write_file"),"Only file saves can be approved for a chat.")
-                    grant_revision=grant.revision if grant else None
+                    grant_revision=(grant.revision,grant.auto_revision) if grant else None
                 self.update(jid,state="applying")
             try:
                 if kind=="pc_write":
@@ -928,7 +968,7 @@ class Relay:
                 if d.get("allowChat") is True:
                     with self.lock:
                         live=self.grants.get((session["id"],job["topic"]))
-                        if live is grant and (live is None or live.revision==grant_revision):
+                        if live is grant and (live is None or (live.revision,live.auto_revision)==grant_revision):
                             self.file_access(session,dict(topic=job["topic"],op="auto",enabled=True))
                             self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",job["topic"])
                 answer=job["answer"] or (job["plan"]["content"] if job["plan"]["kind"]=="write_file" else "")

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Verified Word and Slides copies · December 23, 2026
+
+- In Word or Slides, **Create and save a copy** creates a separate document in Relay Files and verifies the text. **Send** leaves a draft for review. Disable copies in Settings at any time. Folder targets, scheduled work and linked chats keep the review path.
+- A resumed copy checks the saved receipt, the original session, grant and input files. Re-enabling auto-save cannot restore an earlier job’s permission. Retrying a generic failure cannot opt that job into a new automatic workbook operation.
+
 ## Unreleased · Resume a draft · December 23, 2026
 
 - Open **Drafts** on the signed-in PC to resume a question with its text selection, attachments and linked chats. Relay checks file names, sizes and modification times. Review the sources before sending. A draft does not grant access, schedule a task or send anything.

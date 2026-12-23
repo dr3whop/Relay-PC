@@ -14,11 +14,15 @@ const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
 const authKey="relay.device";
 const modeChoices=()=>['chat','agent',...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[])];
-let workbookSubmission=null;
+let copySubmission=null;
 const printLogPrompt=()=> 'Read the attached print log, add the difference for each part, save a new workbook'+(data.offline?'.':', and open it.');
 function offerWorkbook(){
   return data?.pc&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
     &&files.length===1&&/\.(xlsx|csv)$/i.test(files[0])&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
+}
+function offerDocument(){
+  return data?.pc&&data.documentCopies&&['docx','pptx'].includes(mode)
+    &&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 let desktopWindow=null,desktopReview=null,desktopAccess=null;
 const desktopLifetime=10*60*1000;
@@ -40,11 +44,11 @@ $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock c
 const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
-let editingDraft=false;
-function saveDraft(){
+let editingDraft=false,pageGeneration=0;
+function saveDraft(pendingRevision){
   if(!drafts||!data?.draftScope||!['chat','new'].includes(view))return null;
   editingDraft=true;
-  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode});
+  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode},pendingRevision);
 }
 $('prompt').addEventListener('input',saveDraft);
 for(const event of ['select','keyup','pointerup'])$('prompt').addEventListener(event,()=>{
@@ -157,7 +161,7 @@ function renderSidebar(){
   $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
 function resetDraft(){
-  workbookSubmission=null;
+  copySubmission=null;
   voice.clearReview?.('voice');
   files=[];due=0;$('prompt').value='';
 }
@@ -347,6 +351,9 @@ function renderComposer(){
   if(offerWorkbook()){
     $('chips').insertAdjacentHTML('beforeend',btn('printLog','Calculate print log differences','FileSpreadsheet','chip'));
   }
+  if(offerDocument()){
+    $('chips').insertAdjacentHTML('beforeend',btn('saveDocument','Create and save a copy',modes[mode][1],'chip'));
+  }
   if(desktop){
     if(desktopWindow&&desktopWindow.expires<=Date.now())desktopWindow=null;
     $('chips').insertAdjacentHTML('beforeend',`<button class="chip desktop-chip" type="button" data-do="desktopPicker" aria-haspopup="dialog">
@@ -363,6 +370,9 @@ function renderComposer(){
   $('below').textContent=mode==='comfy'?'Review the prompt before it runs.':pcFiles.auto?'Files save automatically in this chat.':mode==='agent'?'Review changes before they run.':(['docx','xlsx','pptx'].includes(mode)?'Review your draft before saving.':'');
   $('send').disabled=busy||isUploading;
   if(offerWorkbook())$('below').textContent='Print logs with Part, Planned_g and Used_g can be saved as a verified copy.';
+  if(data.pc&&['docx','pptx'].includes(mode)){
+    $('below').textContent=offerDocument()?'Send drafts for review. Create and save writes a new copy in Relay Files.':'Send drafts for review.';
+  }
   $('clock').classList.toggle('activebtn',!!due);
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
   if(desktop){
@@ -528,7 +538,7 @@ function review(j){
   return `<div class="approval card stack"><div class="row">${I('ShieldCheck')}<h3>${p.kind==='write_file'?'Create':p.kind==='open_app'?'Open':'Queue'} ${esc(p.name)}?</h3></div>
    <p class="sub">${p.kind==='write_file'?'This creates a new file in Relay Files. Existing copies keep their names.':p.kind==='comfy'?'Run your trusted workflow on the PC with this text in node '+esc(p.node)+'. Check GPU memory before approving.':'Review the action before it runs on your PC.'}</p>
    <pre>${esc(p.content)}</pre><div class="row">${btn('approve',p.kind==='write_file'?'Approve & save':p.kind==='comfy'?'Approve & queue':'Approve & open','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div>
-   ${p.kind==='write_file'&&data.pc&&!pcFiles.auto?`<div class="pc-always"><p class="small">Skip future reviews for file saves in this chat, including writable PC locations. Untrusted content could cause unwanted changes.</p>${btn('allowChat','Save & allow writes for this chat','Pencil','secondary',j.id)}</div>`:''}</div>`
+   ${p.kind==='write_file'&&data.pc&&!pcFiles.auto?`<div class="pc-always"><p class="small">Allow automatic writes in this chat, including writable PC locations. Send in Word and Slides still creates a draft for review. Untrusted content could cause unwanted changes.</p>${btn('allowChat','Save & allow writes for this chat','Pencil','secondary',j.id)}</div>`:''}</div>`
 }
 const streaming=job=>job?.state==='running'||job?.state==='queued';
 const canSteer=job=>job?.state==='running'&&job.mode!=='desktop'&&job.can_steer===true;
@@ -646,7 +656,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
+     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
   }).join('')}${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
   ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}</section>`;
   $('compose').hidden=last&&active(last.state);
@@ -657,6 +667,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  pageGeneration++;
   drafts?.leave();editingDraft=false;
   threadRequest++;
   desktopReview=null;
@@ -879,6 +890,10 @@ function settings(){
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
+  <details><summary>Word and Slides copies</summary>
+    <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Copies can use attached Relay files.</p>
+    <div class="split"><strong>${data.documentCopies?'Enabled':'Disabled'}</strong>${btn('documentAccess',data.documentCopies?'Turn off':'Enable','FileText','secondary mini')}</div>
+  </details>
   <details><summary>Verified workbook copies</summary>
     <p class="small">Attach a parts log in CSV or XLSX format. When you ask for differences, Relay can save and verify a new workbook without another prompt. It opens the copy only if requested.</p>
     <div class="split"><strong>${data.workbookCopies?'Enabled':'Disabled'}</strong>${btn('workbookAccess',data.workbookCopies?'Turn off':'Enable','FileSpreadsheet','secondary mini')}</div>
@@ -967,28 +982,56 @@ async function submit(options={}){
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
       :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
     // If the acknowledgment was lost, the unchanged draft identifies the same request.
-    const receipt=options.prompt?null:saveDraft();
+    if(data.pc&&['docx','pptx'].includes(kind)){
+      body.saveCopy=options.saveCopy===true;
+      if(body.saveCopy){
+        if(!offerDocument())throw Error('Use Word or Slides with only Relay Files attached.');
+        delete body.draft;
+      }
+    }
     const owner=data;
-    if(receipt&&!windowChoice&&!due&&!option&&!pcFiles.hasGrant&&!body.targets?.length){
+    const copy=(offerWorkbook()||body.saveCopy)&&!windowChoice;
+    const simple=!windowChoice&&!due&&!option&&(!pcFiles.hasGrant||body.saveCopy)&&!body.targets?.length;
+    if(simple&&(copy||data.draftScope)){
       // A fresh page generates a new, unused folder-picker ID. Omit it for
       // grant-free submissions so an acknowledgement lost across a restart
       // resolves to the original job in the server's request ledger.
       delete body.draft;
-      body.requestId=receipt.revision;
-    }else if(offerWorkbook()&&!windowChoice){
-      const content=JSON.stringify(body);
-      if(workbookSubmission?.content!==content){
-        workbookSubmission={content,id:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
-      }
-      body.requestId=workbookSubmission.id;
     }
+    const content=copy?JSON.stringify(body):null;
+    const pending=copy&&copySubmission?.content===content?copySubmission.id:null;
+    const receipt=options.prompt?null:saveDraft(pending);
+    if(copy){
+      const id=pending||receipt?.revision||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      copySubmission={content,id};
+      body.requestId=id;
+    }else if(receipt&&simple)body.requestId=receipt.revision;
+    const session=ticket,page=pageGeneration;
+    const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,chatLinks.ids(),pcFiles.request()]);
+    const sent=signature();
     const res=await api('submit',body);
     if(receipt)drafts.acknowledge(owner,receipt);
+    if(!data||ticket!==session)return;
+    if(page!==pageGeneration||sent!==signature()){
+      notify('Request accepted. Your newer edits are still here.');
+      return;
+    }
     if(windowChoice&&windowChoice===desktopWindow){
       if(entireDesktop(windowChoice))desktopWindow=null; // Only the server may restore this grant.
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
     }
-    closePop();await refresh(false,true);await navigate('chat',res.topic);
+    // Once accepted, a refresh error must never turn this back into a fresh send.
+    closePop();
+    if(!options.prompt){
+      resetDraft();editingDraft=false;drafts?.leave();
+      renderComposer();
+    }
+    try{
+      await refresh(false,true);
+      if(data&&session===ticket&&page===pageGeneration&&(!editingDraft||options.prompt))await navigate('chat',res.topic);
+    }catch{
+      if(session===ticket)notify('Request accepted. Check Tasks for progress when Relay reconnects.');
+    }
   }catch(error){
     if(entireDesktop(windowChoice)&&windowChoice===desktopWindow)desktopWindow=null;
     else if(windowChoice)windowChoice.armed=false;
@@ -1134,6 +1177,13 @@ document.addEventListener('click',async ev=>{
     if(a==='resumeDraft')await resumeDraft(id);
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
+    if(a==='saveDocument'&&offerDocument())await submit({saveCopy:true});
+    if(a==='documentAccess'){
+      const result=await api('document_access',{enabled:!data.documentCopies});
+      data.documentCopies=result.enabled;
+      settings();renderComposer();
+      $('dialogbody').querySelector('button[data-do="documentAccess"]')?.closest('details')?.setAttribute('open','');
+    }
     if(a==='workbookAccess'){
       const result=await api('workbook_access',{enabled:!data.workbookCopies});
       data.workbookCopies=result.enabled;

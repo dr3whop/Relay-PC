@@ -170,3 +170,6 @@
 !/docs/ISSUES.md
 !/web/drafts.js
 !/test_drafts.js
+!/document_operations.py
+!/tests/test_document_operations.py
+!/tests/test_document_jobs.py

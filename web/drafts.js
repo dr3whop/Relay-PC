@@ -78,7 +78,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       updated:row.updated,blocked:disabled(home,row.topic)
     })));
   }
-  function save(home,{topic='',prompt,files=[],links=[],mode}){
+  function save(home,{topic='',prompt,files=[],links=[],mode},pendingRevision){
     if((topic!==''&&!validId(topic))||typeof prompt?.value!=='string')return null;
     return access(home,null,(store,key)=>{
       if(disabled(home,topic))return null;
@@ -110,6 +110,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       const content=r=>JSON.stringify([r.mode,r.text,r.files,r.fileCount,r.links]);
       row.revision=previous&&/^[0-9a-f]{32}$/.test(previous.revision)&&content(row)===content(previous)
         ?previous.revision:randomId();
+      if(typeof pendingRevision==='string'&&/^[0-9a-f]{32}$/.test(pendingRevision))row.revision=pendingRevision;
       write(store,key,[row,...remainder]);
       current={key,topic,id:row.id,revision:row.revision};
       return {id:row.id,revision:row.revision};

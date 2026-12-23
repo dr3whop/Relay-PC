@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -114,12 +115,15 @@ def exercise(core, port, phase, model_id):
         saved=json.loads(previous.read_text("utf-8"))
         for name,digest in saved.items():
             require(sha256(call("download",{"name":name})).hexdigest()==digest,"Prior output changed.")
-        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx"))])==2,
+        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx",".pptx"))])==4,
                 "Lost or repeated export.")
         result["prior_outputs"]=True
 
-    def task(prompt, mode="chat", files=None, expected="done"):
-        ref=call("submit",dict(prompt=prompt,mode=mode,files=files or []))
+    def task(prompt, mode="chat", files=None, expected="done", **options):
+        request=dict(prompt=prompt,mode=mode,files=files or [],**options)
+        ref=call("submit",request)
+        if options.get("requestId"):
+            require(call("submit",request)==ref,"Repeated submission changed the task.")
         deadline=time.monotonic()+240
         while time.monotonic()<deadline:
             row=call("thread",{"topic":ref["topic"]})["messages"][-1]
@@ -162,9 +166,19 @@ def exercise(core, port, phase, model_id):
     raw=call("download",{"name":output})
     require(len(extract(raw,".docx").strip())>20,"Document did not reopen.")
     result["document"]=True
+    hashes={output:sha256(raw).hexdigest(),row["output"]:sha256(book).hexdigest()}
+    for mode,prompt in (("docx","Write a short note on checking spreadsheet totals."),
+                        ("pptx","Create two brief slides on checking spreadsheet totals. Separate them with ---.")):
+        owner=task(prompt,mode,saveCopy=True,requestId=secrets.token_hex(16))
+        require(owner.get("documentCopy") and owner["output"].endswith("."+mode),
+                "Missing owner document receipt.")
+        contents=call("download",{"name":owner["output"]})
+        require(len(extract(contents,"."+mode).strip())>20,"Could not reopen the owner document.")
+        hashes[owner["output"]]=sha256(contents).hexdigest()
+    require(len(hashes)==4,"Duplicate output names.")
+    result["owner_documents"]=True
     if phase=="first":
-        previous.write_text(json.dumps({output:sha256(raw).hexdigest(),row["output"]:sha256(book).hexdigest()}),
-                            encoding="utf-8")
+        previous.write_text(json.dumps(hashes),encoding="utf-8")
     return result
 
 

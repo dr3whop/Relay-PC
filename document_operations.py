@@ -1,0 +1,233 @@
+"""One explicitly requested Word or Slides copy in the PC owner's Relay Files.
+
+Call migrate(db) inside the project migration. Under the submission lock, after
+request-ID deduplication, attach prepare(core, data, actor, project, origin) to
+context["document"] when present. Do not bind a folder grant to that operation.
+Before generation or retry call validate(core, job). On a retry with an existing
+receipt, skip generation and pass plan=None to execute. The caller's guard raises
+on Stop. All outputs are private, local copies. There is no open or send step.
+"""
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import tempfile
+
+from desk import SIZES, check, clean, make_file, verify_zip
+import operations
+import projects
+import workspace_files as files
+
+
+FORMATS = ("docx", "pptx")
+
+
+def migrate(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS document_grant (
+        project TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision INTEGER NOT NULL)""")
+    db.execute("INSERT OR IGNORE INTO document_grant VALUES('owner',1,1)")
+    db.execute("""CREATE TABLE IF NOT EXISTS document_operations (
+        job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+        actor TEXT NOT NULL, project TEXT NOT NULL, request_id TEXT NOT NULL,
+        binding TEXT NOT NULL, content TEXT NOT NULL, output TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        output_sha256 TEXT, file_id TEXT,
+        state TEXT NOT NULL CHECK (state IN ('prepared','publishing','saved')),
+        UNIQUE(actor,request_id))""")
+
+
+def _grant(core):
+    return core.one("SELECT enabled,revision FROM document_grant WHERE project='owner'")
+
+
+def enabled(core):
+    return bool(_grant(core).get("enabled"))
+
+
+def set_enabled(core, actor, enabled):
+    with core.lock:
+        check(type(enabled) is bool and core.desktop_session(actor),
+              "Change document copy access on your signed-in PC.")
+        core.sql("""UPDATE document_grant SET enabled=?,revision=revision+1
+                    WHERE project='owner' AND enabled<>?""", int(enabled), int(enabled))
+        return {"enabled": enabled}
+
+
+def _inputs(core, names):
+    return [{"name":name, "sha256":sha256(projects.read(core, name, projects.OWNER)).hexdigest(),
+             "artifact":core.one("SELECT id,revision FROM artifacts WHERE normalized=?", name.casefold())}
+            for name in names]
+
+
+def prepare(core, data, actor, project, origin):
+    """Only the authenticated composer's explicit save option can select this path."""
+    selection = data.get("saveCopy", False)
+    check(type(selection) is bool, "Choose Draft or Save a copy.")
+    if not selection:
+        return None
+    with core.lock:
+        check(origin == "desktop" and project == projects.OWNER and core.desktop_session(actor),
+              "Save a document copy from the signed-in PC.")
+        mode = data.get("mode")
+        check(mode in FORMATS and not any(data.get(k) for k in (
+            "links","targets","due","option","window","desktopScope","desktopAuto","path","name","open")),
+            "Use Word or Slides with Relay attachments only. Remove links, schedules and PC targets.")
+        names = data.get("files", [])
+        check(isinstance(names, list) and len(names) <= 4 and all(isinstance(n,str) for n in names),
+              "Use up to four attached files.")
+        request, digest = projects.request_key(data)
+        check(request, "A stable request ID is required to save a copy.")
+        grant = _grant(core)
+        check(grant.get("enabled"), "Enable document copies in Local settings.")
+        return dict(actor=actor, project=project, mode=mode, request=request, digest=digest,
+                    revision=grant["revision"], inputs=_inputs(core, names))
+
+
+def validate(core, job):
+    with core.lock:
+        meta = job["context"]
+        spec = meta["document"]
+        check(job["origin"] == "desktop" and job["project"] == spec["project"] == projects.OWNER
+              and job["actor"] == spec["actor"] == meta.get("owner") and core.desktop_session(job["actor"]),
+              "Use the original PC sign-in for this document.")
+        check(job["mode"] == spec["mode"] and job["mode"] in FORMATS
+              and job["request_id"] == spec["request"] and job["request_hash"] == spec["digest"]
+              and bool(meta.get("offline")) == core.offline and not meta.get("targets") and not meta.get("links")
+              and "workbook" not in meta and "revision" not in meta and not meta.get("auto"),
+              "The document request changed. Send a new request.")
+        grant = _grant(core)
+        check(grant.get("enabled") and grant["revision"] == spec["revision"],
+              "Document copy access changed. Send a new request.")
+        check(_inputs(core, job["files"]) == spec["inputs"],
+              "An attachment changed. Check the source and send a new request.")
+
+
+def _receipt(core, jid):
+    return core.one("SELECT * FROM document_operations WHERE job_id=?", jid)
+
+
+def has_receipt(core, jid):
+    return bool(_receipt(core, jid))
+
+
+def _reserve(core, job, plan):
+    jid, mode = job["id"], job["mode"]
+    check(re.fullmatch("[0-9a-f]{24}", jid), "Invalid document ID.")
+    output = f"Relay-{jid}.{mode}"
+    spec = job["context"]["document"]
+    binding = sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
+    identity = (job["actor"], job["project"], job["request_id"], binding, output)
+    if plan is not None:
+        check(isinstance(plan,dict) and set(plan) == {"kind","name","content"}
+              and plan["kind"] == "write_file" and plan["name"] == f"Relay-{jid[:8]}.{mode}"
+              and isinstance(plan["content"],str) and 0 < len(plan["content"].strip()) <= 50000,
+              "Only a complete Word or Slides draft can be saved as a new copy.")
+        # Store the first complete draft before staging. A failed save never
+        # needs another generation, which could produce different text.
+        core.sql("""INSERT INTO document_operations
+            (job_id,actor,project,request_id,binding,output,content,state)
+            VALUES(?,?,?,?,?,?,?,'prepared') ON CONFLICT(job_id) DO NOTHING""",
+            jid, *identity, plan["content"])
+    op = _receipt(core, jid)
+    check(op and tuple(op[k] for k in ("actor","project","request_id","binding","output")) == identity
+          and (plan is None or op["content"] == plan["content"]),
+          "The original document receipt is missing or changed. Check Relay Files.")
+    return op
+
+
+def _verify(raw, mode, content):
+    """Compare the reopened paragraphs or slide text with the complete source draft."""
+    verify_zip(raw)
+    body = clean(content.strip())
+    if mode == "docx":
+        from docx import Document
+        doc = Document(BytesIO(raw))
+        expected = [line.lstrip("# ") if line.startswith("#") else
+                    line[2:] if line.startswith(("- ", "* ")) else line for line in body.splitlines()]
+        check(any(s.strip() for s in expected) and not doc.tables
+              and [p.text for p in doc.paragraphs] == expected, "The Word copy failed verification.")
+    else:
+        from pptx import Presentation
+        deck = Presentation(BytesIO(raw))
+        parts = [s.strip() for s in re.split(r"(?m)^\s*---\s*$", body) if s.strip()]
+        check(len(deck.slides) == len(parts) > 0, "The slide count changed.")
+        for n, (slide, part) in enumerate(zip(deck.slides, parts), 1):
+            lines = [line.strip().lstrip("#*- ") for line in part.splitlines() if line.strip()]
+            expected = [f"{n:02d} / {len(parts):02d}", lines[0], "\n\n".join("•   "+s for s in lines[1:])]
+            check(any(lines) and [shape.text.replace("\v", "\n") for shape in slide.shapes] == expected,
+                  f"Slide {n} failed verification.")
+
+
+def _publish(core, job, folder, op, guard):
+    data = make_file(op["output"], op["content"])
+    dest = folder / op["output"]
+    with core.lock:
+        guard()
+        validate(core, job)
+        if _receipt(core, job["id"])["state"] != "prepared":
+            return
+        files._require_absent(dest)
+        stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            files._write(stream, data)
+        staged = files._read(temp, SIZES, full=True)[0]
+        check(staged == data, "The staged document changed.")
+        _verify(staged, job["mode"], op["content"])
+        with core.lock:
+            validate(core, job)
+            check(files._read(temp, SIZES, full=True)[0] == data, "The staged document changed.")
+            guard()
+            claim = core.sql("""UPDATE document_operations SET state='publishing',output_sha256=?,file_id=?
+                                WHERE job_id=? AND state='prepared'""",
+                             sha256(data).hexdigest(), operations._file_id(temp), job["id"])
+            if claim.rowcount != 1:
+                return
+            try:
+                operations._publish(temp, dest)
+            except OSError:
+                if temp.exists() and not dest.exists():
+                    core.sql("""UPDATE document_operations SET state='prepared',output_sha256=NULL,file_id=NULL
+                                WHERE job_id=? AND state='publishing'""", job["id"])
+                raise
+            _record(core, job, folder, _receipt(core, job["id"]))
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _record(core, job, folder, op):
+    path = folder / op["output"]
+    check(path.exists(), "The document copy is missing. Check Relay Files before sending a new request.")
+    raw = files._read(path, SIZES, full=True)[0]
+    check(sha256(raw).hexdigest() == op["output_sha256"] and operations._file_id(path) == op["file_id"],
+          "The document copy changed. Relay will not overwrite it.")
+    _verify(raw, job["mode"], op["content"])
+    if op["state"] == "publishing":
+        with core.db:
+            core.sql("BEGIN IMMEDIATE")
+            core.register_artifact(op["output"], op["project"], op["output_sha256"])
+            core.update(job["id"], output=op["output"])
+            core.sql("UPDATE document_operations SET state='saved' WHERE job_id=?", job["id"])
+
+
+@files._errors
+def execute(core, job, plan, guard, log, stage):
+    stage("Preparing a separate document copy")
+    with core.lock:
+        guard()
+        validate(core, job)
+        op = _reserve(core, job, plan)
+    stage("Saving and verifying the document")
+    with files._folder(core.desk.files) as folder:
+        if op["state"] == "prepared":
+            _publish(core, job, folder, op, guard)
+        with core.lock:
+            guard()
+            validate(core, job)
+            current = _receipt(core, job["id"])
+            if op["state"] != "prepared" or current["state"] != "saved":
+                _record(core, job, folder, current)
+    status = f"Saved and verified {op['output']} in Relay Files."
+    log(status)
+    return op["content"] + "\n\n" + status, op["output"]
