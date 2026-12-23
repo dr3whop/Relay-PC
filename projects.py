@@ -21,6 +21,7 @@ def migrate(db, desk):
     import crop_sources
     import preferences
     import conversations
+    import evidence_store
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -49,6 +50,7 @@ def migrate(db, desk):
         crop_sources.migrate(db)
         preferences.migrate(db)
         conversations.migrate(db)
+        evidence_store.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

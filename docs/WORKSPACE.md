@@ -14,6 +14,12 @@ Open **Search chats** in the sidebar to search titles and messages. Select the m
 
 Choose **Edit draft** below a completed answer. Use **Compare**, **Undo** and **Redo**. This tab holds eight working drafts with up to 16 revisions each. Save before reloading. For eligible PC answers, **Save a new copy** writes and reopens a Word or Slides file using the PC document permission. Check Tasks if a save is interrupted. Download the result from its receipt in the chat.
 
+## Check a print log
+
+In Chat or Agent, attach the [sample workbook](samples/print-log.xlsx) or [CSV](samples/print-log.csv) by itself. Choose **Compare print log percentages**, then Send. The sample uses Part, Planned_g and Used_g. Select **Parts tray** in the chart or table to reopen cells B3 and C3. The chart shows up to 12 parts and includes the selected row. Totals use the full log.
+
+The 66 g above plan represents two different percentages. Dividing by the full log’s 90 g excess gives 73.3%. Dividing by this part’s own 240 g plan gives 27.5%. Zero denominators stay undefined. If the source changes, attach the new version before asking again. Old answers remain visible for reference.
+
 ## Try the designs
 
 Open the HTML files from a clone or a downloaded copy. They are standalone examples with invented data. No application, account or model is connected.

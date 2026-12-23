@@ -342,12 +342,17 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             picture(name,raw,ext)
             continue
         if (mode in ("chat","agent") and len(job["files"]) == 1 and ext in (".csv",".xlsx")
-                and not linked and not job.get("context",{}).get("targets")):
-            from workbook import percentage_answer
-            checked = percentage_answer(job["prompt"],raw,ext)
+                and job.get("context",{}).get("printLogSha256") and not linked
+                and not job["context"].get("links") and not job["context"].get("targets")):
+            from evidence import verify_print_log
+            checked=verify_print_log(job["prompt"],name,raw,
+                expected_sha256=job["context"]["printLogSha256"],reread=lambda:desk.read(name))
             if checked is not None:
-                log("Checked print log rows and percentage base")
-                return checked,None
+                if cancelled():
+                    raise Stopped()
+                job["_verification"]=checked
+                log(checked.event)
+                return checked.answer,None
         text=extract(raw,ext)
         files[name]=(raw,ext,text)
         n=18000//max(1,len(job["files"]))
