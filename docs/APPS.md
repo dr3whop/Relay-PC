@@ -43,7 +43,7 @@ The current phone method uses [Tailscale Serve](https://tailscale.com/docs/featu
 
 **Product requirement** · The signed-in owner can ask Relay to complete work across Windows applications, files and browser tabs. Relay should identify the target, read the relevant screen, act, check the result and continue without per-step Relay approval. Keep Stop available even when the conversation window is behind another app.
 
-**Current limit** · The 1.0 [desktop tools](../desk.py) can inspect supported files, prepare new files and request launches of Notepad, Calculator or Relay’s Files folder. They also support a reviewed ComfyUI submission. The [worker](../relay.py) puts changes into review. General desktop input and screen reading are planned.
+**Current limits** · Desktop control uses the selected Windows access scope. In the regular PC profile, a reviewed [ComfyUI render](WORKSPACE.md#verify-a-local-image) uses a supported local template with one SaveImage output. The separate ComfyUI installation and its nodes must be trusted. Stop ends Relay’s checks and leaves the external queue alone. Review the ID before requesting another image. The offline profile disables this connection.
 
 ### Implementation for issue 7
 

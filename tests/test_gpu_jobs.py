@@ -15,7 +15,7 @@ from tests.test_evidence import CSV, SHARE
 class GPUJobTests(TestCase):
     def setUp(self):
         self.metrics = self.enterContext(mock.patch("relay.snapshot", return_value={"NVIDIA graphics":"Fixture"}))
-        for target in ("subprocess.run", "subprocess.Popen", "model.HTTPConnection", "desk.HTTPConnection"):
+        for target in ("subprocess.run", "subprocess.Popen", "model.HTTPConnection", "comfy_jobs.HTTPConnection"):
             self.enterContext(mock.patch(target, side_effect=AssertionError("Unexpected device or service access")))
         self.client = boundaries.ProjectBoundaryTests()
         self.addCleanup(self.client.doCleanups)

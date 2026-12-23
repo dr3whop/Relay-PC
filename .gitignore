@@ -228,3 +228,12 @@
 !/web/gpu.css
 !/web/gpu.js
 !/test_gpu.js
+!/comfy_jobs.py
+!/comfy_receipts.py
+!/tests/test_comfy_jobs.py
+!/tests/test_comfy_receipts.py
+!/tests/test_comfy_integration.py
+!/docs/samples/label-card.json
+!/web/render-receipt.js
+!/web/render-receipt.css
+!/test_render_receipt.js

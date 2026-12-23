@@ -1,0 +1,41 @@
+{
+  "1": {
+    "class_type": "EmptyImage",
+    "inputs": {"width": 768, "height": 384, "batch_size": 1, "color": 1064502}
+  },
+  "2": {
+    "class_type": "EmptyImage",
+    "inputs": {"width": 576, "height": 16, "batch_size": 1, "color": 16755536}
+  },
+  "3": {
+    "class_type": "SolidMask",
+    "inputs": {"value": 1.0, "width": 576, "height": 16}
+  },
+  "4": {
+    "class_type": "ImageCompositeMasked",
+    "inputs": {
+      "destination": ["1", 0],
+      "source": ["2", 0],
+      "mask": ["3", 0],
+      "x": 96,
+      "y": 312,
+      "resize_source": false
+    }
+  },
+  "5": {
+    "class_type": "TextOverlay",
+    "inputs": {
+      "images": ["4", 0],
+      "text": "{{prompt}}",
+      "font_size": 8.0,
+      "color": "#ffffff",
+      "position": "top",
+      "align": "center",
+      "outline": false
+    }
+  },
+  "6": {
+    "class_type": "SaveImage",
+    "inputs": {"images": ["5", 0], "filename_prefix": "RelayLabel"}
+  }
+}

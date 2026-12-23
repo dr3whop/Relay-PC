@@ -687,6 +687,9 @@ function runningResponse(job){
     </section>`;
 }
 function showProgress(job,update){
+  if(update.comfyReceipt&&JSON.stringify(update.comfyReceipt)!==JSON.stringify(job.comfyReceipt)){
+    Object.assign(job,update);renderChat();return;
+  }
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value};
   Object.assign(job,update);
@@ -753,6 +756,7 @@ function renderChat(){
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${modes[j.mode][0]} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
+     ${typeof renderReceipt==='function'?renderReceipt(j):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(j.answer)}</div>`:''}
@@ -760,7 +764,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -1051,10 +1055,10 @@ function comfy(){
   let paths=data.workflows.map(f=>f.name);
   popup('ComfyUI',`<p class="sub">Relay prepares a prompt for a trusted workflow on your PC. You can review it before it goes to ComfyUI.</p>
     ${paths.length?`<label>Local workflow<select id="flow">${opts(paths,option)}</select></label>${btn('flow','Use this workflow','Check','primary')}`:'<p class="hint">No workflows found. Add a workflow on your PC first.</p>'}
-    <details ${paths.length?'':'open'}><summary>Connect a workflow</summary><ol><li>In ComfyUI, set the positive CLIPTextEncode text to exactly <code>{{prompt}}</code>.</li>
+    <details ${paths.length?'':'open'}><summary>Connect a workflow</summary><ol><li>Use one SaveImage output. Set the positive CLIPTextEncode or TextOverlay text to exactly <code>{{prompt}}</code>. A TextOverlay card uses your exact message as the label.</li>
     <li>Save your own trusted workflow in API format. Put the JSON file in <code>%LOCALAPPDATA%\\RelayPC\\Workflows</code>.</li>
     <li>Run ComfyUI locally on port 8188. Refresh here and choose your file.</li></ol></details>
-    <p class="small">Use local nodes only. Some workflows can contact remote services and spend credits. Review the template before using it.</p>${btn('refreshComfy','Refresh list','RefreshCw')}`);
+    <p class="small">Use a supported local template with one image. Relay verifies the result in Relay Files. Stop ends Relay’s checks. ComfyUI may keep rendering.</p>${btn('refreshComfy','Refresh list','RefreshCw')}`);
 }
 function schedule(){
   const t=new Date(due?due*1000:Date.now()+3600000);
@@ -1079,7 +1083,7 @@ async function submit(options={}){
     if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
   }
   if(!p){$('prompt').focus();return}
-  if(!data.model&&!['launch','desktop'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  if(!data.model&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
   if(kind==='desktop'){

@@ -41,6 +41,7 @@ import conversations
 import edited_exports
 import evidence
 import evidence_store
+import comfy_jobs
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -263,6 +264,10 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
+                receipt=comfy_jobs.info(self,r["id"])
+                if receipt:
+                    r["comfyReceipt"]=receipt
             if meta.get("printLogSha256") and r["state"]=="done":
                 snapshot=evidence_store.public(self,r["project"],r["id"])
                 if snapshot is not None:
@@ -403,8 +408,13 @@ class Relay:
         check(isinstance(option,str) and len(option)<=128,"Unsupported option.")
         if mode=="launch":
             check(option in APPS, "Unknown PC application.")
+        label_version=None
         if mode=="comfy":
-            self.desk.flow_data(option,"test")
+            graph,version,node=self.desk.flow_data(option,"test")
+            if graph[node]["class_type"]=="TextOverlay":
+                check(not any(d.get(k) for k in ("files","targets","links")),
+                      "Text labels use the typed message alone. Detach files and linked chats first.")
+                label_version=version
         files=d.get("files",[])
         check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
               "Use up to four attached files.")
@@ -441,7 +451,7 @@ class Relay:
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
-            check(model or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -457,6 +467,8 @@ class Relay:
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if calculation:
                 meta["printLogSha256"]=hashlib.sha256(raw).hexdigest()
+            if label_version:
+                meta["labelVersion"]=label_version
             if origin=="desktop" and mode in ("chat","agent") and not d.get("ignoreStyle"):
                 meta["replyStyle"]=preferences.get(self,project)
             if self.offline:
@@ -660,6 +672,20 @@ class Relay:
                     self.update(jid,**fields)
         try:
             check(not self.offline or job["mode"] in OFFLINE_MODES,OFFLINE_LIMIT)
+            if job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid):
+                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
+                    answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
+                    with self.lock:
+                        if not cancelled():
+                            self.update(jid,state="done",answer=answer,output=filename,plan=None)
+                return True
+            if job["mode"]=="comfy" and job["context"].get("labelVersion"):
+                plan=self.desk.proposal("comfy",dict(workflow=job["option"],prompt=job["prompt"]))
+                check(plan["version"]==job["context"]["labelVersion"],"The workflow changed. Prepare a new label.")
+                with self.lock:
+                    if not cancelled():
+                        self.update(jid,state="review",answer=job["prompt"],plan=json.dumps(plan))
+                return True
             if "workbook" in job["context"]:
                 def verify_workbook_access():
                     with self.lock:
@@ -773,7 +799,7 @@ class Relay:
     def progress(self, name, d, pc, session):
         jid=text(d.get("id"),64)
         with self.lock:
-            row=self.one("""SELECT id,topic,state,answer,events,modified,model,
+            row=self.one("""SELECT id,topic,state,answer,events,modified,model,mode,
                 json_extract(context,'$.owner') AS owner,project FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
             check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
@@ -795,6 +821,11 @@ class Relay:
                 return {}
             row.update(events=json.loads(row["events"]),can_steer=allowed,
                        stage=live.stage if live else "",elapsed=int(time.monotonic()-live.started) if live else 0)
+            renderable=row.pop("mode") in ("agent","comfy")
+            if pc and renderable:
+                receipt=comfy_jobs.info(self,jid)
+                if receipt:
+                    row["comfyReceipt"]=receipt
             return row
 
     def dispatch(self,name,d,scope,session):
@@ -1031,6 +1062,9 @@ class Relay:
                 if op=="retry":
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
                     check("branch" not in job["context"],"Open the original chat to branch again.")
+                    if comfy_jobs.has_receipt(self,jid):
+                        check(pc,"Only the PC can recheck the original render.")
+                        return comfy_jobs.recheck(self,jid,session["id"])
                     if "workbook" in job["context"] or "document" in job["context"]:
                         check(pc and session["id"]==job["actor"],"Use the original PC session.")
                         last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",
@@ -1053,6 +1087,9 @@ class Relay:
                 check(state=="review" and op=="approve" and job["plan"],"This request is no longer waiting for approval.")
                 kind=job["plan"]["kind"]
                 check(not self.offline or kind in ("write_file","pc_write"),OFFLINE_LIMIT)
+                if kind=="comfy":
+                    check(pc and not d.get("allowChat"),"Approve this render on the signed-in PC.")
+                    return comfy_jobs.start(self,jid,session["id"])
                 grant=self.grants.get((session["id"],job["topic"])) if pc else None
                 if kind=="pc_write":
                     check(pc and grant and job["context"].get("owner")==session["id"],
@@ -1101,6 +1138,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
