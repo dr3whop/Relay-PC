@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Data, copies and code · #11.** See [Analyze tables](WORKSPACE.md#analyze-tables) and the [worker exercise](DISCONNECTED.md#test-the-python-worker).
+**Controlled Desktop practice · #7.** See [the local form](APPS.md#try-a-local-draft).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -40,10 +40,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Data and copies.** The preceding project practice build passed both disconnected launches including 73.3% on the corrected question. In the test browser a three-row export reopened with a linked chart, 12, 66 and 12 g, totaling 90 g. A second two-sheet export gave 92 g after independent recalculation of two uncached SUM cells. A PDF saved from the draft editor reopened in Library with the revised percentage on page 1. The original answer stayed intact. The isolated code check returned 90 on the selected differences and 0 on empty input. The independent code probe observed one local control, no external connections, nonlocal DNS or lost events.
 
 - **Offline PDF follow-up.** An isolated first launch caught a missing execution check for edited PDFs. A dedicated regression exercised the offline job after restart, including refusal of an ordinary PDF prompt. A clean checkout matched all 53 web, dependency and workflow files byte for byte.
+- **Desktop practice.** The preceding export build passed both disconnected launches, including the edited PDF and checks on all eight prior files. On a disposable profile the real local HTTP server and queue accepted a local practice command and required all three values to be read back. Simulated Windows and browser tests covered a missing field, changed window, expired connection, partial edit, Stop and authorized retry. No submit exists. The live Firefox test remains unverified because the available Windows browser controls could not enforce URL policy.
 
 ### Next implementation step
 
-Extend [desktop verification](BUILD.md#issue-7) through a controlled local form. Verify focus before input and check readback. Test a missing field, window change, Stop and safe retry. Keep the offline profile separate from live desktop operation.
+Continue [local voice and selected media](BUILD.md#issue-13). Check the in-memory speech round trip, restricted routes, Stop, transcript removal and timestamped video frames. Retest concise Word requests under the disconnected workload.
 
 ## Updates
 

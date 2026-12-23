@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Desktop practice and verification · December 23, 2026
+
+- Added a signed-in Personal practice window with no submit action. Relay needs an automatic Desktop grant and a matching foreground target before editing its three fields. Windows and page simulations cover partial progress and safe retry. Live browser verification is pending.
+
 ## Unreleased · Checked tables, PDF copies and isolated code · December 23, 2026
 
 - Open Analyze tables in Personal to reconcile selected sheet ranges, inspect source cells, review unsupported formulas and save a separate workbook with a linked chart. Recheck the saved copy against its source.

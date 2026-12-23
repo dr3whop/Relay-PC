@@ -1,0 +1,19 @@
+.practice{height:auto;min-height:100%;overflow:auto;padding:clamp(14px,4vw,32px)}
+.practice main{width:min(100%,540px);margin:0 auto;display:grid;gap:16px}
+.practice header,.practice footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.practice header span{color:var(--muted);margin-left:auto;font-size:.9rem}
+.practice h1{font-size:clamp(24px,6vw,32px);line-height:1.2;letter-spacing:-.025em}
+.practice code{background:var(--soft);padding:12px 15px;border-radius:10px;overflow-wrap:anywhere;font-size:.92rem;user-select:all}
+.practice section{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));padding:18px;
+  border:1px solid var(--line);border-radius:14px}
+.practice label{font-size:.92rem;font-weight:600}
+.practice label:first-child{grid-column:1/-1}
+.practice input{display:block;margin-top:6px;width:100%;font-size:1rem;color:var(--ink);font-weight:400;
+  background:var(--bg);padding:9px 11px;border:1px solid var(--line);border-radius:8px}
+.practice footer p{flex:1;min-width:150px;font-weight:550}
+.practice #practiceStop{border:1px solid var(--red);color:var(--red);padding:10px 18px}
+@media(max-width:360px){.practice section{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){
+  .practice{color-scheme:dark;--bg:#12231f;--ink:#f1f5ed;--muted:#adbbb5;--line:#50635c;--soft:#203a32;--red:#ffaea4}
+  .practice #practiceStop:hover{background:var(--soft)}
+}

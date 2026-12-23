@@ -57,6 +57,7 @@ const library=typeof setupLibrary==='function'?setupLibrary():null;
 const learning=typeof setupLearning==='function'?setupLearning():null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
+const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
@@ -371,6 +372,7 @@ async function pickDesktop(){
         ${desktopAccess?.remembered?'':'<button type="button" class="secondary" id="desktopRemember">Allow and remember full access</button>'}
       </div>
     </section>
+    ${localForm?.button()||''}
     <div class="split"><strong>One window</strong>${btn('desktopPicker','Refresh','RefreshCw','secondary mini')}</div>
     <p class="sub">Keep the app open. Review each step or allow automatic control of that window only.</p>
     <div id="desktopWindows" class="list" aria-live="polite"><p class="hint">Looking for windows…</p></div>
@@ -1540,6 +1542,7 @@ document.addEventListener('click',async ev=>{
     if(a==='create')modesDialog('Create a file',['docx','xlsx','pptx']);
     if(a==='modes')modesDialog('Choose a mode',modeChoices());
     if(a==='desktopPicker')await pickDesktop();
+    if(a==='localForm')return localForm?.open();
     if(a==='desktopToggle')await toggleDesktop();
     if(a==='desktopRevoke')await revokeDesktop();
     if(a==='comfy'){if(mode==='comfy')comfy();else chooseMode('comfy')}

@@ -51,6 +51,8 @@ import temporary_chat
 import library_index
 import library_ocr
 import table_service
+import local_form
+import form_control
 import learning
 import projects
 from access import ChatAccess, Work
@@ -166,6 +168,7 @@ class Relay:
         self.gpu=GPUQueue()
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
+        self.local_forms={}
         self.desktop_epoch=key()
         self.lock=threading.RLock()
         self.project_requests={}
@@ -672,9 +675,12 @@ class Relay:
                     self.cancel_task(jid)
         guard()
         with emergency_stop(stop) if task.automatic else nullcontext():
-            with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status):
-                guard()
-                result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
+            if form_control.parse(job["prompt"]) is not None:
+                result=local_form.execute(self,job,guard=guard,commit=commit,stage=live.status,log=log)
+            else:
+                with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status):
+                    guard()
+                    result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
             with self.lock:
                 guard()
                 self.update(jid,answer=result,state="review" if task.review else "done",
@@ -918,6 +924,9 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="local_form":
+            check(pc and not named and not self.offline,"Use the practice window on the PC in Personal.")
+            return local_form.dispatch(self,session,d)
         if name=="spaces":
             check(pc,"Manage projects on your PC.")
             return project_spaces.dispatch(self,session,d)
@@ -1238,6 +1247,7 @@ STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"r
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
+STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
 STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-check.js")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
@@ -1287,6 +1297,9 @@ def make_app(core):
                         r.headers.get("tailscale-user-login") or r.headers.get("x-forwarded-for")):
                     response.headers["X-Relay-Mode"]="offline" if core.offline else "online"
                 return response
+            if path=="/local-form" and r.method=="GET":
+                check(not core.offline and secure_scope(r)=="desktop","Use the practice window on the PC.")
+                return Response(local_form.HTML,media_type="text/html")
             if not path.startswith("/api/") or r.method!="POST":
                 return Response(status_code=404)
             check(r.headers.get("x-relay")=="1" and r.headers.get("origin"),"Use the Relay app.")
