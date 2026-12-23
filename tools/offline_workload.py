@@ -331,18 +331,48 @@ def exercise(core, port, phase, model_id):
     proof=call("evidence_cells",dict(id=named["id"],row=3))
     require("57.1%" in named["answer"] and proof["cells"][-1]["value"]=="272","Wrong project source.")
     result["project"]=True
+    library=lambda op,**opts:call("library",dict(op=op,**opts))
+    if phase=="first":
+        from io import BytesIO
+        from reportlab.pdfgen import canvas
+        output=BytesIO()
+        pdf=canvas.Canvas(output,invariant=1)
+        for i in range(1,43):
+            if i!=2:
+                pdf.drawString(32,640,"Calibration proof" if i==41 else f"Record {i}")
+            pdf.showPage()
+        pdf.save()
+        call("upload?name=manual.pdf",output.getvalue())
+        for label,value in (("03",24),("04",21)):
+            filename="units-"+label+".txt"
+            call("upload?name="+filename,f"2026-{label}-01 | Fixture target: {value} units".encode())
+            library("index",name=filename)
+        indexed=library("index",name="manual.pdf")
+        require(indexed["coverage"]["noText"]==["Page 2"],"Missing PDF coverage indicator.")
+        library("index",name="log.csv")
+    hit,=library("search",q="calibration proof")["hits"]
+    require(hit["locator"]["page"]==41 and library("reopen",id=hit["id"],passage=hit["passage"])==hit,
+            "Wrong PDF citation.")
+    comparison=library("search",q="fixture target")
+    require(len(comparison["hits"])==2 and "24 units on 2026-03-01 to 21 units on 2026-04-01" in
+            comparison["changes"][0]["text"],"The dated sources were not distinguished.")
+    cell,=library("search",q="272")["hits"]
+    require(cell["locator"]["cell"]=="C3","Wrong project table cell.")
+    result["library"]=True
     count=core.db.total_changes
     answer=call("temporary_chat",dict(project=w["project"],version=w["version"],turns=[],
                                      prompt="How many minutes are in an hour? Reply with the number only."))
     require("60" in answer["answer"] and core.db.total_changes==count,"Temporary Chat mismatch or unexpected write.")
     result["temporary"]=True
     if phase=="restart":
-        file,=home2["files"]
+        file,=[f for f in home2["files"] if f["name"]=="log.csv"]
         call("remove_file",dict(id=file["id"],name=file["name"]))
         call("download",dict(name="log.csv"),400)
+        require(not library("search",q="272")["hits"],"Deleted table still appears in search.")
     owner=call("spaces",dict(op="select",project="owner",version=w["version"]))
     headers.update({"X-Relay-Project":"owner","X-Relay-Version":str(owner["version"])})
     require(call("download",dict(name=source))==data and not call("home")["notes"],"Personal source or notes changed.")
+    require(not library("list")["sources"],"Another project's library crossed into Personal.")
     state=call("gpu",dict(op="pause"))
     require(state["paused"] and not state["busy"] and not state["waiting"],"GPU slot was not released.")
     result["queue"]=True

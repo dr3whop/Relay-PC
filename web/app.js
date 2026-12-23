@@ -53,6 +53,7 @@ const appearance=typeof setupAppearance==='function'?setupAppearance():null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
+const library=typeof setupLibrary==='function'?setupLibrary():null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
@@ -170,6 +171,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();
   workPanel?.cleanup();
@@ -264,6 +266,7 @@ function renderSidebar(){
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
+  if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
   if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
   if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
@@ -869,6 +872,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();
   workPanel?.close(false);
@@ -892,6 +896,7 @@ async function navigate(v,topic='',preserve=false){
   if(v==='tasks')tasks();
   if(v==='files')filePage();
   if(v==='memory')memory();
+  if(v==='library')await library?.mount();
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
     await updateChat(true);
@@ -931,6 +936,7 @@ async function refresh(force=false,skipThread=false){
     if(view==='new')renderSetup();
     if(view==='tasks')tasks();
     if(view==='memory')memory();
+    if(view==='library')library?.sync();
     if(view==='files')filePage();
     if(view==='chat'&&!skipThread)await updateChat(force);
   }
@@ -1415,7 +1421,7 @@ document.addEventListener('click',async ev=>{
       'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
-    if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
+    if(['tasks','new','memory','files','library'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));

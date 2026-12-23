@@ -126,3 +126,12 @@ Use the regular PC profile and a trusted local ComfyUI server on `127.0.0.1:8188
 ## Product references
 
 Use familiar patterns from [interactive responses](https://help.openai.com/en/articles/20001598-intelligent-ui-in-chatgpt), [projects](https://help.openai.com/en/articles/10169521), [study mode](https://help.openai.com/en/articles/11780217-using-study-mode-in-chatgpt) and [multi-source research](https://help.openai.com/en/articles/10500283-deep-research-in-chatgpt). Adapt each to Relay’s single-PC permissions and local evidence. The interface described here is a target for implementation.
+
+## Search a project library
+
+1. On the PC, add a file in the current project. Open **Library**, choose the file and select **Add file**. Only the selected files enter the local search index. Review **Coverage details** for missing pages, truncation and excluded formulas.
+2. Search for one to ten words in a passage or filename. Try a phrase unique to physical page 41 in a longer PDF, then try a label on the second worksheet. Select a result to reopen the text from that location. Slide numbers follow presentation order. Word locations refer to body paragraphs. Plain text locations count blank lines. Results open a text excerpt in Relay.
+3. Put `2026-03-01 | Fixture target: 24 units` and `2026-04-01 | Fixture target: 21 units` in separate text files. Add both files. Search for **Fixture target**. Open each citation in the comparison and confirm both values. A disagreement on the same date shows a conflict. Comparison uses explicit dates and a limited set of units. File timestamps do not establish which version is correct.
+4. Select **Forget** to remove one index. The original stays in Files. Removing a named project upload removes its index too. If an original changes on disk, refresh and reindex the file. Old citations cannot silently switch versions.
+
+Search is local to the active project on the PC. It quotes text without sending it to a model or following instructions inside it. The local database contains indexed text. Forget is a logical removal and does not erase prior backups. Each project can index up to 24 files, 32 MiB of inputs, two million text characters and 12,000 passages in total. A search shows up to six matches. Missing coverage can hide other answers.

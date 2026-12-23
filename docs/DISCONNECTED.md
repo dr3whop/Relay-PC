@@ -34,6 +34,8 @@ The model settings exercise rejects an unavailable Reasoning choice, saves an ex
 
 The project exercise creates Workshop and uploads a second log with the same name and a different tray row. The client checks the project-specific percentage and source cells, an outdated request and denial of Personal history. The cold run opens Workshop again, verifies the stored upload and disabled memory, removes the copy and checks the original Personal file. A Temporary Chat must return an answer with no change to the database write count.
 
+In Workshop, the Library exercise explicitly indexes a second table, two dated extracts and a 42-page PDF. On each start it checks page 41, coverage for blank page 2, the two values in chronological order and C3. On restart, removing the Workshop table must clear its results. Personal must have no imported sources.
+
 ## Limits and recovery
 
 The child retries a short access denial up to seven times on its disposable listener request, rename or answer read. A continuing denial fails the run. This does not retry generation, change access rules or skip the listener check. The trial can include module and line numbers for a Windows access error in its local console diagnostic. The saved summary excludes the stack.

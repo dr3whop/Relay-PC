@@ -209,6 +209,8 @@ def remove(core, session, project, version, name, file_id):
         row = _lookup(core, project, name, file_id)
         _bytes(core, row)
         project_spaces.require_current(core, session, project, version)
+        import library_index
+        library_index.invalidate(core,project,name)
         core.sql("DELETE FROM space_files WHERE project=? AND id=?", project, file_id)
         _verified_path(core, row).unlink()
         return {}
