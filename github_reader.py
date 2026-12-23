@@ -1,0 +1,399 @@
+"""Optional online-only GitHub App device flow. Never import from the offline kit.
+
+Host in a separately enabled PC service. The host supplies an authority check
+and a private display for the short user code. No listener, app registration,
+background work, filesystem cache or model integration is installed here.
+"""
+from dataclasses import dataclass
+import ctypes as c
+from http.client import HTTPSConnection
+import json
+import math
+import os
+import re
+import secrets
+import ssl
+from threading import RLock
+import time
+from urllib.parse import urlencode
+
+
+VERIFY = "https://github.com/login/device"
+_DEVICE = "/login/device/code"
+_POLL = "/login/oauth/access_token"
+_INSTALL = "/user/installations?per_page=2"
+_REPO = r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}"
+_QUERY = "?state=all&sort=updated&direction=desc&per_page=8&page="
+_ENDPOINT = re.compile(r"/user/installations/[1-9][0-9]{0,15}/repositories\?per_page=2"
+                       r"|/repos/"+_REPO+r"/issues"+re.escape(_QUERY)+r"[123]")
+_SCOPE = "Enable the separate GitHub reader for Personal on the signed-in online PC."
+_DENIED = "Check the GitHub App, account and read-only access to just this repository."
+_OFF = "This connection ended or expired. Start a new GitHub sign-in."
+_INVALID = "Choose a supported GitHub reader operation and one repository."
+_FAILED = "GitHub did not return a verified result. Local sign-in and cached activity were cleared."
+_WAIT = "Wait for the current request to finish."
+_OTHER = "Disconnect the current repository before starting another sign-in."
+_SIGN_IN = "Finish GitHub sign-in first."
+_PROTECT = "Windows user credential protection is required."
+_SAFE = (_SCOPE, _DENIED, _OFF, _INVALID, _FAILED, _WAIT, _OTHER, _SIGN_IN, _PROTECT)
+
+
+class ReaderError(ValueError):
+    """Only locally authored errors cross the service boundary."""
+
+
+def _check(ok, message=_DENIED):
+    if not ok:
+        raise ReaderError(message)
+
+
+def _positive(n):
+    return type(n) is int and 0 < n < 2**53
+
+
+@dataclass(frozen=True, repr=False)
+class DesktopGrant:
+    """Trusted service callback output. Never deserialize this from a browser request."""
+    actor: str
+    project: str
+    version: int
+    expires: float
+    pc: bool
+    offline: bool
+
+
+class _Blob(c.Structure):
+    _fields_ = [("length", c.c_uint32), ("data", c.c_void_p)]
+
+
+class _Vault:
+    """Process-only opaque handles to DPAPI ciphertext under the current Windows user."""
+    def __init__(self):
+        self._entries = {}
+
+    @staticmethod
+    def _transform(value, protect):
+        _check(os.name == "nt", _PROTECT)
+        crypt, kernel = c.WinDLL("crypt32"), c.WinDLL("kernel32")
+        fn = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
+        fn.argtypes = [c.POINTER(_Blob), c.c_void_p, c.c_void_p, c.c_void_p,
+                       c.c_void_p, c.c_uint32, c.POINTER(_Blob)]
+        fn.restype = c.c_int
+        kernel.LocalFree.argtypes = [c.c_void_p]
+        kernel.LocalFree.restype = c.c_void_p
+        buf = c.create_string_buffer(value, len(value))
+        src, out = _Blob(len(value), c.addressof(buf)), _Blob()
+        try:
+            # UI_FORBIDDEN only. Never request machine-wide protection.
+            _check(fn(c.byref(src), None, None, None, None, 1, c.byref(out))
+                   and out.data and 0 < out.length <= 65536, _PROTECT)
+            return c.string_at(out.data, out.length)
+        finally:
+            c.memset(buf, 0, len(buf))
+            if out.data:
+                c.memset(out.data, 0, out.length)
+                kernel.LocalFree(out.data)
+
+    def put(self, secret):
+        handle = secrets.token_hex(16)
+        self._entries[handle] = self._transform(secret.encode("ascii"), True)
+        return handle
+
+    def get(self, handle):
+        return self._transform(self._entries[handle], False).decode("ascii")
+
+    def drop(self, handle):
+        self._entries.pop(handle, None)
+
+
+def _https(path, form, token, timeout):
+    """One verified HTTPS hop. No redirects, cookies, environment proxies, Link URLs or response logging."""
+    if path in (_DEVICE, _POLL):
+        _check(form and not token)
+        host, method, payload = "github.com", "POST", urlencode(form).encode("ascii")
+        headers = {"Accept":"application/json", "Content-Type":"application/x-www-form-urlencoded"}
+    else:
+        _check(form is None and token and (path in ("/user", _INSTALL) or _ENDPOINT.fullmatch(path)))
+        host, method, payload = "api.github.com", "GET", None
+        headers = {"Accept":"application/vnd.github+json", "Authorization":"Bearer "+token,
+                   "X-GitHub-Api-Version":"2026-03-10"}
+    headers["User-Agent"] = "Relay-PC-Issue-Reader"
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_default_certs()
+    conn = HTTPSConnection(host, timeout=timeout, context=tls)
+    conn.set_debuglevel(0)
+    try:
+        conn.request(method, path, payload, headers)
+        response = conn.getresponse()
+        _check(response.status == 200, _DENIED if response.status in (401,403,404) else _FAILED)
+        _check(response.getheader("Content-Type", "").split(";")[0].strip().lower() == "application/json",
+               _FAILED)
+        limit = 16384 if form else 1024*1024
+        body = response.read(limit+1)
+        _check(len(body) <= limit, _FAILED)
+        return json.loads(body.decode("utf-8"))
+    finally:
+        conn.close()
+
+
+@dataclass(repr=False)
+class _Session:
+    id: str
+    actor: str
+    version: int
+    repository: str
+    repository_id: int
+    request: str
+    expires: float
+    deadline: float
+    secret: str = ""
+    interval: int = 5
+    next_poll: float = 0
+    identity: tuple = ()
+    last_read: float | None = None
+
+
+class GitHubReader:
+    """One installation and one desktop identity. All network operations are explicit."""
+    def __init__(self, authorize, *, enabled=False, client_id="", app_id=0, display_code=None,
+                 transport=None, vault=None):
+        self._authorize, self._display = authorize, display_code
+        self._enabled = enabled is True
+        self._client, self._app = client_id, app_id
+        self._transport = transport or _https
+        self._vault = vault or _Vault()
+        self._lock = RLock()
+        self._session = None
+        self._busy = False
+
+    def _clear(self):
+        old, self._session = self._session, None
+        if old:
+            self._vault.drop(old.secret)
+            old.secret, old.identity, old.last_read = "", (), None
+
+    def close(self):
+        """Local teardown, also valid during sign-out, profile changes and offline startup."""
+        with self._lock:
+            self._clear()
+
+    def _guard(self, s=None):
+        _check(self._enabled and os.getenv("RELAY_OFFLINE","0") == "0", _SCOPE)
+        a = self._authorize()
+        _check(type(a) is DesktopGrant and a.pc is True and a.offline is False
+               and a.project == "owner" and type(a.version) is int and a.version >= 0
+               and isinstance(a.actor,str) and a.actor and type(a.expires) in (int,float)
+               and math.isfinite(a.expires) and a.expires > time.time(), _SCOPE)
+        if s:
+            _check(self._session is s and (a.actor,a.version) == (s.actor,s.version)
+                   and time.time() < s.expires and time.monotonic() < s.deadline, _OFF)
+        return a
+
+    def _call(self, s, path, form=None):
+        with self._lock:
+            grant = self._guard(s)
+            remaining = min(8, s.deadline-time.monotonic(), grant.expires-time.time(),
+                            self._until-time.monotonic())
+            _check(remaining > 0, _OFF)
+            if path == _POLL:
+                form["device_code"] = self._vault.get(s.secret)
+            token = None if form else self._vault.get(s.secret)
+        # Never keep the service lock across a network wait. Disconnect drops
+        # the handle immediately and invalidates every in-flight result.
+        response = self._transport(path, form, token, remaining)
+        with self._lock:
+            self._guard(s)
+            _check(time.monotonic() < self._until, _FAILED)
+        return response
+
+    def _protect(self, s, value, ttl):
+        grant = self._guard(s)
+        self._vault.drop(s.secret)
+        s.secret = self._vault.put(value)
+        ttl = min(ttl, grant.expires-time.time())
+        s.expires, s.deadline = time.time()+ttl, time.monotonic()+ttl
+
+    @staticmethod
+    def _status(s):
+        if not s:
+            return {"state":"disconnected"}
+        return dict(id=s.id, state="connected" if s.identity else "pending",
+                    repository=s.repository, repositoryId=s.repository_id,
+                    account=s.identity[1] if s.identity else None, expires=s.expires,
+                    readOnly=True, lastRead=s.last_read,
+                    retryAfter=0 if s.identity else max(0, math.ceil(s.next_poll-time.monotonic())))
+
+    def _begin(self, s):
+        temporary = self._vault.put("probe")
+        self._vault.drop(temporary)
+        r = self._call(s, _DEVICE, {"client_id":self._client})
+        _check(r.get("verification_uri") == VERIFY
+               and re.fullmatch("[A-Z0-9]{4}-[A-Z0-9]{4}", r["user_code"])
+               and re.fullmatch("[a-zA-Z0-9_-]{40}", r["device_code"])
+               and _positive(r["expires_in"]) and r["expires_in"] <= 900
+               and _positive(r["interval"]) and r["interval"] <= 900)
+        with self._lock:
+            self._protect(s, r["device_code"], r["expires_in"])
+            s.interval = max(5, r["interval"])
+            s.next_poll = time.monotonic() + s.interval
+            # Only the host's private PC dialog receives this short-lived code.
+            self._display(VERIFY, r["user_code"])
+
+    def _verify(self, s):
+        user = self._call(s, "/user")
+        _check(_positive(user["id"]) and re.fullmatch("[a-zA-Z0-9-]{1,39}", user["login"]))
+        _check(not s.identity or s.identity[:2] == (user["id"],user["login"]))
+        installs = self._call(s, _INSTALL)
+        _check(type(installs["total_count"]) is int and installs["total_count"] == 1
+               and len(installs["installations"]) == 1)
+        app = installs["installations"][0]
+        _check(_positive(app["id"]) and _positive(app["app_id"]) and app["app_id"] == self._app
+               and app["suspended_at"] is None
+               and app["permissions"] == {"issues":"read","metadata":"read"}
+               and app["repository_selection"] == "selected"
+               and app["account"]["login"].lower() == s.repository.split("/")[0].lower())
+        identity = (user["id"], user["login"], app["id"])
+        _check(not s.identity or s.identity == identity)
+        repos = self._call(s, f"/user/installations/{app['id']}/repositories?per_page=2")
+        _check(type(repos["total_count"]) is int and repos["total_count"] == 1
+               and len(repos["repositories"]) == 1)
+        repo = repos["repositories"][0]
+        _check(_positive(repo["id"]) and repo["id"] == s.repository_id
+               and repo["full_name"].lower() == s.repository.lower()
+               and repo["has_issues"] is True)
+        return identity
+
+    def _poll(self, s):
+        if s.identity or time.monotonic() < s.next_poll:
+            return
+        result = self._call(s, _POLL, dict(client_id=self._client,
+            grant_type="urn:ietf:params:oauth:grant-type:device_code", repository_id=s.repository_id))
+        error = result.get("error")
+        if error in ("authorization_pending", "slow_down"):
+            if error == "slow_down":
+                interval = result.get("interval",s.interval+5)
+                _check(_positive(interval) and interval <= 900)
+                s.interval = max(s.interval+5, interval)
+            s.next_poll = time.monotonic() + s.interval
+            return
+        _check(not error and result["token_type"].lower() == "bearer" and result["scope"] == ""
+               and _positive(result["expires_in"]) and result["expires_in"] <= 28800
+               and re.fullmatch("ghu_[a-zA-Z0-9_-]{20,512}", result["access_token"]))
+        with self._lock:
+            self._protect(s, result["access_token"], result["expires_in"])
+        del result  # Do not retain or exchange refresh tokens.
+        identity = self._verify(s)
+        with self._lock:
+            self._guard(s)
+            s.identity = identity
+
+    def _issues(self, s):
+        self._verify(s)
+        items, seen = [], set()
+        path = "/repos/"+s.repository
+        truncated = False
+        for page in (1,2,3):
+            rows = self._call(s, path+"/issues"+_QUERY+str(page))
+            _check(type(rows) is list and len(rows) <= 8)
+            for row in rows:
+                _check(row["repository_url"].lower() == "https://api.github.com"+path.lower())
+                if "pull_request" in row:
+                    continue
+                n, title = row["number"], row["title"]
+                _check(_positive(n) and row["state"] in ("open","closed") and isinstance(title,str)
+                       and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["updated_at"]))
+                if n in seen:
+                    continue
+                seen.add(n)
+                # No author data, bodies, links, HTML, labels or raw provider errors.
+                title = "".join(ch if ch.isprintable() else " " for ch in title[:256])
+                title = re.sub(r"(?:gh[psuor]_|github_pat_)[\w-]+", "[redacted]", title)
+                items.append(dict(number=n, title=title, state=row["state"], updated=row["updated_at"]))
+            truncated = len(rows) == 8
+            if not truncated or len(items) >= 12:
+                break
+        # An installation or repository can change between pages. Never
+        # release a partial list if the final identity or permission changed.
+        self._verify(s)
+        return dict(issues=items[:12], truncated=truncated or len(items)>12)
+
+    def dispatch(self, data):
+        """Only this typed interface should be reachable from the authenticated PC host."""
+        message = _FAILED
+        try:
+            return self._dispatch(data)
+        except ReaderError as error:
+            if str(error) in _SAFE:
+                message = str(error)
+        except Exception:
+            pass
+        # Raise outside the handler. Do not retain provider exceptions, tracebacks
+        # or callback frames that could contain a credential or a response body.
+        raise ReaderError(message)
+
+    def _dispatch(self, data):
+        _check(type(data) is dict, _INVALID)
+        op = data.get("op")
+        with self._lock:
+            s = self._session
+            if not self._enabled and data == {"op":"status"}:
+                return {"state":"disabled"}
+            try:
+                a = self._guard(s)
+            except Exception:
+                self._clear()
+                raise
+            if data == {"op":"status"}:
+                return self._status(s)
+            if op == "begin":
+                _check(set(data) == {"op","repository","repositoryId","requestId"}
+                       and isinstance(data["repository"],str) and re.fullmatch(_REPO,data["repository"])
+                       and data["repository"].split("/")[1] not in (".","..")
+                       and not data["repository"].lower().endswith(".git")
+                       and _positive(data["repositoryId"]) and isinstance(data["requestId"],str)
+                       and re.fullmatch("[a-f0-9]{32}",data["requestId"]), _INVALID)
+                if s:
+                    _check((s.repository,s.repository_id,s.request) ==
+                           (data["repository"],data["repositoryId"],data["requestId"]),
+                           _OTHER)
+                    return self._status(s)
+                _check(callable(self._display) and _positive(self._app)
+                       and re.fullmatch("[a-zA-Z0-9.]{12,40}",self._client), _SCOPE)
+                _check(not self._busy, _WAIT)
+                self._session = s = _Session(secrets.token_hex(12), a.actor, a.version,
+                    data["repository"], data["repositoryId"], data["requestId"], time.time()+60,
+                    time.monotonic()+60)
+            else:
+                _check(set(data) == {"op","id"} and op in ("poll","issues","clear","disconnect"), _INVALID)
+                _check(s and data["id"] == s.id, _OFF)
+                if op == "disconnect":
+                    self._clear()
+                    return self._status(None)
+                _check(not self._busy, _WAIT)
+                if op == "clear":
+                    s.last_read = None
+                    return self._status(s)
+                _check(op != "issues" or s.identity, _SIGN_IN)
+            self._busy = True
+            self._until = time.monotonic()+35
+        try:
+            output = {}
+            if op == "begin":
+                self._begin(s)
+            elif op == "poll":
+                self._poll(s)
+            else:
+                output = self._issues(s)
+            with self._lock:
+                self._guard(s)
+                if op == "issues":
+                    s.last_read = time.time()
+                return self._status(s) | output
+        except Exception:
+            with self._lock:
+                if s is self._session:
+                    self._clear()
+            raise
+        finally:
+            with self._lock:
+                self._busy = False

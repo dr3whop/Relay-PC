@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Opt-in issue reader · December 23, 2026
+
+- Added an optional PC-only GitHub issue reader for a single repository. It requires a dedicated GitHub App, explicit sign-in and manual refresh. The feature stays disabled by default.
+
 ## Unreleased · Live Desktop and image transcription · December 23, 2026
 
 - Start Relay normally and pick **Live Desktop** in Personal to point at a control or act in one selected window. Start each task explicitly. Move the mouse, press a key or use Stop to take over. The selected window expires with the task. Use **Stop & dictate** to prepare another instruction.

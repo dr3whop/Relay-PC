@@ -171,6 +171,10 @@ class Relay:
     def __init__(self, folder, studio=None):
         self.desk=Desk(folder)
         self.offline=self.desk.offline
+        self.github=None
+        if not self.offline and os.getenv("RELAY_ENABLE_GITHUB")=="1" and os.getenv("RELAY_OFFLINE","0")=="0":
+            from github_service import GitHubService
+            self.github=GitHubService(self)
         self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
         self.gpu=GPUQueue()
         self.voice=VoiceService(self.gpu)
@@ -443,6 +447,7 @@ class Relay:
                     documentCopies=personal and documents.enabled(self),
                     replyStyle=preferences.get(self,project) if is_pc else None,
                     assistantProfile=assistant_profiles.current(self,project) if workspace else None,
+                    github=bool(self.github and personal and workspace and not self.offline),
                     items=items,topics=threads,notes=project_spaces.notes(self,project) if workspace else self.notes(project),
                     model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
@@ -1023,7 +1028,13 @@ class Relay:
             return local_form.dispatch(self,session,d)
         if name=="spaces":
             check(pc,"Manage projects on your PC.")
-            return project_spaces.dispatch(self,session,d)
+            state=project_spaces.dispatch(self,session,d)
+            if self.github and state["project"]!="owner":
+                self.github.revoke(session["id"])
+            return state
+        if name=="github":
+            check(pc and not named and self.github and not self.offline,"GitHub is unavailable in this profile.")
+            return self.github.dispatch(session,d)
         if name=="library":
             check(pc,"Use the local library on the PC.")
             return library_index.dispatch(self,session,project,session.get("_version",0),d)
@@ -1175,6 +1186,8 @@ class Relay:
                         "desktopAccess":self.desktop.status(session["id"],tid) if pc and not named else None,
                         "access":grant.status() if grant else {"auto":False,"roots":[]}}
         if name=="logout":
+            if pc and self.github:
+                self.github.revoke(session["id"])
             with self.lock:
                 self.expire_desktop(session["id"])
                 if pc:
@@ -1328,6 +1341,8 @@ class Relay:
 
     def close(self):
         self.stopping.set()
+        if self.github:
+            self.github.close()
         self.gpu.close()
         self.interrupt()
         self.wake.set()
@@ -1392,11 +1407,17 @@ def make_app(core):
             if path in assets and r.method=="GET":
                 # Only static content can be seen before login. No database or paths here.
                 mime,raw=assets[path]
+                if core.github and not core.offline and path=="/" and secure_scope(r)=="desktop":
+                    script=b'<script src="/app.js" defer></script>'
+                    raw=raw.replace(script,b'<script src="/github-issues.js" defer></script>'+script)
                 response=Response(raw,media_type=mime)
                 if path=="/" and r.headers.get("host")==f"127.0.0.1:{PORT}" and not (
                         r.headers.get("tailscale-user-login") or r.headers.get("x-forwarded-for")):
                     response.headers["X-Relay-Mode"]="offline" if core.offline else "online"
                 return response
+            if path=="/github-issues.js" and r.method=="GET" and core.github and not core.offline:
+                check(secure_scope(r)=="desktop","Use the PC browser.")
+                return Response((ROOT/"web"/"github-issues.js").read_bytes(),media_type="application/javascript")
             if path=="/local-form" and r.method=="GET":
                 check(not core.offline and secure_scope(r)=="desktop","Use the practice window on the PC.")
                 return Response(local_form.HTML,media_type="text/html")
