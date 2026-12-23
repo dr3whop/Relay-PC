@@ -302,3 +302,10 @@
 !/test_analysis.js
 !/web/code-check.js
 !/test_code_check.js
+!/form_control.py
+!/local_form.py
+!/tests/test_form_control.py
+!/tests/test_local_form.py
+!/web/local-form.js
+!/web/local-form.css
+!/test_local_form.js
