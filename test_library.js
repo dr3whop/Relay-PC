@@ -58,6 +58,35 @@ function fixture(){
   return {env,ui,calls,nodes,replies,signals,mount,click,submit,search};
 }
 
+test('OCR estimates are labeled separately and never described as verified text',async()=>{
+  const {env,mount,nodes,click,calls,search,replies}=fixture();
+  await mount();
+  assert.match(nodes.librarySources.innerHTML,/Read page with OCR in Guide.pdf/);
+  nodes.ocrChoice0={value:'2'};
+  replies.push({...row,count:5,coverage:{...row.coverage,ocrPages:[2]}});
+  await click('ocr');
+  assert.deepEqual(calls.at(-1),{op:'ocr',id:row.id,page:2});
+  assert.match(nodes.librarySources.innerHTML,/OCR estimates on pages 2/);
+  assert.doesNotMatch(nodes.librarySources.innerHTML,/Read page with OCR in/);
+  const estimate={...hit,passage:5,locator:{label:'Page 2 · OCR estimate',page:2,ocr:true}};
+  await search('materials',{hits:[estimate],truncated:false});
+  replies.push(estimate);
+  await click('reopen');
+  assert.match(env.dialog.html,/Check spelling and numbers/);
+  assert.doesNotMatch(env.dialog.html,/Checked against/);
+});
+
+test('an OCR error still allows searching the existing text layer',async()=>{
+  const {mount,nodes,click,replies}=fixture();
+  await mount();
+  nodes.ocrChoice0={value:'2'};
+  replies.push(new Error('Missing language pack'));
+  await click('ocr');
+  assert.match(nodes.libraryError.textContent,/language pack/);
+  assert.equal(nodes.libraryFind.disabled,false);
+  assert.equal(nodes.libraryStop.hidden,true);
+});
+
 test('private PC state and authenticated view are required before listing',async()=>{
   const {env,ui,calls}=fixture();
   env.data.pc=false;

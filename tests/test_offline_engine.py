@@ -83,6 +83,24 @@ class LocalEngineTests(TestCase):
         self.proc.terminate.assert_called_once()
         self.proc.wait.assert_called_once()
 
+    def test_visual_input_requests_greedy_decoding_without_changing_text_settings(self):
+        with engine.local_engine(self.kit, "sample") as studio:
+            for fast, content, expected in (
+                (True, "describe the image_url field", 0.35),
+                (False, "test", 0.65),
+                (False, [{"type":"text", "text":"hello"}], 0.65),
+                (False, [{"type":"image_url", "image_url":{"url":"synthetic"}}], 0),
+                (True, [{"type":"text"}, {"type":"image_url"}], 0),
+            ):
+                studio.fast = fast
+                self.response.__iter__.return_value = io.BytesIO(
+                    b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n'
+                    b'data: [DONE]\n')
+                self.response.getheader.return_value = "text/event-stream"
+                studio.generate("sample", [{"role":"user","content":content}], [], lambda *_:None, lambda:False)
+                payload = json.loads(self.http.return_value.request.call_args.args[2])
+                self.assertEqual(payload["temperature"], expected)
+
     def test_missing_changed_or_unlisted_file_never_runs(self):
         for relative in ("vendor/vendor.dll","runtime/llama-server.exe","model/base.gguf","model/vision.gguf",
                          "runtime/unknown.dll"):

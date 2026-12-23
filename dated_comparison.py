@@ -16,6 +16,8 @@ def summarize(hits):
     """Compare like labels and units only. Never infer chronology from indexing times."""
     groups = {}
     for number, hit in enumerate(hits):
+        if hit.get("locator", {}).get("ocr"):
+            continue
         match = _LINE.fullmatch(hit["quote"].strip())
         if not match:
             continue

@@ -49,6 +49,7 @@ import project_spaces
 import space_files
 import temporary_chat
 import library_index
+import library_ocr
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -1306,6 +1307,9 @@ def make_app(core):
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="library" and d.get("op")=="ocr":
+                check(scope=="desktop","Use the local library on the PC.")
+                return JSONResponse(await library_ocr.respond(core,session,r,d))
             if name=="temporary_chat":
                 check(scope=="desktop","Use temporary chat on your PC.")
                 return JSONResponse(await temporary_chat.respond(core,session,r,d))

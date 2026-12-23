@@ -243,6 +243,8 @@ def exercise(core, port, phase, model_id):
         row=task("Read the used grams for the parts tray. Flag any hidden digits. One short sentence.",
                  "chat" if source=="covered" else "agent",[name])
         text=row["answer"].replace("*","").casefold()
+        # Only published fixture images. Diagnostic stays in the disposable trial.
+        print("Synthetic image reading", source, repr(text[:160]),flush=True)
         if source=="covered":
             require(re.search(r"\b30(?!\d)",text) and not re.search(r"\b\d{3}\b",text)
                     and re.search(r"hidden|unknown|obscur|cover|unreadable|not visible|mask|blocked|\?",text),

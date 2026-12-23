@@ -274,3 +274,9 @@
 !/test_library.js
 !/dated_comparison.py
 !/tests/test_dated_comparison.py
+!/ocr_worker.py
+!/tests/test_ocr_worker.py
+!/tools/ocr_probe.py
+!/tests/test_library_ocr.py
+!/library_ocr.py
+!/tools/worker_trace.py

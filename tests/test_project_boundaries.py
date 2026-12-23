@@ -120,11 +120,16 @@ class ProjectBoundaryTests(TestCase):
                      headers=[(k.encode(), v.encode()) for k,v in headers.items()])
         messages = []
         async def receive():
+            nonlocal consumed
+            if consumed:
+                await asyncio.Event().wait()
+            consumed = True
             if on_receive:
                 on_receive()
             return dict(type="http.request", body=raw, more_body=False)
         async def send(message):
             messages.append(message)
+        consumed = False
         await self.app(scope, receive, send)
         status = messages[0]["status"]
         body = b"".join(m.get("body", b"") for m in messages[1:])
