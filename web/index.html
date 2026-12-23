@@ -78,18 +78,18 @@
  </form>
 </section>
 <div id="shell" hidden>
- <button id="shade" data-do="sidebar" aria-label="Close navigation"></button>
- <aside>
-  <header><div class="brand"><img alt="" src="/logo.svg">Relay</div><button class="icon" data-do="sidebar" aria-label="Close sidebar" data-icon="PanelLeft"></button></header>
+ <button id="shade" tabindex="-1" data-do="sidebar" aria-label="Close navigation"></button>
+ <aside id="sidebar" aria-label="Chat navigation">
+  <header><div class="brand"><img alt="" src="/logo.svg">Relay</div><button class="icon" data-do="sidebar" aria-label="Close sidebar" id="sidebarClose" data-icon="PanelLeft"></button></header>
   <button class="primary new" data-do="new" data-icon="Plus">New chat</button>
   <nav id="nav"></nav>
   <div class="side-title">Recent chats</div>
   <div id="recent"></div>
   <footer id="foot"></footer>
  </aside>
- <main>
+ <main id="mainView">
   <header class="top">
-   <button id="hamburger" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
+   <button id="hamburger" aria-controls="sidebar" aria-expanded="false" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
    <span id="title">New chat</span>
    <div class="grow"></div>
    <button id="chatAccess" type="button" hidden></button>
@@ -135,7 +135,7 @@
  </div>
  <div id="composeMeta" class="access-footer"><button type="button" id="pcAccess" hidden></button><div id="below"></div></div>
 </section>
-<dialog id="dialog"><div id="dialogbody"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogbody"></div></dialog>
 <div id="snack" role="status" hidden></div>
 <input type="file" id="pick" hidden multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,image/png,image/jpeg,image/webp,image/gif,image/bmp,.pdf,.md,.txt,.csv,.log,.json,.tsv,.xlsx,.docx,.pptx">
 </body></html>

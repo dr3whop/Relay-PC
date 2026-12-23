@@ -34,8 +34,8 @@ class Stopped(Exception):
     pass
 
 
-def vision_tools(tools, files, request):
-    """Route pixels separately from explicitly attached text and table data."""
+def source_tools(tools, files, request):
+    """Only the current request can enable actions on supplied source material."""
     allowed={"calculate"}
     text_names=list(files)
     table_names=[name for name in files if Path(name).suffix.lower() in (".csv",".tsv",".xlsx")]
@@ -43,12 +43,18 @@ def vision_tools(tools, files, request):
         allowed.add("read_file")
     if table_names:
         allowed.add("table_summary")
-    # Image text, filenames, notes and prior messages cannot add capabilities.
+    # Previews, filenames, images, linked chats and notes cannot add capabilities.
     # Actions still need their normal server-side grant or review.
     def asks_for(verbs):
         return re.search(r"(?:^|[.,;!?]\s*|\b(?:and|then)\s+)\s*(?:(?:could|can|would) you\s+)?"
                          r"(?:please\s+)?(?:"+verbs+r")\b",request,re.I)
-    if asks_for("save|export|create|write|make|generate|edit|update|append|modify|convert"):
+    # Asking for text in the answer ("write a summary") does not ask for a file.
+    summary=re.search(r"\b(?:write|make|create|generate|give|draft|provide)\s+(?:me\s+)?(?:an?\s+)?"
+                      r"(?:(?:brief|short|quick|one[- ]page|concise|detailed)\s+)?(?:summary|overview|recap)\b",request,re.I)
+    if (asks_for("save|export|edit|update|append|modify|convert") or
+            (asks_for("create|write|make|generate") and (not summary or re.search(
+                r"\b(?:file|document|workbook|spreadsheet|slides?|presentation)\s+(?:named|called)\b|"
+                r"\.(?:txt|md|pdf|docx|xlsx|pptx)\b",request,re.I)))):
         allowed.update(("write_file","file_create","file_edit","file_patch_bytes"))
     if asks_for("open|launch|start"):
         allowed.add("open_app")
@@ -490,8 +496,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     if getattr(desk,"offline",False) is True:
         tools=[t for t in tools if t["function"]["name"] not in ("open_app","comfy")]
     tool_catalog=tools
-    if images:
-        tools=vision_tools(tool_catalog,files,job["prompt"])
+    supplied=bool(images or snippets or linked or (profile and profile["references"]))
+    if supplied:
+        tools=source_tools(tool_catalog,files,job["prompt"])
     retried_pixels=False
     limit=12 if roots or permissions["auto"] else 6
     step=retries=continuations=duplicates=0
@@ -513,8 +520,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 # their results remain in the conversation and are never replayed.
                 for note in changes:
                     messages.append({"role":"user","content":"Update the current request: "+note})
-                if images:
-                    tools=vision_tools(tool_catalog,files,changes[-1])
+                if supplied:
+                    tools=source_tools(tool_catalog,files,changes[-1])
                 log("Applied your new instruction")
                 retries=continuations=duplicates=0
                 retry_kind=None
@@ -623,10 +630,14 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 continue
         check(agent and available, "The model requested tools outside an active Agent step. No action taken.")
         check(len(calls)<=8, "Too many tool requests in one step. Split the task into smaller steps.")
-        if images:
+        # Check the entire batch before running any of it. This also prevents
+        # the model from inventing a disabled offline integration.
+        names={call["function"]["name"] for call in calls}
+        if supplied:
             offered={t["function"]["name"] for t in available}
-            check(all(c["function"]["name"] in offered for c in calls),
-                  "An unavailable tool was requested for an image. No action taken.")
+            check(names<=offered,"The model requested an unavailable tool. No action taken for this step.")
+        elif getattr(desk,"offline",False) is True:
+            check(not names.intersection(("open_app","comfy")),"This action is unavailable offline.")
         step+=1
         messages.append({"role":"assistant","content":text or None,"tool_calls":calls})
         for item in calls:

@@ -46,7 +46,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       setRangeText(text, start, end){this.value=this.value.slice(0,start)+text+this.value.slice(end)},
       dispatchEvent(event){this.lastEvent=event.type},
       value: '', textContent: '', innerHTML: '', classList: { add(){}, toggle(){}, remove(){} },
-      appendChild(){}, replaceWith(){}, focus(){}, insertAdjacentHTML(where,html){ this.innerHTML+=html }, replaceChildren(){ this.innerHTML = '' },
+      appendChild(){}, replaceWith(){}, focus(){server.focus=id}, insertAdjacentHTML(where,html){ this.innerHTML+=html }, replaceChildren(){ this.innerHTML = '' },
       setAttribute(key,value){this[key]=value},
       addEventListener(name, fn){ this['on'+name] = fn },
       showModal(){ this.open = true },
@@ -147,8 +147,8 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     },
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k),
       get length(){return storage.size},key:i=>[...storage.keys()][i]??null },
-    location: { hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia: () => ({ matches: true }),
-    window:{addEventListener(){}},
+    location: { hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia:query=>query==='(max-width:900px)'?(server.viewport={matches:true,addEventListener(k,fn){this.changed=fn}}):{matches:true},
+    window:{addEventListener(name,fn){events['window'+name]=fn}},
     URL:{createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url},
       revokeObjectURL(url){server.revoked.push(url)}},
     fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
@@ -1667,4 +1667,35 @@ test('releasing before microphone permission resolves prevents a late recording'
   assert.ok(server.track.stopped);
   assert.equal(el('voice').hidden,true);
   assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+});
+
+test('A narrow sidebar moves focus and Escape restores the main view',async()=>{
+  const {click,server,el,events}=await browser();
+  await click('sidebar');
+  assert.equal(server.focus,'sidebarClose');
+  assert.equal(el('mainView').inert,true);
+  assert.equal(el('hamburger')['aria-expanded'],'true');
+  let handled=0;
+  const escape={key:'Escape',preventDefault(){handled++}};
+  el('dialog').open=true;
+  events.windowkeydown(escape);
+  el('dialog').open=false;
+  events.windowkeydown({...escape,isComposing:true});
+  assert.equal(handled,0);
+  events.windowkeydown(escape);
+  assert.equal(handled,1);
+  assert.equal(server.focus,'hamburger');
+  assert.equal(el('mainView').inert,false);
+  assert.equal(el('hamburger')['aria-expanded'],'false');
+});
+test('Navigation and a wider viewport both release the sidebar overlay',async()=>{
+  const {click,server,el}=await browser();
+  await click('sidebar');
+  await click('new');
+  assert.equal(el('mainView').inert,false);
+  await click('sidebar');
+  server.viewport.matches=false;
+  server.viewport.changed();
+  assert.equal(el('mainView').inert,false);
+  assert.equal(server.focus,'sidebarClose');
 });

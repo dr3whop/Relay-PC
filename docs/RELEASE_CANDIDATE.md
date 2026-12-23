@@ -1,0 +1,31 @@
+# Relay 2.0 release candidate for Windows
+
+**Test build · December 23, 2026.** Read the [status and evidence](STATUS.md#implementation-checkpoint) before upgrading. This is a source distribution. Use the full Git commit in the package name to identify its code and tests. Keep the matching tested archive, checksum and recovery copy private.
+
+## Try it
+
+1. Stop any older Relay, preserve its app directory and follow [Back up and recover](RELEASES.md#back-up-and-recover). Keep a matched pre-upgrade copy of the private Windows profile.
+2. Choose a fresh folder. For standard use, start with [FIRST_SESSION.html](../FIRST_SESSION.html), 64-bit Python, local LM Studio and a model. First setup can fetch packages. For disconnected use, prepare the [offline kit](OFFLINE.md) separately. The source package contains no model weights, credentials, user profiles, native inference runtime, Python interpreter or wheel cache.
+3. Open Chat with the [sample print log](samples/README.md). Ask what share of the extra material came from the tray. Check 66 of 90 g. Compare 66 of 240 g when measuring against its own plan. Ask for a separate workbook. Check that the source is unchanged.
+4. Try a new project and search its library. In a PC chat, hold Ctrl+Shift+Space to dictate into the prompt or a steering update. Inspect the transcription before sending. For ordinary offline replies, try [Standard or Deep review](WORKSPACE.md#review-a-draft-locally). Check corrections against the original sources. Use the playback stop button to end speech. The voice controls need the [local components](DISCONNECTED.md).
+5. Choose the scope before enabling automatic saves or full desktop control. Use Stop to cancel pending work. A completed save or Windows action can persist after Stop. Leave the optional [GitHub reader](GITHUB_READER.md) disabled for offline use.
+
+## What the checks cover
+
+The numbers refer to the [20 evaluation cases](EVALUATION.md). Each row describes a different kind of evidence. A fixture check cannot establish reliability on every file or PC.
+
+| Cases | Evidence and scope |
+| --- | --- |
+| 01–08 | [Local evaluation](MEASURE.md) covers the sample questions. Relay checks supported time, cost, spreadsheet and percentage calculations in code. Direct image readings and answer signals still require inspection. |
+| 09–11 | A disposable project exercises isolation. Sample documents test physical page 41 and the change from 24 to 21 units with dates and source locations. OCR coverage depends on available Windows languages. |
+| 12–13 | A reopened workbook and a chart agree on the sample differences. A separate restricted worker checks a bounded Python calculation on sample, changed and empty inputs. |
+| 14–16 | The Excel exercise covers the supported print-log workflow and stopping a pending save. The document summary test treats embedded instructions as data. Calendar exports are local snapshots with removal and duplicate checks. |
+| 17–19 | Synthetic speech and a local decoder test voice amounts. A CPU ComfyUI sample and delayed response simulations cover a single render. A closed-app schedule and two restarts test one workbook. |
+| 20 | [Disconnected trial](DISCONNECTED.md) tests staged Windows processes, a new environment, local inference, document and image work, dictation with the optional fixture and a cold process restart. Its network trace excludes the browser and other desktop applications. |
+
+## Before a stable release
+
+- Repeat a keyboard-only session at 200% zoom, in the narrow layout and with a screen reader on Windows. Check focus in the sidebar, settings, steering and Stop. Automated contrast and markup tests do not establish end-to-end accessibility.
+- Verify the physical microphone and playback device. Test an actual paired phone separately if distributing phone support. Keep it off in disconnected mode. Test browser traffic separately.
+- Live account sign-in, arbitrary cross-app workflows, GPU rendering, generative inpainting and automatic model promotion have no release claim here. The optional integration has simulated provider tests only. An opaque mask edits a copy locally.
+- Review the [issue log](ISSUES.md) and the results for the exact revision. If the upgrade fails, keep both states and [restore the matched pair](RELEASES.md#back-up-and-recover). Never point a downgraded app at a migrated profile.

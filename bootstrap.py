@@ -1,6 +1,5 @@
 """Create the app-only environment. Never request administrator privileges."""
 import argparse
-from contextlib import closing
 import hashlib
 import json
 import os
@@ -19,9 +18,11 @@ def prefers_compact():
     root = os.getenv("LOCALAPPDATA")
     if not root:
         return False
-    db = Path(root) / "RelayPC" / "relay.sqlite3"
+    from profile_preflight import read_profile
     try:
-        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)) as conn:
+        with read_profile(Path(root) / "RelayPC") as conn:
+            if conn is None:
+                return False
             row = conn.execute("SELECT v FROM prefs WHERE k='model'").fetchone()
             return row == ("qwen3.5-9b",)
     except (OSError, ValueError, sqlite3.Error):

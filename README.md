@@ -31,12 +31,14 @@ Attach the [sample spreadsheet](docs/samples/print-log.xlsx) and ask **“Which 
 
 For a verified copy on the PC, start a fresh Chat, attach that workbook alone and select **Calculate print log differences**. Review the request, then send it. Relay saves a separate workbook in Relay Files and checks the result. The original stays unchanged. Use **Settings → Verified workbook copies** to turn this off.
 
-| Available in source | Planned and still under development |
+See the [Windows release candidate](docs/RELEASE_CANDIDATE.md) for test coverage, setup, recovery and remaining checks.
+
+| Available in source | Scope |
 | --- | --- |
-| Chat, linked conversations, dictation, local model comparisons and one-step model restore | Personal projects, searchable memory and automatic model evaluation |
-| Image input in Chat and Agent, table summaries, draft exports and verified print-log copies | Evidence links, charts and editable results |
-| Per-chat desktop and file permissions, reviewed launches and one-time scheduling | Broader owner workflows, recurring jobs and recovery across apps |
-| Queue a local ComfyUI workflow and optionally pair a phone with a separate workspace | Confirm generated outputs, connect more apps and learn from verified results |
+| Projects, linked conversations, dictation, profiles and model comparisons | Separate project sources and preferences. Keep or restore earlier models. |
+| Chat and Agent image input, selected video frames, evidence links, charts and editable results | Check saved copies against the original. Supported print-log layouts have additional arithmetic checks. |
+| Per-chat permissions, Live Desktop guidance and scheduling | Desktop requires the normal Windows session. Supported recurring reports can catch up when Relay reopens. |
+| Optional local ComfyUI, phone pairing and a GitHub issue reader | A separate account configuration is required for online issue reads. These connections stay disabled in disconnected mode. |
 
 ## First run on Windows
 
