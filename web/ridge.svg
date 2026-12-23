@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 300" preserveAspectRatio="xMaxYMax slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#d6e6df"/><stop offset=".44" stop-color="#f9e4be"/><stop offset=".65" stop-color="#ffcc91"/><stop offset="1" stop-color="#fef0d2"/></linearGradient>
+ <linearGradient id="fade"><stop stop-color="#f6f3e9"/><stop offset=".33" stop-color="#f6f3e9" stop-opacity=".98"/><stop offset=".65" stop-color="#f6f3e9" stop-opacity="0"/></linearGradient>
+ <linearGradient id="river" x1=".1" y1="0" x2=".5" y2="1"><stop stop-color="#fff5c9"/><stop offset="1" stop-color="#73a899"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fff1b7" stop-opacity=".9"/><stop offset="1" stop-color="#fff1b7" stop-opacity="0"/></radialGradient>
+ <filter id="paper" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter>
+ <g id="fir"><path d="M0 -65 -6 -43 -3 -44 -10 -30 -5 -32 -13 -17 -7 -20 -16 -5 -2 -8 -2 0 2 0 2 -8 15 -5 8 -19 12 -17 6 -31 10 -30 4 -44 6 -43Z"/></g>
+ <g id="grove"><use xlink:href="#fir" transform="translate(0 2) scale(.75 .85)"/><use xlink:href="#fir" transform="translate(12 0) scale(.63 .72)"/><use xlink:href="#fir" transform="translate(24 1) scale(.9 1.1)"/><use xlink:href="#fir" transform="translate(34 4) scale(.45 .52)"/><use xlink:href="#fir" transform="translate(41 0) scale(.52 .94)"/><use xlink:href="#fir" transform="translate(52 5) scale(.92 .9)"/></g>
+ <g id="trees"><use xlink:href="#grove"/><use xlink:href="#grove" transform="translate(61 2) scale(.7 .5)"/><use xlink:href="#grove" transform="translate(101 -3) scale(.69 .84)"/></g>
+</defs>
+<rect width="1000" height="300" fill="url(#sky)"/>
+<circle cx="775" cy="104" r="144" fill="url(#glow)"/>
+<circle cx="775" cy="104" r="48" fill="#ffa459"/>
+<path fill="#fff8de" opacity=".84" d="M498 81q15-9 37-7 12-14 29-8 18-23 44-1 23-5 36 9l38 3-23 3ZM834 53l29-6q9-10 25-5 19-23 43 1l39 7Zm-154 67q18-7 38-5l6-4q11-4 19 2l45 4-15 2Z"/>
+<path fill="#d8ae81" d="m390 175 78-51 63 1 44-36 34 28 20-12 37 27 24-9 44 22 45-9 48-28 26 11 24-23 17 10 55-23 71-29v250H390Z"/>
+<path fill="#94a895" d="M270 167 420 99l40 12 63-9 69 45 31-9 64 25 40-10 54 26 44-20 57-49 16 5 32-25 24 2 59-28v232H270Z"/>
+<path fill="#689083" d="M355 223 500 150l40-8 58 22 34-3 69 19 55 3 37-15 23 1 58-26 32-4 36-15 70-23v221H355Z"/>
+<path fill="#416f66" d="m429 134 49 27 56 13 32 14 76 4 59 5 69 3 66-19 92-30 69-18 19 5v172H415Z"/>
+<path fill="url(#river)" d="m552 195 286-1-51 20-1 8 61 10-69 74H399Z"/>
+<path fill="#ffebae" d="M676 201h104l-29 3h-68Zm7 9 104 1-13 3-99-2Zm37 9 29 2-78 4 32-4Zm-56 15 56-4 48 2-83 6Z"/>
+<g fill="#275e54"><path d="m435 157 55 9 40 18 43 9 40 15 68 9 22 7-91 9-39 19-202-14Z"/><use xlink:href="#trees" transform="translate(501 187) scale(.78 .64)"/><use xlink:href="#trees" transform="translate(591 212) scale(.53 .43)"/><use xlink:href="#trees" transform="translate(643 219) scale(.29 .26)"/></g>
+<g fill="#285c51"><path d="m740 201 71-20 89-13 106-78v159l-79-8-98-29Z"/><use xlink:href="#trees" transform="translate(787 196) scale(.43 .38)"/><use xlink:href="#trees" transform="translate(845 183) scale(.69 .6)"/><use xlink:href="#trees" transform="translate(931 148) scale(.9 .73)"/></g>
+<g fill="#16463e"><path d="m710 305 103-63 75-39 87-40 38-1v159Z"/><use xlink:href="#trees" transform="translate(807 249) scale(.77 .85)"/><use xlink:href="#trees" transform="translate(871 209) scale(.87 1.1)"/><use xlink:href="#grove" transform="translate(941 185) scale(1.13 1.57)"/></g>
+<g fill="#103b36"><path d="m365 183 87 14 83 29 79 12 89 23 67 39H250Z"/><use xlink:href="#trees" transform="translate(464 227) scale(1 .96)"/><use xlink:href="#trees" transform="translate(560 251) scale(.7 .65)"/><use xlink:href="#trees" transform="translate(625 265) scale(.45 .47)"/><use xlink:href="#trees" transform="translate(861 288) scale(1.2 1.42)"/><use xlink:href="#grove" transform="translate(925 259) scale(1.7 1.95)"/></g>
+<path fill="none" stroke="#355c55" stroke-width="1.9" stroke-linecap="round" d="M662 60q7-2 12 4 3-8 11-8m3-16q6 0 8 4 2-6 8-7m-57 44q5 0 8 3 2-5 7-6"/>
+<rect width="1000" height="300" opacity=".108" filter="url(#paper)"/>
+<rect width="1000" height="300" fill="url(#fade)"/>
+</svg>

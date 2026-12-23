@@ -1,0 +1,15 @@
+# Relay change history
+
+## Unreleased project setup · December 23, 2026
+
+- Preserved all 18 files in the Relay 1.0 Windows distribution, byte for byte.
+- Added the first-session checklist, a guide for cloning the project and Git rules to keep private data out of source control.
+- Defined eight milestones with test criteria, issue and pull request templates, and a recovery plan.
+- Added optional local checks with a timestamped Markdown report. The original launcher and application logic remain unchanged.
+- No database migration or changes to the application dependencies.
+- Eleven simulated tests passed in the preparation environment using Linux and Python 3.12. Real Windows startup, GPU performance, phone access and image recognition remain unverified.
+- To undo the project setup, stop the app and return to the previous working source folder. Preserve private data and run only one copy.
+
+## Relay 1.0 · Existing baseline
+
+Local chat and tools, notes, document workflows, an approval queue, scheduled work, optional phone access and ComfyUI queue submission. Image recognition inside Relay and automatic model switching remain on the [development plan](docs/PLAN.md).

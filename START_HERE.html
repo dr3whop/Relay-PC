@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay | Windows setup guide</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f7f7f1;color:#173b32;font:16px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px}main{max-width:820px;margin:auto}
+header{background:#f6f3e9 url("web/ridge.svg") right center/cover;border-radius:22px;padding:30px}header img{width:42px}h1,h2,h3,p{margin:0}h1{font:44px Georgia;margin-top:10px;letter-spacing:-2px}
+h2{font-size:23px;letter-spacing:-.6px;margin-bottom:13px}h3{font-size:17px;margin-top:15px}li+li{margin-top:10px}section{background:#fff;padding:24px 29px;margin:18px 0;border:1px solid #dbe3db;border-radius:19px;overflow-wrap:anywhere}
+ol,ul{padding-left:22px}li::marker{color:#23705e;font-weight:600}a{color:#16674e;text-underline-offset:3px}p{margin-top:9px}
+code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3px 5px}small{color:#59716a}
+.tip{background:#ebf4e8;padding:12px 16px;border-radius:12px;font-size:15px}.warn{background:#fff2df}.links{display:flex;gap:12px;flex-wrap:wrap}
+@media(max-width:540px){body{padding:11px}section{padding:18px}header{background-image:linear-gradient(90deg,#fff8,#fff4),url("web/ridge.svg")}h1{font-size:38px}}
+@media print{body{padding:0;background:white;font-size:11pt}h1{font-size:28pt}section{padding:10px 0;border:none}h2,h3{break-after:avoid}li, .tip{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body><main>
+<header><img src="web/logo.svg" alt=""><h1>Relay</h1><strong>Windows setup guide</strong></header>
+<section>
+<h2>1 &nbsp; Start on your PC</h2>
+<ol>
+<li>Right-click the ZIP in File Explorer and choose <b>Extract All</b>. Use a writable local folder in your Windows account. Open the extracted folder. Keep the files together.</li>
+<li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> if needed. Python 3.12 or 3.13 is a good starting point. If you use the Python Install Manager, install a Python runtime too. You can run <code>py install 3.13</code> with that manager.</li>
+<li>Double-click <b>Start.cmd</b>. Windows may display the name as <b>Start</b>. The first launch needs internet to install Python packages from PyPI in the app’s own <code>.venv</code> folder. Keep the terminal open. Use your regular user account.</li>
+<li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC and enter the unlock code in the Relay window. Each PC launch gets a new code. Keep it private.</li>
+</ol>
+<p class="tip"><b>Try it without Qwen.</b> Select <b>Run a PC task → Calculator</b>. The task should stop at Review. Choose <b>Approve &amp; open</b> to launch Calculator on your PC, or decline to leave it closed.</p>
+</section>
+<section>
+<h2>2 &nbsp; Connect Qwen in LM Studio</h2>
+<ol>
+<li>Open the current <a href="https://lmstudio.ai/download?os=windows">LM Studio for Windows</a>. Use a local model you already have or get one through Discover. This ZIP contains the app and source code. Model weights are separate.</li>
+<li>For <a href="https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/tree/main">Heretic v3</a>, look for <b>UD-Q4_K_XL</b>. If you have both GGUF parts, keep the original names together under <code>OS-Software\Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF</code> in LM Studio’s model directory. Use the first part to load. <a href="https://lmstudio.ai/docs/app/advanced/import-model">Model folder help</a>.</li>
+<li>Load the model. Try 32,768 tokens and automatic GPU offload. Start lower if memory runs short. Under <b>Developer</b>, switch on <b>Start server</b>. Use port <b>1234</b> and leave <b>Serve on Local Network</b> off.</li>
+<li>In Relay, open <b>Settings → Refresh</b>. Select Qwen and click <b>Save model selection</b>. If LM Studio requires authentication, use the <b>LM Studio API token</b> field. This token lives in memory and must be reentered after restarting Relay.</li>
+<li>Ask a chat question, then try <b>Agent</b> and ask “Check my PC status and summarize my available memory.” A successful call shows a tool activity line. Use a model with reliable tool calling for Agent mode. Standard Qwen is a reasonable first choice. Chat and Agent may use different models.</li>
+</ol>
+<p class="tip">Only use locally hosted models for private work. Relay speaks to the local LM Studio API. It does not need an OpenAI key. An installed model or external workflow can have its own limitations and terms.</p>
+</section>
+<section>
+<h2>3 &nbsp; Pair a phone from anywhere</h2>
+<ol>
+<li>Get <a href="https://tailscale.com/download">Tailscale</a> for the Windows PC and phone. Sign in to the same private network on each device. Keep both connected. Use personal, untagged devices.</li>
+<li>While Relay is running, double-click <b>Phone.cmd</b>. This starts <a href="https://tailscale.com/docs/features/tailscale-serve">Tailscale Serve</a> in the foreground. Follow its HTTPS setup if prompted. Keep Funnel off. Leave this window open. No router port forwarding is needed.</li>
+<li>Copy the private address beginning with <code>https://</code> and ending in <code>.ts.net</code> from that window. On your PC in Relay, open <b>Pair phone</b>, paste the address and choose <b>Create pairing code</b>.</li>
+<li>Scan the QR with your phone’s camera. Alternatively, open the private address in your phone’s browser and enter the five-minute, single-use code there. You can bookmark the clean address. Each new browser needs its own pairing.</li>
+<li>For a remote check, keep Tailscale connected, switch the phone to cellular data and try <b>PC status</b> from the menu. To disconnect a phone, use <b>Pair phone → Refresh devices → Disconnect</b> on the PC. Sessions expire after 28 days.</li>
+</ol>
+<p class="tip warn">A paired browser can see your chats, notes and files, submit work and approve actions. Only pair your own trusted devices. Never post the code or QR. Tailscale HTTPS puts the machine and network DNS names in public certificate logs. Use a neutral name before enabling HTTPS. <a href="https://tailscale.com/docs/how-to/set-up-https-certificates">Read the HTTPS notice</a>.</p>
+</section>
+<section>
+<h2>Using Relay</h2>
+<h3>Chat, files and memory</h3>
+<p>Attach up to four trusted documents per turn, up to 8 MB each. Relay uses text previews with a combined limit of 18,000 characters, plus table summaries. It reads the first 40 PDF pages at most. Scanned pages require text recognition elsewhere. It reads paragraphs and basic tables from Word, text boxes from slides, and the first worksheet of Excel files. It can miss charts, drawings, text boxes, hidden content, formatting and formulas.</p>
+<p>Table summaries use the first row as headers, up to 50 columns and 10,000 data rows. Numeric cells use US-style separators. For Excel, save after recalculating to update cached values. Verify important totals. For follow-ups, Relay uses excerpts of the last eight completed turns. Reattach files for exact analysis. Explicit notes in <b>Memory</b> accompany new prompts.</p>
+<h3>Documents and scheduled work</h3>
+<p>Select <b>Create a document</b> and choose Word, Excel or Slides. Enter a prompt and review the text before saving. Relay creates basic Office drafts. For example, attach a CSV and ask for an Excel table showing totals. Existing files are preserved through automatic numbering. Review slide length and layout before using generated decks.</p>
+<p>Use the calendar icon, pick a time, and then send. One-time jobs wait in a local queue. Closing a browser tab is fine. Keep the PC awake, with Relay and the LM Studio server running. Overdue jobs start when Relay reopens. Interrupted jobs do not automatically repeat. Review tasks wait until you approve or decline them. Check the Tasks page for results.</p>
+<h3>Agent mode and PC control</h3>
+<p>The agent can check RAM, available drive space and NVIDIA status where supported, calculate arithmetic, and analyze attached files. It can propose writing a file, opening Calculator, Notepad or the Relay Files folder, or queuing a trusted ComfyUI workflow. It pauses before these actions. Check the requested action and content, including from trusted files. A final action ends that task. A tool activity line or a saved file confirms whether a tool ran.</p>
+<p>There is no general mouse or keyboard control, arbitrary command execution, web browsing, purchasing, messaging or access to other folders. Agent mode stops after six model rounds and accepts one tool call per round. If a model describes an action instead of calling a tool, use the dedicated document or PC action buttons.</p>
+<h3>Optional ComfyUI connection</h3>
+<ol><li>Start ComfyUI locally on port 8188. Choose a workflow you know and trust. In its positive <code>CLIPTextEncode</code> node, replace the entire prompt with <code>{{prompt}}</code>.</li>
+<li>Export a copy in API format. Put that JSON file in <code>%LOCALAPPDATA%\RelayPC\Workflows</code>. Paste this folder path in File Explorer. Ordinary canvas JSON will not work.</li>
+<li>In Relay, choose <b>Use ComfyUI → Refresh list</b>. Choose your workflow. Ask for a scene, then review the proposed text. If the GPU is short on memory, unload Qwen in LM Studio after the preview appears, before approving the render.</li>
+<li>After approval Relay submits the workflow once. Check ComfyUI for its output. A queue ID only confirms submission. Workflow nodes can use network services, spend credits or write files. Review all nodes before use. The templates never come from the phone or model.</li></ol>
+</section>
+<section>
+<h2>Storage and troubleshooting</h2>
+<p><b>Data stays on the PC.</b> Use File Explorer to open <code>%LOCALAPPDATA%\RelayPC</code>. Files are in <b>Files</b>. History, saved preferences and the task queue use <b>relay.sqlite3</b>. The app does not separately encrypt these files. Keep this Windows account and its browser profiles private. Limit uploads to trusted documents. Deleting a chat leaves the files intact.</p>
+<p><b>Stopping Relay.</b> Press Ctrl+C in the Phone window first, then in the Relay terminal. Use <b>Start.cmd</b> next time. <b>Phone.cmd</b> is only needed for remote access. Phone access stops if the PC sleeps or either window closes.</p>
+<p><b>Missing Python or packages.</b> Check <code>py -3 --version</code> in PowerShell. Use a standard, 64-bit Python installation with pip. If you move the app, extract a fresh copy and launch again to rebuild its private environment. No administrator rights are needed for Relay.</p>
+<p><b>Model unavailable.</b> Verify a local prompt in LM Studio. Check that the server is on and the selected model is available. Press <b>Settings → Refresh</b>. A failed job can be retried in a new chat. Shorten a document or turn down reasoning if you reach output or context limits.</p>
+<p><b>Port already in use.</b> Check for an existing Relay window. Use only one copy. The PC interface is fixed to <code>127.0.0.1:8765</code>. Advanced settings use the environment variables <code>RELAY_LM_PORT</code>, <code>LM_API_TOKEN</code> and <code>RELAY_COMFY_PORT</code>.</p>
+<p><b>Optional offline tests.</b> After setup, open PowerShell in the extracted app folder and run <code>.\.venv\Scripts\python.exe -m unittest -v</code>. The tests create temporary local files and simulate LM Studio, ComfyUI and the Windows launcher. They do not run your model, pair real devices or start an actual render.</p>
+<p class="links"><a href="https://lmstudio.ai/docs/developer/core/server">LM Studio local server</a><a href="https://lmstudio.ai/docs/developer/openai-compat/tools">Tool calling</a><a href="https://docs.comfy.org/development/comfyui-server/comms_routes">ComfyUI queue</a></p>
+</section><small>Relay 1.0 • Local Windows assistant • Lucide icon license included</small>
+</main></body></html>

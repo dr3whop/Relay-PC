@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Relay PC · First session</title>
+<link rel="icon" href="web/logo.svg">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#193d37;--light:#dbe4db;--green:#145e4b;--soft:#4c6760;--ivory:#fafaf6}
+body{margin:0;color:var(--ink);background:var(--ivory);font:16px/1.55 'Segoe UI',Arial,sans-serif}
+main{max-width:1050px;margin:0 auto;padding:24px 36px}
+header,footer,.brand,.progress{display:flex;align-items:center;gap:10px}header,footer{justify-content:space-between}.brand{gap:0}.brand img{margin-right:10px}.brand{font-size:21px;font-weight:730}.brand span,.key{color:var(--green);font:600 12px/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:1.4px}
+.brand span{border-left:1px solid #cad6ce;padding-left:13px;margin-left:13px}
+button{cursor:pointer;background:#fff;border:1px solid #adbfaf;border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px;color:var(--ink)}button:hover{background:#e6efe7}
+.hero{background:linear-gradient(90deg,#f6f3e9 0%,#f6f3e9cc 41%,#f6f3e988 51%,#f6f3e900 69%),#f6f3e9 url('web/ridge.svg') right center/cover no-repeat;padding:38px 30px;min-height:214px;border-radius:18px;position:relative;margin:21px 0}
+h1{font:normal clamp(33px,4.5vw,49px)/1.08 Georgia,serif;letter-spacing:-1.4px;margin:11px 0 12px}.hero p{max-width:408px;font-size:16px;font-weight:500;line-height:1.48;margin:0;color:#304e42}
+a{color:#125a49;text-underline-offset:3px;text-decoration-color:#6a978a}a:hover{text-decoration-thickness:2px}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #df8737;outline-offset:3px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:34px}
+h2{font:normal 26px/1.1 Georgia,serif;margin:0}h3{font-size:16px;margin:0 0 9px}p{margin:6px 0 0}
+.progress{justify-content:space-between;margin-bottom:6px}.progress span{white-space:nowrap}
+progress{width:100%;accent-color:var(--green);height:7px;display:block;border:0;background:var(--light);border-radius:4px;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--light)}progress::-webkit-progress-value{background:var(--green)}
+.step{display:grid;grid-template-columns:25px minmax(0,1fr);gap:10px;border-bottom:1px solid var(--light);padding:17px 0}
+label{font-weight:700;cursor:pointer;display:block;line-height:1.4;font-size:17px}
+input{margin:3px 0 0;width:18px;height:18px;cursor:pointer;accent-color:var(--green)}
+.step:has(input:checked) label{color:#207658}
+.step p,aside p{font-size:14.5px;color:var(--soft)}.step strong{color:var(--ink)}
+code{font:95% Consolas,monospace;padding:1px 4px;border-radius:4px;background:#e8eee7;color:#163f33;overflow-wrap:anywhere}
+aside{font-size:15px}aside section{padding:19px 20px;border-radius:13px;background:#eaf2eb;margin-bottom:14px}
+aside .plain{border:1px solid #d8dfd7;background:white}aside .note{background:#fff0db}aside ul{list-style:none;margin:0;padding:0}aside li+li{margin-top:9px;padding-top:9px;border-top:1px solid #d1ded4}
+aside li span{display:block;color:var(--soft);font-size:13px}
+blockquote{margin:9px 0;font-size:15px;line-height:1.5;border-left:2px solid #d68741;padding-left:12px}
+footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
+@media(max-width:860px){.grid{grid-template-columns:1fr;gap:22px}.hero{background-image:linear-gradient(90deg,#f6f3e9 10%,#f6f3e9e6 45%,#f6f3e942),url('web/ridge.svg')}}
+@media(max-width:560px){main{padding:16px}.hero{padding:23px 19px;min-height:0;background-image:linear-gradient(#f6f3e9e5,#f6f3e9c7),url('web/ridge.svg')}.brand span{display:none}.hero p{font-size:15px}.progress h2{font-size:23px}.step p{font-size:15px}}
+@page{size:letter;margin:12mm}
+@media print{body{background:white;font-size:11pt}main{padding:0}.hero{background:none;min-height:0;margin:5px 0;padding:6px 0}.hero p{max-width:none;font-size:10pt}.grid{display:grid;grid-template-columns:2fr 1fr;gap:14px}.step{padding:8px 0}.step p,aside p,aside li,aside li span,blockquote{font-size:9pt}.step label,h3{font-size:11pt}h1{font-size:22pt}button{display:none}aside section{padding:9px}section,.step{break-inside:avoid}footer{font-size:9pt}a{text-decoration:none}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><img src="web/logo.svg" width="34" height="34" alt="">Relay PC<span>1.0 · Windows</span></div><button type="button" onclick="window.print()">Print or save PDF</button></header>
+<div class="hero"><div class="key">First session</div><h1>Start with one model</h1><p>Get a reliable answer in chat, read one screenshot in LM Studio and save a test report before changing the app.</p></div>
+<div class="grid">
+<section aria-label="Checklist">
+<div class="progress"><h2>At your desktop</h2><span class="key" id="status" aria-live="polite">0 of 6</span></div><progress max="6" value="0" aria-label="Completed steps"></progress>
+<div class="step"><input id="one" type="checkbox"><div><label for="one">Protect the current setup</label>
+<p>If you have used Relay, stop it and back up the app folder and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All copies use that same Windows data. Compare local edits before switching. Leave the old folder intact.</p></div></div>
+<div class="step"><input id="two" type="checkbox"><div><label for="two">Start the model download</label>
+<p>Use LM Studio Discover to get the Qwen pair listed here. Reuse matching files you already have. Close games and pause ComfyUI for the test. Leave the larger reasoning model for later.</p></div></div>
+<div class="step"><input id="three" type="checkbox"><div><label for="three">Check the working folder</label>
+<p>If you already cloned Relay-PC, use that folder. Otherwise, sign in to GitHub Desktop, select <strong>File → Clone Repository</strong> and choose <strong>Relay-PC</strong> when it is available. Pick a new empty folder. An extracted archive also works for testing. Look for <code>Start.cmd</code> and <code>Check.cmd</code> together.</p></div></div>
+<div class="step"><input id="four" type="checkbox"><div><label for="four">Start Relay and collect the first report</label>
+<p>With Python 3.11+ installed, double-click <code>Start.cmd</code> as a regular user. Keep the window open. First launch needs internet for packages. Enter its code in <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Relay</a>. Run <code>Check.cmd</code> from the same folder. Check the newest file in <code>local-reports</code>. The original suite has 11 tests.</p></div></div>
+<div class="step"><input id="five" type="checkbox"><div><label for="five">Check chat and the approval step</label>
+<p>In LM Studio, try 8,192 context tokens with automatic GPU offload. Under <strong>Developer</strong>, start the local server on <strong>1234</strong>. Leave network sharing off. In Relay click <strong>Settings → Refresh</strong>, pick the model and save. Try chat. Select <strong>Run a PC task → Calculator</strong> and decline. It should stay closed.</p></div></div>
+<div class="step"><input id="six" type="checkbox"><div><label for="six">Test the screenshot and record your result</label>
+<p>Use the sample prompt in <strong>LM Studio</strong>. Record the outcome, seconds to finish and peak dedicated GPU memory in your report. In GitHub Desktop, check that the report and personal files stay out of the Changes list. Keep raw results on the PC.</p></div></div>
+</section>
+<aside>
+<section><h3>Windows downloads</h3>
+<ul><li><a target="_blank" rel="noopener" href="https://lmstudio.ai/download?os=windows">LM Studio</a><span>Local model host</span></li>
+<li><a target="_blank" rel="noopener" href="https://www.python.org/downloads/windows/">Python for Windows</a><span>64-bit · 3.11 or newer</span></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/apps/desktop">GitHub Desktop</a><span>Optional source control</span></li></ul></section>
+<section class="plain"><h3>Qwen3.5 9B · 6.55 GB</h3>
+<ul><li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf">Q4_K_M model</a><span>5.63 GB</span></li>
+<li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/mmproj-Qwen3.5-9B-BF16.gguf">BF16 vision file</a><span>922 MB</span></li></ul><p>Keep these together in LM Studio’s model storage, outside the Git project.</p></section>
+<section class="note"><h3>First image test</h3><p>Attach a System Information screenshot in LM Studio and ask</p>
+<blockquote>Read the CPU, installed RAM and available RAM. How much dedicated GPU memory does this picture show? Flag anything missing.</blockquote>
+<p>Compare against the image. If there is no GPU row, a reliable answer should say so. Relay image uploads are a later milestone.</p></section>
+<section class="plain"><h3>Keep the report private</h3><p>Open the report in Notepad. Add your real test results there. Commit only a short, reviewed change summary. Leave models, credentials and all personal data out of Git.</p></section>
+</aside></div>
+<footer><span>Checkmarks last for this page session. Print to keep a copy.</span><a href="START_HERE.html" target="_blank" rel="noopener">Original Relay guide</a></footer>
+</main>
+<script>
+const checks = Array.from(document.querySelectorAll('input[type=checkbox]'));
+function countSteps(){
+ const total = checks.filter(c => c.checked).length;
+ document.getElementById('status').textContent = total + ' of ' + checks.length;
+ document.querySelector('progress').value = total;
+}
+checks.forEach(c=>c.addEventListener('change',countSteps));
+window.addEventListener('pageshow',countSteps);countSteps();
+</script>
+</body>
+</html>

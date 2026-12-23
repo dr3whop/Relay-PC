@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#164f44">
+<title>Relay · Local assistant</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/icons.js" defer></script><script src="/app.js" defer></script>
+</head>
+<body>
+<section id="gate">
+ <form id="unlock" class="gatebox">
+  <div class="scene"></div>
+  <div class="gatebody">
+   <div class="brand"><img src="/logo.svg" alt="">Relay</div>
+   <h1>Connect to your PC</h1>
+   <p id="gateHelp">Enter the code from the Relay window on your PC.</p>
+   <label for="code">Connection code</label>
+   <input type="text" id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="18" placeholder="00000 00000" required>
+   <button class="primary" type="submit">Connect</button>
+   <p id="gateError" role="alert"></p>
+  </div>
+ </form>
+</section>
+<div id="shell" hidden>
+ <button id="shade" data-do="sidebar" aria-label="Close navigation"></button>
+ <aside>
+  <header><div class="brand"><img alt="" src="/logo.svg">Relay</div><button class="icon" data-do="sidebar" aria-label="Close sidebar" data-icon="PanelLeft"></button></header>
+  <button class="primary new" data-do="new" data-icon="Plus">New chat</button>
+  <nav id="nav"></nav>
+  <div class="side-title">Recent chats</div>
+  <div id="recent"></div>
+  <footer id="foot"></footer>
+ </aside>
+ <main>
+  <header class="top">
+   <button id="hamburger" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
+   <span id="title">New chat</span>
+   <div class="grow"></div>
+   <button class="model" id="model" data-do="settings"></button>
+   <button class="icon" id="more" data-do="settings" data-icon="SlidersHorizontal" aria-label="Settings"></button>
+  </header>
+  <div id="page"></div>
+  <div id="dock"></div>
+ </main>
+</div>
+<section id="compose" hidden>
+ <div id="box">
+  <div id="chips"></div>
+  <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
+  <div class="tools">
+   <button class="icon light" data-do="attach" data-icon="Paperclip" aria-label="Attach files" title="Attach files"></button>
+   <button id="clock" class="icon light" data-do="schedule" data-icon="CalendarClock" aria-label="Schedule task" title="Schedule a task"></button>
+   <div class="grow"></div>
+   <button id="mode" data-do="modes"></button>
+   <button id="send" data-do="send" aria-label="Send" data-icon="ArrowUp" class="primary"></button>
+  </div>
+ </div>
+ <div id="below"></div>
+</section>
+<dialog id="dialog"><div id="dialogbody"></div></dialog>
+<div id="snack" role="status" hidden></div>
+<input type="file" id="pick" hidden multiple accept=".pdf,.md,.txt,.csv,.log,.json,.tsv,.xlsx,.docx,.pptx">
+</body></html>
