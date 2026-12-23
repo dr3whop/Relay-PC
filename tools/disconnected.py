@@ -16,7 +16,8 @@ from tools.offline_container import isolated
 from tools.offline_trace import NetworkTrace
 
 
-REQUIRED = frozenset({"local_assets","access","chat","covered","clear","document","workbook","owner_documents"})
+REQUIRED = frozenset({"local_assets","access","chat","covered","clear","document","workbook","owner_documents",
+                      "local_connections"})
 
 
 def _validated(phase, result):
@@ -101,7 +102,7 @@ def _stage(source, root):
     for wheel in (source/"wheelhouse").iterdir():
         _copy(source/"wheelhouse",wheel.name,kit/"wheelhouse"/wheel.name)
     (kit/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-    modules = ("access bootstrap desk desktop desktop_apps desktop_browser desktop_model "
+    modules = ("access bootstrap connections git_connection snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
                "document_operations edits model model_choices model_results operations projects relay speech status "
                "vision_images vision_models voice_service window_capture_fallback window_control "

@@ -31,6 +31,9 @@ from desktop_stop import emergency_stop
 import window_control
 import operations
 import document_operations as documents
+import connections
+import git_connection
+import snapshots
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -749,6 +752,26 @@ class Relay:
                   "Choose a name up to 40 characters.")
             self.persist("display_name",value.strip())
             return {"displayName":value.strip()}
+        if name=="connections":
+            check(pc and self.desktop_session(session.get("id")),"Use Connections on the PC.")
+            op=d.get("op")
+            if op=="list":
+                topic=d.get("topic") or ""
+                draft=d.get("draft") or ""
+                with self.lock:
+                    if topic:
+                        check(not draft and isinstance(topic,str) and self.topic_allowed(topic,project),"Chat unavailable.")
+                    elif draft:
+                        check(isinstance(draft,str) and re.fullmatch("[0-9a-f]{24}",draft),"Check the selected chat.")
+                    scope=topic or "draft-"+draft
+                    access=self.grants.get((session["id"],scope)) if draft or topic else None
+                    return dict(snapshots=connections.list_snapshots(self,session),
+                                folders=access.status()["roots"] if access else [])
+            if op=="git":
+                return git_connection.inspect_repository(self,session,{k:v for k,v in d.items() if k!="op"})
+            check(op in ("preview","disconnect") and type(d.get("revision")) is int,"Refresh Connections.")
+            action=connections.preview if op=="preview" else connections.disconnect
+            return action(self,session,d.get("id"),d["revision"])
         if name=="document_access":
             check(pc,"Change document copy access from the PC.")
             return documents.set_enabled(self,session["id"],d.get("enabled"))
@@ -992,6 +1015,7 @@ class Relay:
 
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
+STATIC["/connections.js"]="connections.js"
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):
@@ -1047,6 +1071,14 @@ def make_app(core):
                 if expired():
                     return JSONResponse({"error":"Please unlock Relay."},401)
                 return JSONResponse({"text":await run_in_threadpool(transcribe,samples)})
+            if name=="import_snapshot":
+                check(scope=="desktop" and core.desktop_session(session["id"]),"Use Connections on the PC.")
+                check(r.headers.get("content-type")=="application/octet-stream","Select one local export.")
+                filename=r.query_params.get("name","")
+                content=await bounded(r,snapshots.MAX_BYTES)
+                if expired():
+                    return JSONResponse({"error":"Please unlock Relay."},401)
+                return JSONResponse(await run_in_threadpool(connections.import_snapshot,core,session,filename,content))
             if name=="upload":
                 filename=r.query_params.get("name","")
                 content=await bounded(r,SIZES)

@@ -43,6 +43,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afte
 $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
 const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
+const connections=typeof setupConnections==='function'?setupConnections():null;
 const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
 let editingDraft=false,pageGeneration=0;
 function saveDraft(pendingRevision){
@@ -890,6 +891,7 @@ function settings(){
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
+  ${connections?btn('connections','Connections','Link','secondary'):''}
   <details><summary>Word and Slides copies</summary>
     <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Copies can use attached Relay files.</p>
     <div class="split"><strong>${data.documentCopies?'Enabled':'Disabled'}</strong>${btn('documentAccess',data.documentCopies?'Turn off':'Enable','FileText','secondary mini')}</div>
@@ -1177,6 +1179,7 @@ document.addEventListener('click',async ev=>{
     if(a==='resumeDraft')await resumeDraft(id);
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
+    if(a==='connections'&&data?.pc)await connections?.open();
     if(a==='saveDocument'&&offerDocument())await submit({saveCopy:true});
     if(a==='documentAccess'){
       const result=await api('document_access',{enabled:!data.documentCopies});

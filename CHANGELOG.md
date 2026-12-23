@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · PC connections · December 23, 2026
+
+- **Settings → Connections** shows chat folder permissions, local Git branch pointers, Office capabilities and workflow availability. Import read-only mail or calendar snapshots on the PC. Disconnect clears the active preview while preserving the original export.
+- Added [offline adapter checks](docs/DISCONNECTED.md) and an isolated fake service for duplicate delivery, ambiguous destinations and timeout recovery. No live accounts are connected.
+
 ## Unreleased · Verified Word and Slides copies · December 23, 2026
 
 - In Word or Slides, **Create and save a copy** creates a separate document in Relay Files and verifies the text. **Send** leaves a draft for review. Disable copies in Settings at any time. Folder targets, scheduled work and linked chats keep the review path.

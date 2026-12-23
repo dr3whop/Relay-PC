@@ -1,0 +1,245 @@
+// Standalone DOM and HTTP simulation. Nothing opens a real file, browser or network.
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const vm=require('node:vm');
+const script=readFileSync(join(__dirname,'web','connections.js'),'utf8');
+
+function deferred(){
+  let resolve;
+  const promise=new Promise(done=>{resolve=done});
+  return {resolve,promise};
+}
+
+function panel(){
+  const nodes={dialog:{open:false},msg:{textContent:''}};
+  const calls=[],alerts=[];
+  const mail={id:'mail',target:'<unsafe>.eml',kind:'mail',format:'eml',count:1,revision:1,
+              imported:5,last_access:6,truncated:true};
+  const calendar={...mail,id:'calendar',target:'event.ics',format:'ics',kind:'calendar',revision:2};
+  const server={
+    snapshots:[mail,calendar],
+    folders:[{id:'drive',full:true,write:true,path:'C:\\'},
+             {id:'folder',full:false,write:false,path:'C:\\<repo>'}],
+    details:{
+      mail:{...mail,entries:[{position:1,title:'<button data-connection="disconnect">click</button>',
+        text:'<img src="https://outside.invalid/x"> https://outside.invalid/path',
+        received:'2026-01-02',sent:'2026-01-01',truncated:true,omitted_attachments:true}]},
+      calendar:{...calendar,entries:[{position:1,title:'<style>private</style>',text:'Keep this local.',
+        start:'2026-01-02',end:'2026-01-03',all_day:true,recurring:true}]}
+    },
+    repository:{id:'folder',target:'<repo>',branch:'main&feature',commit:'abc123',detached:false,
+                refs:[{name:'<branch>',commit:'cafebabe0001'}],last_access:9}
+  };
+  let draft='draft1';
+  const ctx={
+    data:{pc:true,offline:false,workbookCopies:true,model:'test',workflows:[{name:'<flow>.json'}]},
+    current:'',ticket:'session1',liveDialog:'',
+    pcFiles:{auto:false,request:()=>({draft})},
+    $:id=>nodes[id], I:name=>'<svg>'+name+'</svg>',
+    esc:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
+    when:t=>'time '+t,
+    btn:(op,label)=>'<button data-do="'+op+'">'+label+'</button>',
+    popup(title,content,id){
+      if(nodes.connectionPanel)nodes.connectionPanel.isConnected=false;
+      ctx.liveDialog=id;
+      nodes.dialog.open=true;
+      nodes.connectionPanel={isConnected:true,innerHTML:'',focus(){},contains:button=>!!button,
+        addEventListener(type,handler){this[type]=handler}};
+      nodes.connectionFile={value:'',files:[],click(){this.opened=true}};
+      nodes.msg.textContent='';
+    },
+    notify:message=>alerts.push(message),
+    fetch(){throw new Error('Network access outside api()')},
+    async api(route,body,file){
+      calls.push({route,body:structuredClone(body),file});
+      if(server.intercept)return server.intercept(route,body,file);
+      if(route.startsWith('import_snapshot?name='))return mail;
+      assert.equal(route,'connections');
+      switch(body.op){
+        case 'list':return structuredClone({snapshots:server.snapshots,folders:server.folders});
+        case 'preview':return structuredClone(server.details[body.id]);
+        case 'disconnect':
+          server.snapshots=server.snapshots.filter(item=>item.id!==body.id);
+          return {id:body.id,disconnected:true};
+        case 'git':return structuredClone(server.repository);
+        default:throw Error('Unexpected operation');
+      }
+    }
+  };
+  const app=vm.runInNewContext(script+'\nsetupConnections()',ctx);
+  const click=(connection,index='')=>nodes.connectionPanel.click({target:{closest:()=>({
+    dataset:{connection,index:String(index)}})}});
+  function choose(file){
+    nodes.connectionFile.files=file?[file]:[];
+    return nodes.connectionPanel.change({target:nodes.connectionFile});
+  }
+  return {open:app.open,ctx,server,calls,alerts,nodes,click,choose,
+          changeDraft:value=>{draft=value},html:()=>nodes.connectionPanel.innerHTML};
+}
+
+test('Connections requires an unlocked PC and never lists another device',async()=>{
+  const p=panel();
+  p.ctx.data.pc=false;
+  await p.open();
+  p.ctx.data.pc=true;p.ctx.ticket='';
+  await p.open();
+  assert.equal(p.calls.length,0);
+  assert.equal(p.nodes.dialog.open,false);
+});
+
+test('Connections shows owner capabilities and current grants with no automatic preview or Git inspection',async()=>{
+  const p=panel();
+  await p.open();
+  assert.deepEqual(p.calls.map(c=>c.body),[{op:'list',topic:'',draft:'draft1'}]);
+  const page=p.html();
+  assert.match(page,/Owner workspace/);
+  assert.match(page,/Verified workbook copies<\/b> · On/);
+  assert.match(page,/Word &amp; Slides/);
+  assert.match(page,/drafts for review/);
+  assert.match(page,/Trusted workflow files/);
+  assert.match(page,/&lt;flow&gt;\.json/);
+  assert.match(page,/&lt;unsafe&gt;\.eml/);
+  assert.match(page,/Imported time 5 · Last access time 6/);
+  assert.match(page,/&lt;repo&gt;/);
+  assert.match(page,/Entire drive · Read &amp; write/);
+  assert.match(page,/data-do="accessPicker"/);
+  assert.equal((page.match(/data-connection="git"/g)||[]).length,1);
+  assert.doesNotMatch(page,/<repo>|<unsafe>|<flow>|outside.invalid/);
+});
+
+test('Offline Connections hides workflows and keeps snapshot imports and document controls available',async()=>{
+  const p=panel();
+  p.ctx.data.offline=true;p.ctx.data.workbookCopies=false;p.ctx.data.model='';
+  p.ctx.pcFiles.auto=true;
+  p.changeDraft('');
+  p.server.folders=[];
+  await p.open();
+  assert.match(p.html(),/Off in offline mode/);
+  assert.match(p.html(),/Verified workbook copies<\/b> · Off/);
+  assert.match(p.html(),/Select a model/);
+  assert.match(p.html(),/drafts for review/);
+  assert.match(p.html(),/data-connection="import"/);
+  assert.match(p.html(),/Open a chat/);
+  assert.doesNotMatch(p.html(),/flow&gt;|data-do="accessPicker"/);
+});
+
+test('Connection previews escape untrusted export data without URL or instruction actions',async()=>{
+  const p=panel();
+  await p.open();
+  await p.click('preview',0);
+  assert.deepEqual(p.calls[1].body,{op:'preview',id:'mail',revision:1});
+  assert.match(p.html(),/Received 2026-01-02 · Sent 2026-01-01/);
+  assert.match(p.html(),/Attachments omitted/);
+  assert.match(p.html(),/Text shortened/);
+  assert.match(p.html(),/&lt;img src=/);
+  assert.doesNotMatch(p.html(),/<img|<a\s|<script|<iframe/);
+  assert.equal(p.calls.length,2);
+  await p.click('back');
+  await p.click('preview',1);
+  assert.match(p.html(),/2026-01-03 \(exclusive\)/);
+  assert.match(p.html(),/Recurring series/);
+  assert.doesNotMatch(p.html(),/<style>|outside.invalid/);
+  assert.deepEqual(p.calls.map(c=>c.body.op),['list','preview','list','preview']);
+});
+
+test('Connection uploads validate the file, encode its name and send bytes only once',async()=>{
+  const p=panel();
+  await p.open();
+  await p.click('import');
+  assert.ok(p.nodes.connectionFile.opened);
+  for(const file of [null,{name:'a.eml',size:0},{name:'a.ics',size:8388609},{name:'a.txt',size:1}]){
+    await p.choose(file);
+  }
+  assert.equal(p.alerts.length,3);
+  assert.equal(p.calls.length,1);
+  const file={name:'a #b&c.MBOX',size:80};
+  await Promise.all([p.choose(file),p.choose(file)]);
+  assert.equal(p.calls.length,3);
+  assert.equal(p.calls[1].route,'import_snapshot?name=a%20%23b%26c.MBOX');
+  assert.equal(p.calls[1].file,file);
+  assert.deepEqual(p.calls[1].body,{});
+  assert.equal(p.calls[2].body.op,'list');
+  assert.match(p.html(),/ready to preview/);
+});
+
+test('Disconnect clears the preview and refreshes the list without replaying the request',async()=>{
+  const p=panel();
+  await p.open();
+  await p.click('preview',0);
+  await Promise.all([p.click('disconnect',0),p.click('disconnect',0)]);
+  assert.deepEqual(p.calls[2].body,{op:'disconnect',id:'mail',revision:1});
+  assert.deepEqual(p.calls.map(c=>c.body.op),['list','preview','disconnect','list']);
+  assert.match(p.html(),/disconnected and cleared/);
+  assert.match(p.html(),/event\.ics/);
+  assert.doesNotMatch(p.html(),/unsafe|outside\.invalid/);
+});
+
+test('Git inspection sends only the selected grant and chat context and ignores drive grants',async()=>{
+  const p=panel();
+  p.ctx.current='chat1';
+  await p.open();
+  await p.click('git',0);
+  assert.equal(p.calls.length,1);
+  await p.click('git',1);
+  assert.deepEqual(p.calls[1].body,{op:'git',topic:'chat1',draft:'',root:'folder'});
+  assert.match(p.html(),/main&amp;feature/);
+  assert.match(p.html(),/Checked time 9/);
+  assert.match(p.html(),/cafebabe0001/);
+  assert.doesNotMatch(p.html(),/<branch>|<repo>/);
+  await p.click('back');
+  p.server.repository.detached=true;
+  p.server.repository.branch=null;
+  await p.click('git',1);
+  assert.match(p.html(),/Detached HEAD/);
+});
+
+test('Connections discards late private results after session, dialog or chat changes',async()=>{
+  for(const change of [p=>p.ctx.ticket='other',p=>p.ctx.data.pc=false,p=>p.ctx.liveDialog='settings',
+                       p=>p.nodes.dialog.open=false,p=>p.changeDraft('other'),p=>p.ctx.current='chat2']){
+    const p=panel(),wait=deferred();
+    await p.open();
+    p.server.intercept=()=>wait.promise;
+    const pending=p.click('preview',0);
+    change(p);
+    wait.resolve(p.server.details.mail);
+    await pending;
+    assert.doesNotMatch(p.html(),/outside\.invalid/);
+    await p.click('disconnect',0);
+    assert.equal(p.calls.length,2);
+    assert.equal(p.alerts.length,0);
+  }
+});
+
+test('Connections rejects mismatched revisions and grants and keeps errors out of HTML',async()=>{
+  const p=panel();
+  p.server.details.mail.revision=9;
+  await p.open();
+  await p.click('preview',0);
+  assert.doesNotMatch(p.html(),/outside\.invalid/);
+  assert.match(p.alerts.at(-1),/changed/);
+  await p.click('back');
+  p.server.repository.id='old';
+  await p.click('git',1);
+  assert.doesNotMatch(p.html(),/cafebabe0001/);
+  assert.match(p.alerts.at(-1),/changed/);
+  p.server.intercept=()=>{throw Error('<img src=bad>')};
+  await p.click('back');
+  assert.doesNotMatch(p.html(),/<img/);
+  assert.equal(p.alerts.at(-1),'<img src=bad>');
+});
+
+test('Reopening Connections supersedes an older pending import response',async()=>{
+  const p=panel(),wait=deferred();
+  await p.open();
+  p.server.intercept=()=>wait.promise;
+  const pending=p.choose({name:'copy.eml',size:50});
+  p.server.intercept=null;
+  await p.open();
+  const latest=p.html();
+  wait.resolve({});
+  await pending;
+  assert.equal(p.html(),latest);
+  assert.equal(p.calls.length,3);
+});
