@@ -17,12 +17,15 @@ def _payload(core, data):
     source, mode, content = data["source"], data["format"], data["content"]
     check(isinstance(source, str) and re.fullmatch("[0-9a-f]{24}", source),
           "Choose a completed answer from this PC.")
-    check(mode in documents.FORMATS, "Choose Word or Slides.")
+    check(mode in documents.EDIT_FORMATS, "Choose Word, PDF or Slides.")
     check(isinstance(content, str) and 0 < len(content) <= 50000 and content.strip()
           and clean(content) == content and not re.search(r"[\ud800-\udfff\ufffe\uffff]", content),
           "Use up to 50,000 characters of plain text.")
     check(isinstance(data["requestId"], str) and re.fullmatch("[a-f0-9]{32}", data["requestId"]),
           "Invalid request identifier.")
+    if mode == "pdf":
+        import pdf_copy
+        pdf_copy.validate(content)
     job = core.job(source)
     check(job["project"] == projects.OWNER and job["origin"] == "desktop" and job["actor"]
           and job["state"] == "done" and job["answer"] and job["answer"].strip()
@@ -52,11 +55,12 @@ def submit(core, session, data):
         check(core.one("""SELECT count(*) n FROM jobs WHERE state IN ('running','queued','review','applying')
                           AND project IN ('owner','legacy')""")["n"] < 60,
               "Finish or cancel older work first (60 active tasks).")
-        spec = documents.prepare(core, payload, actor, projects.OWNER, "desktop")
+        spec = documents.prepare(core, payload, actor, projects.OWNER, "desktop", edited=True)
         spec["edited"] = payload["edited"]
         meta = dict(owner=actor, links=[], offline=core.offline, document=spec)
         jid, now = secrets.token_hex(12), time.time()
-        prompt = "Save my edited answer as a " + ("Word copy." if spec["mode"] == "docx" else "slide deck.")
+        label = {"docx":"Word copy", "pptx":"slide deck", "pdf":"PDF"}[spec["mode"]]
+        prompt = f"Save my edited answer as a {label}."
         core.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)", topic)
         core.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,
                     context,project,origin,actor,request_id,request_hash)

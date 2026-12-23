@@ -55,3 +55,11 @@ A standalone host creates and deletes a temporary worker profile. A packaged int
 ## Check project practice
 
 The isolated client asks the fraction-as-percentage question and requires 73.3% with checked source cells. It sends a separate combined-overrun question to the model and saves the first answer for comparison. A synthetic practice trial must score 11 of 11 without changing that answer. The test pauses and resumes learning, switches to a memory-off project, checks isolation, and returns to forget the practice case. This tests practice and scope. The model’s second answer receives no automatic quality grade.
+
+## Test the Python worker
+
+With Relay’s Windows interpreter, run `python -B -m tools.code_probe` and then `python -B -m tools.worker_trace code`. Both use synthetic lists and fixed program examples. Expect 90 on the print log, 0 on an empty list and 37 on changed data for an expression and a loop. Seven unsupported examples must be rejected. The second command also requires the calibrated observation, complete process accounting and the single loopback control described above.
+
+The restricted parser accepts integer arithmetic, variables, sum or len of differences, one bounded loop and one integer result. It needs a 64-bit Windows AppContainer, a minimal copy of the installed CPython and a limited process job. It has no general script runner. No project file, attachment name or session token is included in its input. A failure leaves ordinary analysis available.
+
+The main disconnected app run separately checks the chart workbook, the original CSV, edited PDF and eight prior output hashes at restart. It does not launch a nested code worker.

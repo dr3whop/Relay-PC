@@ -1,5 +1,11 @@
 # Relay change history
 
+## Unreleased · Checked tables, PDF copies and isolated code · December 23, 2026
+
+- Open Analyze tables in Personal to reconcile selected sheet ranges, inspect source cells, review unsupported formulas and save a separate workbook with a linked chart. Recheck the saved copy against its source.
+- Check an integer sum and an empty input with a limited Python interpreter in a disposable Windows worker. The table calculator stays available when the worker cannot run.
+- Choose PDF in Edit draft for a separate verified plain-text PDF. Unsupported glyphs are rejected before saving.
+
 ## Unreleased · Project practice and a checked percentage fix · December 23, 2026
 
 - Open Memory → What improved to see project practice, pause it, forget a case or reset the project’s practice records. Temporary chats and memory-off work are excluded. Live rule adoption is disabled.

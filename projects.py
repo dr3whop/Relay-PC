@@ -28,6 +28,7 @@ def migrate(db, desk):
     import space_files
     import library_index
     import learning
+    import analysis_exports
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -63,6 +64,7 @@ def migrate(db, desk):
         space_files.migrate(db)
         library_index.migrate(db)
         learning.migrate(db)
+        analysis_exports.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

@@ -1,0 +1,116 @@
+#analysisPanel {font-variant-numeric: tabular-nums}
+#analysisPanel .stack {grid-template-columns: minmax(0, 1fr)}
+#analysisPanel h2 {font-size: 21px; overflow-wrap: anywhere}
+#analysisPanel h3 {font-size: 17px}
+#analysisControls {border: 0; margin: 0; padding: 0; min-inline-size: 0}
+#analysisPanel :is(#analysisError,#analysisResult):empty,
+#analysisPanel .analysis-progress:has(#analysisStatus:empty):has(#analysisStop[hidden]) {display: none}
+.analysis-bar, .analysis-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.analysis-bar :is(button,select), .analysis-fields :is(input,select) {min-height: 44px}
+.analysis-fields {grid-template-columns: minmax(0, 1.7fr) minmax(0, 2fr) repeat(3,minmax(0,1fr))}
+.analysis-fields input {text-transform: uppercase}
+.analysis-bar label, .analysis-fields label {min-width: 0}
+.analysis-range {
+  padding: 12px 16px 16px;
+  margin: 0;
+  min-inline-size: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.analysis-range legend {padding: 0 6px; font-weight: 600; color: var(--green)}
+.analysis-range > p {margin: 8px 0}
+.analysis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.analysis-actions .small {flex: 1 1 16rem}
+.analysis-range .analysis-actions {justify-content: space-between}
+.analysis-actions :is(.analysis-total,.analysis-unit) {display: inline-flex; align-items: center; gap: 8px; font-size: 14px}
+.analysis-actions .analysis-unit {margin-inline-start: auto}
+.analysis-actions .analysis-unit select {width: auto; margin: 0}
+.analysis-actions .analysis-total input {width: 18px; height: 18px; accent-color: var(--green); margin: 0}
+.analysis-progress {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg);
+  color: var(--green);
+  justify-content: space-between;
+  padding-block: 8px;
+}
+#analysisStatus {flex: 1 1 60%}
+#analysisResult {padding-top: 5px}
+.analysis-summary {
+  background: var(--soft);
+  padding: 18px 20px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+#analysisHeading {scroll-margin-top: 82px; flex: 1 1 16rem}
+.analysis-summary strong {display: block; font-size: 24px; color: var(--green)}
+#analysisButtons > button {justify-self: start}
+.analysis-graph {margin: 0}
+.analysis-graph figcaption {font-size: 17px; font-weight: 620}
+.analysis-graph .small {margin-block: 4px 14px}
+.analysis-graph ul {margin: 0; padding: 0; list-style: none; display: grid; gap: 8px}
+.analysis-graph li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(6rem, auto);
+  gap: 10px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.analysis-graph li strong {text-align: end}
+.analysis-graph svg {width: 100%; height: 18px; background: var(--side); border-radius: 6px}
+.analysis-graph svg line {stroke: var(--muted)}
+.analysis-graph svg .above {fill: var(--green)}
+.analysis-graph svg .below {fill: var(--warm)}
+.analysis-scroll {
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  max-height: min(55vh, 580px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.analysis-scroll:focus-visible {outline: 3px solid var(--green); outline-offset: 2px}
+.analysis-scroll table {width: 100%; min-width: 570px; border-spacing: 0; font-size: 14px}
+.analysis-scroll caption {padding: 9px 13px; text-align: start; color: var(--muted)}
+.analysis-scroll :is(th,td) {text-align: end; border-top: 1px solid var(--line); padding: 10px 13px}
+.analysis-scroll th {font-weight: 600}
+.analysis-scroll tr > :first-child,
+.analysis-scroll :is(thead,tbody) tr > :nth-child(2) {text-align: start; overflow-wrap: anywhere; max-width: 18rem}
+.analysis-scroll small {display: block}
+.analysis-scroll thead tr > * {position: sticky; top: 0; background: var(--side)}
+.analysis-scroll tfoot tr > * {position: sticky; bottom: 0; font-weight: 640; background: var(--soft)}
+.analysis-proof {display: grid; gap: 11px; overflow-wrap: anywhere}
+.analysis-proof summary {color: var(--green); font-weight: 550; cursor: pointer}
+.analysis-proof details p {margin-top: 8px; font-size: 13px; color: var(--muted)}
+.analysis-proof code {font-size: 13px}
+@media (max-width: 790px) {
+  .analysis-fields {grid-template-columns: repeat(6,minmax(0,1fr))}
+  .analysis-fields label {grid-column: span 2}
+  .analysis-fields label:nth-child(-n+2) {grid-column: span 3}
+}
+@media (max-width: 550px) {
+  #analysisPanel .card {padding: 14px}
+  .analysis-bar {grid-template-columns: minmax(0,1fr)}
+  .analysis-fields label:nth-child(-n+2) {grid-column: 1/-1}
+  .analysis-fields {gap: 8px}
+  .analysis-range {padding: 10px}
+  .analysis-actions .analysis-unit {margin-inline-start: 0}
+  .analysis-actions button {min-height: 44px}
+  .analysis-graph li {grid-template-columns: minmax(0,1fr) auto; gap: 3px}
+  .analysis-graph svg {grid-column: 1/-1; grid-row: 2}
+}
