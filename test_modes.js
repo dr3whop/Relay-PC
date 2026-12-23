@@ -890,6 +890,19 @@ test('old progress cannot change another chat, and scheduled work stays at idle 
   assert.ok(poll().delay>300);
 });
 
+test('offline profile suggests the local kit when the server or loaded model is missing',async()=>{
+  const {el,click,server}=await browser(new Map(),[],false,true,{home:{offline:true}});
+  server.modelError='Could not reach LM Studio. Start its local server in Developer, then retry.';
+  await click('settings');
+  await settle();
+  assert.match(el('modelList').innerHTML,/verified offline kit model/);
+  assert.doesNotMatch(el('modelList').innerHTML,/Start Relay/);
+  server.modelError='';
+  server.models={models:[]};
+  await click('scan');
+  assert.match(el('modelList').innerHTML,/verified offline kit model/);
+});
+
 test('offline Settings reconnects without submitting a typed API token or resetting choices', async () => {
   const {el,click,calls,server,poll}=await browser();
   server.modelError='Could not reach LM Studio. Start its local server in Developer, then retry.';

@@ -154,3 +154,6 @@
 !/tests/test_model_choices.py
 !/tests/test_model_results.py
 !/tests/test_startup.py
+!/tests/test_offline_launchers.py
+!/tests/test_offline_faults.py
+!/tools/offline_faults.py

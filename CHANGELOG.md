@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Offline diagnostics · December 23, 2026
+
+- Found that the phone helper accepted the offline app and the Qwen shortcut could start LM Studio before checking the active profile. Both launchers now check the profile first. Unknown running versions require a restart. Offline Settings explains how to restore the local model.
+- Added disposable missing-wheel and missing-projector rehearsals. Both failures stopped before installation, explained the missing item and preserved the original offline kit.
+
 ## Unreleased · First Windows implementation · December 23, 2026
 
 - Preserved the working Windows client with voice, linked chats, vision, file permissions and desktop control in [PR 23](https://github.com/dr3whop/Relay-PC/pull/23).

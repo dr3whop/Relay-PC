@@ -4,8 +4,27 @@ title Relay - Qwen and local assistant
 cd /d "%~dp0"
 if /I "%~1"=="--offline" goto offline
 if /I "%~1"=="--check-offline" goto offline
+if not "%~1"=="" (
+    echo Use this shortcut normally, with --offline or with --check-offline.
+    exit /b 2
+)
 if "%RELAY_OFFLINE%"=="1" goto offline
 if defined RELAY_OFFLINE if not "%RELAY_OFFLINE%"=="0" goto offline
+rem Check the running profile before touching LM Studio, even on a fresh checkout.
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -E -s -B phone_check.py --before-model
+) else (
+    where py >nul 2>&1
+    if not errorlevel 1 (
+        py -3 -E -s -B phone_check.py --before-model
+    ) else (
+        python -E -s -B phone_check.py --before-model
+    )
+)
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
 set "LMS=%USERPROFILE%\.lmstudio\bin\lms.exe"
 set "MODEL=qwen4-35b-a3b-uncensored-heretic-v3"
 set "CONTEXT=32768"

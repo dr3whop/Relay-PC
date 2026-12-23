@@ -801,14 +801,17 @@ async function loadModels(reconnecting=false){
     if(!reconnecting)$('lmkey').value='';
     online=true;$('msg').textContent='';
     if(result.models.length)modelPicker(panel,result);
-    else panel.innerHTML='<p class="hint">The server is online. Load a model in LM Studio and press Refresh.</p>';
+    else panel.innerHTML=data.offline
+      ?'<p class="hint">Load the verified offline kit model in LM Studio and press Refresh.</p>'
+      :'<p class="hint">The server is online. Load a model in LM Studio and press Refresh.</p>';
   }catch(e){
     if(!relevant())return;
     online=false;
     retryModels=e.message.startsWith('Could not reach LM Studio.');
-    panel.innerHTML=retryModels
-      ?'<p class="hint" role="status">LM Studio is offline. Double-click <b>Start Relay</b> on your desktop to reconnect. This list will refresh automatically.</p>'
-      :`<p class="hint">${esc(e.message)}</p>`;
+    if(!retryModels)panel.innerHTML=`<p class="hint">${esc(e.message)}</p>`;
+    else panel.innerHTML=data.offline
+      ?'<p class="hint" role="status">Start the local LM Studio server with sharing off and load the verified offline kit model. This list will refresh automatically.</p>'
+      :'<p class="hint" role="status">LM Studio is offline. Double-click <b>Start Relay</b> on your desktop to reconnect. This list will refresh automatically.</p>';
   }
   if(data){renderSidebar();renderSetup()}
 }
