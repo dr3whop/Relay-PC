@@ -54,10 +54,41 @@ const cropper=typeof setupCrop==='function'?setupCrop({
 }):null;
 const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
 let editingDraft=false,pageGeneration=0;
+let branchDraft=null;
+const conversations=typeof setupConversations==='function'?setupConversations({startDraft}):null;
+const workPanel=typeof setupWorkPanel==='function'?setupWorkPanel({exportCopy}):null;
+workPanel?.mount();
+async function startDraft({source,branch,prompt}){
+  const session=ticket;
+  await navigate('new');
+  if(session!==ticket||!data||view!=='new'||editingDraft)return;
+  branchDraft={...branch,topic:source.topic};
+  mode='chat';option='';
+  $('prompt').value=prompt;
+  saveDraft();renderComposer();renderSetup();focusPrompt();
+}
+async function exportCopy(payload){
+  const session=ticket,scope=data.draftScope,topic=current;
+  const same=()=>data&&ticket===session&&scope===data.draftScope;
+  const result=await api('edited_export',payload);
+  const deadline=Date.now()+60000;
+  while(same()&&result.topic===topic&&Date.now()<deadline){
+    const thread=await api('thread',{topic});
+    const job=thread.messages.find(j=>j.id===result.id);
+    if(!same()||!job)break;
+    if(!active(job.state)){
+      await refresh(true).catch(()=>{});
+      if(job.state==='done'&&job.documentCopy&&job.output)return {output:job.output};
+      throw Error(job.error||'Copy stopped. Check Tasks before resuming.');
+    }
+    await new Promise(done=>setTimeout(done,500));
+  }
+  throw Error('Save unconfirmed. Check Tasks before resuming.');
+}
 function saveDraft(pendingRevision){
   if(!drafts||!data?.draftScope||!['chat','new'].includes(view))return null;
   editingDraft=true;
-  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode},pendingRevision);
+  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
 }
 $('prompt').addEventListener('input',saveDraft);
 for(const event of ['select','keyup','pointerup'])$('prompt').addEventListener(event,()=>{
@@ -84,6 +115,7 @@ async function resumeDraft(id){
   if(!draft||draft.topic!==row.topic)return notify('This draft is no longer available.');
   editingDraft=true;
   mode=draft.mode;option='';files=draft.files;
+  branchDraft=draft.branch||null;
   chatLinks.restore(draft.links);
   const input=$('prompt');
   input.value=draft.text;
@@ -119,6 +151,8 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function lock(){
+  workPanel?.cleanup();
+  $('page').replaceChildren();topicData=[];
   homeRequest++;threadRequest++;modelRequest++;
   desktopWindow=desktopReview=desktopAccess=null;
   stopUpload();previews.clear();observer?.disconnect();
@@ -168,12 +202,14 @@ function renderSidebar(){
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
-  $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${t.topic}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
+  if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
+  $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
   $('foot').innerHTML=(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||mode==='desktop')&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
 function resetDraft(){
+  branchDraft=null;
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
@@ -318,7 +354,8 @@ const isImage=name=>/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(name);
 const previews=new Map();
 let observer;
 function imagePreview(name){
-  return `<span class="image-preview" data-preview="${esc(name)}">${I('Image')}</span>`;
+  const stamp=data?.files?.find(f=>f.name===name)?.ts;
+  return `<span class="image-preview" data-stamp="${esc(stamp)}" data-preview="${esc(name)}">${I('Image')}</span>`;
 }
 function priorFile(name){
   if(!isImage(name))return btn('download',name,'Paperclip','chip cut',name);
@@ -393,6 +430,11 @@ function renderComposer(){
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
+  for(const name of ['mode','linkChats','pcAccess','chatAccess','clock'])$(name).disabled=!!branchDraft;
+  if(branchDraft){
+    const from=data.topics.find(t=>t.topic===branchDraft.topic)?.title||'earlier chat';
+    $('chips').insertAdjacentHTML('beforeend',btn('detachBranch','Remove history · '+from,'X','chip cut'));
+  }
   const style=data.replyStyle;
   if(data.pc&&style&&['chat','agent'].includes(mode)&&
       (style.profile!=='default'||[style.tone,style.length,style.style].some(v=>v!=='auto'))){
@@ -424,6 +466,7 @@ function renderComposer(){
     $('below').textContent=offerDocument()?'Send drafts for review. Create and save writes a new copy in Relay Files.':'Send drafts for review.';
   }
   $('clock').classList.toggle('activebtn',!!due);
+  if(branchDraft)$('below').textContent='New text-only Chat. Includes up to four earlier replies. No access carries over.';
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
   if(desktop){
     $('below').textContent=!desktopWindow?'Choose the entire desktop or a single window.':
@@ -695,10 +738,10 @@ async function sendGuidance(id){
 function renderChat(){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const last=topicData.at(-1);
-  $('title').textContent=topicData[0]?.prompt||'Chat';
-  page.innerHTML=`<section class="messages wrapbox">${topicData.map(j=>{
+  $('title').textContent=data.topics.find(t=>t.topic===current)?.title||topicData[0]?.prompt||'Chat';
+  const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
-    return `<div class="message"><div class="mine"><div class="context">${modes[j.mode][0]} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
+    const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${modes[j.mode][0]} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
@@ -706,9 +749,15 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
-  }).join('')}${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
-  ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}</section>`;
+     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}</div>`;
+    return {id:j.id,html};
+  });
+  const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
+  ${last&&conversations?btn('conversationManage','Manage chat','Ellipsis','mini small',current):''}
+  ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}`;
+  if(typeof mountMessages==='function')mountMessages(page,rows,tail);
+  else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
+  workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
   else desktopReview=null;
@@ -717,6 +766,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  workPanel?.close(false);
   pageGeneration++;
   drafts?.leave();editingDraft=false;
   threadRequest++;
@@ -766,6 +816,7 @@ async function refresh(force=false,skipThread=false){
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
   appearance?.sync(data);
+  workPanel?.sync();
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     renderSidebar();
@@ -1045,6 +1096,11 @@ async function submit(options={}){
       }
     }
     if(ignoreStyle&&data.pc&&['chat','agent'].includes(kind))body.ignoreStyle=true;
+    if(branchDraft){
+      if(kind!=='chat'||options.prompt)throw Error('Remove the branch history before changing modes.');
+      body.branch={id:branchDraft.id,include:branchDraft.include};
+      delete body.draft;
+    }
     const owner=data;
     const copy=(offerWorkbook()||body.saveCopy)&&!windowChoice;
     const simple=!windowChoice&&!due&&!option&&(!pcFiles.hasGrant||body.saveCopy)&&!body.targets?.length;
@@ -1063,7 +1119,7 @@ async function submit(options={}){
       body.requestId=id;
     }else if(receipt&&simple)body.requestId=receipt.revision;
     const session=ticket,page=pageGeneration;
-    const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,chatLinks.ids(),pcFiles.request()]);
+    const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
     const res=await api('submit',body);
     if(receipt)drafts.acknowledge(owner,receipt);
@@ -1147,6 +1203,7 @@ async function uploadFiles(batch,paste=false){
   if(isUploading){notify('Wait for the current upload to finish.');return}
   const justStore=view==='files';
   if(!justStore&&mode==='desktop'){notify('Switch to Chat or Agent to attach a file.');return}
+  if(!justStore&&branchDraft)return notify('Remove the branch history before attaching files.');
   if(!justStore&&$('compose').hidden)return;
   const controller=uploadController=new AbortController();
   const {signal}=controller;
@@ -1229,6 +1286,11 @@ document.addEventListener('click',async ev=>{
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
     if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
+    if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
+    if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
+    if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}
+    if(branchDraft&&['attach','pc','create','comfy','analyze','choose','taskmode','launch','use','accessPicker','schedule','setTime'].includes(a))
+      throw Error('Remove the branch history first to use other modes, schedules or files.');
     if(a==='drafts')showDrafts();
     if(a==='resumeDraft')await resumeDraft(id);
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
@@ -1295,7 +1357,7 @@ document.addEventListener('click',async ev=>{
     if(a==='confirmForget'){await api('remove_note',{id});closePop();await refresh()}
     if(a==='filter'){filter=id;tasks()}
     if(a==='delete')popup('Delete this chat?',`<p>This removes the conversation and its task history. Files and saved notes stay on the PC.</p>${btn('confirmDelete','Delete chat','Trash2','secondary danger',current)}`);
-    if(a==='confirmDelete'){await api('remove_topic',{topic:id});drafts?.forgetTopic(data,id);closePop();await navigate('new');await refresh()}
+    if(a==='confirmDelete'){await api('remove_topic',{topic:id});workPanel?.cleanup();drafts?.forgetTopic(data,id);closePop();await navigate('new');await refresh()}
     if(a==='send')await submit();
     if(a==='steer')steerJob(id);
     if(a==='dictateSteer'&&liveDialog==='steer')await voice.start($('steerText'),$('steerTools'));

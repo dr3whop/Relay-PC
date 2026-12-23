@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Search, branches and editable answers · December 23, 2026
+
+- Search messages and titles, rename or pin a chat, archive and restore it, or start a separate text-only branch. Edit in new chat opens an unsent prompt.
+- Open Edit draft to revise an answer, compare versions, undo and redo. Save a verified Word or Slides copy on the PC. Unchanged messages keep their place while a later reply updates.
+
 ## Unreleased · Appearance and replies · December 23, 2026
 
 - Change theme, accent, text size, density, background and motion in Settings. Focus hides distractions until you press Escape. Replies can show headings, lists, code and tables.

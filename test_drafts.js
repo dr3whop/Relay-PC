@@ -41,6 +41,20 @@ test('drafts explicitly reopen after model changes and offline restart with exac
   assert.equal(open().list(home).length,1,'recovery is not a send');
 });
 
+test('branch drafts keep only their source pointer and change request ID on detach',()=>{
+  const {open,home,draft,records}=fixture();
+  const branch={id:'one',topic:'B',include:true};
+  const input={mode:'chat',prompt:draft.prompt,branch:{...branch,grant:'private'}};
+  const saved=open().save(home,input), second=open();
+  assert.deepEqual(structuredClone(second.restore(home,saved.id).branch),branch);
+  assert.doesNotMatch([...records.values()][0],/private/);
+  assert.notEqual(second.save(home,{...input,branch:null}).revision,saved.revision);
+  open().save(home,input);
+  second.forgetTopic(home,'B');
+  assert.equal(second.list(home).length,1);
+  assert.equal(second.restore(home,saved.id).branch,undefined);
+});
+
 test('draft storage requires a PC session scope and clears only the signed-out workspace',()=>{
   const {open,home,draft,records}=fixture();
   const drafts=open(),saved=drafts.save(home,draft);

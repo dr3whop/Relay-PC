@@ -1,0 +1,55 @@
+/* Keep the editor outside #page so a chat update cannot replace a selection. */
+#workPanel{
+  position:relative;flex:0 0 var(--work-width,42%);min-width:0;
+  background:var(--side);border-left:1px solid var(--line);container-type:inline-size
+}
+.work-content{
+  height:100%;display:flex;flex-direction:column;gap:12px;overflow:auto;overscroll-behavior:contain;
+  padding:0 20px max(16px,env(safe-area-inset-bottom));scroll-padding-top:72px
+}
+.work-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.work-content>.work-row:first-child{
+  position:sticky;top:0;z-index:1;background:var(--side);
+  padding-block:14px 10px;border-bottom:1px solid var(--line)
+}
+.work-content button,.work-content select{min-height:40px}
+.work-content select{width:auto;flex:1 1 104px;max-width:100%;font-size:16px}
+.work-content h2{margin-bottom:4px}
+#workPanel :is(button,select,textarea,summary):focus-visible,#workDivider:focus-visible{
+  outline:3px solid var(--green);outline-offset:2px
+}
+#workAttachments{overflow-wrap:anywhere}
+#workAttachments summary{margin:0;padding-block:4px}
+#workSources{padding-left:24px;margin:8px 0;max-height:8rem;overflow:auto}
+#workSources li{unicode-bidi:plaintext}
+#workCompare[aria-expanded=true]{color:var(--green);background:var(--soft)}
+.work-sheets{flex:1 0 14rem;display:flex;gap:12px;flex-direction:column}
+.work-sheets label{display:flex;flex:1;flex-direction:column;color:var(--ink);min-width:0}
+.work-sheets textarea{
+  flex:1;min-height:10rem;resize:none;padding:16px;font-size:var(--chat-size,16px);line-height:1.55;
+  border-color:var(--line);background:var(--panel,#fff);white-space:pre-wrap;overflow-wrap:anywhere;
+  tab-size:4;unicode-bidi:plaintext
+}
+#workOriginal{background:var(--bg)}
+#workSave{white-space:normal}
+#workCount{font-variant-numeric:tabular-nums}
+#workStatus:empty{display:none}
+#workDivider{
+  position:absolute;inset:0 auto 0 -8px;width:16px;cursor:col-resize;
+  display:grid;place-items:center;touch-action:none;user-select:none
+}
+#workDivider::after{content:"";height:56px;width:4px;border-radius:3px;background:var(--muted)}
+#workDivider:hover::after,#workDivider:focus-visible::after{background:var(--green)}
+#shell.work-wide :is(aside,main,#shade,#workDivider){display:none!important}
+#shell.work-wide #workPanel{flex-basis:100%;border:0}
+#shell.work-wide .work-content{max-width:1180px;margin:auto}
+@container(min-width:720px){.work-sheets{flex-direction:row}}
+@media(max-width:1500px){
+  #shell.work-open :is(aside,#hamburger,#shade){display:none!important}
+}
+@media(max-width:1060px){
+  #shell.work-open :is(main,#workDivider,#workWide){display:none}
+  #shell.work-open #workPanel{flex-basis:100%;border:0}
+  .work-content{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+  .work-content button{min-height:44px}
+}

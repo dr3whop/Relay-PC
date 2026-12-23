@@ -8,6 +8,8 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
   const keyFor=home=>home?.pc===true&&typeof home.draftScope==='string'
     &&/^[a-zA-Z0-9_-]{16,128}$/.test(home.draftScope)?'relay.drafts.v1.'+home.draftScope:'';
   const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(id);
+  const pointer=b=>validId(b?.id)&&typeof b?.include==='boolean'&&validId(b?.topic)
+    ?{id:b.id,include:b.include,topic:b.topic}:null;
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),
     b=>b.toString(16).padStart(2,'0')).join('');
   const validName=name=>typeof name==='string'&&name.length<=110&&!!name
@@ -54,6 +56,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       const files=row.files.filter(validFile).slice(0,4).map(({name,size,ts})=>({name,size,ts}));
       const fileCount=Number.isInteger(row.fileCount)?Math.min(4,Math.max(row.fileCount,files.length)):files.length;
       valid.push({id:row.id,revision:row.revision,topic:row.topic,updated:row.updated,
+        branch:row.topic===''&&row.mode==='chat'?pointer(row.branch):null,
         mode:safeModes.includes(row.mode)?row.mode:'chat',text:row.text,
         ...selection(row.text,row.start,row.end,row.direction),
         files,fileCount,links:unique(row.links,id=>validId(id)&&id!==row.topic,3)});
@@ -78,7 +81,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       updated:row.updated,blocked:disabled(home,row.topic)
     })));
   }
-  function save(home,{topic='',prompt,files=[],links=[],mode},pendingRevision){
+  function save(home,{topic='',prompt,files=[],links=[],mode,branch},pendingRevision){
     if((topic!==''&&!validId(topic))||typeof prompt?.value!=='string')return null;
     return access(home,null,(store,key)=>{
       if(disabled(home,topic))return null;
@@ -105,9 +108,10 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       const row={id:previous?.id||randomId(),updated:now(),
         topic,mode:safeModes.includes(mode)?mode:'chat',text,
         ...selection(text,prompt.selectionStart,prompt.selectionEnd,prompt.selectionDirection),
-        files:attached,fileCount:names.length,links:references};
+        files:attached,fileCount:names.length,links:references,
+        branch:!topic&&mode==='chat'&&!names.length&&!references.length?pointer(branch):null};
       // Selection and time can change while retrying the exact same request.
-      const content=r=>JSON.stringify([r.mode,r.text,r.files,r.fileCount,r.links]);
+      const content=r=>JSON.stringify([r.mode,r.text,r.files,r.fileCount,r.links,r.branch]);
       row.revision=previous&&/^[0-9a-f]{32}$/.test(previous.revision)&&content(row)===content(previous)
         ?previous.revision:randomId();
       if(typeof pendingRevision==='string'&&/^[0-9a-f]{32}$/.test(pendingRevision))row.revision=pendingRevision;
@@ -128,6 +132,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
       });
       current={key,topic:row.topic,id:row.id,revision:row.revision};
       return {topic:row.topic,mode:row.mode,text:row.text,start:row.start,end:row.end,
+        ...(row.branch?{branch:row.branch}:{}),
         direction:row.direction,files,links,
         skippedFiles:row.fileCount-files.length,skippedLinks:row.links.length-links.length};
     });
@@ -144,7 +149,7 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
   // A late acknowledgement must never erase edits made after sending.
   const acknowledge=(home,receipt)=>remove(home,r=>r.id===receipt?.id&&r.revision===receipt?.revision);
   const discard=(home,id)=>remove(home,r=>r.id===id);
-  const forgetTopic=(home,topic)=>remove(home,r=>r.topic===topic);
+  const forgetTopic=(home,topic)=>remove(home,r=>r.topic===topic||r.branch?.topic===topic);
   function clear(home){
     leave();
     return access(home,false,(store,key)=>{store.removeItem(key);return true});
