@@ -1,0 +1,55 @@
+dialog:has(#temporaryChat) {
+  width: min(690px, calc(100% - 24px));
+  max-width: none;
+  max-height: 94dvh;
+}
+#temporaryChat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+#temporaryChat button {min-height: 44px}
+#temporaryChat #temporaryMessage {
+  font-size: 16px;
+  min-height: 82px;
+  max-height: 28dvh;
+  resize: vertical;
+  color: var(--ink);
+  background: var(--bg);
+  border-color: var(--line);
+}
+#temporaryLog {
+  border-block: 1px solid var(--line);
+  max-height: min(42dvh, 430px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 8px;
+}
+#temporaryLog:focus-visible {outline: 2px solid var(--green); outline-offset: 2px}
+#temporaryLog article {padding-block: 12px}
+#temporaryLog article+article {border-block-start: 1px solid var(--line)}
+#temporaryLog p {white-space: pre-wrap; line-height: 1.55}
+#temporaryLog .temporary-question {
+  background: var(--soft);
+  padding: 10px 14px;
+  margin-inline-start: auto;
+  margin-bottom: 8px;
+  border-radius: 15px 15px 4px 15px;
+  max-width: 90%;
+  width: fit-content;
+}
+#temporaryLog .split {margin-bottom: 6px}
+#temporaryBar {display: flex; gap: 8px; flex-wrap: wrap; align-items: center}
+#temporaryCount {flex: 1 1 195px}
+#temporaryCount.danger {color: var(--red)}
+#temporaryStatus {min-height: 1.5em}
+@media (max-width: 520px), (max-height: 620px) {
+  dialog:has(#temporaryChat) #dialogbody {padding: 14px}
+  dialog:has(#temporaryChat) .dhead {margin-bottom: 10px}
+  dialog:has(#temporaryChat) .dhead button {width: 44px; height: 44px}
+  #temporaryLog {max-height: 32dvh; padding-inline: 4px}
+  #temporaryChat {gap: 7px}
+  #temporaryBar {justify-content: end}
+  #temporaryCount {flex-basis: 100%}
+}

@@ -95,6 +95,20 @@ class OfflineTrialTests(TestCase):
                 self.original_run(self.box,["abc"],self.trace,3)
             lookup.assert_not_called()
 
+    def test_only_short_permission_failures_on_observer_files_are_retryable(self):
+        from tools.offline_engine import _exchange_file
+        read=mock.Mock(side_effect=[PermissionError(), PermissionError(), "bytes"])
+        self.assertEqual(_exchange_file(read, "ascii"), "bytes")
+        self.assertEqual(read.call_args_list, [mock.call("ascii")]*3)
+        denied=mock.Mock(side_effect=PermissionError())
+        with self.assertRaises(PermissionError):
+            _exchange_file(denied)
+        self.assertEqual(denied.call_count,8)
+        other=mock.Mock(side_effect=FileNotFoundError())
+        with self.assertRaises(FileNotFoundError):
+            _exchange_file(other)
+        other.assert_called_once()
+
     def test_workload_rejects_running_from_a_normal_checkout(self):
         with mock.patch.dict(os.environ,RELAY_OFFLINE="1"):
             with self.assertRaises(ValueError):

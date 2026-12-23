@@ -32,7 +32,11 @@ The GPU scheduling check pauses each process, waits for a queued task, cancels i
 
 The model settings exercise rejects an unavailable Reasoning choice, saves an explicit selection and restores the shared Chat model. The job must retain that role revision. The test requests one second opinion through a new connection to the same pinned engine and checks the original task is unchanged. This tests delivery and isolation. Review quality is measured separately.
 
+The project exercise creates Workshop and uploads a second log with the same name and a different tray row. The client checks the project-specific percentage and source cells, an outdated request and denial of Personal history. The cold run opens Workshop again, verifies the stored upload and disabled memory, removes the copy and checks the original Personal file. A Temporary Chat must return an answer with no change to the database write count.
+
 ## Limits and recovery
+
+The child retries a short access denial up to seven times on its disposable listener request, rename or answer read. A continuing denial fails the run. This does not retry generation, change access rules or skip the listener check. The trial can include module and line numbers for a Windows access error in its local console diagnostic. The saved summary excludes the stack.
 
 This covers the specific Windows job and the observed event providers. The HTTP client exercises Relay's server and static responses. Separately installed browsers, GUI updaters, plugins, the ordinary LM Studio desktop process and unrelated Windows services are outside the trial. The model server comes from the staged backend and uses its own test adapter. Do not infer the network behavior of a separate desktop program from these results. The cold restart starts new processes on the same boot.
 

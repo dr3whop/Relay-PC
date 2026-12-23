@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Projects, memory and Temporary Chat · December 23, 2026
+
+- Create named Chat projects with their own uploads, drafts, conversations, reply style and editable notes. Turn memory off without losing the list. Personal keeps the existing files and PC tools.
+- Try Temporary chat with the loaded model. Closing clears its turns in Relay. The model host may maintain its own logs.
+
 ## Unreleased · Calculate explicit text percentages · December 23, 2026
 
 - Chat and Agent now calculate supported explicit percentages without waiting for the model. The answer shows the division. Mixed kilograms and grams are converted before calculation. Other prompts continue through the regular workflow.

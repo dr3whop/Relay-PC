@@ -32,6 +32,8 @@ The ignore list allows only reviewed file paths. Add a specific exception in `.g
 
 ## Back up and recover
 
+Include **ProjectFiles** and **Files** with the same stopped database. Project uploads have opaque on-disk names. The database maps them to their names in Relay. Verify that a restored upload opens in the correct project before removing the backup. Browser drafts stay in the original browser profile.
+
 1. Finish or cancel jobs, stop Relay and copy the entire `%LOCALAPPDATA%\RelayPC` folder to a dated, protected location outside the project. Also preserve the working code, model names and settings. Confirm the backup is readable. Do this before switching app versions.
 2. If a change fails, stop Relay again. Save the current state separately. In GitHub Desktop, open **History** and use **Revert Changes in Commit** for the faulty change. Revert dependent changes newest first. Alternatively, extract the known working archive into a fresh folder. Leave the failed copy intact for comparison.
 3. If the data format is compatible, keep the existing data. If it changed, review the migration notes and the backup date first. Restoring an older database can lose new work and reintroduce paired sessions. Keep both copies and review device access before reconnecting.

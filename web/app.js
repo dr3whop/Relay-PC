@@ -13,11 +13,12 @@ const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Rev
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
 const authKey="relay.device";
-const modeChoices=()=>['chat','agent',...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[])];
+const namedProject=()=>data?.pc===true&&!!data.workspace&&data.workspace.project!=='owner';
+const modeChoices=()=>namedProject()?['chat']:['chat','agent',...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[])];
 let copySubmission=null;
 const printLogPrompt=()=> 'Read the attached print log, add the difference for each part, save a new workbook'+(data.offline?'.':', and open it.');
 function offerWorkbook(){
-  return data?.pc&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
+  return data?.pc&&!namedProject()&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
     &&files.length===1&&/\.(xlsx|csv)$/i.test(files[0])&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 function offerCalculation(){
@@ -26,7 +27,7 @@ function offerCalculation(){
 }
 const comparePrompt='Which part accounts for the largest share of the extra grams? Show the source cells and calculation. Compare its share with its own percentage over plan.';
 function offerDocument(){
-  return data?.pc&&data.documentCopies&&['docx','pptx'].includes(mode)
+  return data?.pc&&!namedProject()&&data.documentCopies&&['docx','pptx'].includes(mode)
     &&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 let desktopWindow=null,desktopReview=null,desktopAccess=null;
@@ -51,6 +52,8 @@ const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance():null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
+const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
+const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
 }):null;
@@ -75,6 +78,7 @@ async function startDraft({source,branch,prompt}){
   saveDraft();renderComposer();renderSetup();focusPrompt();
 }
 async function exportCopy(payload){
+  if(namedProject())throw Error('Choose Personal to save a new Office copy.');
   const session=ticket,scope=data.draftScope,topic=current;
   const same=()=>data&&ticket===session&&scope===data.draftScope;
   const result=await api('edited_export',payload);
@@ -121,7 +125,7 @@ async function resumeDraft(id){
   const draft=drafts.restore(data,id);
   if(!draft||draft.topic!==row.topic)return notify('This draft is no longer available.');
   editingDraft=true;
-  mode=draft.mode;option='';files=draft.files;
+  mode=modeChoices().includes(draft.mode)?draft.mode:'chat';option='';files=draft.files;
   branchDraft=draft.branch||null;
   chatLinks.restore(draft.links);
   const input=$('prompt');
@@ -132,12 +136,17 @@ async function resumeDraft(id){
   if(draft.skippedFiles||draft.skippedLinks)notify('Some attachments or chats changed or are missing. Check the sources before sending.');
 }
 let homeRequest=0, threadRequest=0, modelRequest=0, lastHome=0, retryModels=false;
+let changingProject=false,removal=null;
+const pendingApi=new Set(),downloadURLs=new Set();
 function notify(m){
+  if(changingProject)return;
   if($('dialog').open&&$('msg')){$('msg').textContent=m;return}
   $('snack').textContent=m;$('snack').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 function popup(title,body,id='popup'){
+  temporaryChat?.cleanup();
+  removal=null;
   if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
   liveDialog=id;
@@ -146,6 +155,8 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  temporaryChat?.cleanup();
+  removal=null;
   gpuPanel?.dispose();
   if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
@@ -158,27 +169,69 @@ $('dialog').addEventListener('close',()=>{
   $('dialogbody').replaceChildren();liveDialog=''
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
-function lock(){
+function clearWorkspace(){
+  temporaryChat?.cleanup();
   opinions?.cleanup();
   workPanel?.cleanup();
+  homeRequest++;threadRequest++;modelRequest++;pageGeneration++;
+  for(const req of pendingApi)req.abort();
+  pendingApi.clear();
+  for(const url of downloadURLs)URL.revokeObjectURL(url);
+  downloadURLs.clear();
+  closePop();
+  $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
-  homeRequest++;threadRequest++;modelRequest++;
+  for(const id of ['nav','recent','foot','chips','dialogbody','title','model','snack'])$(id).replaceChildren();
+  $('snack').hidden=true;
   desktopWindow=desktopReview=desktopAccess=null;
   stopUpload();previews.clear();observer?.disconnect();
   voice.cancel();voice.choices?.close();voice.clearReview?.('voice');
-  drafts?.clear(data);editingDraft=false;resetDraft();
+  drafts?.leave();editingDraft=false;resetDraft();
   appearance?.sync(null);
-  ticket=''; preference(authKey,null);closePop();
-  $('shell').hidden=true;$('gate').hidden=false;
+  ticket='';$('shell').hidden=true;
   data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
 }
+function lock(dropToken=true){
+  const previous=data;
+  clearWorkspace();
+  drafts?.clearSession(previous);
+  if(dropToken)preference(authKey,null);
+  $('gate').hidden=false;
+}
+globalThis.addEventListener?.('storage',event=>{
+  if(ticket&&event.key===authKey&&event.oldValue===ticket&&event.newValue!==ticket)lock(false);
+});
+function reloadProject(){
+  if(changingProject)return;
+  changingProject=true;
+  clearWorkspace();
+  // Keep the signed-in session and project-scoped drafts. The new home
+  // request will obtain the selected project before any message can be sent.
+  location.reload();
+}
 async function api(route,body={},file=null,signal){
-  const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',signal,headers:{'X-Relay':'1',Authorization:'Bearer '+ticket,'Content-Type':file?'application/octet-stream':'application/json'},body:file||JSON.stringify(body)});
-  if(r.status===401)lock();
-  if(route==='download'&&r.ok)return r.blob();
-  const v=await r.json();
-  if(!r.ok)throw Error(v.error||'Could not complete request.');
-  return v;
+  if(changingProject||signal?.aborted)throw Error('Request stopped.');
+  const w=data?.pc&&data.workspace,session=ticket,req=new AbortController(),stop=()=>req.abort();
+  const headers={'X-Relay':'1',Authorization:'Bearer '+session,'Content-Type':file?'application/octet-stream':'application/json'};
+  if(w){
+    headers['X-Relay-Project']=w.project;
+    headers['X-Relay-Version']=String(w.version);
+  }
+  pendingApi.add(req);
+  signal?.addEventListener('abort',stop,{once:true});
+  try{
+    const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',signal:req.signal,headers,body:file||JSON.stringify(body)});
+    const v=route==='download'&&r.ok?await r.blob():await r.json();
+    if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
+    if(r.status===401)lock();
+    if(!r.ok)throw Error(v.error||'Could not complete request.');
+    if(w&&route==='spaces'&&['create','select'].includes(body.op)&&(v.project!==w.project||v.version!==w.version))
+      reloadProject();
+    return v;
+  }finally{
+    signal?.removeEventListener('abort',stop);
+    pendingApi.delete(req);
+  }
 }
 async function unlock(code,fromLauncher=false){
   $('gateError').textContent='';
@@ -210,10 +263,11 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
+  if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
   if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
-  $('foot').innerHTML=(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
+  $('foot').innerHTML=(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||mode==='desktop')&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
@@ -371,7 +425,7 @@ function priorFile(name){
   return `<div class="image-history">
     <button type="button" class="chip image-chip" data-do="download" data-id="${esc(name)}" title="Download ${esc(name)}">${imagePreview(name)}<span class="cut">${esc(name)}</span></button>
     ${mini('reattach','Plus','Reattach '+name+' to your next message',name)}
-    ${cropper?mini('cropSource','Image','Check image source for '+name,name):''}</div>`;
+    ${cropper&&!namedProject()?mini('cropSource','Image','Check image source for '+name,name):''}</div>`;
 }
 async function showImageSource(name){
   const page=pageGeneration,session=ticket;
@@ -386,7 +440,7 @@ async function showImageSource(name){
   popup('Image source',`<bdi>${esc(name)}</bdi>`+description);
 }
 async function cropFile(source){
-  if(!cropper||!composing()||busy||isUploading||!isImage(source)||!files.includes(source))return;
+  if(namedProject()||!cropper||!composing()||busy||isUploading||!isImage(source)||!files.includes(source))return;
   const page=pageGeneration,session=ticket,index=files.indexOf(source);
   const isCurrent=()=>ticket===session&&page===pageGeneration&&files[index]===source;
   let result;
@@ -434,10 +488,13 @@ function showPreviews(){
 }
 function renderComposer(){
   const desktop=mode==='desktop';
+  const named=namedProject();
+  $('mode').hidden=$('clock').hidden=named;
+  if(named)$('pcAccess').hidden=$('chatAccess').hidden=true;
   $('shell').classList.toggle('desktop-mode',desktop);
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
-    (cropper&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
+    (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
   for(const name of ['mode','linkChats','pcAccess','chatAccess','clock'])$(name).disabled=!!branchDraft;
   if(branchDraft){
@@ -478,6 +535,7 @@ function renderComposer(){
     $('below').textContent=offerDocument()?'Send drafts for review. Create and save writes a new copy in Relay Files.':'Send drafts for review.';
   }
   $('clock').classList.toggle('activebtn',!!due);
+  if(named)$('below').textContent='Chat can read files you attach here. Choose Personal for PC tools.';
   if(branchDraft)$('below').textContent='New text-only Chat. Includes up to four earlier replies. No access carries over.';
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
   if(desktop){
@@ -500,7 +558,10 @@ function hero(){
   $('title').textContent='New chat';
   $('page').innerHTML=`<section class="welcome wrapbox"><div class="hero"><h1 id="greeting">${esc(greetingText())}</h1><p>What would you like to work on?</p></div><div id="slot"></div>
     <div id="setup"></div>
-    <div class="ideas">${[['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3','Use ComfyUI','violet']].filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
+    <div class="ideas">${(namedProject()?
+      [['analyze','FileChartColumn','Analyze a file',''],['memory','NotebookText','Review notes','blue']]:
+      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3','Use ComfyUI','violet']])
+      .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
     </section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }
@@ -517,17 +578,41 @@ function tasks(){
   const j=data.items.filter(j=>filter==='All'||(filter==='Review'&&j.state==='review')||(filter==='Active'&&active(j.state))||(filter==='Finished'&&!active(j.state)));
   let tabs=`<div class="tabs">${['All','Active','Review','Finished'].map(t=>btn('filter',t,'',filter===t?'active':'',t)).join('')}</div>`;
   let results=j.map(x=>`<button class="listrow" data-do="chat" data-id="${x.topic}">${tile(modes[x.mode][1])}<div class="grow"><p class="cut">${esc(x.prompt)}</p><small>${modes[x.mode][0]} · ${when(x.due)}</small></div>${badge(x)}${I('ChevronRight')}</button>`).join('');
-  screen('Tasks','Chats and scheduled work run one at a time on your PC.',btn('pc','New task','Plus','primary'),tabs+(results?'<div class="list">'+results+'</div>':empty('ListChecks','No tasks here', 'Choose New task to get started.')));
+  const named=namedProject();
+  screen('Tasks',named?'Chat activity in this project.':'Chats and scheduled work run one at a time on your PC.',
+    btn(named?'new':'pc',named?'New chat':'New task','Plus','primary'),tabs+(results?'<div class="list">'+results+'</div>':
+      empty('ListChecks','No tasks here',named?'Start a chat to get started.':'Choose New task to get started.')));
 }
 function fileRows(picking=false){
-  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}</div>`).join('')+'</div>':empty('FolderClosed','No files yet','Upload a trusted file or save a draft from a chat.')
+  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}
+    ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
+    empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
 }
 function filePage(){
-  screen('Files','To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
-    `<div class="stack">${fileRows()}${data.pc?`<div class="hint">Local folder · ${esc(data.folder)}<br>Remove files using Windows File Explorer.</div>`:''}</div>`)
+  const named=namedProject();
+  screen('Files',named?'Only files in this project appear here. Attach one to a chat for analysis.':'To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
+    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}<br>Remove files using Windows File Explorer.</div>`:''}</div>`)
   showPreviews();
 }
+async function removeProjectFile(id,confirm){
+  if(!namedProject()||view!=='files')return;
+  const row=data.files.find(f=>f.id===id&&id);
+  if(!row)throw Error('Refresh Files and check this attachment again.');
+  if(!confirm){
+    popup('Remove this project file?',`<p>Remove <bdi>${esc(row.name)}</bdi> from this project? This cannot be undone. Existing chat text stays in history, but the attachment will no longer be available.</p>`+
+      btn('confirmRemoveFile','Remove file','Trash2','secondary danger',id)+btn('close','Cancel'),'removeFile');
+    removal={id,name:row.name,scope:data.draftScope};
+    return;
+  }
+  if(liveDialog!=='removeFile'||removal?.id!==id||removal.name!==row.name||removal.scope!==data.draftScope)return;
+  const chosen=removal;
+  await api('remove_file',{name:chosen.name,id});
+  previews.delete(chosen.name);
+  if(removal===chosen)closePop();
+  await refresh(true);
+}
 function memory(){
+  if(projectSpaces?.memory())return;
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
   screen('Memory','These notes go to the local model with every request.',data.pc?btn('remember','Add note','Plus','primary'):'',
     `<div class="stack">${rows?'<div class="list">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”')}<div class="hint">Only you can add notes on the PC. Keep passwords and sensitive details out of memory.</div></div>`)
@@ -784,6 +869,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  temporaryChat?.cleanup();
   opinions?.cleanup();
   workPanel?.close(false);
   pageGeneration++;
@@ -831,9 +917,12 @@ async function refresh(force=false,skipThread=false){
   const info=await api('home');
   if(!ticket||seq!==homeRequest)return;
   let prev=data;
+  if(prev&&(prev.workspace?.project!==info.workspace?.project||prev.workspace?.version!==info.workspace?.version
+    ||prev.draftScope!==info.draftScope))return reloadProject();
   // Restarted servers issue fresh desktop tokens even if no messages changed.
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  temporaryChat?.sync();
   appearance?.sync(data);
   workPanel?.sync();
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
@@ -879,7 +968,12 @@ async function pulse(){
   try{
     if(!ticket||!data||document.hidden||busy)return;
     const job=currentWork();
-    if(job)await pollProgress(job);
+    if(job){
+      // A different tab may switch projects while this view is streaming.
+      // Stale progress requests cannot replace the authenticated home check.
+      if(data.workspace&&Date.now()-lastHome>5000)await refresh(false,true);
+      if(!changingProject)await pollProgress(job);
+    }
     else await refresh();
     if(liveDialog==='settings'){
       if(retryModels&&!$('lmkey').value)await loadModels(true);
@@ -1003,15 +1097,16 @@ function settings(){
     popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
+  const named=namedProject();
   popup(data.offline?'Local settings · Offline':'Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
-  ${gpuPanel?.placeholder()||''}
+  ${named?'':gpuPanel?.placeholder()||''}
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
   <div id="appearancePanel"></div>
   <div id="replyPanel"></div>
-  <details><summary>Personal greeting</summary>
+  ${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
@@ -1023,10 +1118,11 @@ function settings(){
   <details><summary>Verified workbook copies</summary>
     <p class="small">Attach a parts log in CSV or XLSX format. When you ask for differences, Relay can save and verify a new workbook without another prompt. It opens the copy only if requested.</p>
     <div class="split"><strong>${data.workbookCopies?'Enabled':'Disabled'}</strong>${btn('workbookAccess',data.workbookCopies?'Turn off':'Enable','FileSpreadsheet','secondary mini')}</div>
-  </details>
-  <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
-  <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
-  appearance?.mount();replyStyle?.mount();gpuPanel?.mount();loadModels()
+  </details>`}
+  <details><summary>Storage and privacy</summary><div class="stack"><p>Relay stores chat history, notes and files locally on this PC without separate encryption.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p>
+    ${named?'<p>Each project has its own chats, notes and files. Choose Personal for PC tools.</p>':`<p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p>`}</div></details>
+  <div class="split">${named?'':data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
+  appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();loadModels()
 }
 function phones(){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
@@ -1072,16 +1168,17 @@ function schedule(){
 }
 function attach(){
   popup('Attach files',`<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
-  <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in Relay Files. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>
+  <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in ${namedProject()?'this project':'Relay Files'}. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>
   ${btn('upload','Upload from this device','Upload','primary')}
   <p id="attachProgress" class="small" role="status" hidden></p>
-    ${data.pc?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
-  <div class="split"><strong>Relay Files</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
+    ${data.pc&&!namedProject()?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
+  <div class="split"><strong>${namedProject()?'Project files':'Relay Files'}</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
   showPreviews();
 }
 async function submit(options={}){
-  if(voice.active)return;
+  if(voice.active||changingProject||!data)return;
   const kind=options.mode||mode;
+  if(namedProject()&&(kind!=='chat'||due||option))throw Error('Choose Personal for PC tools and scheduled tasks.');
   let p=options.prompt||$('prompt').value.trim();
   if(!p&&['chat','agent'].includes(options.mode||mode)){
     const count=files.filter(isImage).length+pcFiles.request().targets.filter(f=>isImage(f.path)).length;
@@ -1108,6 +1205,9 @@ async function submit(options={}){
         ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
       :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
+    if(namedProject()){
+      delete body.draft;delete body.targets;delete body.due;delete body.option;
+    }
     // If the acknowledgment was lost, the unchanged draft identifies the same request.
     if(data.pc&&['docx','pptx'].includes(kind)){
       body.saveCopy=options.saveCopy===true;
@@ -1250,7 +1350,7 @@ async function uploadFiles(batch,paste=false){
       if(!justStore&&!files.includes(result.name))useFile(result.name);
     }
     if(liveDialog==='attach')closePop();
-    if(!liveDialog)notify(justStore?'Saved to Relay Files.':'Attached to this message.');
+    if(!liveDialog)notify(justStore?(namedProject()?'Saved to this project.':'Saved to Relay Files.'):'Attached to this message.');
   }catch(e){
     if(!signal.aborted)notify(e.name==='TypeError'?'Upload failed. Check the Relay connection.':e.message);
   }finally{
@@ -1295,15 +1395,25 @@ $('box').addEventListener('drop',event=>{
 });
 async function download(name){
   let blob=await api('download',{name});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  const a=document.createElement('a'),url=URL.createObjectURL(blob);
+  downloadURLs.add(url);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>{if(downloadURLs.delete(url))URL.revokeObjectURL(url)},60000);
 }
 
 document.addEventListener('click',async ev=>{
+  if(changingProject)return;
   const el=ev.target.closest('button[data-do]');if(!el)return;
   const a=el.dataset.do,id=el.dataset.id;
   if(el.dataset.busy)return;
   el.dataset.busy='1';
   try{
+    if(a.startsWith('space')&&await projectSpaces?.execute(a,id))return;
+    if(a==='temporary')return temporaryChat?.open();
+    if(a==='removeFile'||a==='confirmRemoveFile')return await removeProjectFile(id,a==='confirmRemoveFile');
+    if(namedProject()&&['pc','launch','create','comfy','refreshComfy','flow','modes','taskmode','choose',
+      'desktopPicker','desktopToggle','desktopRevoke','schedule','setTime','accessPicker','crop','cropSource',
+      'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
+      'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
     if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);

@@ -8,6 +8,7 @@ from zipfile import BadZipFile
 from desk import check, directory, regular, safe_name
 import evidence
 import projects
+import space_files
 import workbook
 
 
@@ -31,6 +32,8 @@ def _decimal(value):
 def _stamp(core, project, name):
     """Cheap change indicator for polling. Always authorize before touching a path."""
     safe_name(name, {".csv", ".xlsx"})
+    if space_files.is_named(project):
+        return space_files.stamp(core, project, name)
     check(projects.can_read(core, name, project), _CHANGED)
     artifact = core.one("SELECT id,revision FROM artifacts WHERE normalized=?", name.casefold())
     path = directory(core.desk.files) / name
@@ -43,7 +46,7 @@ def _stamp(core, project, name):
 def _read(core, project, source, stamp):
     # Never rely on the metadata shortcut for actual cell data.
     name = source.name
-    raw = projects.read(core, name, project)
+    raw = space_files.read(core, project, name) if space_files.is_named(project) else projects.read(core, name, project)
     ext = Path(name).suffix.lower()
     rows = workbook.inspect_log(raw, ext, expected_sha256=source.sha256)
     check(rows[-1].row == source.last_row and source.sheet == ("CSV" if ext == ".csv" else "Report")

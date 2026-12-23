@@ -14,6 +14,16 @@ Open **Search chats** in the sidebar to search titles and messages. Select the m
 
 Choose **Edit draft** below a completed answer. Use **Compare**, **Undo** and **Redo**. This tab holds eight working drafts with up to 16 revisions each. Save before reloading. For eligible PC answers, **Save a new copy** writes and reopens a Word or Slides file using the PC document permission. Check Tasks if a save is interrupted. Download the result from its receipt in the chat.
 
+## Keep projects separate
+
+Open the sidebar and choose **Project → New project**. The original PC workspace is **Personal**. Returning there restores its existing conversations, files and tools. A named project starts with Chat, project uploads, linked conversations in that project and its own reply style. The PC’s model selection is shared. Use Personal for desktop and folder grants, Agent actions, Office copies and ComfyUI.
+
+- **Memory** lists the notes for the selected project. Add, edit or remove one, or turn off **Use saved notes in this project** to keep the list without supplying it to new responses. Turning it off leaves existing messages unchanged.
+- **Temporary chat** uses the loaded model and the last eight exchanges that fit its text limit. Close the dialog to clear it. Relay does not add these messages to drafts, notes, history or the job database. LM Studio may keep separate logs. Anything you copy stays on your clipboard.
+- **Files** accepts separate uploads with the same label in different projects. In a named project, removing a file requires confirmation and affects only that project. A replacement gets a new name so earlier links cannot point at its contents. Earlier answers remain in history.
+
+Switching reloads the workspace and keeps the selected project for this PC sign-in. A second tab sharing the sign-in refreshes on its next check. An older request cannot send to a newly selected project. A new PC sign-in starts in Personal. The signed-in owner can switch between all PC projects. This is organizational separation within Relay. It does not provide separate Windows accounts or encryption.
+
 ## Check a print log
 
 In Chat or Agent, attach the [sample workbook](samples/print-log.xlsx) or [CSV](samples/print-log.csv) by itself. Choose **Compare print log percentages**, then Send. The sample uses Part, Planned_g and Used_g. Select **Parts tray** in the chart or table to reopen cells B3 and C3. The chart shows up to 12 parts and includes the selected row. Totals use the full log.

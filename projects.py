@@ -24,6 +24,8 @@ def migrate(db, desk):
     import evidence_store
     import comfy_jobs
     import role_registry
+    import project_spaces
+    import space_files
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -55,6 +57,8 @@ def migrate(db, desk):
         evidence_store.migrate(db)
         comfy_jobs.migrate(db)
         role_registry.migrate(db)
+        project_spaces.migrate(db)
+        space_files.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()
@@ -64,7 +68,7 @@ def migrate(db, desk):
 def workspace(pc, session):
     # Only server-derived identity is used. A new phone pairing starts empty.
     if pc:
-        return OWNER
+        return (session or {}).get("_space", OWNER)
     check(session and session.get("id"), "Unlock this device first.")
     return "paired-" + session["id"]
 

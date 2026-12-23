@@ -28,7 +28,7 @@ class ReviewTests(TestCase):
         self.session = r.auth("desktop", r.login("desktop", r.pin)["token"])
         r.persist("model", "qwen3.5")
         r.persist("reasoning_model", "alternate")
-        r.sql("INSERT INTO notes VALUES(?,?,?)", "note", "PRIVATE NOTE", "owner")
+        r.sql("INSERT INTO notes(id,value,project) VALUES(?,?,?)", "note", "PRIVATE NOTE", "owner")
         r.submit(dict(prompt="PRIVATE OTHER CHAT"), self.session)
         first = r.submit(dict(prompt="PRIVATE EARLIER TURN"), self.session)
         r.update(first["id"], state="done", answer="PRIVATE HISTORY")

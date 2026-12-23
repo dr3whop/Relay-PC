@@ -1,0 +1,157 @@
+"use strict";
+
+// The server owns the selection. Keep only the revisions the user actually
+// saw in the open dialog, never a second store of project or note contents.
+function setupProjectSpaces(){
+  const forms=new WeakMap();
+  const revision=n=>Number.isSafeInteger(n)&&n>=0;
+  const length=s=>Array.from(s).length;
+  const stale='This project or note changed. Reopen it before saving.';
+  let writing=null;
+
+  function state(){
+    const w=data?.workspace;
+    if(!ticket||data?.pc!==true||!revision(w?.version)||!revision(w.memoryRevision)
+      ||typeof w.memory!=='boolean'||!Array.isArray(w.spaces))return null;
+    const space=w.spaces.find(s=>s.id===w.project);
+    if(!space||typeof space.name!=='string')return null;
+    return {...w,name:space.name};
+  }
+  function sidebar(){
+    const w=state();
+    if(!w)return '';
+    return `<button type="button" data-do="spacePicker" class="space-picker" aria-haspopup="dialog"
+      title="Switch project · ${esc(w.name)}"><span>Project</span><bdi class="cut">${esc(w.name)}</bdi>${I('ChevronDown')}</button>`+
+      btn('temporary','Temporary chat','MessageSquare','space-temporary');
+  }
+  function memory(){
+    const w=state();
+    if(!w)return false;
+    const notes=data.notes,used=notes.reduce((sum,n)=>sum+length(n.value),0);
+    const rows=notes.map((n,i)=>`<div class="listrow space-note">
+      <p id="space-note-${i}" dir="auto">${esc(n.value)}</p>
+      <div role="group" aria-label="Note ${i+1}" aria-describedby="space-note-${i}">
+        ${btn('spaceEdit','Edit','','secondary mini',n.id)}
+        ${btn('spaceDelete','Remove','','secondary mini danger',n.id)}
+      </div></div>`).join('');
+    screen('Memory',`Saved notes for <bdi>${esc(w.name)}</bdi>`,btn('spaceAdd','Add note','Plus','primary'),
+      `<div class="stack space-memory"><div class="card split">
+        <div><strong id="space-use">Use saved notes in this project</strong>
+          <p id="space-explain" class="small">${w.memory?'Relay can include these notes in new requests.':'Notes stay here for review. Relay leaves them out of new requests.'} Existing messages stay unchanged.</p>
+        </div>
+        <button type="button" class="secondary space-toggle" role="switch" aria-checked="${w.memory}"
+          aria-labelledby="space-use" aria-describedby="space-explain" data-do="spaceToggle"
+          data-id="${w.version}-${w.memoryRevision}">${w.memory?'On':'Off'}</button>
+      </div>
+      <div class="split small"><span>${notes.length} ${notes.length===1?'note':'notes'}</span><span>${used} / 2,600 characters</span></div>
+      ${rows?`<div class="list">${rows}</div>`:'<p>No notes saved for this project.</p>'}
+      <p class="hint">Save preferences you want Relay to remember. Keep passwords and sensitive details out of notes.</p></div>`);
+    return true;
+  }
+  function show(w,kind,title,content,info={}){
+    popup(title,`<div id="spaceForm" class="stack">${content}</div>`,'spaces');
+    forms.set($('spaceForm'),{kind,scope:data.draftScope,project:w.project,version:w.version,...info});
+  }
+  function picker(w){
+    const options=w.spaces.map(s=>`<option value="${esc(s.id)}"${s.id===w.project?' selected':''}>${esc(s.name)}</option>`).join('');
+    show(w,'picker','Switch project',`<label>Project<select id="spaceChoice">${options}</select></label>
+      <p class="sub">Each project keeps its own chats, files and notes. Choose Personal for PC tools.</p>
+      <div class="space-actions">${btn('spaceNew','New project','Plus')}${btn('spaceSelect','Switch project','','primary')}</div>`);
+    $('spaceChoice').focus();
+  }
+  function create(w){
+    show(w,'create','New project',`<label>Project name<input id="spaceName" autocomplete="off" maxlength="80" aria-describedby="space-name-help"></label>
+      <p id="space-name-help" class="small">Use a unique name up to 40 characters. This opens a separate project for Chat and files.</p>
+      ${btn('spaceCreate','Create and switch','Plus','primary')}`);
+    $('spaceName').focus();
+  }
+  function note(w,action,id){
+    const n=action==='spaceAdd'?null:data.notes.find(row=>row.id===id);
+    if(action!=='spaceAdd'&&(!n||typeof n.id!=='string'||!n.id||!revision(n.revision)))throw Error(stale);
+    const info=n?{id:n.id,revision:n.revision}:{};
+    const where=`<p class="small">Project · <bdi>${esc(w.name)}</bdi> · Memory ${w.memory?'on':'off'}</p>`;
+    if(action==='spaceDelete'){
+      show(w,'remove','Remove this note?',where+`<p dir="auto" class="space-note-text">${esc(n.value)}</p>`+
+        btn('spaceRemove','Remove note','Trash2','secondary danger'),info);
+      return;
+    }
+    show(w,'note',n?'Edit note':'Add note',where+`<label>Note<textarea id="spaceNote" rows="4" maxlength="700" aria-describedby="space-count"></textarea></label>
+      <span class="small" id="space-count"></span>${btn('spaceSave','Save note','Check','primary')}`,info);
+    const input=$('spaceNote'),count=$('space-count');
+    const update=()=>{count.textContent=length(input.value.trim())+' / 350 characters'};
+    input.value=n?.value||'';
+    input.oninput=update;
+    update();
+    input.focus();
+  }
+  function displayed(w,kind){
+    const form=liveDialog==='spaces'&&forms.get($('spaceForm'));
+    if(!form||form.kind!==kind||form.scope!==data.draftScope||form.project!==w.project||form.version!==w.version)
+      throw Error(stale);
+    if((kind==='note'||kind==='remove')&&view!=='memory')throw Error(stale);
+    if(form.id&&!data.notes.some(n=>n.id===form.id&&n.revision===form.revision))throw Error(stale);
+    return form;
+  }
+  async function save(w,route,body,form=null){
+    const session=ticket;
+    if(writing===session)return;
+    writing=session;
+    const same=()=>session===ticket&&data?.pc&&data.workspace?.project===w.project&&data.workspace.version===w.version;
+    try{
+      await api(route,body);
+      if(!same())return;
+      if(form&&liveDialog==='spaces'&&forms.get($('spaceForm'))===form)closePop();
+      // Let the full home refresh replace project-scoped state together.
+      // A partial response must never retarget a composer or an upload.
+      await refresh(true);
+    }catch(error){
+      if(same())throw error;
+    }finally{
+      if(writing===session)writing=null;
+    }
+  }
+  async function execute(action,id){
+    const w=state();
+    if(!w)return false;
+    const version=w.version;
+    switch(action){
+      case 'spacePicker':picker(w);break;
+      case 'spaceNew':displayed(w,'picker');create(w);break;
+      case 'spaceSelect':{
+        const form=displayed(w,'picker'),project=$('spaceChoice').value;
+        if(!w.spaces.some(s=>s.id===project))throw Error(stale);
+        if(project===w.project)closePop();
+        else await save(w,'spaces',{op:'select',version,project},form);
+        break;
+      }
+      case 'spaceCreate':{
+        const form=displayed(w,'create'),name=$('spaceName').value.trim();
+        if(!name||length(name)>40)throw Error('Choose a project name of 1 to 40 characters.');
+        await save(w,'spaces',{op:'create',version,name},form);
+        break;
+      }
+      case 'spaceToggle':
+        if(view!=='memory'||id!==version+'-'+w.memoryRevision)throw Error(stale);
+        await save(w,'spaces',{op:'memory',version,memoryRevision:w.memoryRevision,enabled:!w.memory});
+        break;
+      case 'spaceAdd':case 'spaceEdit':case 'spaceDelete':
+        if(view!=='memory')throw Error(stale);
+        note(w,action,id);break;
+      case 'spaceSave':{
+        const form=displayed(w,'note'),value=$('spaceNote').value.trim();
+        if(!value||length(value)>350||value.includes('\0'))throw Error('Enter a note of up to 350 characters.');
+        if(form.id)await save(w,'edit_note',{id:form.id,revision:form.revision,value},form);
+        else await save(w,'memory',{value},form);
+        break;
+      }
+      case 'spaceRemove':{
+        const form=displayed(w,'remove');
+        await save(w,'remove_note',{id:form.id,revision:form.revision},form);
+        break;
+      }
+      default:return false;
+    }
+    return true;
+  }
+  return {sidebar,memory,execute};
+}

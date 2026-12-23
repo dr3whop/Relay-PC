@@ -5,8 +5,9 @@
 function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
   const limit=8, lifetime=14*24*60*60*1000;
   const safeModes=['chat','agent','docx','xlsx','pptx'];
-  const keyFor=home=>home?.pc===true&&typeof home.draftScope==='string'
-    &&/^[a-zA-Z0-9_-]{16,128}$/.test(home.draftScope)?'relay.drafts.v1.'+home.draftScope:'';
+  const prefix='relay.drafts.v1.';
+  const scope=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{16,128}$/.test(value);
+  const sessionPrefix=home=>scope(home?.draftSession)?prefix+home.draftSession+'.':'';
   const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(id);
   const pointer=b=>validId(b?.id)&&typeof b?.include==='boolean'&&validId(b?.topic)
     ?{id:b.id,include:b.include,topic:b.topic}:null;
@@ -30,9 +31,21 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
     if(!warned){warned=true;onError(message)}
   }
   function access(home,fallback,action){
-    const key=keyFor(home);
-    if(!key)return fallback;
-    try{return action(storage??globalThis.localStorage,key)}
+    if(home?.pc!==true||!scope(home.draftScope))return fallback;
+    const session=sessionPrefix(home),legacy=prefix+home.draftScope,key=(session||prefix)+home.draftScope;
+    try{
+      const store=storage??globalThis.localStorage;
+      // Migrate only the authenticated project's previous draft key. The
+      // session prefix makes sign-out work across tabs and project reloads.
+      if(session){
+        const old=store.getItem(legacy);
+        if(old!==null){
+          if(store.getItem(key)===null)store.setItem(key,old);
+          store.removeItem(legacy);
+        }
+      }
+      return action(store,key);
+    }
     catch{
       warn('This browser could not access local drafts. Keep the original text before leaving.');
       return fallback;
@@ -154,5 +167,17 @@ function setupDrafts({storage,now=Date.now,onError=()=>{}}={}){
     leave();
     return access(home,false,(store,key)=>{store.removeItem(key);return true});
   }
-  return {save,list,restore,leave,acknowledge,discard,forgetTopic,clear};
+  function clearSession(home){
+    const session=sessionPrefix(home);
+    if(!session)return clear(home);
+    leave();
+    return access(home,false,store=>{
+      for(let i=store.length-1;i>=0;i--){
+        const key=store.key(i);
+        if(key?.startsWith(session))store.removeItem(key);
+      }
+      return true;
+    });
+  }
+  return {save,list,restore,leave,acknowledge,discard,forgetTopic,clear,clearSession};
 }

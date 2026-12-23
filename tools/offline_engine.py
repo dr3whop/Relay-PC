@@ -67,6 +67,17 @@ def windows_listener(port):
     raise ValueError("Cannot verify local engine port ownership.")
 
 
+def _exchange_file(operation, *args, **kwargs):
+    """Tolerate a short Windows file lock only for disposable observer files."""
+    for attempt in range(8):
+        try:
+            return operation(*args, **kwargs)
+        except PermissionError:
+            if attempt==7:
+                raise
+            time.sleep(.025*(attempt+1))
+
+
 def _listener(port):
     # The isolated process cannot enumerate Windows TCP listeners. Ask the
     # controlling test to attest only the current engine's PID and port.
@@ -78,11 +89,11 @@ def _listener(port):
     request = Path(f"owner-{challenge}.request")
     response = request.with_suffix(".answer")
     tmp = request.with_suffix(".tmp")
-    tmp.write_text(json.dumps([challenge,port]),encoding="ascii")
-    tmp.replace(request)
+    _exchange_file(tmp.write_text,json.dumps([challenge,port]),encoding="ascii")
+    _exchange_file(tmp.replace,request)
     for _ in range(200):
-        if response.exists():
-            nonce,pid=json.loads(response.read_text("ascii"))
+        if _exchange_file(response.exists):
+            nonce,pid=json.loads(_exchange_file(response.read_text,"ascii"))
             if nonce==challenge:
                 return pid
             raise ValueError("Mismatched listener observation.")
