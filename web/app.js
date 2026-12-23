@@ -9,7 +9,7 @@ const when=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',h
 const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${title}</h3><p>${msg}</p>${action}</div>`;
 const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
 modes.desktop=['Desktop','Monitor','Work across apps with full access or choose one window.'];
-modes.live=['Live Desktop','ScanLine','See where to click or let Relay act in one window for one task.'];
+modes.live=['Live Desktop','ScanLine','Get guidance or let Relay act across apps or in one window for one task.'];
 const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Review',applying:'Applying',failed:'Failed',cancelled:'Stopped'};
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
@@ -392,8 +392,11 @@ async function pickDesktop(){
   if(!desktopMode()||!data?.pc||busy||(live&&!liveAvailable()))return;
   // Listing windows invalidates the previous list's unused permissions.
   if(desktopWindow&&!desktopWindow.bound){desktopWindow=null;renderComposer()}
-  const canSaveNow=current&&topicData.some(j=>j.mode==='desktop')&&!topicData.some(j=>active(j.state));
-  const intro=live?`<p class="sub">Choose one window for this task. Guide me can point to a control. Act for me can also click and type.</p>
+  const canSaveNow=current&&topicData.some(j=>j.mode==='desktop'&&!j.desktopLive)&&!topicData.some(j=>active(j.state));
+  const intro=live?`<section class="desktop-entire" id="liveEntireChoice" hidden>
+      <button type="button" class="primary" id="liveEntire" disabled>${I('Monitor')}Entire desktop</button>
+      <p class="sub">The local vision model can see all visible apps for one task. Guide me only points or answers. Act for me can open, restore and switch apps, click and type.</p>
+    </section>
     <p class="live-hint">${I('ScanLine')}<span>After you start, leave the mouse and keyboard still. Move the mouse or press <kbd>${desktopStopKey}</kbd> to stop.</span></p>`:`<section class="desktop-entire">
       <div class="row">${I('Monitor')}<strong>Entire desktop</strong></div>
       <p class="sub">${entireWarning}</p>
@@ -410,8 +413,8 @@ async function pickDesktop(){
     <div class="split"><strong>One window</strong>${btn('desktopPicker','Refresh','RefreshCw','secondary mini')}</div>
     ${live?'':'<p class="sub">Keep the app open. Review each step or allow automatic control of that window only.</p>'}
     <div id="desktopWindows" class="list" aria-live="polite"><p class="hint">Looking for windows…</p></div>
-    <p class="hint">Relay sends window images to the local vision model. Keep passwords and private information out of view.</p>
-    <p class="small">${desktopAccess?'A new selection turns off the previous permission.':live?'You have 10 minutes to start. The window permission ends with this task.':'Manual window selections last 10 minutes. Sending a request renews the selection.'}</p>`,'desktop');
+    <p class="hint">Relay sends images to the local vision model. Keep passwords and private information out of view.</p>
+    <p class="small">${desktopAccess?'A new selection turns off the previous permission.':live?'You have 10 minutes to start. Access ends with this task.':'Manual window selections last 10 minutes. Sending a request renews the selection.'}</p>`,'desktop');
   const list=$('desktopWindows');
   const expires=Date.now()+desktopLifetime;
   const topic=current;
@@ -447,8 +450,18 @@ async function pickDesktop(){
     }catch(err){selecting=false;notify(err.message)}
   };
   try{
-    const {windows}=await api('desktop_windows');
+    const {windows,liveEntire}=await api('desktop_windows',live?{live:true}:{});
     if(!currentPicker())return;
+    if(live){
+      const whole=$('liveEntire');
+      const offered=typeof liveEntire==='string'&&!!liveEntire.trim();
+      $('liveEntireChoice').hidden=whole.disabled=!offered;
+      whole.onclick=offered?()=>{
+        if(!currentPicker())return;
+        if(Date.now()>=expires)return notify('Refresh the list to choose access.');
+        return select({id:liveEntire,name:'Entire desktop',scope:'entire',expires});
+      }:null;
+    }
     list.innerHTML=windows.map((w,i)=>`<button type="button" class="listrow" data-window="${i}">
       ${I('Monitor')}<bdi class="grow">${esc(w.name)}</bdi>${I('ChevronRight')}</button>`).join('')||
       '<p class="hint">No windows available. Open or restore the app, then select Refresh.</p>';
@@ -537,19 +550,22 @@ function showPreviews(){
   }
 }
 function liveComposer(){
-  const acting=desktopWindow?.liveKind==='act';
+  const acting=desktopWindow?.liveKind==='act',entire=entireDesktop(desktopWindow);
   const kind=(value,icon,label)=>`<button type="button" data-do="liveKind" data-id="${value}"
     aria-pressed="${desktopWindow.liveKind===value}" ${busy?'disabled':''}>${I(icon)}${label}</button>`;
-  $('startLive').textContent=!desktopWindow?'Choose window':acting?'Start control':'Start guide';
+  $('startLive').textContent=!desktopWindow?'Choose access':acting?'Start control':'Start guide';
   $('startLive').disabled=busy||isUploading||!liveAvailable();
-  $('prompt').placeholder=acting?'Say or type what to do in this window…':'Say or type what to find in this window…';
+  $('prompt').placeholder=entire?(acting?'Say or type what to do across apps…':'Say or type what to find on your desktop…'):
+    acting?'Say or type what to do in this window…':'Say or type what to find in this window…';
   $('below').textContent='Dictation stays on this PC. Move the mouse or press '+desktopStopKey+' to stop.';
   if(!desktopWindow)return;
   $('chips').insertAdjacentHTML('beforeend',`<div class="live-options">
     <div class="live-switch" role="group" aria-label="Live Desktop task">
       ${kind('guide','Eye','Guide me')}${kind('act','Play','Act for me')}
     </div>
-    <p role="status" class="small${acting?' live-warning':''}">${acting?
+    <p role="status" class="small${acting?' live-warning':''}">${entire?(acting?
+      'The model sees all visible apps. Relay can open, restore and switch apps, click and type without asking for this task. Mistakes can submit forms or change files.':
+      'The model sees all visible apps for one task. Relay only points or answers. You do the clicking and typing.'):acting?
       'Relay can click and type without asking for this task. Mistakes can submit forms or change files.':
       'Relay can read the window and point to a control. You do the clicking and typing.'}</p>
   </div>`);
@@ -832,7 +848,7 @@ const liveJob=job=>job?.mode==='desktop'&&job.desktopLive===true;
 function liveStatus(job){
   return `<div class="live-status">
     <div class="row">${I(job.desktopGuide?'Eye':'Play')}<strong>${job.desktopGuide?'Guide me':'Act for me'}</strong>
-      <bdi class="cut">${esc(job.liveWindow||'Selected window')}</bdi></div>
+      <bdi class="cut">${esc(job.desktopScope==='entire'?'Entire desktop':job.liveWindow||'Selected window')}</bdi></div>
     <p>Move your mouse, type or press <kbd>${desktopStopKey}</kbd> to stop.
       ${job.desktopGuide?'Relay will only point or answer.':'Check the result before starting another task.'}</p>
   </div>`;
@@ -1361,7 +1377,7 @@ async function submit(options={}){
     if(!options.startLive||busy||!liveAvailable()||!composing())return;
     checkDesktopDraft();
     if(!desktopWindow?.id||!['guide','act'].includes(desktopWindow.liveKind)||desktopWindow.epoch!==data.desktopEpoch
-       ||desktopWindow.topic!==current||desktopWindow.expires<=Date.now()||entireDesktop(desktopWindow)||desktopAccess){
+       ||desktopWindow.topic!==current||desktopWindow.expires<=Date.now()||desktopAccess){
       desktopWindow=null;renderComposer();return pickDesktop();
     }
   }
@@ -1375,7 +1391,7 @@ async function submit(options={}){
   if(!data.model&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
-  if(kind==='desktop'){
+  if(kind==='desktop'&&!live){
     checkDesktopDraft();
     if(!desktopWindow||desktopWindow.topic!==current||desktopWindow.expires<=Date.now()
       ||(entireDesktop(desktopWindow)&&!desktopWindow.armed&&!hasDesktopAccess())){

@@ -309,6 +309,19 @@ class Relay:
                 r[k]=json.loads(r[k])
         return r
 
+    def live_status(self,row,session,guide,scope):
+        # Older completed Live jobs were always single-window. An entire-desktop
+        # run must never expose its transiently selected window in the browser.
+        scope=scope or "window"
+        row.update(desktopLive=True,desktopGuide=bool(guide),desktopScope=scope)
+        task=self.desktop.tasks.get(row["id"])
+        if (row["state"] in ("queued","running") and session and task and task.live and
+                task.choice.owner==session["id"] and task.choice.scope==scope):
+            if scope=="entire":
+                row["liveWindow"]="Entire desktop"
+            elif task.choice.target is not None:
+                row["liveWindow"]=task.choice.target.name
+
     def thread_data(self,tid,session=None,project=projects.OWNER):
         rows=self.many("""SELECT * FROM jobs WHERE topic=? AND (project=? OR (?='owner' AND project='legacy'))
                           ORDER BY created""",tid,project,project)
@@ -318,10 +331,7 @@ class Relay:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
             if meta.get("desktopLive"):
-                r.update(desktopLive=True,desktopGuide=meta["desktopGuide"])
-                task=self.desktop.tasks.get(r["id"])
-                if task and session and task.choice.owner==session["id"]:
-                    r["liveWindow"]=task.choice.target.name
+                self.live_status(r,session,meta["desktopGuide"],meta.get("desktopScope"))
             if "recurrence" in meta:
                 r["recurring"]=True
             if "assistantProfile" in meta:
@@ -487,11 +497,12 @@ class Relay:
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
         check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
         is_live=d.get("desktopAuto")=="live"
-        if is_live or any(k in d for k in ("desktopLive","desktopGuide")):
+        if is_live or any(k in d for k in ("desktopLive","desktopGuide","desktopEpoch")):
             check(is_live and d.get("desktopLive") is True and type(d.get("desktopGuide")) is bool
-                  and mode=="desktop" and d.get("desktopScope","window")=="window" and not retrying
+                  and mode=="desktop" and d.get("desktopScope","window") in ("window","entire")
+                  and not retrying and d.get("requestId") is None
                   and d.get("desktopEpoch")==self.desktop_epoch and project==projects.OWNER and session,
-                  "Choose a new Live Desktop window on this PC.")
+                  "Choose a new Live Desktop target on this PC.")
         remember=d.get("desktopRemember",False)
         check(remember is False or (remember is True and mode=="desktop" and
               d.get("desktopScope")=="entire" and d.get("desktopAuto") is True),
@@ -602,6 +613,7 @@ class Relay:
             elif mode=="desktop":
                 check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
                 if is_live:
+                    project_spaces.require_current(self,session,project,session.get("_version",0))
                     gpu=self.gpu.status()
                     check(not self.running and not any(gpu[k] for k in ("paused","busy","waiting","closed"))
                           and not self.one("""SELECT 1 FROM jobs WHERE state IN ('running','applying')
@@ -609,9 +621,10 @@ class Relay:
                           "Live Desktop needs an idle PC queue. Finish other tasks and resume GPU work first.")
                 self.desktop.start(session["id"],d.get("window"),topic,jid,
                                    d.get("desktopAuto",False),d.get("desktopScope","window"),
-                                   guide=d.get("desktopGuide",False))
+                                   guide=d.get("desktopGuide",False),version=session.get("_version",0))
                 if is_live:
-                    meta.update(desktopLive=True,desktopGuide=d.get("desktopGuide",False))
+                    task=self.desktop.tasks[jid]
+                    meta.update(desktopLive=True,desktopGuide=task.guide,desktopScope=task.choice.scope)
                 meta["owner"]=session["id"]
                 meta["desktop_planner"]=self.pref("agent_model") or self.pref("model")
                 private=True
@@ -663,7 +676,7 @@ class Relay:
                 task=self.desktop.tasks.pop(jid,None)
                 # Roll back a new permission, but keep an existing full grant if
                 # a follow-up could not be queued.
-                if task and task.automatic and not (task.choice.entire and d.get("desktopAuto")=="continue"):
+                if task and task.automatic and not task.live and not (task.choice.entire and d.get("desktopAuto")=="continue"):
                     self.desktop.revoke(task.choice.owner,topic)
                 raise
             if access and topic==jid:
@@ -710,7 +723,7 @@ class Relay:
     def cancel_task(self, jid):
         """Caller holds the Relay lock, which also gates the native input batch."""
         task=self.desktop.tasks.pop(jid,None)
-        if task and task.automatic:
+        if task and task.automatic and not task.live:
             self.desktop.revoke(task.choice.owner,task.choice.topic)
         self.update(jid,state="cancelled",plan=None)
         if self.running==jid:
@@ -731,24 +744,47 @@ class Relay:
                 check(task and task is self.desktop.tasks.get(jid) and task.expires>time.monotonic()
                       and self.desktop_session(task.choice.owner),DESKTOP_EXPIRED)
                 if guidance is not None:
+                    if guidance.activity.is_set() is True:
+                        stop("You took control")
+                        raise Stopped()
                     guidance.check()
-                check((task.live is True)==is_live and (not is_live or
-                      (task.automatic and task.guide is job["context"].get("desktopGuide"))),DESKTOP_EXPIRED)
+                check((task.live is True)==is_live,DESKTOP_EXPIRED)
+                if is_live:
+                    choice=task.choice
+                    check(task.automatic and task.guide is job["context"].get("desktopGuide")
+                          and choice.scope==job["context"].get("desktopScope")
+                          and choice.owner==job["actor"]==job["context"].get("owner")
+                          and choice.topic==job["topic"] and not choice.remembered
+                          and (choice.owner,choice.topic) not in self.desktop.grants
+                          and job["origin"]=="desktop" and job["project"]==projects.OWNER
+                          and not self.offline,DESKTOP_EXPIRED)
+                    project_spaces.require_current(self,{"id":choice.owner},projects.OWNER,choice.live_version)
                 if task.automatic and not is_live:
                     check(self.desktop.grants.get((task.choice.owner,job["topic"])) is task.choice,
                           DESKTOP_EXPIRED)
         def commit(send):
             with self.lock:
                 guard()
+                check(not is_live or not task.guide,"Guide cannot send input.")
                 return send()
         def model_chosen(model):
             with self.lock:
                 guard()
                 self.update(jid,model=model)
-        def stop():
+        def stop(reason="Ctrl+Shift+F8"):
             with self.lock:
                 if self.running==jid and self.desktop.tasks.get(jid) is task and self.job(jid)["state"]=="running":
-                    self.cancel_task(jid)
+                    try:
+                        if is_live:
+                            log("Stopped · "+reason)
+                    finally:
+                        self.cancel_task(jid)
+        def on_takeover():
+            if guidance is not None and guidance.activity.is_set() is True:
+                stop("You took control")
+            else:
+                reason=getattr(guidance,"reason",None)
+                stop(reason if isinstance(reason,str) else "Windows guide unavailable")
         guard()
         with emergency_stop(stop) if task.automatic else nullcontext():
             if form_control.parse(job["prompt"]) is not None:
@@ -758,9 +794,12 @@ class Relay:
                 with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status,blocking=not is_live):
                     guard()
                     if is_live:
-                        with live_overlay.watch(task.choice.target,stop) as guidance:
+                        check(time.monotonic() < task.arm_by,DESKTOP_EXPIRED)
+                        target=None if task.choice.entire else task.choice.target
+                        check(task.choice.entire or target is not None,DESKTOP_EXPIRED)
+                        with live_overlay.watch(target,on_takeover) as guidance:
                             check(time.monotonic() < task.arm_by,
-                                  "Live Desktop could not start immediately. Choose the window again.")
+                                  "Live Desktop could not start immediately. Choose the target again.")
                             result=live_desktop.run(task,self.studio,job,live.status,log,cancelled,
                                                     guard,commit,model_chosen,guidance)
                             guard()
@@ -973,7 +1012,7 @@ class Relay:
             with self.lock:
                 if not cancelled():
                     task=self.desktop.tasks.get(jid)
-                    if task and task.automatic:
+                    if task and task.automatic and not task.live:
                         # A failed task ends here. Keep the chat's whole-desktop
                         # permission, but never reuse a target from the failed run.
                         if task.choice.entire and self.desktop_session(task.choice.owner):
@@ -1004,13 +1043,15 @@ class Relay:
             row=self.one("""SELECT id,topic,state,answer,events,modified,model,mode,
                 json_extract(context,'$.owner') AS owner,project,
                 json_extract(context,'$.desktopLive') AS is_live,
+                json_extract(context,'$.desktopScope') AS desktop_scope,
                 json_extract(context,'$.desktopGuide') AS guide FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
             check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
             owner=row.pop("owner")
             guide=row.pop("guide")
+            scope=row.pop("desktop_scope")
             if row.pop("is_live"):
-                row.update(desktopLive=True,desktopGuide=bool(guide))
+                self.live_status(row,session,guide,scope)
             live=self.live if self.running==jid and row["state"]=="running" else None
             allowed=bool(live and live.accepting and live.revisions<6
                          and "recurrence" not in self.job(jid)["context"] and
@@ -1159,7 +1200,8 @@ class Relay:
                           and d.get("window") is None,"Choose Entire desktop to remember access.")
                     check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
                     check(self.pc_only(topic) and self.one(
-                        "SELECT 1 FROM jobs WHERE topic=? AND mode='desktop'",topic),
+                        """SELECT 1 FROM jobs WHERE topic=? AND mode='desktop'
+                        AND json_extract(context,'$.desktopLive') IS NULL""",topic),
                         "Use Desktop in this chat first.")
                     check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('queued','running','review','applying')",topic),
                           "Finish the current task before changing desktop access.")
@@ -1175,10 +1217,13 @@ class Relay:
                     SELECT id FROM jobs WHERE topic=? ORDER BY created DESC LIMIT 1)""",time.time(),topic)
                 return {}
         if name=="desktop_windows":
+            check(project==projects.OWNER and (not d or (d.keys()=={"live"} and type(d["live"]) is bool)),
+                  "Choose Desktop from Personal on the PC.")
             targets=window_control.list_windows()
             with self.lock:
-                check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
-                return self.desktop.offer(session["id"],targets)
+                version=session.get("_version",0)
+                project_spaces.require_current(self,session,projects.OWNER,version)
+                return self.desktop.offer(session["id"],targets,live_version=version if d.get("live") else None)
         if name=="access":
             return self.file_access(session,d)
         if name in ("progress","steer"):

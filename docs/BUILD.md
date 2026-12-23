@@ -233,6 +233,9 @@ The existing loopback connection supplies the second generation under the origin
 
 **Live Desktop for Windows · #7, #13, #15, #20**
 
+For the choice between one window and the whole desktop, follow the
+[one-task scope and Notepad plan](LIVE_DESKTOP.md#entire-desktop-and-notepad).
+
 See [the local control plan and checks](LIVE_DESKTOP.md), [the overlay](LIVE_OVERLAY.md),
 [the controls](LIVE_UI.md) and [the vision comparison](VISION_TRIALS.md).
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 from dataclasses import dataclass
 import json
 import os
@@ -60,6 +61,7 @@ _SYSTEM = {
     "Snipping Tool": (r"System32\SnippingTool.exe", ("snippingtool.exe",)),
     "Character Map": (r"System32\charmap.exe", ("charmap.exe",)),
 }
+_CALCULATOR_ID = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
 
 # This command is constant. Only metadata from the user's registered AppsFolder
 # comes back. Do not read shortcut arguments into Relay, or execute shortcuts.
@@ -231,7 +233,63 @@ def _process_app_id(pid):
     return None
 
 
+def _hosted_calculator(target: Target) -> bool:
+    """Verify this specific frame's packaged child without consulting any title."""
+    if not target.handle or not target.pid:
+        return False  # A null parent would enumerate the whole desktop.
+    try:
+        user = ctypes.WinDLL("user32")
+        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user.EnumChildWindows.argtypes = (wintypes.HWND, callback, wintypes.LPARAM)
+        user.EnumChildWindows.restype = wintypes.BOOL
+        user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        user.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user.IsChild.argtypes = (wintypes.HWND, wintypes.HWND)
+        user.IsChild.restype = wintypes.BOOL
+
+        def owner(hwnd):
+            pid = wintypes.DWORD()
+            if user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+                return pid.value
+            return None
+
+        children = []
+
+        @callback
+        def collect(hwnd, _):
+            children.append(hwnd)
+            return len(children) <= 256
+
+        if owner(target.handle) != target.pid:
+            return False
+        user.EnumChildWindows(target.handle, collect, 0)
+        if len(children) > 256:
+            return False
+        # A frame can own decorations. Its hosted content must resolve to one
+        # distinct process. Reject a disappearing child or mixed application.
+        hosted = {}
+        for child in children:
+            pid = owner(child)
+            if not pid:
+                return False
+            if pid != target.pid:
+                hosted[pid] = child
+        if len(hosted) != 1:
+            return False
+        pid, child = hosted.popitem()
+        return bool(_process_app_id(pid) == _CALCULATOR_ID and
+                    user.IsChild(target.handle, child) and owner(child) == pid and
+                    owner(target.handle) == target.pid)
+    except (OSError, AttributeError):
+        return False
+
+
 def matches(app: App, target: Target) -> bool:
+    if target.app.casefold() == "applicationframehost.exe":
+        calculator = (app.app_id == _CALCULATOR_ID if app.app_id else
+                      PureWindowsPath(app.path).name.casefold() == "calc.exe" and
+                      "calculatorapp.exe" in app.aliases)
+        return calculator and _hosted_calculator(target)
     if app.app_id:
         return bool(target.pid and _process_app_id(target.pid) == app.app_id)
     return target.app.casefold() in (app.aliases or (PureWindowsPath(app.path).name.casefold(),))

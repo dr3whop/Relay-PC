@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import time
+from uuid import UUID
 
 from PIL import Image, ImageChops
 
@@ -90,29 +91,81 @@ def desktop_windows():
             if (t := target(root, minimized=True, dialogs=True))][:160]
 
 
+def _focus_window(hwnd, request):
+    """Ask UI Automation to focus the same top-level window. Never simulate a keystroke."""
+    # Resolve the element outside the input lock. Recheck identity and cancellation
+    # inside request immediately before calling IUIAutomationElement::SetFocus.
+    ole = ctypes.OleDLL("ole32")
+    ole.CoUninitialize.restype = None
+    clsid = UUID("FF48DBA4-60EF-4201-AA87-54103EEF594E").bytes_le
+    iid = UUID("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE").bytes_le
+    ptr = ctypes.c_void_p
+    def method(obj, index, result, *args):
+        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ptr))).contents
+        return ctypes.WINFUNCTYPE(result, ptr, *args)(table[index])
+    client, element = ptr(), ptr()
+    ole.CoInitializeEx(None, 0)
+    try:
+        ole.CoCreateInstance(clsid, None, 1, iid, ctypes.byref(client))
+        try:
+            resolve = method(client, 6, ctypes.HRESULT, wintypes.HWND, ctypes.POINTER(ptr))
+            resolve(client, hwnd, ctypes.byref(element))
+            if not element:
+                return
+            try:
+                focus = method(element, 3, ctypes.HRESULT)
+                request(lambda: focus(element))
+            finally:
+                method(element, 2, ctypes.c_ulong)(element)
+        finally:
+            method(client, 2, ctypes.c_ulong)(client)
+    finally:
+        ole.CoUninitialize()
+
+
 def activate(selected, guard, commit):
     """Restore and focus an enumerated target. Do not send input to force focus."""
     api = native()
     hwnd = wintypes.HWND(selected.handle)
 
-    def request():
+    def validated():
         root = api.window_snapshot(selected.handle)
         if not api.session_snapshot().interactive or target(root, minimized=True, dialogs=True) != selected:
             raise ValueError("The window changed before Relay could switch to it.")
+        return root
+
+    def request():
+        root = validated()
         if root.minimized:
             api._user32.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
         api._user32.SetForegroundWindow(hwnd)
 
+    def retry(focus):
+        def checked():
+            guard()
+            if not validated().minimized and api.active_root_handle() == foreground:
+                focus()
+        commit(checked)
+
     guard()
-    if api.active_root_handle() != selected.handle:
+    foreground = api.active_root_handle()
+    if foreground != selected.handle:
         commit(request)
-    deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    attempted = False
+    while time.monotonic() - started < 3:
         guard()
-        if api.active_root_handle() == selected.handle:
+        active = api.active_root_handle()
+        if active == selected.handle:
             current = target(api.window_snapshot(selected.handle), dialogs=True)
             if selected.matches(current):
                 return current
+        elif not attempted and active == foreground and time.monotonic() - started >= .32:
+            attempted = True
+            try:
+                _focus_window(hwnd, retry)
+            except OSError:
+                pass  # A provider may refuse focus. Only the observed foreground counts.
         time.sleep(.08)
     raise ValueError("Windows did not bring the requested app to the front. Desktop stopped without sending input.")
 
@@ -425,6 +478,8 @@ def apply_step(selected, frame, action, stage, guard, commit, *, activate=True):
         raise
     device = WindowsInput()
     batch = records(device, action, position)
+    if position is not None and batch and batch[0] is None:
+        raise ValueError("The requested point is off screen. Move or maximize the window and try again. No input sent.")
     if not batch or None in batch:
         raise ValueError("Windows could not prepare the requested input.")
 

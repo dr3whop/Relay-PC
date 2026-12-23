@@ -5,9 +5,51 @@ import unittest
 from unittest.mock import Mock, patch
 
 import live_overlay as overlay
+from noca_win.native import NativeDisplay, NativeRect, NativeScreenGeometry
 
 
 class LiveTests(unittest.TestCase):
+    def desktop(self):
+        display = overlay._Windows.__new__(overlay._Windows)
+        display.target = display.desktop_layout = None
+        display.api = Mock()
+        display.api.session_snapshot.return_value.interactive = True
+        display.api.screen_geometry.return_value = NativeScreenGeometry(
+            NativeRect(-1280, -360, 3200, 1440),
+            (NativeDisplay("left", NativeRect(-1280, -360, 1280, 1024), 1, False),
+             NativeDisplay("main", NativeRect(0, 0, 1920, 1080), 1.5, True)))
+        return display
+
+    def test_virtual_guide_uses_all_screens_and_primary_badge(self):
+        display = self.desktop()
+        for point, expected in (((0, 0), (-1280, -360)), ((1000, 1000), (1919, 1079)),
+                                ((500, 500), (320, 360))):
+            sprites = overlay._sprites(*display._geometry(("Guide", point)))
+            x, y, ring = sprites[-1]
+            self.assertEqual((x + ring.width // 2, y + ring.height // 2), expected)
+            bx, by, badge = sprites[-2]
+            self.assertTrue(0 <= bx <= 1920 - badge.width and 0 <= by <= 1080 - badge.height)
+            self.assertEqual(sprites[0][2].width, 3200)
+        display.api.window_at_point.assert_not_called()
+
+    def test_virtual_guide_rejects_gaps_and_changed_layout(self):
+        display = self.desktop()
+        display._geometry(("Reading", None))
+        with self.assertRaises(ValueError):
+            display._geometry(("Guide", (1000, 0)))
+        main = display.api.screen_geometry.return_value.displays[1]
+        display.api.screen_geometry.return_value = NativeScreenGeometry(main.bounds, (main,))
+        with self.assertRaises(OSError):
+            display._geometry(("Reading", None))
+        display = self.desktop()
+        display.api.session_snapshot.return_value.interactive = False
+        with self.assertRaises(OSError):
+            display._geometry(("Reading", None))
+        display = self.desktop()
+        display.api.screen_geometry.return_value = NativeScreenGeometry(NativeRect(0, 0, 0, 0), ())
+        with self.assertRaises(OSError):
+            display._geometry(("Reading", None))
+
     def test_only_physical_activity_counts(self):
         # Ignore releases from sending the request and the injected SendInput batch.
         for message in (0x0100, 0x0104):
@@ -109,6 +151,34 @@ class LifetimeTests(unittest.TestCase):
             self.assertTrue(self.cancelled.wait(1))
             self.assertTrue(self.closed.is_set())
         self.stop.assert_called_once_with()
+
+    def test_virtual_retarget_keeps_takeover_armed(self):
+        first, second = object(), object()
+        frames = []
+        self.display.target = None
+        self.display.draw.side_effect = lambda cue: frames.append((self.display.target, cue))
+        with overlay.watch(None, self.stop) as monitor:
+            monitor.show({"action": "point", "x": 25, "y": 750}, guide=True)
+            monitor.retarget(first)
+            monitor.retarget(None)
+            monitor.retarget(second)
+            self.assertFalse(self.closed.is_set())
+            self.activity.set()
+            with self.assertRaises(ValueError):
+                monitor.retarget(None)
+            self.assertTrue(self.cancelled.wait(1))
+        reading = ("Reading", None)
+        self.assertEqual(frames, [(None, reading), (None, ("Guide", (25, 750))),
+                                  (first, reading), (None, reading), (second, reading)])
+        self.stop.assert_called_once_with()
+
+    def test_window_cannot_retarget(self):
+        with overlay.watch(object(), self.stop) as monitor:
+            for target in (None, object()):
+                with self.assertRaises(ValueError):
+                    monitor.retarget(target)
+            self.display.draw.assert_called_once_with(("Reading", None))
+        self.stop.assert_not_called()
 
     def test_lost_listener_blocks_commit(self):
         with overlay.watch(object(), self.stop) as monitor:

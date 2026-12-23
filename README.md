@@ -23,7 +23,7 @@
 
 Choose **Settings → Review depth**. Standard checks supported Chat and Agent answers automatically. Try “Give exactly 3 bullet points about layer height.” Deep adds one local review for plain text. [See how checks and project reminders work](docs/WORKSPACE.md#review-a-draft-locally).
 
-Start Relay normally with a local vision model loaded. You can also [try a separate preview](docs/LIVE_DESKTOP.md#try-the-preview). In **Personal → Live Desktop**, choose a visible practice window and **Guide me**. Ask “Show me the Batch code field” and choose **Start guide**. For one task with input, select the window again and review **Act for me**. Move the mouse or press **Ctrl+Shift+F8** to take over. Read the [Windows controls and limits](docs/LIVE_UI.md) first.
+Start Relay normally with a local vision model loaded. In **Personal → Live Desktop**, choose **Entire desktop** to work across apps or select a single window. Try **Guide me** with “Show me the middle of Notepad’s editing area.” For a task with input, choose the scope again and review **Act for me**. Use **Stop**, move the mouse or press **Ctrl+Shift+F8** to take over. Read the [Windows controls and limits](docs/LIVE_UI.md) or [try a separate preview](docs/LIVE_DESKTOP.md#try-the-preview).
 
 To copy a label or table, start a fresh Chat on the PC. Attach one image and choose **Read exact text**. Review the prompt and send it. Check important numbers against the original. See [Qwen and Muse Glimmer on this PC](docs/VISION_TRIALS.md#windows-results).
 

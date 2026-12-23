@@ -44,11 +44,184 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(self.r.desktop.tasks)
         self.assertFalse(self.monitor.called)
 
+    def entire(self, **extra):
+        token=self.pc("desktop_windows",live=True)["liveEntire"]
+        return dict(desktopScope="entire",window=token,**extra)
+
+    def test_entire_guide_points_on_overview_without_activation(self):
+        self.submit(**self.entire(desktopGuide=True, prompt="Point at the taskbar"))
+        frame=prior.window_control.Frame((800,600),b"screen",method="desktop")
+        with patch("live_desktop._desktop_frame",return_value=frame) as grab, \
+             patch("window_control.activate") as activate:
+            result=self.run_steps()
+        self.assertEqual(result["state"],"done",result)
+        self.assertEqual(grab.call_count,2)
+        self.watch.show.assert_any_call(prior.CLICK,guide=True)
+        self.assertFalse(activate.called or self.sent or self.capture.called)
+
+    def test_entire_act_changes_windows_but_never_carries_focus(self):
+        self.submit(**self.entire(prompt="Click Editor then type Example in Other note"))
+        self.api.active_root_handle.return_value=prior.EDITOR.handle
+        def switch(item,*args):
+            self.api.active_root_handle.return_value=item.handle
+            return item
+        route={"action":"switch","index":1,"explanation":"Choose Editor"}
+        with patch("window_control.desktop_windows",return_value=[prior.EDITOR,prior.OTHER]), \
+             patch("window_control.activate",side_effect=switch):
+            result=self.run_steps(route,prior.CLICK,route,prior.TYPE)
+        self.assertEqual(result["state"],"failed")
+        self.assertEqual(self.sent,[prior.CLICK])
+        self.watch.retarget.assert_any_call(prior.EDITOR)
+        self.watch.retarget.assert_any_call(None)
+        self.watch.retarget.assert_any_call(prior.OTHER)
+        self.assertEqual(self.monitor.call_count,1)
+
+    def test_notepad_native_richedit_gets_focus_hint_and_readback(self):
+        from dataclasses import replace
+        target=replace(prior.EDITOR,app="Notepad.exe",title="Untitled - Notepad")
+        self.api._window_class.return_value="RichEditD2DPT"
+        self.api.window_snapshot.side_effect=lambda handle: target if len(self.sent)<2 else replace(
+            target,title="*Example - Notepad")
+        self.submit(**self.entire(prompt="Type Example in Notepad"))
+        with patch("window_control.desktop_windows",return_value=[target,prior.OTHER]), \
+             patch("window_control.activate",return_value=target), \
+             patch("window_control.focused_control",return_value=42), \
+             patch("live_desktop._edit_matches",return_value=True) as read:
+            result=self.run_steps(prior.CLICK,prior.TYPE,prior.DONE)
+        self.assertEqual(result["state"],"done",result)
+        self.assertIn("keyboard focus",self.propose.call_args_list[1].args[4][-1])
+        self.assertTrue(self.propose.call_args_list[1].kwargs["focused_edit"])
+        self.assertEqual(self.propose.call_count,2)
+        self.readback.assert_called_once()
+        self.assertEqual(self.sent,[prior.CLICK,prior.TYPE])
+        read.assert_any_call(42,"")
+        read.assert_called_with(42,"Example")
+        self.watch.retarget.assert_called_once_with(target)
+
+    def test_notepad_title_change_requires_literal_and_identical_editor(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        target=replace(prior.EDITOR,app="Notepad.exe",title="Untitled - Notepad")
+        task=SimpleNamespace(choice=SimpleNamespace(target=target))
+        with patch("live_desktop._edit",return_value=False) as read:
+            for current in (replace(target,title="*another - Notepad"),
+                            replace(target,title="*Example - Notepad",pid=999),
+                            replace(target,title="*Example - Notepad")):
+                self.api.window_snapshot.side_effect=None
+                self.api.window_snapshot.return_value=current
+                self.assertFalse(live._notepad_after_type(task,target,42,prior.CLICK,"Example"))
+                self.assertEqual(task.choice.target,target)
+        read.assert_called_once()
+
+    def test_entire_requires_explicit_fresh_scope(self):
+        self.assertNotIn("liveEntire",self.pc("desktop_windows"))
+        self.denied("desktop_windows",{"live":1})
+        self.denied("desktop_windows",{"live":True,"desktopAuto":True})
+        old=self.entire()
+        listed=self.pc("desktop_windows",live=True)
+        token=listed["liveEntire"]
+        window=listed["windows"][0]["id"]
+        self.assertNotEqual(token,window)
+        request=self.body | dict(window=token,desktopScope="entire")
+        for bad in (old,dict(window=None),dict(window=window),dict(desktopScope="window"),
+                    dict(desktopEpoch="old"),dict(desktopAuto=True),dict(desktopGuide=0),
+                    dict(desktopRemember=True),dict(requestId="a"*32),dict(due=1)):
+            with self.subTest(bad=bad):
+                self.denied("submit",request | bad)
+        for key in ("desktopLive","desktopGuide","desktopEpoch","window","desktopScope","desktopAuto"):
+            self.denied("submit",{k:v for k,v in request.items() if k!=key})
+        for id_ in (token,window):
+            for auto in (False,True,"continue"):
+                ordinary=dict(mode="desktop",window=id_,prompt="Click",desktopAuto=auto)
+                self.denied("submit",ordinary)
+                self.denied("submit",ordinary | dict(desktopScope="entire"))
+        self.assertFalse(self.r.desktop.tasks or self.r.desktop.grants)
+        self.assertFalse(self.r.process_one())
+
+    def test_entire_live_one_shot_and_private_label(self):
+        choice=self.entire()
+        self.submit(**choice)
+        self.assertNotIn(choice["window"],str(self.r.job(self.jid)))
+        self.assertNotIn(choice["window"],self.r.desktop.choices)
+        task=self.r.desktop.tasks[self.jid]
+        self.assertTrue(task.choice.entire)
+        self.assertIsNone(task.choice.target)
+        for target in (None,prior.OTHER):
+            task.choice.target=target
+            for row in (self.thread()["messages"][-1],self.pc("progress",id=self.jid)):
+                self.assertEqual(row["desktopScope"],"entire")
+                self.assertEqual(row["liveWindow"],"Entire desktop")
+                self.assertNotIn(prior.OTHER.name,str(row))
+        task.choice.target=None
+        with patch("live_desktop.run",return_value="Installed test runner.") as run:
+            result=self.run_steps()
+        run.assert_called_once()
+        self.assertIsNone(self.monitor.call_args.args[0])
+        self.assertEqual(result["state"],"done",result)
+        self.assertEqual(result["desktopScope"],"entire")
+        self.assertNotIn("liveWindow",result)
+        self.assertIsNone(self.thread()["desktopAccess"])
+        self.denied("submit",self.body | choice)
+        self.denied("desktop_access",dict(topic=self.topic,op="remember",desktopScope="entire",desktopAuto=True))
+        self.assertFalse(self.r.desktop.grants or self.r.desktop.tasks)
+        self.assertFalse(self.r.many("SELECT * FROM remembered_desktops"))
+
+    def test_entire_guide_and_lost_scope_cannot_commit(self):
+        for guide in (True,False):
+            self.submit(**self.entire(desktopGuide=guide))
+            def attempted(task,studio,job,stage,log,cancelled,guard,commit,*args):
+                guard()
+                if not guide:
+                    task.choice.entire=False
+                commit(lambda:self.sent.append("unexpected"))
+            with patch("live_desktop.run",side_effect=attempted) as run:
+                self.assertEqual(self.run_steps()["state"],"failed")
+            run.assert_called_once()
+            self.assertFalse(self.sent or self.r.desktop.tasks or self.r.desktop.grants)
+
+    def test_entire_expiry_delay_and_failure_leave_no_access(self):
+        expired=self.entire()
+        self.r.desktop.choices[expired["window"]].expires=0
+        self.denied("submit",self.body | expired)
+        self.submit(**self.entire())
+        self.r.desktop.tasks[self.jid].arm_by=0
+        self.assertEqual(self.run_steps()["state"],"failed")
+        self.assertFalse(self.monitor.called)
+        self.submit(**self.entire())
+        with patch("live_desktop.run",side_effect=ValueError("No active window.")):
+            result=self.run_steps()
+        self.assertEqual(result["state"],"failed")
+        self.assertIn("No active window",result["error"])
+        self.denied("action",dict(id=self.jid,action="retry"))
+        self.assertFalse(self.r.desktop.tasks or self.r.desktop.grants)
+
+    def test_entire_cannot_borrow_or_persist_authority(self):
+        choice=self.entire()
+        other=self.pc("login",code=self.r.pin)["token"]
+        self.denied("submit",self.body | choice,other)
+        self.r.desktop.choices[choice["window"]].live_version=1234
+        self.denied("submit",self.body | choice)
+        self.submit(**self.entire())
+        self.pc("desktop_access",topic=self.topic,op="revoke")
+        self.assertEqual(self.r.job(self.jid)["state"],"cancelled")
+        self.assertFalse(self.r.process_one())
+        ordinary=dict(mode="desktop",prompt="Review",topic=self.topic,desktopScope="entire",desktopAuto=True)
+        with patch("desktop.Task.run",return_value="Normal task complete."):
+            self.pc("submit",**ordinary)
+            self.assertEqual(self.run_steps()["state"],"done")
+        grant=self.thread()["desktopAccess"]
+        self.denied("submit",self.body | self.entire(topic=self.topic))
+        self.assertEqual(self.thread()["desktopAccess"],grant)
+
     def test_guide_never_dispatches_or_leaves_a_grant(self):
         self.submit(desktopGuide=True)
         active = self.thread()["messages"][-1]
         self.assertEqual(active["liveWindow"], prior.EDITOR.name)
-        self.assertTrue(self.pc("progress", id=self.jid)["desktopGuide"])
+        self.assertEqual(active["desktopScope"],"window")
+        progress=self.pc("progress",id=self.jid)
+        self.assertTrue(progress["desktopGuide"])
+        self.assertEqual(progress["liveWindow"],prior.EDITOR.name)
+        self.assertEqual(progress["desktopScope"],"window")
         result = self.run_steps()
         self.assertEqual(result["state"], "done", result)
         self.assertTrue(result["desktopLive"])
@@ -90,6 +263,34 @@ class LiveTests(unittest.TestCase):
         self.apply.side_effect = takeover
         self.submit()
         self.assertEqual(self.run_steps(prior.CLICK)["state"], "cancelled")
+        self.assertFalse(self.sent)
+
+    def test_takeover_at_commit_stops_with_reason(self):
+        def takeover(target, frame, action, stage, guard, commit, **kwargs):
+            self.watch.activity.is_set.return_value=True
+            commit(lambda: self.sent.append(action))
+        self.apply.side_effect=takeover
+        self.submit(**self.entire(prompt="Click Editor"))
+        with patch("window_control.desktop_windows",return_value=[prior.EDITOR]):
+            result=self.run_steps(prior.CLICK)
+        self.assertEqual(result["state"],"cancelled")
+        self.assertIn("Stopped · You took control",result["events"])
+        self.assertFalse(self.sent)
+
+    def test_app_switch_sequence_retargets_the_same_monitor(self):
+        import desktop_apps
+        from dataclasses import replace
+        other=replace(prior.OTHER,app="Other.exe")
+        apps=[desktop_apps.App("Editor","Editor.exe"),desktop_apps.App("Other","Other.exe")]
+        self.submit(**self.entire(prompt="Switch to Other then switch to Editor"))
+        with patch("desktop_apps.catalog",return_value=apps), \
+             patch("window_control.desktop_windows",return_value=[prior.EDITOR,other]), \
+             patch("window_control.activate",side_effect=lambda item,*a:item):
+            result=self.run_steps()
+        self.assertEqual(result["state"],"done",result)
+        self.assertEqual([c.args[0] for c in self.watch.retarget.call_args_list],
+                         [None,other,None,prior.EDITOR])
+        self.assertEqual(self.monitor.call_count,1)
         self.assertFalse(self.sent)
 
     def test_unverified_control_and_unverified_result(self):
@@ -240,7 +441,88 @@ class PreviewTests(unittest.TestCase):
                 relay.startup_home(["--live-preview"])
 
 
+class ActivationTests(unittest.TestCase):
+    def setUp(self):
+        self.api=self.enterContext(patch("window_control.native")).return_value
+        self.api.active_root_handle.return_value=2
+        self.api.window_snapshot.return_value.minimized=False
+        self.target=self.enterContext(patch("window_control.target",return_value=prior.EDITOR))
+        self.enterContext(patch("window_control.time.sleep"))
+        self.enterContext(patch("window_control.time.monotonic",side_effect=[0,.5,.6,1,3.5]))
+        self.resolve=self.enterContext(patch("window_control._focus_window"))
+        self.focus=Mock()
+
+    def activate(self):
+        return prior.window_control.activate(prior.EDITOR,lambda:None,lambda fn:fn())
+
+    def test_accessibility_focus_requires_observed_foreground(self):
+        self.resolve.side_effect=lambda hwnd,request:request(self.focus)
+        with self.assertRaisesRegex(ValueError,"Windows did not bring"):
+            self.activate()
+        self.focus.assert_called_once()
+
+    def test_focus_retry_revalidates_window(self):
+        def resolve(hwnd,request):
+            self.target.return_value=prior.OTHER
+            request(self.focus)
+        self.resolve.side_effect=resolve
+        with self.assertRaisesRegex(ValueError,"changed"):
+            self.activate()
+        self.focus.assert_not_called()
+
+    def test_successful_focus_retry_rechecks_native_identity(self):
+        self.resolve.side_effect=lambda hwnd,request:request(self.focus)
+        self.focus.side_effect=lambda:setattr(self.api.active_root_handle,"return_value",1)
+        self.assertEqual(self.activate(),prior.EDITOR)
+        self.focus.assert_called_once()
+        self.assertEqual(self.target.call_count,3)
+
+
 class CatalogTests(unittest.TestCase):
+    def test_focused_editor_rejects_a_second_click_even_at_a_new_point(self):
+        from desktop_model import propose
+        from desktop_plan import InvalidDecision
+        with patch("desktop_model.generate",return_value='{"action":"click","x":26,"y":50,"explanation":"Focus"}'):
+            with self.assertRaisesRegex(InvalidDecision,"already has focus"):
+                propose(None,"model","Type some text","screen",["Click"],lambda:False,focused_edit=True)
+        with patch("desktop_model.generate",return_value='{"action":"type","text":"Example","explanation":"Type"}'):
+            action=propose(None,"model","Type Example","screen",["Click"],lambda:False,focused_edit=True)
+            self.assertEqual(action["text"],"Example")
+
+    def test_taskbar_guide_translates_the_primary_monitor_to_virtual_coordinates(self):
+        from PIL import Image
+        from noca_win.native import NativeDisplay, NativeRect, NativeScreenGeometry
+        layout=NativeScreenGeometry(NativeRect(-500,0,1001,501),
+            (NativeDisplay("left",NativeRect(-500,0,500,501),1,False),
+             NativeDisplay("primary",NativeRect(0,0,501,501),1,True)))
+        with patch("window_control.native") as native, patch("live_desktop.ImageGrab.grab") as grab:
+            native.return_value.screen_geometry.return_value=layout
+            grab.side_effect=lambda **kw:Image.new("RGB",(1001,501))
+            frame=live._desktop_frame(lambda:None,"Show the taskbar clock")
+            self.assertEqual(frame.size,(501,501))
+            marker=frame.project(dict(x=500,y=1000))
+            self.assertEqual(marker,dict(x=750,y=1000))
+            overview=live._desktop_frame(lambda:None,"Compare all screens")
+            self.assertEqual(overview.size,(1001,501))
+            self.assertEqual(overview.project(marker),marker)
+
+    def test_guide_retries_only_one_malformed_reply(self):
+        with patch("desktop_plan.generate",side_effect=["bad",'{"action":"done","explanation":"Unsure"}']) as generate:
+            self.assertEqual(live.locate(None,"m","p","frame",lambda:False)["action"],"done")
+            self.assertEqual(generate.call_count,2)
+        with patch("desktop_plan.generate",return_value="bad") as generate:
+            with self.assertRaises(live.desktop_plan.InvalidDecision):
+                live.locate(None,"m","p","frame",lambda:False)
+            self.assertEqual(generate.call_count,2)
+
+    def test_app_aliases_do_not_treat_quoted_text_as_a_target(self):
+        from dataclasses import replace
+        note=replace(prior.EDITOR,app="notepad.exe")
+        paint=replace(prior.OTHER,app="mspaint.exe")
+        self.assertEqual(live._named("Type “Notepad” in Paint",[note,paint]),[paint])
+        self.assertEqual(live._named("Click Paint then switch to Notepad",[note,paint]),[note,paint])
+        self.assertEqual(live._named("Type 'Paint' into Notepad's editor",[note,paint]),[note])
+
     def test_loaded_instance_required(self):
         row = dict(type="llm", format="gguf", key="model", capabilities={"vision":True},
                    loaded_instances=[{"id":"instance"}])

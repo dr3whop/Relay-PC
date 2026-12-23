@@ -32,6 +32,11 @@ class Choice:
     topic: str = ""
     entire: bool = False
     remembered: bool = False
+    live_version: int | None = None
+
+    @property
+    def scope(self):
+        return "entire" if self.entire else "window"
 
 
 @dataclass
@@ -159,16 +164,23 @@ class Desktop:
         self.tasks = {}
         self.grants = {}
 
-    def offer(self, owner, targets):
+    def offer(self, owner, targets, *, live_version=None):
         now = time.monotonic()
         self.choices = {k: c for k, c in self.choices.items()
                         if c.expires > now and (c.owner != owner or c.topic)}
         result = []
         for selected in targets:
             token = secrets.token_hex(16)
-            self.choices[token] = Choice(owner, selected, now + TTL, token)
+            self.choices[token] = Choice(owner, selected, now + TTL, token, live_version=live_version)
             result.append(dict(id=token, name=selected.name))
-        return {"windows": result}
+        response = {"windows": result}
+        if live_version is not None:
+            # A separate one-shot capability. Never interpret a missing selection
+            # or an ordinary window ID as permission for the entire desktop.
+            token = secrets.token_hex(16)
+            self.choices[token] = Choice(owner, None, now + TTL, token, entire=True, live_version=live_version)
+            response["liveEntire"] = token
+        return response
 
     def status(self, owner, topic):
         choice = self.grants.get((owner, topic))
@@ -195,6 +207,7 @@ class Desktop:
 
     def allow(self, task, entire=False):
         choice = task.choice
+        check(not task.live and choice.live_version is None, EXPIRED)
         self.revoke(choice.owner, choice.topic)
         if entire and not choice.entire:
             # A one-window token never becomes a whole-desktop token.
@@ -204,11 +217,11 @@ class Desktop:
         task.automatic = True
         task.expires = choice.expires = float("inf")
 
-    def start(self, owner, token, topic, jid, auto=False, scope="window", *, guide=False):
-        check(auto is False or auto is True or auto == "continue" or (auto=="live" and scope=="window"),
+    def start(self, owner, token, topic, jid, auto=False, scope="window", *, guide=False, version=0):
+        check(auto is False or auto is True or auto in ("continue", "live"),
               "Choose a valid Desktop permission.")
         check(scope in ("window","entire"),"Choose a valid Desktop access level.")
-        if scope == "entire":
+        if scope == "entire" and auto != "live":
             if auto is True:
                 check(token is None, "Choose Entire desktop separately from a single window.")
                 choice = Choice(owner, None, float("inf"), secrets.token_hex(16), topic, True)
@@ -222,15 +235,20 @@ class Desktop:
             return
         choice = self.choices.get(token) if isinstance(token, str) else None
         check(choice and choice.owner == owner and choice.expires > time.monotonic()
-              and choice.topic in ("", topic), EXPIRED)
+              and choice.topic in ("", topic) and scope == choice.scope, EXPIRED)
         if auto=="live":
+            check(type(guide) is bool and type(version) is int and
+                  (choice.live_version == version or (choice.live_version is None and not choice.entire)),
+                  EXPIRED)
             check(not choice.topic and not self.grants.get((owner, topic)),
-                  "Turn off existing Desktop access and choose a fresh window for Live Desktop.")
+                  "Turn off existing Desktop access and choose a fresh target for Live Desktop.")
             self.choices.pop(token)
+            choice.live_version = version
             choice.topic = topic
             self.tasks[jid] = Task(choice, choice.expires, automatic=True, live=True, guide=guide,
                                    arm_by=time.monotonic()+5)
             return
+        check(choice.live_version is None, EXPIRED)
         if auto == "continue":
             check(self.grants.get((owner,topic)) is choice, EXPIRED)
         self.revoke(owner, topic)

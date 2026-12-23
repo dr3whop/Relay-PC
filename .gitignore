@@ -315,6 +315,7 @@
 !/tools/live_smoke.py
 !/tools/vision_trials.py
 !/tests/test_live_desktop.py
+!/tests/test_hosted_apps.py
 !/tests/test_live_overlay.py
 !/tests/test_vision_trials.py
 !/test_live_desktop.js

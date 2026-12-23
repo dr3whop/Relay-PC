@@ -12,7 +12,16 @@ Choose a single practice window and ask Relay to show where to click. Guide shou
 - **Proof.** Run `python -E -s -B -m unittest tests.test_live_overlay -v`. Separately run the Windows-only probe in the test module against a disposable synthetic target. Check focus, hit testing, window-only capture and cleanup. On an unlocked local desktop, test mouse takeover during slow inference, a key press, and the independent shortcut separately. Check that physical input wins over the next action. Windows can already have accepted the current input batch. A synthetic event test cannot establish hardware behavior. Remote control and touch input may be classified by Windows as injected.
 - **Recovery.** Disable live mode and use reviewed steps. To roll back the build, stop Relay and restore the matching code, web assets and offline kit. Keep the existing stopped profile backup. No new downloads, driver, elevation or network are required by the overlay.
 
-## Checks on December 23, 2026
+## Continuous takeover across apps
+
+An explicit entire-desktop run keeps the same Stop protection while switching apps. Use one `watch(None, stop)` context for the job lifetime. Call `retarget(target)` for the verified app after activation, then `retarget(None)` before leaving it. These updates run on the same overlay thread, reset the previous pointer and acknowledge the new drawing before the worker proceeds. A session opened on one window cannot expand its scope. The caller remains responsible for checking app identity, permission and focus.
+
+1. Reuse [the native geometry reader](../noca_win/native.py) and [Windows virtual screen metrics](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsystemmetrics). Use all four [desktop bounds](https://learn.microsoft.com/en-us/windows/win32/gdi/the-virtual-screen), including negative origins. Keep the status badge on the primary display. Map a Guide point from 0–1000 to the virtual rectangle with `window_control.point_for`. Stop if the point lies in a monitor gap, the session is locked or the display layout changes.
+2. Add simulations for placement, invalid geometry and switching while interrupted. Run `python -E -s -B -m unittest tests.test_live_overlay`. Later verify physical takeover during a guarded switch between disposable apps and monitor placement on the target PC. Keep Ctrl+Shift+F8 active independently. No new package, profile or persisted grant is needed. Return to selected-window mode or restore the matching prior server and UI to roll back.
+
+All 14 simulations passed, including the four additions for multi-display placement, invalid geometry, scope and uninterrupted takeover. The Windows run switched from Calculator to Notepad and showed a guide on the desktop. Verify physical takeover and exact marker placement across mixed displays separately.
+
+## Selected-window checks on December 23, 2026
 
 Ten [simulations](../tests/test_live_overlay.py) covered event filtering, takeover, failures, stale listeners, hidden targets, geometry, private text exclusion and teardown. The Windows probe passed using `python -E -s -B -m tests.test_live_overlay --probe`. Early runs exposed blank startup frames and unstable button pixels. The probe now uses a fixed rectangle and requires two matching painted frames before showing guidance. Ten consecutive runs verified unchanged foreground focus, click-through hit testing, identical client pixels via PrintWindow and removal of every overlay window. The probe never sends input.
 
