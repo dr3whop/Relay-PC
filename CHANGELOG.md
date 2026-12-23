@@ -1,5 +1,9 @@
 # Relay change history
 
+## Windows offline verification · December 23, 2026
+
+- The [review and Live Desktop merges](docs/STATUS.md#implementation-checkpoint) each passed a fresh offline launch and restart. Windows recorded no external connection attempts, nonlocal DNS queries or lost trace events in either isolated workload. The restart guide now reflects the eight saved files checked by Relay.
+
 ## Live Desktop across apps · December 23, 2026
 
 - Choose **Entire desktop** for one Live task or choose one window. Each request starts in **Guide me**. **Act for me** can switch between eligible applications. Stop or Ctrl+Shift+F8 ends control.
