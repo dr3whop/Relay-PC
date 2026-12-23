@@ -244,13 +244,13 @@ class ActionTests(Base):
         orig={"2":{"inputs":{"text":"{{prompt}}"},"class_type":"CLIPTextEncode"}}
         f.write_text(json.dumps(orig))
         plan=self.r.desk.proposal("comfy",{"workflow":"test.json","prompt":"warm light"})
-        with simulated_model() as svc,mock.patch.dict(os.environ,RELAY_COMFY_PORT=str(svc.server_port)):
-            self.assertIn("fake-comfy-id",self.r.desk.perform(plan)[0])
-            self.assertEqual(svc.records[0]["prompt"]["2"]["inputs"]["text"],"warm light")
-            f.write_text(json.dumps(orig, indent=2))
-            with self.assertRaises(ValueError):
-                self.r.desk.perform(plan)
-            self.assertEqual(len(svc.records),1)
+        graph,version,node=self.r.desk.flow_data(plan["name"],plan["content"])
+        self.assertEqual(graph[node]["inputs"]["text"],"warm light")
+        self.assertEqual(version,plan["version"])
+        with self.assertRaisesRegex(ValueError,"render queue"):
+            self.r.desk.perform(plan)
+        f.write_text(json.dumps(orig, indent=2))
+        self.assertNotEqual(version,self.r.desk.flow_data(plan["name"],plan["content"])[1])
 
     def test_expired_invite(self):
         self.dispatch('pair',origin='https://this.account.ts.net')

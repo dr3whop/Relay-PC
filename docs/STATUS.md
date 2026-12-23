@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**One GPU queue · #5.** See [GPU work](WORKSPACE.md#pause-gpu-work).
+**Local image receipts · #5, #16.** See [the sample card](WORKSPACE.md#verify-a-local-image).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -30,10 +30,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Conversation tools.** Searching for a word inside a reply found the worksheet. The browser renamed it, archived it, undid the archive and pinned it. A text-only branch with the local model recovered the example total of $35. After Undo, Redo and Compare, both the Word and Slides copies reopened with the edited sentence and the original response was intact. The disconnected workload now checks six prior file hashes, branch context and pin persistence.
 - **Source-backed calculations.** A test browser used Compare print log percentages in Chat. It showed the tray’s 66 g as 73.3% of the 90 g total excess and 27.5% of its 240 g plan. Selecting the bar reopened B3 and C3 as 240 and 306 g. Agent answered the part-specific question with 27.5%. The chart fit at 375 and 1280 CSS pixels. A changed or missing source cannot produce fresh cells. General-purpose verification and multi-model handoffs remain open.
 - **GPU scheduling.** On a separate browser profile with the loaded local Qwen model, paused Agent work offered Stop before generation. The cancelled task stayed stopped. The next request waited, resumed and returned 41 for 17 + 24. The display returned to Idle with zero waiting. Foreground priority, simulated load failure, disconnect and delayed release passed with test backends. The preceding source verification run passed disconnected startup and restart after the listener fix.
+- **Render recovery.** The GPU queue build passed both isolated runs with no observed external attempts or missing trace events. Separately, a Windows browser submitted a 768 × 384 card to a local CPU ComfyUI server. The saved PNG matched the server output byte for byte across a Relay restart. A controlled pause after a second real submission allowed Stop, restart and explicit recovery of the same ID with exactly one image. This used built-in nodes with no checkpoint. GPU generation, masked edits and independent provider network isolation still need testing.
 
 ### Next implementation step
 
-Connect the [ComfyUI receipt](BUILD.md#issue-16) and test a local render, Stop and recovery. Repeat the isolated workload with the queue controls. External model eviction, memory limits, role revision IDs and a two-model comparison remain separate checks.
+Complete the versioned [model role map](BUILD.md#issue-20) and try one opt-in review on a finished text answer. Keep a single default model while measuring review quality and wait time. Continue with project isolation and source-aware search.
 
 ## Updates
 

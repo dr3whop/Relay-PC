@@ -97,6 +97,15 @@ The default screen has one composer and an Auto route. The owner can say “Open
 - **Activity** · Use explicit states such as queued, reading, loading model, calculating, verifying, acting, stopped and failed. Show a plain-language failure with retry or an alternative. Preserve drafts on failure and avoid submitting twice.
 - **Privacy and accessibility** · Temporary chat, per-project memory off, clear local activity, large targets, screen-reader labels, keyboard navigation, visible focus, 200% zoom, restrained motion, high contrast, chart descriptions and data tables. A microphone or screen capture requires a visible indicator and immediate stop.
 
+## Verify a local image
+
+Use the regular PC profile and a trusted local ComfyUI server on `127.0.0.1:8188`. A different local port can be set with `RELAY_COMFY_PORT` before starting Relay. The separate service stays disabled in the offline profile.
+
+1. Copy [label-card.json](samples/label-card.json) into `%LOCALAPPDATA%\RelayPC\Workflows`. This example uses built-in image, mask and text overlay nodes and needs no model checkpoint.
+2. Choose **Use ComfyUI**, select the card and choose **Use this workflow**. Type a short label. This template uses the message literally. Detach any files and linked chats.
+3. Check the label and choose **Approve & queue**. The receipt shows the prompt ID while Relay waits. **Image verified** means the saved file was reopened and matched the returned image. Look for a dark green card with a white label and amber stripe. A seed appears only when supplied by a supported sampler.
+4. **Stop** ends Relay’s checks. A job already accepted by ComfyUI may finish there. If a confirmed ID is available, use **Recheck render** in the same signed-in session after restarting Relay. If the ID is unknown, inspect the ComfyUI queue before making a new request.
+
 ## Build on the existing web client
 
 1. Keep [the web client](../web/app.js) and its loopback service. Separate conversation state from rendering. Update just the changing message so streaming does not reset selections, edits, scrolling or focus.

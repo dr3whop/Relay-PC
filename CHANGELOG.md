@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Verified local renders · December 23, 2026
+
+- ComfyUI now waits for one verified image, shows a preview and preserves the prompt ID and available seed. Recheck an interrupted result without submitting the workflow twice.
+- Try the built-in label card with local ComfyUI in the regular PC profile. Offline mode keeps the separate service disabled.
+
 ## Unreleased · GPU scheduling and pause · December 23, 2026
 
 - Open Settings to see GPU work and pause new inference. Current foreground work can finish. Resume or restart to continue.

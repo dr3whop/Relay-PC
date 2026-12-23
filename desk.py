@@ -14,7 +14,6 @@ import sys
 import zipfile
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
-from http.client import HTTPConnection
 
 from vision_images import IMAGE_TYPES, validate_image
 
@@ -470,9 +469,9 @@ class Desk:
         for k,v in data.items():
             check(isinstance(v,dict) and isinstance(v.get("inputs"),dict) and "class_type" in v,
                   "Use ComfyUI API-format JSON, not the editor canvas.")
-            if v["class_type"] == "CLIPTextEncode" and v["inputs"].get("text") == "{{prompt}}":
+            if v["class_type"] in ("CLIPTextEncode","TextOverlay") and v["inputs"].get("text") == "{{prompt}}":
                 matches.append(k)
-        check(len(matches)==1,"Set one CLIPTextEncode text to {{prompt}} in the trusted template.")
+        check(len(matches)==1,"Set one CLIPTextEncode or TextOverlay text to {{prompt}} in the trusted template.")
         data[matches[0]]["inputs"]["text"]=prompt
         return data,hashlib.sha256(raw).hexdigest(),matches[0]
 
@@ -517,17 +516,5 @@ class Desk:
                 subprocess.Popen([str(program)], cwd=str(program.parent), close_fds=True)
             return "Sent a launch request for "+name+" to Windows.",None
         if kind=="comfy":
-            data,ver,node=self.flow_data(name,plan["content"])
-            check(ver==plan["version"] and node==plan["node"],"The workflow changed. Please prepare a new job.")
-            conn=HTTPConnection("127.0.0.1",int(os.environ.get("RELAY_COMFY_PORT","8188")),timeout=25)
-            try:
-                conn.request("POST","/prompt",json.dumps({"prompt":data}).encode(),{"Content-Type":"application/json"})
-                res=conn.getresponse()
-                buf=res.read(150000)
-                check(res.status==200, "ComfyUI rejected the workflow. Check its nodes and models.")
-                prompt_id=json.loads(buf).get("prompt_id")
-                check(isinstance(prompt_id,str) and prompt_id,"No queue ID received. Check ComfyUI before resubmitting.")
-                return "Queued in ComfyUI. Job ID "+prompt_id+". See the ComfyUI queue for progress and output.",None
-            finally:
-                conn.close()
+            raise ValueError("Use the approved render queue so Relay can verify the image.")
         raise ValueError("Unsupported action.")
