@@ -4,6 +4,18 @@
 
 **First version** · Work from selected local files, Git history and reviewed ComfyUI workflows. One Full Access setting covers the owner’s connected tools. Each app can be disconnected individually. The desktop release must pass with every outside account disconnected. These are proposed integrations. A connection you grant in ChatGPT does not configure or authorize the separate Relay app.
 
+## Available in Settings → Connections
+
+Use the signed-in PC to inspect the current chat’s folders, check document copy settings and see the available workflow files. Manage access opens the existing folder controls. A folder grant ends at revocation, sign-out or restart. Document copy settings persist. Offline mode disables ComfyUI.
+
+**Git.** Grant an ordinary repository folder in File access, then choose Inspect Git. Relay reads HEAD, local branches and packed refs directly. It skips configuration, hooks and remotes. This version does not verify object contents, compute diffs or support linked worktrees. Whole-drive grants are outside this reader.
+
+**Mail and calendar.** Import one EML, MBOX or ICS export up to 8 MiB. Relay keeps a dated, read-only preview of up to 100 entries per snapshot. Limits include 4,000 characters per body and 64,000 characters per snapshot. Attachments, recurrence expansion and remote resources are omitted. The cache holds at most 20 snapshots and 2 MiB of serialized entries. The active workspace is shared across signed-in PC sessions. Paired devices cannot use these controls.
+
+**Disconnect & clear** removes the snapshot from the active database and invalidates its revision. The original file, backups and already displayed text in other browsers can remain. Refresh older tabs. Use a new name or disconnect first if the export changes.
+
+**Delivery testing.** [The synthetic service](../tests/fake_delivery.py) uses disposable SQLite receipts to check ambiguous recipients, separate action grants and a lost response. It cannot send mail, create a real invitation or authenticate a user. There is no live mail or calendar connector.
+
 ## Three clear choices
 
 | Mode | What works | What may leave the machine |

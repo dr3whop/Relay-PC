@@ -173,3 +173,13 @@
 !/document_operations.py
 !/tests/test_document_operations.py
 !/tests/test_document_jobs.py
+!/connections.py
+!/snapshots.py
+!/git_connection.py
+!/tests/test_connections.py
+!/tests/test_snapshots.py
+!/tests/test_git_connection.py
+!/web/connections.js
+!/test_connections.js
+!/tests/fake_delivery.py
+!/tests/test_delivery.py

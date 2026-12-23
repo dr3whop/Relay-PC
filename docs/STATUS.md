@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Owner documents · #19, #17, #11.** See [build notes](BUILD.md#dependency-order) and the [issue log](ISSUES.md).
+**Local connections · #17, #19, #9.** See [app capabilities](APPS.md#available-in-settings--connections) and the [issue log](ISSUES.md).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -24,10 +24,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Calculation checks · #22.** On six extra percentage questions, four original answers were correct. A checked, read-only calculation answered all six correctly. Automatic learning remains planned.
 - **Drafts · #10, #20, #21.** In a separate offline profile, a browser kept an Agent question, its screenshot and the greeting through a server restart. Changing Vision from Automatic to the loaded Qwen3.5 9B and back left other roles intact. There were zero jobs before Send and one completed job afterwards. The answer was 306 g. This checks role selection with one model loaded. A different set of weights and a separate project still need testing.
 - **Word and Slides.** Create and save a copy produced a reopened Word document and a two-slide deck in the browser with the loaded local model. Send stays draft-only. An interrupted save resumed using its own receipt in a synthetic test. The expanded disconnected trial checks four distinct prior file hashes on restart.
+- **Connections.** The browser imported a sample ICS event with an embedded instruction, displayed it as text, and cleared the preview without changing the job count. The isolated trial covers EML, MBOX, ICS, branch pointers and revocation. Delivery checks use a synthetic test service only. Git diffs and verified objects remain outside this implementation.
 
 ### Next implementation step
 
-Add local connection management for scoped folders, Office copies, Git, imported mail and calendar previews and workflow status. Retest the offline paths, then continue through [the build order](BUILD.md#dependency-order).
+Continue with image crop, source references and workspace controls. Check keyboard access and offline draft recovery before advancing to [verified reasoning](BUILD.md#issue-4).
 
 ## Updates
 
