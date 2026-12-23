@@ -20,6 +20,12 @@ In Chat or Agent, attach the [sample workbook](samples/print-log.xlsx) or [CSV](
 
 The 66 g above plan represents two different percentages. Dividing by the full log’s 90 g excess gives 73.3%. Dividing by this part’s own 240 g plan gives 27.5%. Zero denominators stay undefined. If the source changes, attach the new version before asking again. Old answers remain visible for reference.
 
+## Pause GPU work
+
+Open **Settings → Relay GPU queue** on the PC. **Pause queue** lets an active foreground request finish and holds new inference until you resume or restart. A waiting chat still has a Stop button. Try stopping a paused request, sending a second question and selecting **Resume queue**. The first should stay stopped.
+
+The queue reports requests that have reached the GPU reservation. Other scheduled work can still be waiting in Tasks. Device memory and load include other programs when those readings are available. Pausing does not unload your models. Raw dictation remains available while the model is busy. Text cleanup can use the configured Chat model when free.
+
 ## Try the designs
 
 Open the HTML files from a clone or a downloaded copy. They are standalone examples with invented data. No application, account or model is connected.

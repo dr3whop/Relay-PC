@@ -1,0 +1,12 @@
+#gpuPanel{
+  display:grid;gap:6px;padding:14px;border:1px solid var(--line);border-radius:14px;
+  background:var(--side);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#gpuPanel .gpu-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#gpuState{font-size:14px;color:var(--green);font-weight:550}
+#gpuPanel:is([data-state="paused"],[data-state="unknown"]) #gpuState{color:var(--warm)}
+#gpuPanel[data-state="closed"] #gpuState{color:var(--muted)}
+#gpuToggle{min-height:42px}
+#gpuToggle:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+#gpuMetrics{white-space:pre-line}
+#gpuHint{border-top:1px solid var(--line);padding-top:7px}

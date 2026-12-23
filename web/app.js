@@ -49,6 +49,7 @@ $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock c
 const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance():null;
+const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
 }):null;
@@ -144,6 +145,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  gpuPanel?.dispose();
   if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
   if($('dialog').open)$('dialog').close();
@@ -995,6 +997,7 @@ function settings(){
   popup(data.offline?'Local settings · Offline':'Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
+  ${gpuPanel?.placeholder()||''}
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
   <div id="appearancePanel"></div>
@@ -1014,7 +1017,7 @@ function settings(){
   </details>
   <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
   <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
-  appearance?.mount();replyStyle?.mount();loadModels()
+  appearance?.mount();replyStyle?.mount();gpuPanel?.mount();loadModels()
 }
 function phones(){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');

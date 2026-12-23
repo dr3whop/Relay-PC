@@ -1,47 +1,35 @@
 """Local, cancellable text editing for dictation. No access to the chat worker or its tools."""
 import asyncio
-import subprocess
-import sys
+import secrets
 import threading
-from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
 
 from dictation_format import format_dictation, validate_dictation
 from model import Studio, Stopped
+from gpu_queue import GPUQueue
 from vision_models import _records
-
-# Smaller model already installed on this PC. A separate slot lets the user
-# dictate steering instructions even when the main model has parallelism = 1.
-_HELPER = "p-e-w_qwen3-4b-instruct-2507-heretic"
 
 
 def editor_model(client, default):
-    if getattr(client, "offline", False) is True:
+    """Prefer the configured model's loaded ID. Never start a second helper."""
+    if not default or getattr(client, "offline", False) is True or client.port != 1234:
         return default
-    if sys.platform != "win32" or client.port != 1234:
-        return default
-    rows = _records(client, "/api/v1/models", "models")
-    helper = next((row for row in rows if row.get("key") == _HELPER), None)
-    if not helper:
-        return default
-    for loaded in helper.get("loaded_instances") or []:
-        if isinstance(loaded, dict) and loaded.get("id"):
-            return loaded["id"]
-    cli = Path.home() / ".lmstudio" / "bin" / "lms.exe"
     try:
-        subprocess.run([str(cli), "load", _HELPER, "--context-length", "6144",
-                        "--gpu", "0.25", "--parallel", "1", "--ttl", "600", "--yes"],
-                       cwd=str(cli.parent), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=20, check=True)
-    except (OSError, subprocess.SubprocessError):
+        catalog = _records(client, "/api/v1/models", "models")
+    except (OSError, ValueError):
         return default
-    return _HELPER
+    for row in catalog:
+        if row.get("key") == default:
+            for instance in row.get("loaded_instances") or []:
+                if isinstance(instance, dict) and isinstance(instance.get("id"), str) and instance["id"]:
+                    return instance["id"]
+    return default
 
 
 class VoiceService:
-    def __init__(self):
+    def __init__(self, queue=None):
+        self.gpu = queue if queue is not None else GPUQueue()
         self.lock = threading.Lock()
 
     async def format(self, request, data, studio, default, stopping):
@@ -63,10 +51,12 @@ class VoiceService:
             if not self.lock.acquire(blocking=False):
                 raise ValueError("Another dictation is being formatted.")
             try:
-                if cancelled():
-                    raise Stopped()
-                model = editor_model(client, default)
-                return format_dictation(client, model, text, mode, instructions, target, cancelled)
+                # The worker, not the HTTP task, owns this slot until cleanup.
+                with self.gpu.reserve(secrets.token_hex(12), "voice", cancelled=cancelled, blocking=False):
+                    if cancelled():
+                        raise Stopped()
+                    model = editor_model(client, default)
+                    return format_dictation(client, model, text, mode, instructions, target, cancelled)
             finally:
                 self.lock.release()
 

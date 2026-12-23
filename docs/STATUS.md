@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Calculation evidence · #4, #10, #22.** [Print log example](WORKSPACE.md#check-a-print-log).
+**One GPU queue · #5.** See [GPU work](WORKSPACE.md#pause-gpu-work).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -29,10 +29,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Layout and writing defaults.** Focus and Escape preserved an unsent message. Appearance and the Maker and Brief selections survived a reload on the test PC. Restore previous returned to General. The sample four-column table fit at 375 and 1280 CSS pixels with 20 px text.
 - **Conversation tools.** Searching for a word inside a reply found the worksheet. The browser renamed it, archived it, undid the archive and pinned it. A text-only branch with the local model recovered the example total of $35. After Undo, Redo and Compare, both the Word and Slides copies reopened with the edited sentence and the original response was intact. The disconnected workload now checks six prior file hashes, branch context and pin persistence.
 - **Source-backed calculations.** A test browser used Compare print log percentages in Chat. It showed the tray’s 66 g as 73.3% of the 90 g total excess and 27.5% of its 240 g plan. Selecting the bar reopened B3 and C3 as 240 and 306 g. Agent answered the part-specific question with 27.5%. The chart fit at 375 and 1280 CSS pixels. A changed or missing source cannot produce fresh cells. General-purpose verification and multi-model handoffs remain open.
+- **GPU scheduling.** On a separate browser profile with the loaded local Qwen model, paused Agent work offered Stop before generation. The cancelled task stayed stopped. The next request waited, resumed and returned 41 for 17 + 24. The display returned to Idle with zero waiting. Foreground priority, simulated load failure, disconnect and delayed release passed with test backends. The preceding source verification run passed disconnected startup and restart after the listener fix.
 
 ### Next implementation step
 
-Connect the [GPU queue](BUILD.md#issue-5) to inference and dictation. Check cancellation, pause, the single loaded model and verified rendering before evaluating any second model.
+Connect the [ComfyUI receipt](BUILD.md#issue-16) and test a local render, Stop and recovery. Repeat the isolated workload with the queue controls. External model eviction, memory limits, role revision IDs and a two-model comparison remain separate checks.
 
 ## Updates
 
