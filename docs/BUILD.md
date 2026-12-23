@@ -210,6 +210,11 @@ Each entry identifies the existing code, what to create and the acceptance check
 
 ### Issue 7
 
+**Live Desktop for Windows · #7, #13, #15, #20**
+
+See [the local control plan and checks](LIVE_DESKTOP.md), [the overlay](LIVE_OVERLAY.md),
+[the controls](LIVE_UI.md) and [the vision comparison](VISION_TRIALS.md).
+
 **[#7](https://github.com/dr3whop/Relay-PC/issues/7) Full PC control** · Start with the owner workflow in #19 and #17. Add general desktop actions after the first verified launch.
 
 - **Reuse** desk.py · Desk.proposal and Desk.perform

@@ -40,6 +40,36 @@
 #desktopCoords{font-size:14px;font-variant-numeric:tabular-nums;color:var(--green)}
 #desktopStatus{color:var(--warm);font-weight:600}
 #desktopStatus:empty{display:none}
+/* Live jobs have one fresh target. Keep the action and access level visible
+   together, including while the composer tools give way to the recording bar. */
+.live-hint,.live-status{border-radius:12px;padding:12px 14px;font-size:14px;background:var(--soft);color:var(--green)}
+.live-hint{display:flex;gap:10px;align-items:flex-start}
+.live-hint svg{margin-top:2px}
+.live-hint kbd,.live-status kbd{font:inherit;font-weight:650;white-space:nowrap}
+.live-status{display:grid;min-width:0;gap:5px}
+.live-status strong{flex:none}
+.live-status bdi{border-left:1px solid currentColor;padding-left:10px}
+.live-status p{font-size:13px;color:var(--ink)}
+.live-status+.run-summary .run-actions{flex-wrap:wrap}
+.live-options{display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;flex-basis:100%;min-width:0}
+.live-options p{flex:1 1 220px;line-height:1.4}
+.live-warning{color:var(--warm);font-weight:550}
+.live-switch{display:flex;gap:3px;background:var(--side);padding:4px;border:1px solid var(--line);border-radius:12px;max-width:100%}
+.live-switch button{padding:7px 10px;font-size:13px;gap:6px;border-radius:8px}
+.live-switch svg{width:16px;height:16px}
+#shell .live-switch [aria-pressed=true]{color:var(--green);background:var(--soft);box-shadow:inset 0 0 0 1px currentColor}
+#shell .live-switch [data-id=act][aria-pressed=true]{color:var(--warm);background:var(--bg)}
+#startLive{padding:10px 15px;font-size:14px}
+#shell.live-mode #prompt{padding-top:10px}
+@media(max-width:620px){
+  #shell.desktop-mode.live-mode #box #promptTools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+  #shell.live-mode #box #promptTools .voice-picker{grid-column:1;justify-self:start;max-width:100%}
+  #shell.live-mode #box #promptTools .grow{display:none}
+  #shell.live-mode #box #promptTools #mode{grid-column:2}
+  #shell.live-mode #startLive{grid-column:1/-1}
+  .live-switch{flex:1 1 100%}
+  .live-switch button{flex:1;padding-inline:4px}
+}
 @media(max-width:525px){
   #shell.desktop-mode #box #promptTools{grid-template-columns:minmax(0,1fr) auto auto}
   #shell.desktop-mode #promptTools .voice-picker{grid-column:1;justify-self:start}

@@ -21,6 +21,10 @@
 
 ## What can I try?
 
+Start Relay normally with a local vision model loaded. You can also [try a separate preview](docs/LIVE_DESKTOP.md#try-the-preview). In **Personal → Live Desktop**, choose a visible practice window and **Guide me**. Ask “Show me the Batch code field” and choose **Start guide**. For one task with input, select the window again and review **Act for me**. Move the mouse or press **Ctrl+Shift+F8** to take over. Read the [Windows controls and limits](docs/LIVE_UI.md) first.
+
+To copy a label or table, start a fresh Chat on the PC. Attach one image and choose **Read exact text**. Review the prompt and send it. Check important numbers against the original. See [Qwen and Muse Glimmer on this PC](docs/VISION_TRIALS.md#windows-results).
+
 Attach the [sample spreadsheet](docs/samples/print-log.xlsx) and ask **“Which part used the most extra filament?”** The answer should point to the parts tray, 306 grams used against a 240 gram plan. Check the answer against the source. The [example guide](docs/samples/README.md) also has an image with a hidden digit to test uncertainty.
 
 For a verified copy on the PC, start a fresh Chat, attach that workbook alone and select **Calculate print log differences**. Review the request, then send it. Relay saves a separate workbook in Relay Files and checks the result. The original stays unchanged. Use **Settings → Verified workbook copies** to turn this off.
