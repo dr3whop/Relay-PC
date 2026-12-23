@@ -37,6 +37,13 @@ The ignore list allows only reviewed file paths. Add a specific exception in `.g
 3. If the data format is compatible, keep the existing data. If it changed, review the migration notes and the backup date first. Restoring an older database can lose new work and reintroduce paired sessions. Keep both copies and review device access before reconnecting.
 4. Start one copy only. Run the offline checks, confirm chat and decline a proposed launch. Recheck phone access only after local checks pass.
 
+## Publish an update
+
+1. Update [status](STATUS.md) with the date, verified outcome, limitation and next test. Add a dated entry under the appropriate heading in [the changelog](../CHANGELOG.md). Link the affected issue and implementation note. Label documentation-only updates clearly.
+2. Use a pull request for reviewable changes. Share a short summary of evidence and recovery steps. Keep raw logs, machine identifiers, private files, credentials, model weights and local installation folders out of the diff.
+3. For a tested build, choose the exact commit, version and compatibility notes. Draft a [GitHub Release](https://github.com/dr3whop/Relay-PC/releases) with the user-visible changes, setup requirements, checks, remaining gaps and rollback. Inspect files and distribution rights before publishing. Use a pre-release for a test build.
+4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#get-updates).
+
 ## References
 
 - [Clone a repository](https://docs.github.com/en/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop)

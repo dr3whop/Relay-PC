@@ -42,3 +42,22 @@
 !/.github/pull_request_template.md
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/bug_report.md
+
+# Project navigation, implementation notes and reviewed examples
+!/AGENTS.md
+!/CONTRIBUTING.md
+!/.github/ISSUE_TEMPLATE/feature.md
+!/docs/README.md
+!/docs/STATUS.md
+!/docs/RESOURCES.md
+!/docs/BUILD.md
+!/docs/FIRST_BUILD.md
+!/docs/samples/
+!/docs/samples/README.md
+!/docs/samples/print-log.csv
+!/docs/samples/print-log.xlsx
+!/docs/samples/clear.png
+!/docs/samples/covered.png
+!/docs/previews/
+!/docs/previews/workspace.html
+!/docs/previews/personalization.html

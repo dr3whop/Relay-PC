@@ -4,6 +4,15 @@
 
 **Design objective** · Let the user move from a question to a verifiable answer, editable work and an automatically executed action without losing the conversation. Keep Relay’s mountain mark, deep green, warm paper background and amber accents. Make a dark theme available. Show Full Access and a single Stop control. Use existing account permissions automatically.
 
+## Try the designs
+
+Open the HTML files from a clone or a downloaded copy. They are standalone examples with invented data. No application, account or model is connected.
+
+- [Workspace and connections](previews/workspace.html) · Select the tray bars, check the source cells, edit a sample draft, stop a replay and explore app controls.
+- [Personalization and models](previews/personalization.html) · Change the appearance and response style, edit a draft, then compare a simulated model and restore the previous assignment.
+
+The [build guide](BUILD.md) tracks implementation. Example scores and buttons in these designs do not represent working integrations.
+
 ## A personal home screen
 
 Start with **Home**. Use the existing [mountain mark](../web/logo.svg) and [ridge illustration](../web/ridge.svg) in a quiet welcome area that disappears during work. Put a single large composer directly below the greeting, then a short **Continue** list. The owner can hide the greeting or recent items. On a shared screen a privacy control replaces titles, thumbnails and names with generic labels until restored.

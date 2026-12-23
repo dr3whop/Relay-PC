@@ -21,3 +21,7 @@ Relay version, Windows build, LM Studio version, model filename and relevant set
 ## Checks
 
 Summarize offline test results and whether the previous version worked. Exclude personal data, raw logs, screenshots, tokens and pairing codes.
+
+## Implementation notes for the maintainer
+
+Before fixing, identify the affected files and functions, what to reuse, any new component or dependency, the steps to fix it and the regression test. Link the plan and explain how to reverse the change. Reporters can leave this part to the maintainer.

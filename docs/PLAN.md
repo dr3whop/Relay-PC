@@ -3,6 +3,12 @@
 **Planning update · December 23, 2026**
 [Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Model upgrades](MODEL_UPGRADES.md) · [Learning](LEARNING.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
 
+## From roadmap to working code
+
+[Current status](STATUS.md) · [Build notes for each issue](BUILD.md) · [First patches](FIRST_BUILD.md) · [Resource register](RESOURCES.md) · [Samples](samples/README.md)
+
+For every new goal, document existing files and functions, proposed interfaces and dependencies, the sequence of changes, tests, remaining questions and recovery. Follow [the same checklist](../CONTRIBUTING.md#plan-every-change) when the approach changes. Milestones describe product outcomes. Use the build guide for dependency order.
+
 ## First desktop session · December 23
 
 **Planning now. Build on the PC later today.** Start with this list. Keep the longer feature plan below as a backlog. The current app is still version 1.0.
@@ -10,7 +16,7 @@
 - [ ] Stop any earlier copy of Relay. Preserve the app and private data as described in [the backup guide](RELEASES.md). Clone the private repository to a fresh folder and open `FIRST_SESSION.html`.
 - [ ] Close other GPU-heavy work. Start with the [Qwen3.5 9B pair](LOCAL_STACK.md) and one model at a time. Reuse the files if already installed.
 - [ ] Run `Start.cmd` and then `Check.cmd`. Record offline test results separately from live Windows and model results.
-- [ ] Test one text question in Relay and one screenshot in LM Studio. Capture accuracy, wait time and peak dedicated GPU memory under [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). Keep raw reports private.
+- [ ] Test one text question in Relay and both [sample images](samples/README.md) in separate LM Studio chats. Capture accuracy, wait time and peak dedicated GPU memory under [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). Keep raw reports private.
 - [ ] Record the current Chat and Agent model IDs, exact files, runtime and settings in the private [patch report](PATCH_TEMPLATE.md). Choose one sample draft to reopen after future upgrades. This needs no second download.
 - [ ] Use the [print-log questions](EVALUATION.md#learning-drills) to record the first answer and the checked answer separately. Try a fresh example. This is a baseline only. Automatic learning is still planned.
 - [ ] Pick the first small build from the evidence. Prioritize [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) and [local apps](https://github.com/dr3whop/Relay-PC/issues/17). Prove one end-to-end example with a disposable workbook, automatic save, a Stop control and no Relay approval popups.
@@ -64,7 +70,7 @@ The version numbers are proposed milestones. The issue checklists are the source
 | Order | Deliverable and implementation | Release check | Track |
 | --- | --- | --- | --- |
 | 1 · 1.0 / 1.0.1 | Protect the working copy. Cache the runtime and dependencies. Add offline readiness, model capability checks and a private performance log. | Restart offline, use a local model, decline a launch and export a safe copy. Missing files give actionable errors. | [Windows](https://github.com/dr3whop/Relay-PC/issues/1) · [Reports](https://github.com/dr3whop/Relay-PC/issues/2) · [Offline](https://github.com/dr3whop/Relay-PC/issues/9) · [Tests](https://github.com/dr3whop/Relay-PC/issues/15) |
-| 1B · Owner mode | Replace the per-action review queue for the owner with automatic execution, activity receipts and cancellation. | One request reads a sheet, saves a report and opens it. Zero Relay permission dialogs. A retry never sends twice. | [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) · [Local apps](https://github.com/dr3whop/Relay-PC/issues/17) |
+| 1B · Owner mode | First persist job origin, project scope and operation IDs. Replace the per-action review queue for the owner with automatic execution, activity receipts and cancellation. | One request reads a sheet, saves a report and opens it. Zero Relay permission dialogs. A retry never sends twice. | [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) · [Local apps](https://github.com/dr3whop/Relay-PC/issues/17) |
 | 2 · 1.1 | Ship the conversation view and image input together. Support paste, preview, crop, cancel, an honest reading and an editable result panel. | The screenshot test passes. A blurred number stays unknown. Changing the crop changes the cited evidence. | [Vision](https://github.com/dr3whop/Relay-PC/issues/3) · [Workspace](https://github.com/dr3whop/Relay-PC/issues/10) |
 | 3 · 1.2 | Add a planner, typed tools and a verifier. Try a second model only on difficult work. Pass evidence, allow one focused reread, then answer or stop. | A tool result supports every computed number. A second model earns its place in a matched comparison. | [Reasoning](https://github.com/dr3whop/Relay-PC/issues/4) · [Quality](https://github.com/dr3whop/Relay-PC/issues/15) |
 | 4 · 1.3 | Give each job exclusive GPU access at first. Add loading, cancellation, release and recovery. Follow each local ComfyUI run to its result. | Switching and rendering survive cancellation without duplicate work. Original and edited images are both recoverable. | [GPU queue](https://github.com/dr3whop/Relay-PC/issues/5) · [Image studio](https://github.com/dr3whop/Relay-PC/issues/16) |

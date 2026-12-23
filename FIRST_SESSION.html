@@ -43,7 +43,7 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <body>
 <main>
 <header><div class="brand"><img src="web/logo.svg" width="34" height="34" alt="">Relay PC<span>1.0 · Windows</span></div><button type="button" onclick="window.print()">Print or save PDF</button></header>
-<div class="hero"><div class="key">First session</div><h1>Start with one model</h1><p>Get a reliable answer in chat, read one screenshot in LM Studio and save a test report before changing the app.</p></div>
+<div class="hero"><div class="key">First session</div><h1>Start with one model</h1><p>Get a reliable answer in chat, test two images in LM Studio and save a test report before changing the app.</p></div>
 <div class="grid">
 <section aria-label="Checklist">
 <div class="progress"><h2>At your desktop</h2><span class="key" id="status" aria-live="polite">0 of 6</span></div><progress max="6" value="0" aria-label="Completed steps"></progress>
@@ -56,9 +56,9 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <div class="step"><input id="four" type="checkbox"><div><label for="four">Start Relay and collect the first report</label>
 <p>With Python 3.11+ installed, double-click <code>Start.cmd</code> as a regular user. Keep the window open. First launch needs internet for packages. Enter its code in <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Relay</a>. Run <code>Check.cmd</code> from the same folder. Check the newest file in <code>local-reports</code>. The original suite has 11 tests.</p></div></div>
 <div class="step"><input id="five" type="checkbox"><div><label for="five">Check chat and the approval step</label>
-<p>In LM Studio, try 8,192 context tokens with automatic GPU offload. Under <strong>Developer</strong>, start the local server on <strong>1234</strong>. Leave network sharing off. In Relay click <strong>Settings → Refresh</strong>, pick the model and save. Try chat. Select <strong>Run a PC task → Calculator</strong> and decline. It should stay closed.</p></div></div>
-<div class="step"><input id="six" type="checkbox"><div><label for="six">Test the screenshot and record your result</label>
-<p>Use the sample prompt in <strong>LM Studio</strong>. Record the outcome, seconds to finish and peak dedicated GPU memory in your report. In GitHub Desktop, check that the report and personal files stay out of the Changes list. Keep raw results on the PC.</p></div></div>
+<p>In LM Studio, try 8,192 context tokens with automatic GPU offload. Under <strong>Developer</strong>, start the local server on <strong>1234</strong>. Leave network sharing off. In Relay click <strong>Settings → Refresh</strong>, select Qwen3.5 9B explicitly and save. Try chat. Select <strong>Run a PC task → Calculator</strong> and decline. It should stay closed.</p></div></div>
+<div class="step"><input id="six" type="checkbox"><div><label for="six">Test the images and record your result</label>
+<p>Use the two example pictures below in separate <strong>LM Studio</strong> chats. In Relay try <a href="docs/samples/print-log.xlsx" download>the workbook</a> or <a href="docs/samples/print-log.csv" download>the CSV</a>. Ask for planned and used totals. Record the outcome, seconds to finish and peak dedicated GPU memory in your report. In GitHub Desktop, check that the report and personal files stay out of the Changes list. Keep raw results on the PC.</p></div></div>
 </section>
 <aside>
 <section><h3>Windows downloads</h3>
@@ -68,9 +68,11 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <section class="plain"><h3>Qwen3.5 9B · 6.55 GB</h3>
 <ul><li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf">Q4_K_M model</a><span>5.63 GB</span></li>
 <li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/mmproj-Qwen3.5-9B-BF16.gguf">BF16 vision file</a><span>922 MB</span></li></ul><p>Keep these together in LM Studio’s model storage, outside the Git project.</p></section>
-<section class="note"><h3>First image test</h3><p>Attach a System Information screenshot in LM Studio and ask</p>
-<blockquote>Read the CPU, installed RAM and available RAM. How much dedicated GPU memory does this picture show? Flag anything missing.</blockquote>
-<p>Compare against the image. If there is no GPU row, a reliable answer should say so. Relay image uploads are a later milestone.</p></section>
+<section class="note"><h3>Vision checks in LM Studio</h3>
+<p>Attach <a href="docs/samples/covered.png" target="_blank" rel="noopener">covered.png</a> first. Ask what exact used weight is visible for the tray and whether any digit is hidden.</p>
+<p>In a fresh chat, attach <a href="docs/samples/clear.png" target="_blank" rel="noopener">clear.png</a>. Ask which part went furthest over plan and by how much.</p>
+<details><summary>Check answers</summary><p>The final digit is hidden in the first. The second shows the parts tray at 66 g over plan. The workbook and CSV totals are 600 g planned and 690 g used.</p></details></section>
+<section class="plain"><h3>Try the design concepts</h3><p><a href="docs/previews/workspace.html">Workspace and apps</a> · <a href="docs/previews/personalization.html">Personalization and models</a></p><p>Simulated examples only.</p></section>
 <section class="plain"><h3>Keep the report private</h3><p>Open the report in Notepad. Add your real test results there. Commit only a short, reviewed change summary. Leave models, credentials and all personal data out of Git.</p></section>
 </aside></div>
 <footer><span>Checkmarks last for this page session. Print to keep a copy.</span><a href="START_HERE.html" target="_blank" rel="noopener">Original Relay guide</a></footer>

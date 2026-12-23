@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Relay · A personal workspace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;--bg:#f8f7f0;--box:#fffefa;--line:#dbded5;--ink:#172f2b;--muted:#586962;--primary:#10614c;--soft:#e2efe7;--text:#fff;--rail:#103930;--sun:#f9b868;--gap:21px;--px:16px;font:var(--px)/1.48 'Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg)}
+body.dark{--bg:#101c20;--ink:#eff4ef;--box:#18282e;--line:#34484b;--muted:#afc3c3;--rail:#0b191c;--primary:#87ddba;--soft:#213e38;--text:#10231c;color-scheme:dark}
+body.blue{--primary:#295f9d;--soft:#e3edfb;--rail:#172e49}body.blue.dark{--primary:#9fcafe;--soft:#203b59;--rail:#0e1b30}
+body.berry{--primary:#90415c;--soft:#f4e3e9;--rail:#3b2534}body.berry.dark{--primary:#f6b3cb;--soft:#432838;--rail:#221923}
+button,select,input,textarea{font:inherit;color:inherit;background:none;border:0;min-width:0}button,select{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:9px 13px;border-radius:10px;font-weight:600;font-size:.87em;text-align:left}button:hover{background:var(--soft)}[hidden]{display:none!important}p,h1,h2,h3{margin:0}p{color:var(--muted)}h1,h2{font:normal 2.3em/1.1 Georgia,serif;letter-spacing:-.04em}h2{font-size:1.66em}h3{font-size:1em}small,.tiny{font-size:.79em;line-height:1.45;color:var(--muted)}.ico{width:19px;height:19px;flex-shrink:0;vertical-align:middle;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7}*:focus-visible{outline:3px solid #df9034;outline-offset:2px}.flex,.bar,.between{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.tag{font:bold .69em/1.3 'Segoe UI',Arial,sans-serif;letter-spacing:.125em;text-transform:uppercase;color:var(--muted)}.mainbtn{background:var(--primary);color:var(--text);padding:11px 16px}.mainbtn:hover{background:var(--primary);filter:brightness(1.1)}.lite{border:1px solid var(--line);background:var(--box)}.quiet{color:var(--muted)}.square{padding:9px}.wrap{flex-wrap:wrap}.pill{border-radius:50px;font-size:.76em;background:var(--soft);color:var(--primary);padding:5px 11px;font-weight:600}.pill .ico{height:15px;width:15px}
+#frame{display:flex;min-height:100vh;align-items:flex-start}aside{background:var(--rail);color:#f4f8ef;width:222px;height:100vh;position:sticky;top:0;flex:none;display:flex;flex-direction:column;gap:5px;padding:24px 15px;overflow:auto}aside .brand{margin:0 6px 26px;letter-spacing:-1px;font-size:1.5em;font-weight:650}aside .brand svg{width:39px;border:1px solid #ffffff38;border-radius:13px}aside button{justify-content:flex-start;padding:12px 13px;color:#e3efe9;gap:13px;margin-bottom:2px;font-weight:500}aside button:hover,aside button.chosen{background:#ffffff1a;color:white}aside small,aside .tag{color:#bfd0c9}aside .tag{margin:25px 12px 8px}.spacer{flex:1 1 33px;min-height:24px}.dot{width:8px;height:8px;display:inline-block;border-radius:100%;background:var(--sun);margin:0 6px 0 5px}.dot.d1{background:#b7c6fe}.dot.d2{background:#9addca}.avatar{width:35px;height:35px;border-radius:99px;display:inline-grid;place-items:center;color:#183c34;background:#f7dba3;font-weight:600;font-size:1.02em;flex-shrink:0}#identity{margin:17px 6px 0;border-top:1px solid #ffffff30;padding:20px 4px 0}.ellipsis{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+main{min-width:0;flex:1}.bar{padding:13px 4%;border-bottom:1px solid var(--line);justify-content:space-between;font-size:.94em}.bar .left{font-size:.92em;font-weight:600}.content{max-width:1010px;margin:auto;padding:0 clamp(22px,4vw,58px) 25px}#intro{isolation:isolate;position:relative;margin:0 -4.6% -4px;min-height:220px;display:flex;justify-content:center;align-items:flex-start;flex-direction:column;padding:25px 4.3% 40px;overflow:hidden}#land{z-index:-1;position:absolute;top:0;left:0;right:0;bottom:0}#land>svg{width:100%;height:100%;display:block}#land:after{content:"";position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(to right,var(--bg) 27%,transparent 63%),linear-gradient(to top,var(--bg),transparent 19%),linear-gradient(var(--bg),transparent 17%)}.dark #land>svg{filter:hue-rotate(45deg) brightness(.7) saturate(.7)}.dark #land:after{background:linear-gradient(90deg,var(--bg) 26%,transparent 72%),linear-gradient(to top,var(--bg),transparent 24%),linear-gradient(var(--bg),transparent 19%)}#intro h1{font-size:clamp(2.05em,3.2vw,3.1em);overflow-wrap:anywhere;max-width:64%;padding:9px 0 3px}#nameLine{display:block;color:var(--primary);font-style:italic}.dark #nameLine{color:var(--ink)}.flat #intro{min-height:180px}.flat #land{display:none}
+.card{border:1px solid var(--line);background:var(--box);border-radius:17px}.composer{position:relative;box-shadow:0 6px 20px #1437260a;padding:16px 19px 13px;margin-top:-18px}textarea{display:block;width:100%;resize:vertical;line-height:1.55}textarea::placeholder{color:var(--muted)}textarea#input{min-height:60px;margin-bottom:9px}.composer select{border:none;font-size:.83em;font-weight:600;background:var(--soft);border-radius:8px;color:var(--primary);padding:8px}.send{padding:11px;border-radius:12px}.send .ico{width:21px;height:21px}.picks{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}.picks button{font-size:.8em;padding:8px 11px}.picks .ico{height:16px;width:16px;color:var(--primary)}.section{margin:calc(var(--gap) + 8px) 0 13px}.item{padding:calc(var(--gap) - 6px) 16px;display:flex;width:100%;gap:15px;text-align:left;border-radius:0;justify-content:flex-start;font-size:.94em}.item+.item{border-top:1px solid var(--line)}.item>span:nth-child(2){flex:1}.item small,.role small{display:block;font-weight:400;margin-top:3px;font-size:.85em}.tile{height:43px;width:43px;border-radius:12px;color:#995127;background:#ffebd2;display:grid;place-items:center;flex-shrink:0}.tile.x1{background:#ece9fc;color:#6746a2}.tile.x2{background:#dcefe6;color:#18664e}.tile .ico{width:23px;height:23px}.list{overflow:hidden}.note{margin:var(--gap) 0 5px;font-size:.78em;display:flex;gap:8px;align-items:center;color:var(--muted)}
+#prefs{width:312px;background:var(--box);border-left:1px solid var(--line);padding:23px;position:sticky;top:0;height:100vh;overflow-y:auto;flex:none}#prefs h2{font-size:1.52em}.group{margin-top:23px;border-top:1px solid var(--line);padding-top:19px}.field,.label{font-size:.83em;font-weight:600;display:block;margin:14px 0 6px}.field input,select.fieldbox{background:var(--bg);height:40px;border-radius:9px;display:block;width:100%;padding:8px 11px;border:1px solid var(--line);margin-top:6px;font-size:1.03em;font-weight:400}.segments{display:flex;background:var(--bg);padding:4px;border:1px solid var(--line);border-radius:11px;gap:3px}.segments button{flex:1;padding:8px 5px;font-size:.79em;justify-content:center;white-space:nowrap;border-radius:7px}.segments button[aria-pressed=true]{background:var(--box);color:var(--primary);box-shadow:0 1px 5px #0002}.colors button{padding:3px;border:2px solid transparent;border-radius:100%}.colors button[aria-pressed=true]{border-color:var(--ink)}.colors span{width:23px;height:23px;border-radius:100%;display:block}.check{font-size:.83em;margin:15px 0 5px;display:flex;align-items:center;gap:8px}input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}.pad{padding:var(--gap)}.heading{padding:calc(var(--gap) + 12px) 0 var(--gap)}.heading h1{margin:9px 0}.heading p{font-size:.92em;max-width:64ch}.answer{font-size:.96em;white-space:pre-line;margin:14px 0;color:var(--ink);line-height:1.6}.prompt{padding:14px;background:var(--soft);border-radius:14px;color:var(--ink);margin:15px 0 24px 7%;font-size:.96em}.editor{min-height:130px}.notice{padding:15px 16px;background:var(--soft);color:var(--ink);border-radius:13px;font-size:.9em}.roles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 22px}.role{padding:16px 13px}.role.vision{background:var(--soft);border-color:var(--primary)}.role strong{display:block;font-size:.91em;margin-top:8px}.result{margin-top:14px}.comparison{border-collapse:collapse;width:100%;text-align:right;font-size:.86em;margin:10px 0 17px;font-variant-numeric:tabular-nums}.comparison td,.comparison th{padding:10px 5px;border-bottom:1px solid var(--line)}.comparison :first-child{text-align:left}.two{display:flex;gap:12px;align-items:center;margin-top:12px}.two select{flex:1;width:auto;font-size:.88em;margin:0}button:disabled{opacity:.6;cursor:default}.under{color:var(--primary);padding:7px 3px}.foot{margin:18px 0}
+@media(min-width:1051px){#prefs:not([hidden]){display:block}}@media(max-width:1160px){aside{width:192px}.content{padding-left:30px;padding-right:30px}}
+@media(max-width:1050px){#prefs{position:fixed;right:0;top:0;width:min(345px,95vw);z-index:10;box-shadow:-20px 0 70px #0002}#showprefs{display:inline-flex}}
+@media(max-width:815px){aside{position:fixed;z-index:12;left:0;top:0;width:230px;box-shadow:0 0 0 100vw #0004}.bar{padding:12px}.content{padding:0 18px 18px}.roles{grid-template-columns:1fr 1fr}.bar .tiny{display:none}.heading h1{font-size:1.9em}.composer{padding:12px}.picks{gap:6px}.picks button{padding:8px}.item{padding:12px;gap:11px}#intro{min-height:202px}.two{align-items:stretch;flex-direction:column}.two select{width:100%;flex:auto}.bar .pill{display:none}}
+@media(max-width:500px){.bar .left{gap:5px}.bar .left span{max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar button{padding:9px}.bar .flex{gap:5px}#intro h1{font-size:1.95em;max-width:75%}#intro .tag{font-size:.6em}#land{left:-55%;right:-9%}#land:after{background:linear-gradient(90deg,var(--bg) 48%,transparent 81%),linear-gradient(to top,var(--bg),transparent 21%),linear-gradient(var(--bg),transparent 18%)}.dark #land:after{background:linear-gradient(90deg,var(--bg) 50%,transparent 86%),linear-gradient(to top,var(--bg),transparent 21%),linear-gradient(var(--bg),transparent 18%)}.composer .tiny{display:none}.tag{letter-spacing:.08em}.pad{padding:15px}.bar button{font-size:.8em}.picks .ico{display:none}.picks button{font-size:.76em}.tile{width:36px;height:36px}.comparison{font-size:.8em}.segtext{display:none}.item small{font-size:.81em}.heading{padding:23px 0 15px}}
+#author,#question{overflow-wrap:anywhere}#example{white-space:pre-line}
+.nogap .flex>*+*,.nogap #identity>div{margin-left:9px}.nogap .picks button{margin:0 6px 6px 0}.nogap .item .tile{margin-right:13px}.nogap button[data-i]:not(.square):not(.send) .ico,.nogap .note .ico{margin-right:8px}.nogap .two button{margin-left:9px}.nogap aside .dot{margin-right:16px}
+@media(max-width:815px){.nogap .two button{margin:10px 0 0}.nogap .bar .flex>*+*{margin-left:4px}.nogap .picks button{margin-right:4px}.nogap .picks button .ico{margin-right:0}}
+@media(max-width:420px){.bar #showmodels .ico,.bar #showprefs .ico{display:none}.bar .flex{min-width:0}.bar .left span{max-width:100%}.bar .left{min-width:35px}.bar .flex:nth-child(2){flex-shrink:0}.bar #showmodels,.bar #showprefs{white-space:nowrap}.picks button{font-size:.76em}.item .tile{flex-shrink:0}}
+@media(max-width:350px){#intro h1{font-size:1.7em}.bar .left span{display:none}.roles{grid-template-columns:1fr}#prefs .segments button{font-size:.71em}#prefs{padding:16px}}
+</style></head>
+<body>
+<div id="frame"><aside id="rail" aria-label="Main navigation">
+<div class="flex brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<rect width="48" height="48" rx="15" fill="#123f37"/>
+<circle cx="32.5" cy="13.8" r="5.4" fill="#ffb060"/>
+<path d="m5.5 33 13-22 5.1 8.5L15.7 33Zm14.9 0 8-13.5L36.8 33Z" fill="#fff9df"/>
+<path d="m29 33 6.5-10 6.3 10Z" fill="#92c8ac"/>
+</svg>
+<span class="ellipsis" id="brandText">Relay</span><button class="square" id="hideNav" aria-label="Close navigation" data-i="close" hidden></button></div>
+<button id="navHome" data-i="home" onclick="show('home')">Home</button>
+<button id="navNew" data-i="pen" onclick="newChat()">New question</button>
+<div class="tag">Your projects</div>
+<button id="p0" onclick="openTask(0)"><span class="dot"></span>Maker</button>
+<button id="p1" onclick="openTask(1)"><span class="dot d1"></span>Study</button>
+<button id="p2" onclick="openTask(2)"><span class="dot d2"></span>Home projects</button>
+<div class="spacer"></div>
+<button id="navModels" data-i="cpu" onclick="show('models')">Models</button>
+<button data-i="adjust" onclick="prefs(true)">Personalize</button>
+<div class="flex" id="identity"><span id="av" class="avatar">A</span><div class="ellipsis"><strong class="ellipsis" id="profile">Alex</strong><small>Design preview</small></div></div>
+</aside>
+<main><header class="bar"><div class="flex left"><button id="menu" data-i="panel" aria-label="Toggle navigation" class="square quiet"></button><span id="crumb">Home</span></div>
+<div class="flex"><span class="tiny">Offline preview</span><button id="showmodels" class="lite" data-i="cpu" onclick="show('models')">Models</button><button id="showprefs" class="lite" data-i="adjust" onclick="prefs(true)">Personalize</button></div></header>
+<div class="content">
+<section id="home"><div id="intro"><div id="land" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 300" preserveAspectRatio="none">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#d6e6df"/><stop offset=".44" stop-color="#f9e4be"/><stop offset=".65" stop-color="#ffcc91"/><stop offset="1" stop-color="#fef0d2"/></linearGradient>
+ <linearGradient id="fade"><stop stop-color="#f8f7f0"/><stop offset=".33" stop-color="#f8f7f0" stop-opacity=".98"/><stop offset=".65" stop-color="#f8f7f0" stop-opacity="0"/></linearGradient>
+ <linearGradient id="river" x1=".1" y1="0" x2=".5" y2="1"><stop stop-color="#fff5c9"/><stop offset="1" stop-color="#73a899"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fff1b7" stop-opacity=".9"/><stop offset="1" stop-color="#fff1b7" stop-opacity="0"/></radialGradient>
+ <filter id="paper" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter>
+ <g id="fir"><path d="M0 -65 -6 -43 -3 -44 -10 -30 -5 -32 -13 -17 -7 -20 -16 -5 -2 -8 -2 0 2 0 2 -8 15 -5 8 -19 12 -17 6 -31 10 -30 4 -44 6 -43Z"/></g>
+ <g id="grove"><use xlink:href="#fir" transform="translate(0 2) scale(.75 .85)"/><use xlink:href="#fir" transform="translate(12 0) scale(.63 .72)"/><use xlink:href="#fir" transform="translate(24 1) scale(.9 1.1)"/><use xlink:href="#fir" transform="translate(34 4) scale(.45 .52)"/><use xlink:href="#fir" transform="translate(41 0) scale(.52 .94)"/><use xlink:href="#fir" transform="translate(52 5) scale(.92 .9)"/></g>
+ <g id="trees"><use xlink:href="#grove"/><use xlink:href="#grove" transform="translate(61 2) scale(.7 .5)"/><use xlink:href="#grove" transform="translate(101 -3) scale(.69 .84)"/></g>
+</defs>
+<rect width="1000" height="300" fill="url(#sky)"/>
+<circle cx="775" cy="104" r="144" fill="url(#glow)"/>
+<circle cx="775" cy="104" r="48" fill="#ffa459"/>
+<path fill="#fff8de" opacity=".84" d="M498 81q15-9 37-7 12-14 29-8 18-23 44-1 23-5 36 9l38 3-23 3ZM834 53l29-6q9-10 25-5 19-23 43 1l39 7Zm-154 67q18-7 38-5l6-4q11-4 19 2l45 4-15 2Z"/>
+<path fill="#d8ae81" d="m390 175 78-51 63 1 44-36 34 28 20-12 37 27 24-9 44 22 45-9 48-28 26 11 24-23 17 10 55-23 71-29v250H390Z"/>
+<path fill="#94a895" d="M270 167 420 99l40 12 63-9 69 45 31-9 64 25 40-10 54 26 44-20 57-49 16 5 32-25 24 2 59-28v232H270Z"/>
+<path fill="#689083" d="M355 223 500 150l40-8 58 22 34-3 69 19 55 3 37-15 23 1 58-26 32-4 36-15 70-23v221H355Z"/>
+<path fill="#416f66" d="m429 134 49 27 56 13 32 14 76 4 59 5 69 3 66-19 92-30 69-18 19 5v172H415Z"/>
+<path fill="url(#river)" d="m552 195 286-1-51 20-1 8 61 10-69 74H399Z"/>
+<path fill="#ffebae" d="M676 201h104l-29 3h-68Zm7 9 104 1-13 3-99-2Zm37 9 29 2-78 4 32-4Zm-56 15 56-4 48 2-83 6Z"/>
+<g fill="#275e54"><path d="m435 157 55 9 40 18 43 9 40 15 68 9 22 7-91 9-39 19-202-14Z"/><use xlink:href="#trees" transform="translate(501 187) scale(.78 .64)"/><use xlink:href="#trees" transform="translate(591 212) scale(.53 .43)"/><use xlink:href="#trees" transform="translate(643 219) scale(.29 .26)"/></g>
+<g fill="#285c51"><path d="m740 201 71-20 89-13 106-78v159l-79-8-98-29Z"/><use xlink:href="#trees" transform="translate(787 196) scale(.43 .38)"/><use xlink:href="#trees" transform="translate(845 183) scale(.69 .6)"/><use xlink:href="#trees" transform="translate(931 148) scale(.9 .73)"/></g>
+<g fill="#16463e"><path d="m710 305 103-63 75-39 87-40 38-1v159Z"/><use xlink:href="#trees" transform="translate(807 249) scale(.77 .85)"/><use xlink:href="#trees" transform="translate(871 209) scale(.87 1.1)"/><use xlink:href="#grove" transform="translate(941 185) scale(1.13 1.57)"/></g>
+<g fill="#103b36"><path d="m365 183 87 14 83 29 79 12 89 23 67 39H250Z"/><use xlink:href="#trees" transform="translate(464 227) scale(1 .96)"/><use xlink:href="#trees" transform="translate(560 251) scale(.7 .65)"/><use xlink:href="#trees" transform="translate(625 265) scale(.45 .47)"/><use xlink:href="#trees" transform="translate(861 288) scale(1.2 1.42)"/><use xlink:href="#grove" transform="translate(925 259) scale(1.7 1.95)"/></g>
+<path fill="none" stroke="#355c55" stroke-width="1.9" stroke-linecap="round" d="M662 60q7-2 12 4 3-8 11-8m3-16q6 0 8 4 2-6 8-7m-57 44q5 0 8 3 2-5 7-6"/>
+<rect width="1000" height="300" opacity=".108" filter="url(#paper)"/>
+<rect width="1000" height="300" fill="url(#fade)"/>
+</svg>
+</div>
+<div class="tag">Personal workspace</div><h1>Welcome back,<span id="nameLine">Alex.</span></h1></div>
+<form id="ask" class="card composer"><textarea id="input" rows="2" aria-label="Question for the selected sample project" placeholder="Ask Relay about your print log…"></textarea>
+<div class="between"><div class="flex"><select id="scope" aria-label="Project"><option value="0">Maker</option><option value="1">Study</option><option value="2">Home projects</option></select><span class="tiny" id="scopeNote">Auto · Sample data</span></div>
+<button type="submit" class="send mainbtn" data-i="arrow" aria-label="Show example reply"></button></div></form>
+<div class="picks"><button class="lite" data-i="cube" onclick="openTask(0)">Check print costs</button><button class="lite" data-i="book" onclick="openTask(1)">Review writing</button><button class="lite" data-i="ruler" onclick="openTask(2)">Plan a cut</button></div>
+<div class="section between"><h2>Continue</h2><button id="toggleList" class="quiet" onclick="toggleRows()">Hide recent</button></div>
+<div id="recent" class="list card"></div>
+</section>
+<section id="work" hidden>
+<div class="heading"><button class="under" onclick="show('home')">← Home</button><h1 id="workTitle"></h1><p id="workSubtitle"></p></div>
+<p class="prompt" id="question"></p>
+<div class="between wrap"><div class="flex"><span class="pill" id="author">Relay</span><span class="tiny" id="replyType">Brief</span></div><button class="under" data-i="adjust" onclick="prefs(true)">Change style</button></div>
+<p class="answer" id="response"></p>
+<details class="notice"><summary style="cursor:pointer">Used for this sample</summary><p id="reference" style="margin-top:10px"></p><div id="costControls" class="flex wrap"><label class="field">Filament price per kg ($)<input id="cost" type="number" min="0" max="9999" step="0.01" value="20"></label><button class="lite" onclick="reprice()">Recalculate</button></div></details>
+<div class="section between"><h2>Project draft</h2><span class="tiny">Kept in this tab</span></div>
+<textarea id="draft" aria-label="Editable example draft" class="editor card pad"></textarea>
+<div class="between wrap foot"><button class="lite" onclick="show('models')" data-i="cpu">Try a model swap</button><button class="mainbtn" onclick="show('home')">Done</button></div>
+</section>
+<section id="models" hidden>
+<div class="heading"><button class="under" onclick="show('home')">← Home</button><h1>Models</h1><p>Try a different model for one job. Keep the rest of your workspace the same.</p></div>
+<div class="notice"><b>Simulation only.</b> The names and numbers here are examples. No models are installed, tested or downloaded by this preview.</div>
+<div class="section between"><h2>Current assignments</h2><span class="pill">Auto</span></div>
+<div class="roles" id="roleList"></div>
+<div class="card pad"><div class="between wrap"><h2>Compare vision models</h2><span class="tiny">16 GB GPU example</span></div>
+<div id="tester"><p class="tiny" style="margin-top:12px">Choose a trial. Both models get the same ten screenshot questions, one model at a time.</p>
+<div class="two"><select class="fieldbox" id="scenario" aria-label="Trial scenario"><option value="pass">More accurate reader</option><option value="miss">Faster, but guesses a hidden digit</option><option value="oom">Too large for available memory</option></select><button class="mainbtn" id="compare" onclick="run()">Run example</button></div></div>
+<div aria-live="polite" id="report" class="result"></div>
+<div class="flex wrap foot" id="decisions" hidden><button class="mainbtn" id="use" onclick="swap(true)">Use for Vision</button><button class="lite" id="keep" onclick="resetTest()">Keep current</button><button class="lite" id="restore" onclick="swap(false)">Restore previous</button></div>
+</div><div class="section between wrap"><h2>Check your work</h2><button class="lite" onclick="openTask(last)">Resume draft →</button></div>
+<p class="tiny">Try editing a project draft first. Return after the switch to see your words and preferences stay in place. Only the Vision assignment changes.</p>
+</section>
+<div class="note" data-i="info">Interactive concept · Sample answers only. Reload to reset all changes.</div>
+</div></main>
+<section id="prefs" aria-label="Personalization">
+<div class="between"><h2>Personalize</h2><button class="square quiet" aria-label="Close settings" id="closeprefs" data-i="close" onclick="prefs(false)"></button></div>
+<small>Preview changes as you make them.</small>
+<label class="field">Your name<input id="who" value="Alex" maxlength="20" autocomplete="off"></label>
+<label class="field">Assistant name<input id="alias" value="Relay" maxlength="18" autocomplete="off"></label>
+<div class="group"><div class="tag">Appearance</div><div class="label">Theme</div><div id="themes" class="segments"><button>Paper</button><button>Midnight</button><button>System</button></div>
+<div class="between" style="margin-top:15px"><strong style="font-size:.83em">Accent</strong><div id="colors" class="colors flex"><button aria-label="Pine"><span style="background:#19755d"></span></button><button aria-label="Lake"><span style="background:#356eac"></span></button><button aria-label="Berry"><span style="background:#a5506d"></span></button></div></div>
+<div class="label">Text size</div><div id="sizes" class="segments"><button>Small</button><button>Default</button><button>Large</button></div>
+<label class="check"><input id="art" type="checkbox" checked>Show mountain artwork</label>
+</div>
+<div class="group"><div class="tag">Replies</div>
+<label class="field">Response style<select id="style" class="fieldbox"><option>Brief</option><option>Step by step</option><option>Detailed</option></select></label>
+<div class="notice" id="example" style="margin-top:12px;font-size:.81em"></div></div>
+<div class="between wrap foot"><button class="quiet" onclick="resetStyle()">Reset look</button><button class="mainbtn" onclick="prefs(false)">Done</button></div>
+</section></div>
+<script>
+let test=document.createElement('div');test.style.cssText='display:flex;flex-direction:column;row-gap:1px';test.innerHTML='<div></div><div></div>';document.body.appendChild(test);document.documentElement.classList.toggle('nogap',test.scrollHeight!==1);test.remove();
+const $=id=>document.getElementById(id);
+const icons={home:'M3 10L12 3 21 10V21H15V14H9V21H3Z',pen:'M13 5H4V20H19V11 M10 11L18 3 21 6 13 14 9 15Z',cpu:'M5 5H19V19H5Z M9 9H15V15H9Z M9 2V5 M15 2V5 M9 19V22 M15 19V22 M2 9H5 M2 15H5 M19 9H22 M19 15H22',adjust:'M3 7H7 M11 7H21 M3 17H13 M17 17H21 M7 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M13 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',panel:'M3 5Q3 3 5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19Z M9 3V21',arrow:'M12 20V4 M5 11L12 4 19 11',cube:'M3 7L12 2 21 7V17L12 22 3 17Z M3 7L12 12 21 7 M12 12V22 M8 4.3L17 9.2',book:'M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20',ruler:'M2 16L16 2 22 8 8 22Z M6 12L9 15 M10 8L12 10 M14 4L17 7',right:'M9 5L16 12 9 19',close:'M5 5L19 19 M19 5L5 19',info:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 11V16 M12 7.5v.4'};
+function icon(s){return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[s]+'"/></svg>'}
+document.querySelectorAll('[data-i]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.i)));
+let page='home',last=0,theme=0,color=0,size=1,price=20,changed=false,busy=false,tm,wasOpen=false;
+const desktop=()=>innerWidth>1050,narrow=()=>innerWidth<=815, darkMedia=matchMedia('(prefers-color-scheme:dark)');
+const projects=[
+{title:'Filament cost review',name:'Maker',hint:'your print log',desc:'Print log · P1S with AMS',q:'What did the extra filament cost?',reference:'Maker · Sample print log. Planned 600 g, used 690 g. The parts tray used 306 g against a plan of 240 g. Prices apply only to this project.',draft:'Filament review\n\nThe three prints used 90 g more than planned. Check the tray settings before the next run.'},
+{title:'Review a project update',name:'Study',hint:'your sample paragraph',desc:'Preserve my wording · Writing sample',q:'Keep my wording and flag what is missing.',reference:'Study · Sample paragraph and checklist. State who owns the next step and when the work is due. Preserve the original wording.',draft:'The project team will review the schedule and update the plan.'},
+{title:'Workbench cut list',name:'Home projects',hint:'the workbench measurements',desc:'Measurements · Inches',q:'How wide should the top be for a 58-inch opening with a quarter inch of clearance on each side?',reference:'Home projects · Sample measurements in inches. 58-inch opening and ¼ inch on each side. Depth and material thickness have not been specified.',draft:'Workbench top\n\nWidth 57½ inches. Confirm depth and board thickness before cutting.'}];
+function reply(i,k){
+let a='$'+(price*0.09).toFixed(2);
+return [[a+' extra for 90 g over plan.','1. Subtract 600 g from 690 g to get 90 g.\n2. Convert to 0.09 kg.\n3. Multiply by $'+price.toFixed(2)+'/kg to get '+a+'.','The extra material cost '+a+' at $'+price.toFixed(2)+' per kilogram. The three jobs used 690 g against a plan of 600 g, a 15% overrun. The parts tray alone accounts for 66 of the extra 90 grams.'],
+['Add a due date and a specific owner. The rest can stay.','1. Keep the original sentence.\n2. Name who owns the update.\n3. Add the due date.','The paragraph says the team will review the schedule and update the plan. The checklist asks for an owner and a deadline. Add those two details once confirmed and keep the rest of the sentence.'],
+['The top should be 57½ inches wide.','1. Allow ¼ inch at each side.\n2. Subtract ½ inch from 58 inches.\n3. Use 57½ inches for the width.','A 57½-inch top gives you a quarter inch of clearance on each side. That determines width only. Check the opening at the front and back and confirm the depth before cutting.']][i][k]}
+projects.forEach((p,i)=>{$('recent').insertAdjacentHTML('beforeend','<button class="item" onclick="openTask('+i+')"><span class="tile x'+i+'">'+icon(['cube','book','ruler'][i])+'</span><span>'+p.title+'<small>'+p.name+' · '+p.desc+'</small></span>'+icon('right')+'</button>')});
+function pick(id,n){[...$(id).children].forEach((x,i)=>x.setAttribute('aria-pressed',String(n===i)))}
+function apply(){
+let user=$('who').value.trim()||'there',name=$('alias').value.trim()||'Relay',k=$('style').selectedIndex;
+$('nameLine').textContent=user+'.';$('profile').textContent=user==='there'?'Local user':user;$('av').textContent=Array.from($('profile').textContent)[0].toUpperCase();
+$('brandText').textContent=$('author').textContent=name;$('input').placeholder='Ask '+name+' about '+projects[+$('scope').value].hint+'…';
+document.body.className=[theme===1||(theme===2&&darkMedia.matches)?'dark':'',['','blue','berry'][color],$('art').checked?'':'flat'].join(' ');
+document.body.style.setProperty('--px',[14,16,18][size]+'px');
+pick('themes',theme);pick('colors',color);pick('sizes',size);
+$('example').textContent=reply(page==='work'?last:+$('scope').value,k);$('replyType').textContent=$('style').value+' · Example answer';$('response').textContent=reply(last,k);
+}
+function resetStyle(){theme=color=0;size=1;$('art').checked=true;apply()}
+['themes','colors','sizes'].forEach((id,k)=>[...$(id).children].forEach((b,i)=>b.onclick=()=>{if(k===0)theme=i;if(k===1)color=i;if(k===2)size=i;apply()}));
+['art','who','alias','style','scope'].forEach(id=>$(id).oninput=apply);darkMedia.addListener(apply);
+function nav(open){$('rail').hidden=!open;$('menu').setAttribute('aria-expanded',open);$('hideNav').hidden=!narrow();if(open&&narrow())prefs(false)}
+function prefs(open){$('prefs').hidden=!open;$('showprefs').hidden=open;$('showprefs').setAttribute('aria-expanded',open);if(open&&narrow())nav(false)}
+function show(where){
+if(narrow())nav(false);
+if(!desktop())prefs(false);
+['home','work','models'].forEach(id=>$(id).hidden=id!==where);
+if(where==='models'&&page!=='models'){wasOpen=!$('prefs').hidden;prefs(false)}
+if(page==='models'&&where!=='models'&&wasOpen&&desktop())prefs(true);
+page=where;$('showmodels').hidden=where==='models';$('crumb').textContent=where==='work'?projects[last].name:where==='models'?'Model settings':'Home';
+document.querySelectorAll('aside .chosen').forEach(b=>b.classList.remove('chosen'));
+$(where==='home'?'navHome':where==='models'?'navModels':'p'+last).classList.add('chosen');
+apply();window.scrollTo(0,0)}
+function toggleRows(){$('recent').hidden=!$('recent').hidden;$('toggleList').textContent=$('recent').hidden?'Show recent':'Hide recent'}
+function newChat(){show('home');$('input').value='';$('input').focus()}
+function openTask(i,custom){
+last=i;let p=projects[i];$('scope').value=String(i);$('workTitle').textContent=p.title;$('workSubtitle').textContent=p.name+' · Sample project';$('question').textContent=custom?'Your draft “'+custom+'” is still on Home. This sample answers “'+p.q+'”':p.q;$('reference').textContent=p.reference;$('draft').value=p.draft;$('costControls').hidden=i!==0;document.querySelector('details').open=false;show('work')}
+$('draft').oninput=()=>projects[last].draft=$('draft').value;
+$('ask').onsubmit=e=>{e.preventDefault();openTask(+$('scope').value,$('input').value.trim())};
+$('input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ask').onsubmit(e)}};
+function reprice(){if($('cost').value!==''&&$('cost').reportValidity()){price=+$('cost').value;apply()}else $('cost').value=price}
+$('menu').onclick=()=>nav($('rail').hidden);$('hideNav').onclick=()=>nav(false);
+function roles(){$('roleList').innerHTML=['Chat','Vision','Reasoning','Tools'].map((t,i)=>'<div class="card role '+(i===1?'vision':'')+'"><span class="tag">'+t+'</span><strong>'+(i===1&&changed?'Trial reader':'Base model')+'</strong><small>'+(i===1&&changed?'Switched':'Original')+'</small></div>').join('')}
+function resetTest(){clearTimeout(tm);busy=false;$('tester').hidden=false;$('scenario').disabled=false;$('compare').textContent='Run example';$('decisions').hidden=true;$('report').textContent=''}
+function run(){
+if(busy){resetTest();$('report').textContent='Stopped. Assignments are unchanged.';return}
+resetTest();busy=true;$('scenario').disabled=true;$('compare').textContent='Stop';$('report').textContent='Sample run 1 of 2 · Current reader';
+tm=setTimeout(()=>{$('report').textContent='Sample run 2 of 2 · Trial reader';tm=setTimeout(results,850)},850)}
+function results(){
+let s=$('scenario').value,good=s==='pass',oom=s==='oom';
+resetTest();let data=[['Correct answers','8 / 10',oom?'Pending':good?'10 / 10':'9 / 10'],['Typical wait','4.1 s',oom?'—':good?'4.4 s':'2.6 s'],['Peak GPU memory','8.2 GB',oom?'Load failed':good?'9.4 GB':'7.8 GB'],['Hidden digit','Flagged',oom?'Pending':good?'Flagged':'Guessed']];
+$('report').innerHTML='<table class="comparison"><thead><tr><th>Example results</th><th>Base model</th><th>Trial reader</th></tr></thead><tbody>'+data.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table><div class="notice">'+(oom?'Keep current. The trial could not load alongside other GPU work. No quality score is available.':good?'Use the trial for Vision. It read two more images correctly and took 0.3 seconds longer.':'Keep current. The trial was faster, but invented a hidden digit. This fails a required check.')+'</div>';
+$('decisions').hidden=false;$('use').hidden=!good;$('restore').hidden=true;$('keep').hidden=false}
+function swap(on){changed=on;roles();resetTest();$('tester').hidden=on;$('report').textContent=on?'Vision now uses the trial reader in this example. Chat, reasoning, tools and your drafts are unchanged.':'Original reader restored. No drafts changed.';$('decisions').hidden=!on;$('use').hidden=$('keep').hidden=true;$('restore').hidden=!on}
+$('scenario').onchange=resetTest;
+let state=[desktop(),narrow()].join();window.onresize=()=>{let next=[desktop(),narrow()].join();if(next!==state){state=next;nav(!narrow());prefs(desktop()&&page!=='models')}};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('prefs').hidden){prefs(false);$('showprefs').focus()}else if(narrow()){nav(false);$('menu').focus()}}});
+nav(!narrow());prefs(desktop());roles();show('home');
+</script></body></html>

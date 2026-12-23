@@ -1,5 +1,12 @@
 # Relay change history
 
+## Unreleased · Project guides and example files · December 23, 2026
+
+- Added [current status](docs/STATUS.md), [a guide index](docs/README.md), setup resources, a [build plan for 22 issues](docs/BUILD.md) and the [first engineering steps](docs/FIRST_BUILD.md).
+- Added four synthetic inputs, two offline design previews and a checklist for future changes. Separated app setup from offline certification and documented job ownership before automatic actions.
+- Rechecked the original 11 simulated cases on Linux. Both example table formats returned 600 g planned and 690 g used. Windows and live model results remain pending.
+- Documentation, examples and contributor templates only. Application behavior, dependencies, data format and access settings are unchanged. No new software release.
+
 ## Learning from mistakes · December 23, 2026
 
 - Planned independent verification, limited automatic corrections, idle regression tests and reversible project preferences in #22.

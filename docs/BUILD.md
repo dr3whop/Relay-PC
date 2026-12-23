@@ -1,0 +1,216 @@
+# How we will build Relay
+
+[Status](STATUS.md) · [Roadmap](PLAN.md) · [First build](FIRST_BUILD.md) · [Tools and downloads](RESOURCES.md) · [Contributing](../CONTRIBUTING.md)
+
+**Execution plan · December 23, 2026.** The source references below were checked against [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9). Every issue here was open at that audit. Implementation steps below are proposals. Follow the issue for its latest state.
+
+## Code map
+
+| Existing entry point | Responsibility |
+| --- | --- |
+| [Start.cmd](../Start.cmd) → [bootstrap.py](../bootstrap.py) | Select Python, create the local environment, install [dependencies](../requirements.txt), launch the server |
+| [relay.py](../relay.py) | Local HTTP service, SQLite jobs, sessions, queue, progress and decisions |
+| [model.py](../model.py) | LM Studio client, chat stream, tools and request loop |
+| [desk.py](../desk.py) · [status.py](../status.py) | Files, formats, calculations, PC actions, ComfyUI and hardware snapshot |
+| [HTML](../web/index.html) · [JavaScript](../web/app.js) · [CSS](../web/style.css) | Conversation, settings, attachments, reviews and layout |
+| [Check.cmd](../Check.cmd) → [reporter](../tools/patch_report.py) → [tests](../test_relay.py) | Local simulated checks and private reports |
+
+## Dependency order
+
+1. **Prove 1.0.** Run the baseline. Improve reporting and comparisons, then reproduce setup without network access. See [the first build](FIRST_BUILD.md).
+2. **Prove one full task.** Bring the owner and project identity portion of #6 forward. Deliver a narrow workbook operation from #11 with #17 and #19. Full search and advanced spreadsheet work come later.
+3. **Add sight and verification.** Start the model registry, image input and workspace together. Prove one-model answers before adding model handoffs. Bring the queue from #5 forward before live switching.
+4. **Extend by evidence.** Add one selected capability per patch. Build learning around tests and project boundaries. Keep the core offline release independent of phone and cloud work.
+
+## Find an issue
+
+[1 · Windows baseline](#issue-1)  ·  [2 · Checks and reports](#issue-2)  ·  [15 · Repeatable comparison](#issue-15)  ·  [9 · Offline startup](#issue-9)  ·  [19 · Owner execution](#issue-19)  ·  [17 · Local app connections](#issue-17)  ·  [20 · Replaceable models](#issue-20)  ·  [3 · Image input](#issue-3)  ·  [10 · Workspace](#issue-10)  ·  [21 · Personal defaults](#issue-21)  ·  [4 · Verified reasoning](#issue-4)  ·  [5 · One GPU queue](#issue-5)  ·  [16 · Local image studio](#issue-16)  ·  [6 · Projects and memory](#issue-6)  ·  [12 · Local research and OCR](#issue-12)  ·  [22 · Learning from mistakes](#issue-22)  ·  [11 · Data, exports and code](#issue-11)  ·  [7 · Windows and browser control](#issue-7)  ·  [13 · Voice and selected media](#issue-13)  ·  [14 · Profiles and recurring work](#issue-14)  ·  [18 · Optional online accounts](#issue-18)  ·  [8 · Release and recovery](#issue-8)
+
+Each entry identifies the existing code, what to create and the acceptance check. New files and interfaces proposed below do not yet exist. The [resource register](RESOURCES.md) supplies the libraries and official references. Use a small branch and the [patch template](PATCH_TEMPLATE.md) for each change.
+
+### Issue 1
+
+**[#1](https://github.com/dr3whop/Relay-PC/issues/1) Windows baseline** · First session
+
+- **Reuse** Start.cmd, Check.cmd, bootstrap.py and Studio.models
+- **Build** Keep a stopped backup, verify the selected Qwen pair, start the loopback server, run the original suite and try the [four inputs](samples/README.md). Record real and simulated outcomes separately. No runtime edit.
+- **Prove and recover** 11 tests accounted for, chat response, declined launch, clear 66 g and covered digit unknown. On failure use [baseline recovery](FIRST_BUILD.md#baseline).
+
+### Issue 2
+
+**[#2](https://github.com/dr3whop/Relay-PC/issues/2) Checks and reports** · After the initial run
+
+- **Reuse** tools/patch_report.py · Checks, main, version
+- **Build** Discover all test modules. Add a required-ID list, a dependency check and a renderer for the fields in [the patch report](PATCH_TEMPLATE.md). Write only local reports.
+- **Prove and recover** Remove a required test in a disposable copy. A green run must become incomplete. Restore the prior runner if it miscounts.
+
+### Issue 15
+
+**[#15](https://github.com/dr3whop/Relay-PC/issues/15) Repeatable comparison** · Begin alongside #2
+
+- **Reuse** test_relay.py and docs/samples/
+- **Build** Add tests/ with discoverable packages. Split deterministic scoring from the optional live run. Store input ID, config revision, first and final result, timing and sampled memory. Keep expected values out of prompts.
+- **Prove and recover** Check [cases 01–08](EVALUATION.md) plus cold and warm repeats. Unavailable cases stay pending. Keep the old test set version for comparison.
+
+### Issue 9
+
+**[#9](https://github.com/dr3whop/Relay-PC/issues/9) Offline startup** · After #1, before offline claims
+
+- **Reuse** Start.cmd, bootstrap.py and requirements.txt
+- **Build** Build the [Windows bundle](RESOURCES.md#offline-bundle) outside Git. Add offline selection and a local manifest reader before package installation. Validate assets, then launch with no online fallback.
+- **Prove and recover** Fresh offline environment starts. A missing wheel fails locally. Record blocked traffic separately from zero attempts. Keep the previous complete installation.
+
+### Issue 19
+
+**[#19](https://github.com/dr3whop/Relay-PC/issues/19) Owner execution** · After #2, #15 and the project boundary in the first build
+
+- **Reuse** relay.py · Relay.submit, process_one, dispatch, make_app
+- **Build** Persist authenticated origin and project. Add a durable operation record. Connect the worker to typed actions after checking current grants. Keep old and phone jobs out of the desktop automatic path. See [first build](FIRST_BUILD.md#owner-workflow).
+- **Prove and recover** Desktop completes once with zero Relay dialogs. Stop, revocation, timeout and restart cannot duplicate the write. Disable new execution and reconcile in-flight work if needed.
+
+### Issue 17
+
+**[#17](https://github.com/dr3whop/Relay-PC/issues/17) Local app connections** · Build the first adapter with #19
+
+- **Reuse** desk.py · Desk.read, store, proposal, perform
+- **Build** Create a registry of local connections. Begin with one named workbook input and a verified output ID. Add local Git diff, mail and calendar importers independently. Show project, last access and disconnect in the UI.
+- **Prove and recover** Reopen the output and compare 12, 66, 12 and 90. Test locked files, duplicate names and disconnect. Disable only the affected adapter. [App matrix](APPS.md).
+
+### Issue 20
+
+**[#20](https://github.com/dr3whop/Relay-PC/issues/20) Replaceable models** · Record baseline at #1, add runtime switching after #5
+
+- **Reuse** model.py · Studio.models and generate, web/app.js · loadModels
+- **Build** Add a local model registry. Discover capabilities separately from text chat. Keep saved selections, remove the name-based Heretic preference and bind each role to a tested revision. Map existing Chat and Agent settings before adding Vision and Reasoning.
+- **Prove and recover** A failed candidate leaves previous settings usable. Test an offline role change, rollback and draft recovery with [the upgrade drill](MODEL_UPGRADES.md).
+
+### Issue 3
+
+**[#3](https://github.com/dr3whop/Relay-PC/issues/3) Image input** · After #1 and the capability check in #20
+
+- **Reuse** web/index.html · pick, web/app.js · attach, relay.py · respond, desk.py · TYPES, model.py · run_job
+- **Build** Support PNG first. Check bytes, decoded size and format, strip metadata and normalize orientation. Keep the upload limit. Branch before text extraction. Add a local image request and normalized result with source ID. Add preview, paste, removal and Stop.
+- **Prove and recover** Run the clear and covered PNGs separately. Reject oversized or invalid files. Cancel during loading. No image text can start an action. Keep text working if vision is disabled.
+
+### Issue 10
+
+**[#10](https://github.com/dr3whop/Relay-PC/issues/10) Workspace** · Alongside #3, after the project boundary
+
+- **Reuse** web/app.js · renderChat, navigate, updateChat, web/style.css, relay.py · STATIC
+- **Build** Render keyed message blocks instead of replacing the whole chat. Add a source and draft panel. Validate chart points against tool output. Register local assets explicitly. Start from [the previews](WORKSPACE.md#try-the-designs).
+- **Prove and recover** Select tray cells, stream a reply, resize and return. Preserve text selection, scroll, keyboard focus and draft. Check 200% zoom. Fall back to escaped text.
+
+### Issue 21
+
+**[#21](https://github.com/dr3whop/Relay-PC/issues/21) Personal defaults** · Appearance with #10, memory after #6
+
+- **Reuse** web/app.js · settings, relay.py · pref and persist
+- **Build** Add versioned per-owner display settings and per-project reply defaults. Show a live preview. Store draft selection by project and topic. Keep credentials and capabilities out of preferences.
+- **Prove and recover** Reset appearance, restart offline and swap Vision. Preserve draft and source. A different project cannot read Maker defaults. Restore the preceding preference revision.
+
+### Issue 4
+
+**[#4](https://github.com/dr3whop/Relay-PC/issues/4) Verified reasoning** · One model after #3, two-model tests after #5 and #20
+
+- **Reuse** model.py · run_job, schemas, Studio.generate and desk.py · calculate
+- **Build** Split observation, calculation and answer into bounded stages. Pass source IDs, exact values, units, regions and unknowns. Check numbers with tools and allow one focused reread. Load a different reasoner only for a measured miss.
+- **Prove and recover** Use [the denominator drill](EVALUATION.md#learning-drills). Count load and retry time. If there is no repeatable gain, retain the direct route.
+
+### Issue 5
+
+**[#5](https://github.com/dr3whop/Relay-PC/issues/5) One GPU queue** · Before automated model changes or concurrent media work
+
+- **Reuse** relay.py · worker, process_one, status.py · snapshot, model.py · Studio
+- **Build** Add a single GPU reservation between load and verified completion. Track requester, owned instances, cancellation, timeout and sampled memory. Provide a gaming pause that yields idle work and unloads only Relay-owned instances.
+- **Prove and recover** Queue two tasks, start ComfyUI, cancel one and verify remaining work. Test pinned external models, low memory and restart. Fall back to manual single-model operation.
+
+### Issue 16
+
+**[#16](https://github.com/dr3whop/Relay-PC/issues/16) Local image studio** · After #5 and #17
+
+- **Reuse** desk.py · flow_data, perform, web/app.js · comfy
+- **Build** Add a local ComfyUI adapter. Save the prompt ID once. Read history or events, validate output names, import the actual artifact and retain seed, source and workflow versions. Add masks using a separately tested local workflow.
+- **Prove and recover** Simulate a delayed acknowledgment and restart. One render produces one verified image. Show an unresolved state on timeout. Preserve originals and disable an incompatible workflow.
+
+### Issue 6
+
+**[#6](https://github.com/dr3whop/Relay-PC/issues/6) Projects and memory** · Foundation before #19, indexing after #10
+
+- **Reuse** relay.py · notes, home, thread_data, process_one, desk.py · Desk.listing
+- **Build** Extend the project boundary with versioned notes, owner-scoped queries and an optional SQLite FTS5 index. Apply scope inside each retrieval query. Add temporary sessions that skip persistent jobs, history and learning.
+- **Prove and recover** Search for a marker in two projects. Check deletion, empty results, identical filenames and temporary sessions. Rebuild the index from permitted originals if necessary.
+
+### Issue 12
+
+**[#12](https://github.com/dr3whop/Relay-PC/issues/12) Local research and OCR** · After #6
+
+- **Reuse** desk.py · extract, rows_of and model.py · run_job
+- **Build** Replace flattened excerpts with versioned chunks carrying sheet, page, slide or cell locators. Add a coverage report. Start with text and FTS. Use an isolated pre-staged OCR worker on image-only pages. Add dated offline reference imports.
+- **Prove and recover** Check page 41, conflicting versions and a deleted source. Open the cited position. When OCR is absent, show missing coverage and retain text-only search.
+
+### Issue 22
+
+**[#22](https://github.com/dr3whop/Relay-PC/issues/22) Learning from mistakes** · Collect simulated outcomes with #15, use real scoped rules only after #4, #5 and #6
+
+- **Reuse** relay.py · process_one, tools/patch_report.py and the test fixtures
+- **Build** Add an outcome store, versioned rule candidates and a low-priority evaluator. Test one bounded method against changed inputs and unseen controls. Keep preferences separate. Exclude temporary and memory-off work.
+- **Prove and recover** Run [learning drills](EVALUATION.md#learning-drills). Verify new first-pass wins, no extra refusals and rollback after regression. Pause or forget a rule without changing code or weights.
+
+### Issue 11
+
+**[#11](https://github.com/dr3whop/Relay-PC/issues/11) Data, exports and code** · One workbook with #17, general tools after #6 and #12
+
+- **Reuse** desk.py · rows_of, table_summary, make_file, OUT_TYPES
+- **Build** Add explicit sheet and range selection, formula-cache checks and source-backed chart data. Implement a separate PDF writer. For generated code use a disposable offline worker with copied inputs, restricted output and time limits.
+- **Prove and recover** Run [cases 12–13](EVALUATION.md) plus a blank formula cache, two sheets and an export reopen. Disable arbitrary code when isolation is unavailable. Fixed calculations remain available.
+
+### Issue 7
+
+**[#7](https://github.com/dr3whop/Relay-PC/issues/7) Windows and browser control** · After #19 and #17
+
+- **Reuse** desk.py · Desk.proposal and Desk.perform
+- **Build** Add typed Windows UI Automation adapters for a selected window and a separate Playwright context for offline forms. Validate target identity and current state before each action. Prefer file APIs.
+- **Prove and recover** Fill a local form, switch window, cancel and retry. No unintended submit. A missing control stops the adapter. Retain ordinary file operations.
+
+### Issue 13
+
+**[#13](https://github.com/dr3whop/Relay-PC/issues/13) Voice and selected media** · After #3, #5 and #10
+
+- **Reuse** relay.py · make_app.safe_response, web/app.js · renderComposer
+- **Build** Add push-to-talk for the local desktop only. Scope microphone and media policies, retain camera restrictions, convert audio locally for speech recognition and synthesize playback. Use a selected screen region or timestamped frames for vision.
+- **Prove and recover** Stop, lock, deny microphone permission and remove a transcript. Run offline with a known phrase. Restore restrictive headers and typed input if unavailable.
+
+### Issue 14
+
+**[#14](https://github.com/dr3whop/Relay-PC/issues/14) Profiles and recurring work** · After #6, #19 and #21
+
+- **Reuse** web/app.js · schedule, relay.py · submit, worker
+- **Build** Add profile presets with scoped references and a schedule record with timezone, recurrence and missed-run policy. Store a unique schedule and occurrence pair. Recheck access on wake and use the operation ledger.
+- **Prove and recover** Test sleep, reboot, daylight-saving transitions and grant removal. Produce at most one artifact per due occurrence. Pause the schedule and preserve existing jobs.
+
+### Issue 18
+
+**[#18](https://github.com/dr3whop/Relay-PC/issues/18) Optional online accounts** · Separate track after #17 and #19
+
+- **Reuse** Connection registry from #17 and desktop Settings
+- **Build** Start with one read-only provider such as GitHub on one repository. Implement provider sign-in, a protected token reference, capability checks, pagination, expiry, disconnect and removal. Test mail and calendar with fake accounts before live operations.
+- **Prove and recover** Offline mode cannot contact a provider. Revocation and duplicate submission tests pass. Disconnect the service and clear derived data. [Provider guidance](APPS.md#provider-constraints).
+
+### Issue 8
+
+**[#8](https://github.com/dr3whop/Relay-PC/issues/8) Release and recovery** · After all features claimed in the release have evidence
+
+- **Reuse** Check.cmd, FIRST_SESSION.html, docs/RELEASES.md and CHANGELOG.md
+- **Build** Build a clean package from a tested commit. Rehearse install, migration, offline startup and restoration with disposable data. Run the accessibility and privacy checks. Test optional phone pairing separately.
+- **Prove and recover** Report results, omissions and rollback. Label untested paths as pending. Keep a tested prior package. Follow [publication steps](RELEASES.md#publish-an-update).
+
+## Ideas that still need a prototype
+
+These are experiments, outside the first release commitments. Record the result before adding a dependency.
+
+| Idea | First experiment and decision |
+| --- | --- |
+| Desktop shortcut, widgets and multiple monitors | Try a small optional Windows helper using [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) to focus the existing local page. Use the same job API for a compact window. Test shortcut conflicts, display removal, DPI changes and lock. Fall back to opening the browser normally. |
+| Performance panel | Extend [status.py](../status.py) with bounded samples and show a collapsed view in the existing client. Check idle cost and missing NVIDIA metrics. Disable sampling if it slows interaction. |
+| Dedicated inference host | Replay the same GGUF and image through a separate adapter only if the current runtime fails a measured requirement. Keep pinned results and the original host available. |
+| Fine-tuning | Defer until reproducible errors survive retrieval, checks and routing. First compare a small independent held-out set against the current baseline. Decide on licensing, data rights and GPU feasibility before designing a separate training job. Never train automatically from conversations. |

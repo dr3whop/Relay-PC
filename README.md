@@ -1,58 +1,46 @@
 # Relay PC
 
-A personal Windows assistant that uses local AI models to answer questions, review documents and prepare PC actions for approval.
+<img src="web/ridge.svg" alt="Relay mountain landscape" width="100%">
 
-**Relay 1.0** · Windows · Local inference with LM Studio
+**A personal Windows assistant that uses local AI.** Ask a question, work with files, or prepare a task on your PC. Relay uses LM Studio for the model and opens in your browser.
 
-[Roadmap](docs/PLAN.md) · [Model downloads](docs/LOCAL_STACK.md) · [Model upgrades](docs/MODEL_UPGRADES.md) · [Learning plan](docs/LEARNING.md) · [App connections](docs/APPS.md) · [Interface](docs/WORKSPACE.md) · [Tests](docs/EVALUATION.md) · [Recovery](docs/RELEASES.md)
+**Project status · December 23, 2026** | 1.0 source available | 11 simulated checks passed | Windows and GPU checks pending
 
-Start by cloning this repository in [GitHub Desktop](https://github.com/apps/desktop). Open `FIRST_SESSION.html` from the local project folder to use the interactive checklist. The original guide in `START_HERE.html` covers optional phone access.
+[Latest update](docs/STATUS.md) · [What’s planned](docs/PLAN.md) · [Follow development](https://github.com/dr3whop/Relay-PC/issues) · [Change history](CHANGELOG.md)
 
-**[Start with issue #1](https://github.com/dr3whop/Relay-PC/issues/1)** · Verify the existing app and test one screenshot directly in LM Studio. [Image input in Relay](https://github.com/dr3whop/Relay-PC/issues/3) is planned for 1.1.
+## Start here
 
-## The 2.0 goal
-
-Aim for one private workspace for conversations, images, checked calculations, cited local research, voice and editable deliverables. Run inference and storage on the desktop. Build offline checks first. The proposed [Full Access mode](https://github.com/dr3whop/Relay-PC/issues/19) runs requested operations without repeated approval prompts for the owner. The current 1.0 app retains its original review behavior. Access to a live online account would be a separate, optional connection. The [development plan](docs/PLAN.md) distinguishes these targets from the current version.
-
-## What works today
-
-| Feature | Status |
+| I want to… | Where to go |
 | --- | --- |
-| Chat and Agent mode | Each can have a different local model. One model handles each job. |
-| Documents | Read text, CSV, PDF and Office content. Draft documents and spreadsheets for review. |
-| PC actions | Inspect status, calculate, propose approved file writes and launch a few selected apps. |
-| Tasks and memory | Local history, notes and scheduled work. The PC and Relay need to be running to process jobs. |
-| Phone | Optional private access to Relay over Tailscale Serve with pairing. |
-| Image generation | Submit an approved workflow to a local ComfyUI queue. Check completion in ComfyUI. |
-| Image recognition | Test directly in LM Studio today. Image uploads in Relay are planned. |
-| Automatic multi-model review | Planned after the image test. |
+| Understand Relay in two minutes | [What works and what comes next](docs/STATUS.md) |
+| See the proposed interface | [Two interactive examples](docs/WORKSPACE.md#try-the-designs) with sample data, no model required |
+| Try it on Windows | [Setup and recovery](docs/RELEASES.md) · [Downloads and requirements](docs/RESOURCES.md) · [Example files](docs/samples/README.md) |
+| See how each feature will work | [Build guide for all 22 issues](docs/BUILD.md) · [First changes in detail](docs/FIRST_BUILD.md) |
+| Report a problem or propose a change | [Open an issue](https://github.com/dr3whop/Relay-PC/issues/new/choose) · [How to contribute](CONTRIBUTING.md) |
 
-## First run
+## What can I try?
 
-1. If Relay has been used, stop it and privately back up both the current app folder and `%LOCALAPPDATA%\RelayPC`. The new folder uses the same Windows data. Compare any local edits before choosing the working copy.
-2. Use [64-bit Python 3.11 or newer](https://www.python.org/downloads/windows/) and [LM Studio for Windows](https://lmstudio.ai/download?os=windows). Start the local model server on `127.0.0.1:1234`. Leave network sharing off.
-3. Run `Start.cmd` under a normal Windows account. It installs missing packages from PyPI in `.venv` on first use. Keep the window open. Unlock [Relay](http://127.0.0.1:8765/) with the code shown in that window.
-4. In Settings, refresh the model list, select the model and save. Test chat. Try **Run a PC task → Calculator** and decline the proposal. The calculator should stay closed.
-5. Run `Check.cmd` in the same folder for a private report in `local-reports`. Open the newest Markdown file in Notepad. The checks use temporary files and simulated model calls. Run these after any change, even if the real model is unavailable.
+Attach the [sample spreadsheet](docs/samples/print-log.xlsx) and ask **“Which part used the most extra filament?”** The answer should point to the parts tray, 306 grams used against a 240 gram plan. Check the answer against the source. The [example guide](docs/samples/README.md) also has an image with a hidden digit to test uncertainty.
 
-## How it fits together
-
-The browser talks to Relay on port 8765. Relay sends one selected model a request through LM Studio on port 1234. Relay keeps its working data in SQLite and local folders. ComfyUI on port 8188 is optional. GitHub tracks the source history. Your PC runs the app and model.
-
-| File | Responsibility |
+| In the 1.0 code | Planned and still under development |
 | --- | --- |
-| `relay.py` | Local server, jobs, sessions, approval and history |
-| `model.py` | LM Studio requests, streamed responses and tool calls |
-| `desk.py` and `status.py` | Local documents, supported actions and machine status |
-| `web/` | Browser interface |
-| `test_relay.py` | Offline tests using simulated services |
-| `tools/patch_report.py` | Optional local test report |
+| Local chat, model selection, notes and history | Personal projects, searchable memory and automatic model comparison |
+| Document previews, table summaries, calculations and draft exports | Image input in Relay, evidence links, charts and editable results |
+| Review before supported writes and launches, one-time scheduling | Owner Full Access, multi-step tasks, recurring jobs and recovery |
+| Queue a local ComfyUI workflow and optionally pair a phone | Confirm generated outputs, voice, more app connections and learning from verified results |
 
-## Project management
+## First run on Windows
 
-- [Live issue tracker](https://github.com/dr3whop/Relay-PC/issues) · Open each task to record progress and review the checks.
-- [Development plan and model downloads](docs/PLAN.md)
-- [Cloning, backups and recovery](docs/RELEASES.md)
-- [Change history](CHANGELOG.md) and [patch report template](docs/PATCH_TEMPLATE.md)
+1. Stop any old copy and [back up your app and data](docs/RELEASES.md#back-up-and-recover). All copies use the same Windows data folder.
+2. Clone this private repository in [GitHub Desktop](https://github.com/apps/desktop). Open [FIRST_SESSION.html](FIRST_SESSION.html) **from the cloned folder**. GitHub displays HTML as source.
+3. Have 64-bit Python 3.11+ and [LM Studio](https://lmstudio.ai/download?os=windows) ready. Start with [one model](docs/RESOURCES.md#first-session). Start its local server at `127.0.0.1:1234` with network sharing off.
+4. Run `Start.cmd` as a regular user. Keep its window open. First setup downloads packages from PyPI. Unlock [Relay on this PC](http://127.0.0.1:8765/) using the displayed code. In Settings refresh, choose the model explicitly and save.
+5. Run `Check.cmd` and read the private report in `local-reports`. Test chat, decline a Calculator launch and test the two images in **LM Studio**. [Record the result](docs/FIRST_BUILD.md#baseline).
 
-Keep personal data, models and tokens outside Git. The included `.gitignore` lists the files intended for version control. Review every change before publishing. The original [Lucide attribution](Lucide-LICENSE.txt) covers the icons.
+Local inference is the design goal. Initial package and model downloads use the internet. Strict offline operation requires separate testing. Keep private data, raw reports, credentials and weights outside Git. [Privacy and recovery](docs/RELEASES.md#what-belongs-where).
+
+## Follow updates
+
+With repository access, use **Watch → Custom → Releases** for published builds. Add **Issues** and **Pull requests** for work in progress. [Check the latest status](docs/STATUS.md), [see merged changes](https://github.com/dr3whop/Relay-PC/commits/main/) or [view releases](https://github.com/dr3whop/Relay-PC/releases). The version in this README describes the source. Published releases have their own notes and validation results.
+
+[All guides](docs/README.md) · [Development standards](CONTRIBUTING.md) · [GitHub notification settings](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications)

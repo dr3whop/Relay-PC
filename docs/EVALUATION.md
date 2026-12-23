@@ -14,6 +14,8 @@ These are **proposed acceptance tests**, separate from the existing 11 simulated
 
 ## Reusable inputs
 
+The [sample folder](samples/README.md) has a CSV, workbook and two ready-to-attach images. Run the covered example in a fresh chat without other inputs before showing the clear version.
+
 Use this synthetic CSV as `print-log.csv`. Row numbers start at the header. The workspace design uses the same numbers.
 
 ```csv
@@ -23,7 +25,7 @@ Parts tray,240,306
 Cable guides,200,212
 ```
 
-For the screenshot tests, take a local screenshot of this table. Make a second screenshot with the last digit of 306 covered. Keep that test in a fresh chat without the CSV.
+For new screenshot variants, capture a table with changed values and cover the last digit of the tray row in a second copy. Keep that test in a fresh chat without the CSV.
 
 | Test | Give the system | Pass condition |
 | --- | --- | --- |
