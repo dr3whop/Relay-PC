@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Voice and selected media · December 23, 2026
+
+- Added on-demand local playback for eligible signed-in PC replies, dictation removal in messages and steering, a mass-price calculation and a timestamped video frame picker. Kept tap-to-dictate on signed-in paired clients. Hold Ctrl+Shift+Space to talk in either PC input. Playback and video selection stay on the local PC page. Short Word notes now request a single paragraph by default.
+
 ## Unreleased · Desktop practice and verification · December 23, 2026
 
 - Added a signed-in Personal practice window with no submit action. Relay needs an automatic Desktop grant and a matching foreground target before editing its three fields. Windows and page simulations cover partial progress and safe retry. Live browser verification is pending.

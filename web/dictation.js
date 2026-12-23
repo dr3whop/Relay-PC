@@ -79,6 +79,8 @@ function setupDictation(){
     if(!panel)return;
     panel.hidden=true;
     $(prefix+'Restore').onclick=null;
+    $(prefix+'Restore').hidden=false;
+    $(prefix+'Remove').onclick=null;
     $(prefix+'Alternate').hidden=true;
     $(prefix+'Alternate').value='';
   }
@@ -89,12 +91,25 @@ function setupDictation(){
   }
 
   // Keep a reversible edit in the current field only. Never replace subsequent typing.
-  function review(prefix,prompt,start,original,formatted,label){
+  function review(prefix,prompt,start,original,formatted,label,prior){
     const panel=$(prefix+'Review'),button=$(prefix+'Restore'),copy=$(prefix+'Alternate');
     const status=$(prefix+'Label');
     let applied=formatted,expected=prompt.value;
     panel.hidden=false;
-    status.textContent=label+' applied';
+    const remove=$(prefix+'Remove');
+    remove.onclick=()=>{
+      if(current||prompt.readOnly)return;
+      if(prompt.value!==expected){
+        notify('The text changed. Select the words to remove so your other edits stay intact.');
+        return;
+      }
+      prompt.setRangeText(prior,start,start+applied.length,'end');
+      clearReview(prefix);
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      prompt.focus();
+    };
+    status.textContent=original===formatted?'Dictation inserted':label+' applied';
+    button.hidden=original===formatted;
     button.textContent='Use original';
     button.onclick=()=>{
       if(current||prompt.readOnly)return;
@@ -143,15 +158,16 @@ function setupDictation(){
         $('steerTranscript').focus();
         return;
       }else{
-        popup('Dictation ready','<p>This would exceed the message length. Copy the part you need.</p><textarea readonly rows="6">'+esc(raw)+'</textarea>');
+        popup('Dictation ready','<p>This would exceed the message length. Copy the part you need.</p><textarea aria-label="Dictation transcript" readonly rows="6">'+esc(raw)+'</textarea>');
         return;
       }
     }
     const text=formatted.length<=room?formatted:original;
+    const prior=prompt.value.slice(start,end);
     clearReview(prefix);
     prompt.setRangeText(text,start,end,'end');
     prompt.dispatchEvent(new Event('input',{bubbles:true}));
-    if(text!==original)review(prefix,prompt,start,original,text,choice.label);
+    review(prefix,prompt,start,original,text,choice.label,prior);
     prompt.focus();
   }
 
@@ -186,13 +202,14 @@ function setupDictation(){
     }
   }
 
-  async function start(prompt,tools){
+  async function start(prompt,tools,hold=false){
     if(current||busy||isUploading||!data||!prompt||prompt.readOnly||!tools)return;
+    if(typeof readAloud!=='undefined')readAloud?.stop();
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder||!window.OfflineAudioContext){
-      notify('Dictation needs a browser with microphone support. Use the local Relay address or your private HTTPS link.');
+      notify('Dictation needs microphone support at the local PC address or your private HTTPS link.');
       return;
     }
-    const s={prompt,tools,choice:choices.selected(),start:prompt.selectionStart,end:prompt.selectionEnd,parts:[],controller:new AbortController()};
+    const s={prompt,tools,hold,choice:choices.selected(),start:prompt.selectionStart,end:prompt.selectionEnd,parts:[],controller:new AbortController()};
     current=s;
     if(tools!==mainTools){
       tools.before(bar);
@@ -232,13 +249,30 @@ function setupDictation(){
   stop.addEventListener('click',finish);
   $('voiceCancel').addEventListener('click',discard);
   document.addEventListener('keydown',e=>{
+    if(e.code==='Space'&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&data?.pc){
+      const steering=liveDialog==='steer'&&e.target===$('steerText');
+      if(steering||(!liveDialog&&e.target===$('prompt')&&!$('compose').hidden)||current?.hold){
+        e.preventDefault();
+        if(!e.repeat&&!current)start(e.target,steering?$('steerTools'):mainTools,true);
+        return;
+      }
+    }
     if(current&&e.key==='Escape'&&(!$('dialog').open||current.tools!==mainTools)){
       e.preventDefault();
       discard();
     }
   });
+  document.addEventListener('keyup',e=>{
+    if(!current?.hold||!(e.code==='Space'||e.key==='Control'||e.key==='Shift'))return;
+    e.preventDefault();
+    current.hold=false;
+    if(current.recorder)finish();
+    else cancel();
+  });
+  window.addEventListener('blur',()=>{if(current?.hold)cancel()});
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden)return;
+    if(current?.hold)return cancel();
     if(current?.recorder)finish();
     else cancel();
   });

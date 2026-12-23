@@ -25,6 +25,7 @@ function fakeAudio(server) {
     }
   }
   const navigator={mediaDevices:{async getUserMedia(){
+    if(server.denyMic)throw Object.assign(Error('Blocked'),{name:'NotAllowedError'});
     const track={stopped:false,stop(){this.stopped=true}};
     server.track=track;
     return {getTracks:()=>[track]};
@@ -180,7 +181,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     assert.ok(entry,'expected scheduled progress check');
     return { delay:entry[1], run(){timers.delete(entry[0]);return entry[0]()} };
   }
-  return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll };
+  return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll, events };
 }
 
 const projectId='space-'+'a'.repeat(24);
@@ -1425,6 +1426,18 @@ async function recordMessage({el}){
   await settle();
 }
 
+test('denied microphone preserves typed input and never sends audio',async()=>{
+  const {el,server,calls}=await browser(new Map(),[],true);
+  el('prompt').value='Typed request';
+  server.denyMic=true;
+  await el('mic').onclick();
+  assert.equal(el('prompt').value,'Typed request');
+  assert.equal(el('prompt').readOnly,false);
+  assert.equal(el('voice').hidden,true);
+  assert.match(el('snack').textContent,/blocked/);
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+});
+
 function checkFormatting({server,calls,sent},mode,target,instructions=''){
   const requests=calls.filter(c=>c.path==='/api/format_dictation');
   assert.equal(requests.length,1);
@@ -1489,6 +1502,9 @@ test('guidance near the character limit keeps the original if formatting will no
   checkFormatting(page,'agent','steer');
   assert.equal(input.value,prefix+server.transcript);
   assert.equal(input.readOnly,false);
+  assert.equal(el('steerRestore').hidden,true);
+  el('steerRemove').onclick();
+  assert.equal(input.value,prefix);
   assert.equal(el('steerReview').hidden,true);
 });
 
@@ -1579,4 +1595,49 @@ test('closing Steer cancels formatting and ignores late results',async()=>{
   await settle();
   assert.equal(el('steerText').value,'');
   assert.equal(el('prompt').value,'Leave my main draft alone.');
+});
+
+test('Remove dictation restores the previous selection and refuses to overwrite later typing',async()=>{
+  const page=await browser(savedVoice('smart'),[],true);
+  const {el,server}=page,input=el('prompt');
+  input.value='Use data only.';
+  input.selectionStart=4;input.selectionEnd=8;
+  server.transcript='the first sheet';
+  server.formatted='the first worksheet';
+  await recordMessage(page);
+  el('voiceRestore').onclick();
+  el('voiceRemove').onclick();
+  assert.equal(input.value,'Use data only.');
+  assert.equal(el('voiceReview').hidden,true);
+  await recordMessage(page);
+  input.value='My own edit';
+  el('voiceRemove').onclick();
+  assert.equal(input.value,'My own edit');
+});
+
+test('hold to talk releases the PC microphone on keyup without sending and does not start on a paired screen',async()=>{
+  for(const pc of [true,false]){
+    const page=await browser(new Map(),[],true,pc);
+    const {el,events,server,calls,sent}=page;
+    el('compose').hidden=false;
+    const key={code:'Space',ctrlKey:true,shiftKey:true,target:el('prompt'),preventDefault(){}};
+    events.keydown(key);
+    await settle();
+    events.keyup(key);
+    await settle();
+    assert.equal(calls.filter(c=>c.path==='/api/transcribe').length,pc?1:0);
+    if(pc)assert.ok(server.track.stopped);
+    assert.equal(sent.length,0);
+  }
+});
+
+test('releasing before microphone permission resolves prevents a late recording',async()=>{
+  const {el,events,server,calls}=await browser(new Map(),[],true);
+  el('compose').hidden=false;
+  const key={code:'Space',ctrlKey:true,shiftKey:true,target:el('prompt'),preventDefault(){}};
+  events.keydown(key);events.keyup(key);
+  await settle();
+  assert.ok(server.track.stopped);
+  assert.equal(el('voice').hidden,true);
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
 });

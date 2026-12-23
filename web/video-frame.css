@@ -1,0 +1,27 @@
+dialog:has(#videoFramePicker){width:690px;max-width:calc(100% - 24px)}
+#videoFramePicker,#frameTools{gap:10px}
+#frameFile{max-width:100%;padding:6px;overflow:hidden;text-overflow:ellipsis}
+#frameFile::file-selector-button{
+  font:inherit;font-weight:600;background:var(--soft);color:var(--green);
+  border:0;border-radius:8px;min-height:38px;padding:6px 12px;margin-right:10px;cursor:pointer
+}
+#videoFramePicker .frame-stage{
+  display:grid;place-items:center;min-width:0;min-height:96px;border-radius:12px;
+  background:var(--side);overflow:hidden;border:1px solid var(--line)
+}
+#framePreview{display:block;max-width:100%;min-width:0;max-height:36vh;max-height:36dvh;height:auto;object-fit:contain}
+#videoFramePicker .frame-time,#videoFramePicker .frame-fine,#videoFramePicker .frame-actions{
+  display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap
+}
+#videoFramePicker .frame-time{justify-content:space-between}
+#videoFramePicker .frame-fine label{flex:0 1 138px;min-width:0}
+#frameHint{flex:1 1 230px}
+#frameClock,#frameStatus,#frameSeconds{font-variant-numeric:tabular-nums}
+#frameSeek{padding:0;min-height:32px;accent-color:var(--green);cursor:pointer}
+#frameStatus:empty,#frameError:empty{display:none}
+#videoFramePicker .frame-actions{justify-content:flex-end}
+#videoFramePicker button{min-height:44px}
+@media(max-width:510px){
+  #videoFramePicker .frame-fine label,#videoFramePicker button{flex:1 1 auto}
+  #framePreview{max-height:28vh;max-height:28dvh}
+}

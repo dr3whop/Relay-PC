@@ -22,8 +22,10 @@ REQUIRED = frozenset({"local_assets","access","chat","covered","clear","document
                       "project","temporary","library","learning","analysis","pdf"})
 
 
-def _validated(phase, result):
+def _validated(phase, result, *, voice=False):
     keys = REQUIRED | ({"prior_outputs"} if phase=="restart" else set())
+    if voice:
+        keys = keys | {"dictation"}
     if (phase not in ("first","restart") or not isinstance(result,dict) or result.keys()!=keys
             or any(value is not True for value in result.values())):
         raise ValueError("A required workload check was missing or failed.")
@@ -110,6 +112,7 @@ def _stage(source, root):
                "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison learning vision_images vision_models voice_service window_capture_fallback window_control "
                "table_analysis analysis_exports code_worker table_service pdf_copy "
                "local_form form_control "
+               "local_speech speech_service "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
     for name in [*(x+".py" for x in modules.split()), "requirements.txt",
@@ -168,7 +171,7 @@ def _control():
     return True
 
 
-def run(source, report):
+def run(source, report, *, voice=False):
     import workspace_files
     report["controls"] = _control()
     print("Windows blocked the external control and the trace saw both controls.",flush=True)
@@ -176,6 +179,15 @@ def run(source, report):
         root = box.root
         python = _interpreter(root)
         report["environment"] = _stage(source,root)
+        if voice:
+            # Generate only the built-in synthetic phrase. Never open a microphone.
+            # Synthesis has its own separate worker_trace measurement.
+            from tools.speech_probe import PHRASE
+            from local_speech import synthesize
+            if not (root/"AI Model"/"ggml-small.en-q5_1.bin").is_file():
+                raise ValueError("The dictation trial requires the verified local speech model.")
+            with (root/"fixture.pcm").open("xb") as sample:
+                sample.write(synthesize(PHRASE)[44:])
         trace = NetworkTrace(job=box.job)
         try:
             with trace:
@@ -186,7 +198,7 @@ def run(source, report):
                         _run(box, [python,"-E","-s","-B","-X","utf8","-m",
                                    "tools.offline_workload",phase],trace,900)
                         result = json.loads((root/(phase+".json")).read_text("utf-8"))
-                        report[phase] = _validated(phase,result)
+                        report[phase] = _validated(phase,result,voice=voice)
                         print(phase, sorted(result),flush=True)
                 finally:
                     time.sleep(0.75)
@@ -207,6 +219,7 @@ def run(source, report):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--voice",action="store_true",help="Check synthetic speech with the local dictation model.")
     parser.add_argument("kit",type=Path,nargs="?",default=os.getenv("RELAY_BUNDLE") or
                         Path(os.environ["LOCALAPPDATA"])/"RelayDevelopment"/"kit")
     args=parser.parse_args()
@@ -214,7 +227,7 @@ def main():
     path=ROOT/"local-reports"/datetime.now(timezone.utc).strftime("disconnected-%Y%m%dT%H%M%S%fZ.json")
     path.parent.mkdir(exist_ok=True)
     try:
-        run(assets._local(args.kit),report)
+        run(assets._local(args.kit),report,voice=args.voice)
         report["status"]="PASS"
         return 0
     except Exception as exc:

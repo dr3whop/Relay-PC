@@ -48,6 +48,9 @@
 <script src="/code-check.js" defer></script>
 <script src="/analysis.js" defer></script>
 <script src="/local-form.js" defer></script>
+<script src="/read-aloud.js" defer></script>
+<script src="/video-frame.js" defer></script>
+<link rel="stylesheet" href="/video-frame.css">
 <script src="/appearance.js" defer></script>
 <script src="/reply-style.js" defer></script>
 <script src="/links.js" defer></script><script src="/access.js" defer></script><script src="/app.js" defer></script>
@@ -98,6 +101,7 @@
   <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
   <div class="voice-review" id="voiceReview" hidden>
    <span id="voiceLabel" role="status"></span><button type="button" id="voiceRestore" class="mini">Use original</button>
+   <button type="button" id="voiceRemove" class="mini">Remove dictation</button>
    <textarea id="voiceAlternate" rows="3" aria-label="Alternate dictation" readonly hidden></textarea>
   </div>
   <div id="voice" class="tools" hidden>

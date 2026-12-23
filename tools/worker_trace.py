@@ -21,7 +21,7 @@ from tools.offline_trace import NetworkTrace
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBES = {"ocr": "tools.ocr_probe", "code": "tools.code_probe"}
+PROBES = {"ocr": "tools.ocr_probe", "code": "tools.code_probe", "speech": "tools.speech_probe"}
 CHECK = """
 import socket,sys,runpy
 from pathlib import Path

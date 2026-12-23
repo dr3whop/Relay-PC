@@ -36,7 +36,7 @@ class DictationTests(TestCase):
 
     def test_microphone_permission_is_local_to_page_origin(self):
         with closing(HTTPConnection("127.0.0.1", self.live.port, timeout=5)) as conn:
-            conn.request("GET", "/")
+            conn.request("GET", "/", headers={"Host":LOCAL.split("://")[1]})
             res = conn.getresponse()
             self.assertEqual(res.status, 200)
             policy = {p.strip() for p in res.getheader("Permissions-Policy", "").split(",")}

@@ -63,3 +63,15 @@ With Relay’s Windows interpreter, run `python -B -m tools.code_probe` and then
 The restricted parser accepts integer arithmetic, variables, sum or len of differences, one bounded loop and one integer result. It needs a 64-bit Windows AppContainer, a minimal copy of the installed CPython and a limited process job. It has no general script runner. No project file, attachment name or session token is included in its input. A failure leaves ordinary analysis available.
 
 The main disconnected app run separately checks the chart workbook, the original CSV, edited PDF and eight prior output hashes at restart. It does not launch a nested code worker.
+
+## Test local voice
+
+Run from the normal Windows checkout with the installed English (US) voice and the local Whisper model. The Windows setup and trace prerequisites above apply.
+
+```powershell
+.\.venv\Scripts\python.exe -E -s -B -m tools.speech_probe --roundtrip
+.\.venv\Scripts\python.exe -E -s -B -m tools.worker_trace speech
+.\.venv\Scripts\python.exe -E -s -B -X utf8 -u tools\disconnected.py --voice
+```
+
+The first check synthesizes a fixed phrase and recognizes it in memory. The second independently measures synthesis and a local trace control. The last command requires the kit’s verified speech asset. It stages the synthetic PCM inside the disposable test folder before the traced launches. Each signed-in launch transcribes this sample through the local API and verifies the calculated cost. The trial never records microphone input or plays the sound. Use the normal command without the flag to test installations without speech assets.

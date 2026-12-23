@@ -309,3 +309,14 @@
 !/web/local-form.js
 !/web/local-form.css
 !/test_local_form.js
+!/local_speech.py
+!/speech_service.py
+!/tests/test_local_speech.py
+!/tests/test_speech_service.py
+!/tools/speech_probe.py
+!/web/video-frame.js
+!/web/video-frame.css
+!/test_video_frame.js
+!/web/read-aloud.js
+!/test_read_aloud.js
+!/tests/test_media_routes.py

@@ -343,7 +343,9 @@ def _isolated(payload, cancelled):
         return code, output
 
 
-def _execute(k, job, sid, root, command, payload, end, cancelled):
+def _execute(k, job, sid, root, command, payload, end, cancelled, *, max_output=_MAX_OUTPUT):
+    if type(max_output) is not int or not 1 <= max_output <= 8 * 1024 * 1024:
+        raise ValueError("Invalid worker output limit.")
     close = _api(k, "CloseHandle", D, P)
     wait = _api(k, "WaitForSingleObject", D, P, D)
     with ExitStack() as resources:
@@ -365,12 +367,12 @@ def _execute(k, job, sid, root, command, payload, end, cancelled):
         with ThreadPoolExecutor(max_workers=2) as io:
             try:
                 sent = io.submit(_write, writer, payload)
-                received = io.submit(reader.read, _MAX_OUTPUT + 1)
+                received = io.submit(reader.read, max_output + 1)
                 while True:
                     _deadline(end, cancelled)
                     rc = wait(proc.handle, 80)
                     _check(rc in (0, 258))
-                    if received.done() and len(received.result()) > _MAX_OUTPUT:
+                    if received.done() and len(received.result()) > max_output:
                         raise ValueError("The OCR result is too long.")
                     if rc == 0:
                         if sent.done() and received.done():

@@ -165,3 +165,11 @@ For a separate practice example, ask “What fraction of the combined overrun ca
 Open a completed PC reply in Personal and select **Edit draft**. Review your text, choose **PDF** under **New copy format** and select **Save a new copy**. The verified file appears in Relay Files. Add the PDF to Library to search it. The original answer stays in the chat.
 
 This is a plain-text US Letter export, including literal Markdown symbols. Tabs expand to four-column stops and line endings are normalized. The limit is 50,000 characters and 40 pages. The bundled font supports a limited character set. Use Word for unsupported characters. The PDF writer is available only for explicit edits. Model file tools cannot select it.
+
+## Voice and selected media
+
+- On the PC, hold **Ctrl+Shift+Space** in the prompt or steering field and release to transcribe. You can also choose **Dictate** by the prompt or **Dictate guidance** in Steer. Stop to transcribe or Cancel to discard. **Remove dictation** restores any text you replaced. If you edited the result, remove the words manually to preserve later edits. The draft can be saved as text. Relay does not keep the recording. Once sent, text follows the normal conversation retention rules.
+- Try “Use 0.9 kilograms at $20 a kilo.” The checked result is **$18.00**. If a rewrite changes the amount, choose **Use original** before sending.
+- Select **Read aloud** on a finished plain Chat or Agent answer from this PC sign-in in the current project. The limit is 720 characters. The installed English (US) Microsoft David voice produces an in-memory WAV. **Stop reading**, hiding the tab, changing chats, signing out or beginning dictation ends playback. No playback happens automatically. A missing voice or blocked microphone leaves typed input available.
+- In Chat or Agent, open **Attach files → Choose a video frame**. Pick a seekable MP4 or WebM up to 256 MB and six hours. Select the time, review the preview and confirm the still. The browser decodes the video locally. Only the PNG enters Relay Files or the selected project. Check the actual frame, as browser seek precision varies. Remove the saved image separately if needed.
+- Paired clients keep tap-to-dictate through the authenticated private connection. Hold-to-talk, playback and video selection are PC only. The local media controls do not request camera access.

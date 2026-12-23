@@ -12,7 +12,10 @@ from vision_images import IMAGE_TYPES, image_url
 import preferences
 
 FORMATS = {
-    "docx": "Write ONLY the document. Use # for the title, ## for section headings, - for bullets. No code fences.",
+    "docx": ("Write ONLY the document. Match the requested length and structure. "
+             "For a short note, default to one paragraph of at most 60 words, with no heading, list or introduction. "
+             "Explicit user length and format requests take priority. For longer documents, use # for the title, "
+             "## for section headings and - for bullets. No code fences."),
     "xlsx": "Return ONLY valid comma-separated rows with a header, no commentary, formulas or code fences. Quote any values with commas. Use plain numbers in numeric columns.",
     "pptx": "Write only the slide deck. Each slide starts with a short title followed by 2–4 short points on separate lines. Separate slides with a single line containing --- . Do not number slides. Do not add commentary.",
     "comfy": "Return ONLY a descriptive positive visual prompt, at most 500 words. No wrappers or instructions."

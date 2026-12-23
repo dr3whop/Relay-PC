@@ -57,6 +57,8 @@ const library=typeof setupLibrary==='function'?setupLibrary():null;
 const learning=typeof setupLearning==='function'?setupLearning():null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
+const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
+const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
@@ -150,6 +152,8 @@ function notify(m){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 function popup(title,body,id='popup'){
+  readAloud?.stop();
+  if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
   removal=null;
@@ -161,6 +165,8 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  readAloud?.stop();
+  if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
   removal=null;
@@ -172,6 +178,8 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  readAloud?.stop();
+  if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   if(liveDialog==='steer')voice.cancelSteer?.();
   $('dialogbody').replaceChildren();liveDialog=''
@@ -184,6 +192,7 @@ function clearWorkspace(){
   library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();
+  readAloud?.stop();
   workPanel?.cleanup();
   homeRequest++;threadRequest++;modelRequest++;pageGeneration++;
   for(const req of pendingApi)req.abort();
@@ -233,7 +242,7 @@ async function api(route,body={},file=null,signal){
   signal?.addEventListener('abort',stop,{once:true});
   try{
     const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',signal:req.signal,headers,body:file||JSON.stringify(body)});
-    const v=route==='download'&&r.ok?await r.blob():await r.json();
+    const v=(route==='download'||route==='speak')&&r.ok?await r.blob():await r.json();
     if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
     if(r.status===401)lock();
     if(!r.ok)throw Error(v.error||'Could not complete request.');
@@ -507,6 +516,7 @@ function renderComposer(){
   $('mode').hidden=$('clock').hidden=named;
   if(named)$('pcAccess').hidden=$('chatAccess').hidden=true;
   $('shell').classList.toggle('desktop-mode',desktop);
+  $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
@@ -827,6 +837,7 @@ function steerJob(id){
     </label>
     <div class="voice-review" id="steerReview" hidden>
       <span id="steerLabel" role="status"></span><button type="button" id="steerRestore" class="mini">Use original</button>
+      <button type="button" id="steerRemove" class="mini">Remove dictation</button>
       <textarea id="steerAlternate" rows="3" aria-label="Alternate guidance" readonly hidden></textarea>
     </div>
     <div id="steerTools" class="row wrap">
@@ -837,6 +848,7 @@ function steerJob(id){
       <div class="grow"></div>
       ${btn('close','Cancel')}${btn('sendSteer','Send guidance','Send','primary',id)}
     </div>`,'steer');
+  if(data.pc)$('steerMic').title='Dictate guidance · hold Ctrl+Shift+Space in the guidance box to talk';
   voice.choices?.bind($('steerVoiceChoice'));
   $('steerText').focus();
 }
@@ -869,7 +881,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -878,6 +890,7 @@ function renderChat(){
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   opinions?.sync();
+  readAloud?.sync();
   workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
@@ -893,6 +906,7 @@ async function navigate(v,topic='',preserve=false){
   library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();
+  readAloud?.stop();
   workPanel?.close(false);
   pageGeneration++;
   drafts?.leave();editingDraft=false;
@@ -948,6 +962,7 @@ async function refresh(force=false,skipThread=false){
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
   temporaryChat?.sync();
   appearance?.sync(data);
+  readAloud?.sync();
   workPanel?.sync();
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
@@ -1128,6 +1143,7 @@ function settings(){
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
   ${named?'':gpuPanel?.placeholder()||''}
+  ${data.pc?'<p class="small">Hold Ctrl+Shift+Space in your message or guidance to talk. Release to transcribe.</p>':''}
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
   <div id="appearancePanel"></div>
@@ -1196,6 +1212,7 @@ function attach(){
   popup('Attach files',`<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
   <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in ${namedProject()?'this project':'Relay Files'}. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>
   ${btn('upload','Upload from this device','Upload','primary')}
+  ${data.pc&&videoFrame&&['chat','agent'].includes(mode)&&!branchDraft?btn('videoFrame','Choose a video frame','Image'):''}
   <p id="attachProgress" class="small" role="status" hidden></p>
     ${data.pc&&!namedProject()?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
   <div class="split"><strong>${namedProject()?'Project files':'Relay Files'}</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
@@ -1444,6 +1461,8 @@ document.addEventListener('click',async ev=>{
     if(['tasks','new','memory','files','library','analysis'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
+    if(a==='speak')return readAloud?.toggle(id);
+    if(a==='videoFrame')return videoFrame?.open();
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);
     if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}
