@@ -46,6 +46,7 @@ function setupProjectSpaces(){
       <div class="split small"><span>${notes.length} ${notes.length===1?'note':'notes'}</span><span>${used} / 2,600 characters</span></div>
       ${rows?`<div class="list">${rows}</div>`:'<p>No notes saved for this project.</p>'}
       <p class="hint">Save preferences you want Relay to remember. Keep passwords and sensitive details out of notes.</p>
+      <section id="assistantProfilesPanel" aria-label="Assistant profile"></section>
       <section id="learningPanel" aria-label="Project learning"></section></div>`);
     return true;
   }

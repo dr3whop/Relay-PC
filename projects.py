@@ -30,6 +30,8 @@ def migrate(db, desk):
     import learning
     import analysis_exports
     import form_control
+    import assistant_profiles
+    import recurrences
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -67,6 +69,8 @@ def migrate(db, desk):
         learning.migrate(db)
         analysis_exports.migrate(db)
         form_control.migrate(db)
+        assistant_profiles.migrate(db)
+        recurrences.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

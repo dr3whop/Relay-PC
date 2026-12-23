@@ -17,6 +17,7 @@ class Core:
             PRAGMA foreign_keys=ON;
             CREATE TABLE sessions(id TEXT PRIMARY KEY,scope TEXT,expires INTEGER);
             CREATE TABLE notes(id TEXT PRIMARY KEY,value TEXT,project TEXT NOT NULL);
+            CREATE TABLE jobs(id TEXT PRIMARY KEY,project TEXT,origin TEXT,mode TEXT,state TEXT,context TEXT);
             INSERT INTO notes VALUES('l','Legacy marker','legacy'),('p','Personal marker','owner'),
                 ('m','Phone marker','paired-mobile');
             CREATE TABLE workbook_grant(project TEXT PRIMARY KEY,enabled INTEGER,revision INTEGER);
