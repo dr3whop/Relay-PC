@@ -5,6 +5,14 @@ from desktop_sequences import split_commands
 
 
 class SequenceTests(TestCase):
+    def test_then_use_after_switch_leaves_a_separate_visual_objective(self):
+        request = "Switch to Notepad then use Next to reach the final page of the stock report"
+        self.assertEqual(split_commands(request), ["Switch to Notepad", "use Next to reach the final page of the stock report"])
+        for prompt in ("Type this then use Next", "Use Notes then open Calculator",
+                       "Search for read then use", "Open Notes and use Next",
+                       "Switch to Notepad then use Next only if the file is open"):
+            self.assertEqual(split_commands(prompt), [prompt])
+
     def test_search_is_one_part_of_the_larger_request(self):
         search = "Open a new tab in Firefox and go to google.com and look up youtube"
         prompt = search + ", then open Calculator and switch back to Firefox"

@@ -1,5 +1,11 @@
 # Relay change history
 
+## Reason, Execute and Learn · December 23, 2026
+
+- Desktop rechecks work in progress, revises stalled plans and can finish as soon as the requested result is visible. Live Act can continue in four-step increments with confirmed progress.
+- Agent verifies simple lists of named Relay Files under automatic saving, reports the actual copies and identifies unfinished work. Fixed a progress count error for requests with an image.
+- Personal Desktop chats can remember a planning or screen capture method that recovered a successful task. Inspect or clear those preferences from the Desktop access menu.
+
 ## Windows offline verification · December 23, 2026
 
 - The [review and Live Desktop merges](docs/STATUS.md#implementation-checkpoint) each passed a fresh offline launch and restart. Windows recorded no external connection attempts, nonlocal DNS queries or lost trace events in either isolated workload. The restart guide now reflects the eight saved files checked by Relay.

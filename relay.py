@@ -28,6 +28,7 @@ from speech import MAX_BYTES as MAX_AUDIO_BYTES, transcribe
 from voice_service import VoiceService
 from gpu_queue import GPUQueue, Cancelled as GPUCancelled
 from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
+import desktop_learning
 from desktop_stop import emergency_stop
 import window_control
 import live_desktop
@@ -463,6 +464,7 @@ class Relay:
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
+                    desktopMethods=bool(personal and not self.offline),
                     liveDesktop=bool(personal and workspace and not self.offline and sys.platform=="win32"),
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
@@ -656,6 +658,10 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
+                        if mode=="desktop" and not is_live and not meta.get("memoryOff"):
+                            scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
+                            if scope:
+                                meta["desktopLearning"]=scope
                         if (mode in ("chat","agent") and not marker and not retrying and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
@@ -703,6 +709,7 @@ class Relay:
 
     def forget_desktop(self, owner, topic):
         self.sql("DELETE FROM remembered_desktops WHERE owner=? AND topic=?",owner,topic)
+        desktop_learning.forget(self,owner,topic)
 
     def expire_desktop(self, owner=None):
         with self.lock:
@@ -733,6 +740,7 @@ class Relay:
 
     def desktop_step(self,job,live,log,cancelled):
         jid=job["id"]
+        practice=None
         is_live=job["context"].get("desktopLive") is True
         guidance=None
         with self.lock:
@@ -805,11 +813,16 @@ class Relay:
                             guard()
                         guidance=None
                     else:
+                        practice=desktop_learning.begin(self,job,task)
+                        if practice:
+                            job["_desktopLearning"]=practice
                         result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
             with self.lock:
                 guard()
                 self.update(jid,answer=result,state="review" if task.review else "done",
                             plan=json.dumps({"kind":"desktop"}) if task.review else None)
+                if practice and not task.review:
+                    practice.complete()
 
     def check_workbook(self,job):
         spec=job["context"]["workbook"]

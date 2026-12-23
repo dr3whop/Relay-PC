@@ -36,8 +36,11 @@ To roll back, close the preview and keep its files separate.
 
 Choose **Entire desktop** in Live Desktop for one task across apps. Guide me
 can mark a visible item without clicking or changing focus. Act for me can
-bring a named app forward, switch between eligible windows and take up to
-eight inputs. Keep private material off screen. Use **Stop** or **Ctrl+Shift+F8**
+bring a named app forward and switch between eligible windows. After eight
+visual steps, it checks the result. If work remains and the screen shows
+progress, it can take four more steps at a time, up to sixteen. A command
+that only opens or switches apps has an eight-action limit.
+Keep private material off screen. Use **Stop** or **Ctrl+Shift+F8**
 to end the task. Moving the mouse or pressing a key also signals takeover.
 Check the last step before starting again. A stop cannot undo an input
 already sent to Windows.
@@ -110,7 +113,14 @@ text, model ID and action summaries stay in the PC chat.
    Use [desktop_model.propose](../desktop_model.py) and
    [desktop_plan.check_target and check_result](../desktop_plan.py) with
    [window_control.capture and apply_step](../window_control.py).
-   Limit Act to eight inputs. Refuse Enter, Space and repeated identical actions.
+   Refuse Enter, Space and repeated identical actions. Use `_Progress` in
+   [live_desktop.py](../live_desktop.py) to track coarse screen changes for
+   the current task. At steps 8 and 12, require a separate result check
+   identifying unfinished work and a new view on the latest step and at
+   least one other of the last four. Stop at 16 even if work remains.
+   Retry a rejected proposal or a known pre-input pointer change from a
+   fresh observation, at most twice consecutively and five times overall.
+   Stop on takeover, ambiguous input delivery or an unsafe target.
    Type only a literal from the request immediately after a click. For standard
    Win32 Edit fields, compare the last click with Windows focus in
    `live_desktop._focused_edit`. On a match, tell the next proposal that
