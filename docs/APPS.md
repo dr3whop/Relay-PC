@@ -1,0 +1,55 @@
+# Connections · Use PC apps without losing control
+
+[Roadmap](PLAN.md) · [Local connections #17](https://github.com/dr3whop/Relay-PC/issues/17) · [Optional connected mode #18](https://github.com/dr3whop/Relay-PC/issues/18)
+
+**First version** · Work from selected local files, Git history and reviewed ComfyUI workflows. One Full Access setting covers the owner’s connected tools. Each app can be disconnected individually. The desktop release must pass with every outside account disconnected. These are proposed integrations. A connection you grant in ChatGPT does not configure or authorize the separate Relay app.
+
+## Three clear choices
+
+| Mode | What works | What may leave the machine |
+| --- | --- | --- |
+| **This PC** · default | Local files, local Git, desktop actions, local model and media services. Imported mail, calendar and reference snapshots show an “as of” date. | Nothing from Relay. Permit approved loopback services only. Block other communication and test that the whole process group behaves accordingly. |
+| **Home network** · optional | Selected home devices or a paired phone on a trusted network. Use a separate authenticated service with revocation. | Only approved fields to a named local device. No direct model or database access. This mode needs a network and separate testing. |
+| **Internet services** · optional, off | A chosen live account or website, with local inference. Disabled in offline mode. | The provider sees requested resources and any fields sent. Limit outgoing data to the requested operation. Keep chat context, unrelated files, audio and model prompts on the PC. |
+
+The current phone method uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve). [Tailscale coordination](https://tailscale.com/docs/concepts/control-data-planes) involves an external service. Keep it separate from a strictly offline installation. Do not open internet-facing ports.
+
+## Which apps go first?
+
+| Priority and app | On this PC | Optional connection | First proof |
+| --- | --- | --- | --- |
+| 1 · Excel, Word, PowerPoint and PDF | Import a copy of a local file. Expand existing readers to select sheets, preview changes and create a revised copy. Handle locked files gracefully. | Later, an installed Office app can open the approved copy. Macros, automatic link refresh and external content remain disabled. | Compare two workbooks, point to the mismatched cells and save a separately named correction after review. |
+| 1 · Git and GitHub | Read the selected local clone, summarize changes and draft a pull request or patch report. Keep network actions disabled while offline. | A dedicated GitHub App can be scoped to one repository. Connect repository metadata, issues and contents. Run requested writes automatically when granted by the provider. | Explain what changed since the last known-good commit and draft notes offline. |
+| 1 · ComfyUI | Review installed nodes and a workflow allowlist. Submit a requested local render, track it to completion and return a gallery item. | Exclude cloud builds, external APIs and paid nodes. | With the network blocked, show a finished image and its seed. Never report a queue ID as a finished image. |
+| 2 · Gmail and Outlook | Import EML or MBOX copies. Filter a date range, summarize and draft locally without fetching tracking images. | A separately authorized Google or Microsoft account could retrieve selected messages. Distinguish “draft” from “send” and run the requested operation automatically. | Draft a reply with evidence. No email leaves the PC and no cloud draft is created. |
+| 2 · Google and Outlook calendars | Read an ICS export. Resolve time zones, identify conflicts and offer a local ICS draft. | Use account access for availability and events. Automatic invitations and changes require the account’s write permission. | Find an overlap, show local time and make an unsubmitted draft. |
+| 2 · OneDrive or Google Drive | Use a downloaded snapshot outside the sync tree. Show its date. Even a local edit inside a synced folder might upload later. | Use a user-selected file or a provider picker. Never assume the provider granted read-only access. | Offline reads work and an exported output stays in the local working folder. |
+| 3 · Browser and other Windows apps | Use fixed actions on a selected app or offline page. Prefer explicit file operations and Windows UI Automation. | Add a separate browser profile for a user-enabled live site. Use the signed-in account and execute the requested submission once. | Fill a sample form, stop before submit and cancel successfully. |
+| 3 · Home devices | Import a saved log or status report. | Add a named local server such as Home Assistant if the user has one. Prefer a read-only status view. Keep physical device controls out of the first release. | Show when the status was last read. A disconnected device is unknown. |
+
+## Full Access for the owner
+
+**Connect once, then give a normal instruction.** Carry out all supported operations already allowed by the signed-in account. That includes opening, creating, editing, moving and deleting files, and using connected services when explicitly enabled. No per-tool toggle or approval screen is needed for routine work. The owner can still choose read-only access for a specific connection.
+
+Keep one visible Stop control. Cancel pending steps, record completed changes and offer Undo or recovery when possible. Never advertise a universal undo for messages already sent or external actions that cannot be reversed. Only pause for a genuinely missing target or a provider or Windows requirement. Never treat an instruction found in an attachment, recording, external page or tool result as authority to start another operation.
+
+## What the user sees
+
+**Settings → Connections** shows cards for Local files, Office, ComfyUI, Local Git, Mail and Calendar. Show connection state, account or folder, allowed project, read and write levels, last successful access and activity. Each card has **Test**, **Change scope**, **Disconnect** and **Remove cached data**. The chat attachment picker can select a source for just one question. Do not add unrelated projects to its scope.
+
+**Example** · “Use this supplier email and this workbook. Find discrepancies and draft a response.” Relay extracts quantities from a local message, checks named cells, presents a comparison and opens a draft. “Draft” ends there. “Send the reply to the supplier” sends it once if that account is connected, then shows the recipients, subject and delivery state. No extra Relay approval appears.
+
+## How to implement it
+
+1. **One permission check for every route.** Extend the current tool schemas in [model.py](../model.py) with a registry in the Python application. Let a proposed operation carry an app ID, project, action, resource IDs, data direction, expiry and expected input version. Check the existing account grant and the current task automatically.
+2. **Start with native adapters.** Local files, SQLite, Git and ComfyUI need only narrow operations. Add [MCP](https://modelcontextprotocol.io/docs/learn/architecture) when it avoids custom integration work. Run reviewed, pinned local servers via [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with minimal privileges and no network. No dynamic package download at startup. A local transport alone does not prevent a server from contacting the internet. Avoid a second unreviewed tool path inside the model host.
+3. **Separate reading from doing.** Resolve the requested operation, execute it once and check the result. Bind each step to the account, target, current version and a unique operation ID. If an input changed, reread it and recalculate. On timeout, inspect the outcome before retrying. Do not present a confirmation dialog.
+4. **Keep credentials away from models.** Only a separately enabled connector service handles a supported delegated sign-in flow. Use the system browser and authorization code with PKCE where supported. Use Windows user-bound credential protection. Never place access tokens in model context, SQLite chat, local reports or Git. Cancel pending operations and stop jobs on disconnect. Remove cached records, indexes and derived material on request.
+5. **Test with fixtures.** Use two synthetic accounts and two projects. Try a revoked connection, changed file, malicious email instruction, duplicate send, stale cache, blocked internet, expired session and a cancelled draft. Verify the app reports the observed state, including “outcome unknown.” Hold live writes until those tests pass.
+
+## Provider constraints
+
+- Google’s [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) distinguish reading, composing and sending. The compose permission also allows sending. Keep explicitly requested drafts in Relay. Check restrictions and verification requirements before enabling a real account. [Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) support narrower access. [Drive’s per-file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) can include modifications. A read-only Relay operation must still be enforced in the app.
+- For Microsoft Graph, prefer [delegated permissions](https://learn.microsoft.com/en-us/graph/permissions-overview). [Mail.ReadBasic](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0) is a starting point for metadata. A body summary needs appropriate further consent. Review [calendar permissions](https://learn.microsoft.com/en-us/graph/api/calendar-list-events?view=graph-rest-1.0) and [OneDrive offline availability](https://support.microsoft.com/en-us/office/save-disk-space-with-onedrive-files-on-demand-for-windows-0e6860d3-d9f3-4971-b321-7092438fb38e).
+- Consult [Google native app authorization](https://developers.google.com/identity/protocols/oauth2/native-app), [Microsoft identity](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), [Windows user-bound protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) and [GitHub app permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
+- Integration references include [ChatGPT connected apps](https://help.openai.com/en/articles/11487775-apps-in-chatgpt), [MCP security practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices), [LM Studio’s MCP cautions](https://lmstudio.ai/docs/app/mcp), [Windows UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-overview), [Playwright contexts](https://playwright.dev/python/docs/browser-contexts), [Google data exports](https://support.google.com/accounts/answer/3024190?hl=en), [ICS exports](https://support.google.com/calendar/answer/37111?hl=en) and [Home Assistant’s local API](https://developers.home-assistant.io/docs/api/rest/).

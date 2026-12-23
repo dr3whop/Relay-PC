@@ -1,5 +1,12 @@
 # Relay change history
 
+## Roadmap revision · December 23, 2026
+
+- Prioritized offline operation, single-model measurements and a source viewer before expanding to several models.
+- Added model trials, an app permission plan, a workspace design and 20 synthetic acceptance cases. These are proposed features and tests.
+- Separated live accounts and phone access from the offline release. Tracked the additional work in issues #9 through #19, including a no-prompt Full Access design for the owner.
+- Documentation and planning only. Application behavior, dependencies and data format remain unchanged.
+
 ## Unreleased project setup · December 23, 2026
 
 - Preserved all 18 files in the Relay 1.0 Windows distribution, byte for byte.

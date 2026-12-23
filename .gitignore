@@ -30,6 +30,10 @@
 !/tools/patch_report.py
 !/docs/
 !/docs/PLAN.md
+!/docs/LOCAL_STACK.md
+!/docs/EVALUATION.md
+!/docs/APPS.md
+!/docs/WORKSPACE.md
 !/docs/RELEASES.md
 !/docs/PATCH_TEMPLATE.md
 !/.github/

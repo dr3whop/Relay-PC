@@ -4,11 +4,15 @@ A personal Windows assistant that uses local AI models to answer questions, revi
 
 **Relay 1.0** · Windows · Local inference with LM Studio
 
-[Setup and recovery](docs/RELEASES.md) · [Downloads and roadmap](docs/PLAN.md) · [Changelog](CHANGELOG.md) · [Bug report template](.github/ISSUE_TEMPLATE/bug_report.md)
+[Roadmap](docs/PLAN.md) · [Model downloads](docs/LOCAL_STACK.md) · [App connections](docs/APPS.md) · [Interface](docs/WORKSPACE.md) · [Tests](docs/EVALUATION.md) · [Recovery](docs/RELEASES.md)
 
 Start by cloning this repository in [GitHub Desktop](https://github.com/apps/desktop). Open `FIRST_SESSION.html` from the local project folder to use the interactive checklist. The original guide in `START_HERE.html` covers optional phone access.
 
 **[Start with issue #1](https://github.com/dr3whop/Relay-PC/issues/1)** · Verify the existing app and test one screenshot directly in LM Studio. [Image input in Relay](https://github.com/dr3whop/Relay-PC/issues/3) is planned for 1.1.
+
+## The 2.0 goal
+
+Aim for one private workspace for conversations, images, checked calculations, cited local research, voice and editable deliverables. Run inference and storage on the desktop. Build offline checks first. The proposed [Full Access mode](https://github.com/dr3whop/Relay-PC/issues/19) runs requested operations without repeated approval prompts for the owner. The current 1.0 app retains its original review behavior. Access to a live online account would be a separate, optional connection. The [development plan](docs/PLAN.md) distinguishes these targets from the current version.
 
 ## What works today
 
