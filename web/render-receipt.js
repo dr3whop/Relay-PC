@@ -28,7 +28,9 @@ function renderReceipt(job){
     title='Image verified';tone='saved';
     extra=`<div class="render-output">
       <span class="render-thumb" role="img" aria-label="Rendered image preview">${imagePreview(output)}</span>
-      <div><bdi>${esc(output)}</bdi>${btn('download','Download image','Download','secondary',output)}</div>
+      <div><bdi>${esc(output)}</bdi>${btn('download','Download image','Download','secondary',output)}
+        ${typeof setupImageMask==='function'&&data.pc&&!data.offline&&output.endsWith('.png')?
+          btn('imageMask','Mask a region','Image','secondary',job.id):''}</div>
     </div>`;
   }else if(job.state==='done')return invalid;
   else if(state==='approved'&&!accepted){

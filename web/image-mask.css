@@ -1,0 +1,30 @@
+dialog:has(#maskEditor){width:720px;max-width:calc(100% - 24px)}
+#maskEditor,#maskTools,#maskResult{gap:10px}
+#maskEditor .mask-stage{
+  display:grid;place-items:center;min-width:0;min-height:100px;border-radius:12px;
+  background:var(--side);overflow:hidden;border:1px solid var(--line);padding:6px
+}
+#maskPreview{
+  display:block;min-width:0;max-width:100%;max-height:37vh;max-height:37dvh;
+  height:auto;object-fit:contain;touch-action:none;user-select:none;cursor:crosshair
+}
+#maskFields{
+  border:0;margin:0;padding:0;min-width:0;display:grid;gap:10px;
+  grid-template-columns:repeat(4,minmax(0,1fr)) 64px minmax(112px,1.5fr)
+}
+#maskFields input{height:44px;padding:7px;font-variant-numeric:tabular-nums}
+#maskSwatch{cursor:pointer}
+#maskEditor button{min-height:44px}
+#maskPrevious{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+#maskPrevious label{flex:1 1 215px;min-width:0}
+#maskError:empty{display:none}
+#maskResult{background:var(--side);border-radius:12px;padding:13px}
+#maskProof{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){
+  #maskFields{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #maskEditor button{flex:1 0 auto}
+}
+@media(max-width:410px){
+  #maskFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #maskEditor button{flex:1 1 auto}
+}

@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Verified region masks · December 23, 2026
+
+- Mask a rectangle of an eligible verified ComfyUI PNG with a solid color. Keep the original and recheck previous copies. The editor does not start a generation job.
+
 ## Unreleased · Dependency and material checks · December 23, 2026
 
 - Fixed a dependency-order error on the local planning evaluation. Added checked costs for extra filament, with mass conversion, source cells and final-cent rounding.

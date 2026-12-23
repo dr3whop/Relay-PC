@@ -114,6 +114,7 @@ def _stage(source, root):
                "local_form form_control "
                "local_speech speech_service "
                "assistant_profiles recurrences "
+               "image_mask "
                "checked_planning "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")

@@ -57,6 +57,7 @@ import form_control
 import speech_service
 import assistant_profiles
 import recurrences
+import image_mask
 import learning
 import projects
 from access import ChatAccess, Work
@@ -967,6 +968,9 @@ class Relay:
             if self.schedule_issue:
                 result["delayed"]=True
             return result
+        if name=="image_mask":
+            check(pc and not self.offline and not named,"Use Personal on the regular PC profile.")
+            return image_mask.dispatch(self,session,project,session.get("_version",0),d)
         if name=="assistant_profiles":
             check(pc,"Manage assistant profiles on the PC.")
             return assistant_profiles.dispatch(self,session,project,session.get("_version",0),d)
@@ -1298,6 +1302,7 @@ STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","se
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
+STATIC.update({"/image-mask.js":"image-mask.js","/image-mask.css":"image-mask.css"})
 STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})
 STATIC.update({"/"+name:name for name in ("read-aloud.js","video-frame.js","video-frame.css")})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
