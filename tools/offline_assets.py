@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import re
 import stat
@@ -252,47 +252,91 @@ def check_bundle(root, platform_tag=PLATFORM, required_roles=("chat", "vision"),
     return result
 
 
-def refresh_web(root, *, requirements=REQUIREMENTS):
-    """Explicit maintenance step after reviewing a local web update. Never run on launch."""
+def _include_web(assets, names):
+    """Only explicitly reviewed, single-file JS/CSS assets can be added."""
+    existing = {key.casefold():key for key in assets}
+    for name in names:
+        if (not isinstance(name, str) or not _ID.fullmatch(name) or ".." in name
+                or Path(name).suffix not in {".js", ".css"} or PureWindowsPath(name).is_reserved()):
+            raise ValueError("Use a single reviewed JavaScript or CSS filename from web.")
+        key = "web-" + name
+        if not _ID.fullmatch(key):
+            raise ValueError("Web asset name is too long.")
+        previous = existing.get(key.casefold())
+        if previous is not None:
+            asset = assets[previous]
+            if previous != key or asset.get("location") != "web" or asset.get("path") != name:
+                raise ValueError("The new web asset conflicts with an existing record.")
+            continue
+        existing[key.casefold()] = key
+        assets[key] = {"path":name, "location":"web", "sha256":None}
+
+
+def refresh_web(root, *, requirements=REQUIREMENTS, include_web=(), dry_run=False):
+    """Verify the complete candidate kit before replacing the manifest. Never run on launch."""
     root = _local(root)
     path = _file(root, "manifest.json")
     previous = path.read_bytes()
     manifest = json.loads(previous.decode("utf-8-sig"), object_pairs_hook=_unique)
+    _include_web(manifest["assets"], include_web)
+    folder = REQUIREMENTS.parent / "web"
     changed = []
+    reviewed = {}
     for key, asset in manifest["assets"].items():
         if asset.get("location") != "web":
             continue
         name = asset["path"]
         if (key != "web-" + name or "/" in name
+                or asset.get("kind") in ("weights", "projector")
                 or Path(name).suffix not in {".js", ".css", ".html", ".svg", ".ico"}):
             raise ValueError("Unexpected web manifest entry")
-        digest = _digest(_file(REQUIREMENTS.parent / "web", name))
+        digest = reviewed[name] = _digest(_file(folder, name))
         if asset["sha256"] != digest:
             asset["sha256"] = digest
             changed.append(name)
     check = check_bundle(root, requirements=requirements, _candidate=manifest)
     if not check.ready:
         raise ValueError(check.report())
-    if changed:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as target:
-            json.dump(manifest, target, indent=2)
-            target.write("\n")
-        try:
-            if path.read_bytes() != previous:
-                raise ValueError("The kit manifest changed during verification. Review it and retry.")
-            os.replace(target.name, path)
-        finally:
-            Path(target.name).unlink(missing_ok=True)
+    if dry_run or not changed:
+        return changed
+    candidate = (json.dumps(manifest, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    staged = None
+    try:
+        with NamedTemporaryFile(dir=root, delete=False) as target:
+            staged = Path(target.name)
+            target.write(candidate)
+            target.flush()
+            os.fsync(target.fileno())
+        # Model checks can take a while. Do not overwrite a concurrent edit or
+        # approve a new version of a web file that changed during verification.
+        for name, digest in reviewed.items():
+            if _digest(_file(folder, name)) != digest:
+                raise ValueError("A web file changed during verification. Review it and retry.")
+        if _file(root, "manifest.json").read_bytes() != previous:
+            raise ValueError("The kit manifest changed during verification. Review it and retry.")
+        os.replace(staged, path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
     return changed
 
 
-if __name__ == "__main__":
+def main(argv=None):
     import argparse
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--refresh-web", type=Path, required=True, metavar="KIT",
                         help="Update declared local web hashes after reviewing source changes")
+    parser.add_argument("--include-web", action="append", default=[], metavar="NAME",
+                        help="Add a reviewed JS or CSS file from web. Repeat for each filename.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Verify and report the candidate changes without writing anything")
+    args = parser.parse_args(argv)
     try:
-        names = refresh_web(parser.parse_args().refresh_web)
-        print("Updated web files", ", ".join(names) or "none")
-    except (KeyError, OSError, TypeError, ValueError, AttributeError) as exc:
+        names = refresh_web(args.refresh_web, include_web=args.include_web, dry_run=args.dry_run)
+        print("Would update web files" if args.dry_run else "Updated web files", ", ".join(names) or "none")
+    except (KeyError, OSError, TypeError, ValueError, AttributeError, RecursionError) as exc:
         parser.exit(1, f"Could not update web hashes. {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -28,11 +28,57 @@ const entireLabel='Allow entire desktop for this chat';
 const entireDesktop=choice=>choice?.scope==='entire';
 const desktopStopKey='Ctrl+Shift+F8';
 const modeKey='relay.mode', workflowKey='relay.workflow';
-let ticket=localStorage.getItem(authKey)||'', data=null, current='', view='new', mode='chat', option='', files=[], due=0, busy=false, topicData=[], version='', filter='All', toastTimer, polling=false, liveDialog='', lastGood=0, lastCheck=0, online=null, forcedBottom=true, isUploading=false;
+function preference(key,value){
+  try{
+    if(value===undefined)return localStorage.getItem(key);
+    if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+  }catch{return null}
+}
+let ticket=preference(authKey)||'', data=null, current='', view='new', mode='chat', option='', files=[], due=0, busy=false, topicData=[], version='', filter='All', toastTimer, polling=false, liveDialog='', lastGood=0, lastCheck=0, online=null, forcedBottom=true, isUploading=false;
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',I(el.dataset.icon)));
 $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
 const voice=setupDictation();
-const chatLinks=setupLinks(), pcFiles=setupAccess();
+const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
+const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
+let editingDraft=false;
+function saveDraft(){
+  if(!drafts||!data?.draftScope||!['chat','new'].includes(view))return null;
+  editingDraft=true;
+  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode});
+}
+$('prompt').addEventListener('input',saveDraft);
+for(const event of ['select','keyup','pointerup'])$('prompt').addEventListener(event,()=>{
+  if(editingDraft&&!busy)saveDraft();
+});
+function showDrafts(){
+  if(!drafts||!data?.draftScope)return;
+  const rows=drafts.list(data);
+  popup('Drafts',`<p class="sub">This PC browser keeps up to eight unsent drafts for 14 days. Restoring one never sends a message. Check the sources and mode before sending.</p>`+
+    (rows.length?rows.map(r=>`<div class="card stack"><div class="split"><b class="cut">${esc(r.title)}</b><small>${when(r.updated/1000)}</small></div>
+      <p class="prose">${esc(r.preview)}</p><div class="split">${r.blocked?esc(r.blocked):btn('resumeDraft','Resume','FileText','secondary',r.id)}
+      ${btn('discardDraft','Discard','Trash2','mini danger',r.id)}</div></div>`).join(''):'<p>No saved drafts yet.</p>'),'drafts');
+}
+async function resumeDraft(id){
+  if(!drafts||liveDialog!=='drafts'||busy||isUploading||voice.active)return;
+  const session=ticket,scope=data?.draftScope;
+  await refresh(false,true);
+  if(session!==ticket||scope!==data?.draftScope||liveDialog!=='drafts')return;
+  const row=drafts.list(data).find(r=>r.id===id);
+  if(!row||row.blocked){showDrafts();return notify(row?.blocked||'This draft is no longer available.')}
+  await navigate(row.topic?'chat':'new',row.topic);
+  if(session!==ticket||scope!==data?.draftScope||current!==row.topic||editingDraft||!['chat','new'].includes(view))return;
+  const draft=drafts.restore(data,id);
+  if(!draft||draft.topic!==row.topic)return notify('This draft is no longer available.');
+  editingDraft=true;
+  mode=draft.mode;option='';files=draft.files;
+  chatLinks.restore(draft.links);
+  const input=$('prompt');
+  input.value=draft.text;
+  renderComposer();renderSidebar();
+  if(view==='new')renderSetup();
+  input.focus();input.setSelectionRange?.(draft.start,draft.end,draft.direction);
+  if(draft.skippedFiles||draft.skippedLinks)notify('Some attachments or chats changed or are missing. Check the sources before sending.');
+}
 let homeRequest=0, threadRequest=0, modelRequest=0, lastHome=0, retryModels=false;
 function notify(m){
   if($('dialog').open&&$('msg')){$('msg').textContent=m;return}
@@ -62,7 +108,8 @@ function lock(){
   desktopWindow=desktopReview=desktopAccess=null;
   stopUpload();previews.clear();observer?.disconnect();
   voice.cancel();voice.choices?.close();voice.clearReview?.('voice');
-  ticket=''; localStorage.removeItem(authKey);closePop();
+  drafts?.clear(data);editingDraft=false;resetDraft();
+  ticket=''; preference(authKey,null);closePop();
   $('shell').hidden=true;$('gate').hidden=false;
   data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
 }
@@ -83,12 +130,12 @@ async function unlock(code,fromLauncher=false){
     if(fromLauncher&&code&&ticket&&location.hostname==='127.0.0.1'){
       try{home=await api('home')}catch(error){if(ticket)throw error}
     }
-    if(code&&!home){ticket=(await api('login',{code})).token;localStorage.setItem(authKey,ticket)}
+    if(code&&!home){ticket=(await api('login',{code})).token;preference(authKey,ticket)}
     if(!ticket)return;
     data=home||await api('home');lastHome=lastGood=Date.now();
-    const saved=localStorage.getItem(modeKey);
+    const saved=preference(modeKey);
     mode=modeChoices().includes(saved)?saved:'chat';
-    option=mode==='comfy'?availableWorkflow(localStorage.getItem(workflowKey)):'';
+    option=mode==='comfy'?availableWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
   }catch(e){$('gateError').textContent=e.message}
@@ -103,6 +150,7 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
+  if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${t.topic}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
   $('foot').innerHTML=(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||mode==='desktop')&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
@@ -124,9 +172,10 @@ function chooseMode(next,workflow){
     else desktopWindow.armed=false;
   }
   mode=next;
-  option=mode==='comfy'?availableWorkflow(workflow??localStorage.getItem(workflowKey)):'';
-  localStorage.setItem(modeKey,mode);
-  if(option)localStorage.setItem(workflowKey,option);
+  option=mode==='comfy'?availableWorkflow(workflow??preference(workflowKey)):'';
+  preference(modeKey,mode);
+  if(option)preference(workflowKey,option);
+  if(editingDraft)saveDraft();
   renderComposer();
   if(view==='new')renderSetup();
   if(mode==='desktop'&&!desktopWindow)return pickDesktop();
@@ -608,6 +657,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  drafts?.leave();editingDraft=false;
   threadRequest++;
   desktopReview=null;
   if(v!=='chat'||desktopWindow?.topic!==topic)desktopWindow=null;
@@ -833,7 +883,7 @@ function settings(){
     <p class="small">Attach a parts log in CSV or XLSX format. When you ask for differences, Relay can save and verify a new workbook without another prompt. It opens the copy only if requested.</p>
     <div class="split"><strong>${data.workbookCopies?'Enabled':'Disabled'}</strong>${btn('workbookAccess',data.workbookCopies?'Turn off':'Enable','FileSpreadsheet','secondary mini')}</div>
   </details>
-  <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
+  <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
   <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');loadModels()
 }
 function phones(){
@@ -917,7 +967,15 @@ async function submit(options={}){
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
       :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
     // If the acknowledgment was lost, the unchanged draft identifies the same request.
-    if(offerWorkbook()&&!windowChoice){
+    const receipt=options.prompt?null:saveDraft();
+    const owner=data;
+    if(receipt&&!windowChoice&&!due&&!option&&!pcFiles.hasGrant&&!body.targets?.length){
+      // A fresh page generates a new, unused folder-picker ID. Omit it for
+      // grant-free submissions so an acknowledgement lost across a restart
+      // resolves to the original job in the server's request ledger.
+      delete body.draft;
+      body.requestId=receipt.revision;
+    }else if(offerWorkbook()&&!windowChoice){
       const content=JSON.stringify(body);
       if(workbookSubmission?.content!==content){
         workbookSubmission={content,id:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
@@ -925,6 +983,7 @@ async function submit(options={}){
       body.requestId=workbookSubmission.id;
     }
     const res=await api('submit',body);
+    if(receipt)drafts.acknowledge(owner,receipt);
     if(windowChoice&&windowChoice===desktopWindow){
       if(entireDesktop(windowChoice))desktopWindow=null; // Only the server may restore this grant.
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
@@ -944,6 +1003,7 @@ function useFile(name){
   if(mode==='desktop')throw Error('Switch to Chat or Agent to attach a file.');
   if(files.includes(name))files=files.filter(x=>x!==name);
   else if(files.length+pcFiles.request().targets.length<4)files.push(name);else throw Error('Attach up to four files.');
+  saveDraft();
   renderComposer();
 }
 function focusPrompt(){if(matchMedia('(min-width:750px)').matches)$('prompt').focus()}
@@ -1020,6 +1080,7 @@ async function uploadFiles(batch,paste=false){
     if(!signal.aborted){
       stopUpload();
       await refresh(true).catch(e=>notify(e.message));
+      if(!justStore&&editingDraft)saveDraft();
     }
   }
 }
@@ -1069,6 +1130,9 @@ document.addEventListener('click',async ev=>{
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
     if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
+    if(a==='drafts')showDrafts();
+    if(a==='resumeDraft')await resumeDraft(id);
+    if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
     if(a==='workbookAccess'){
       const result=await api('workbook_access',{enabled:!data.workbookCopies});
@@ -1123,7 +1187,7 @@ document.addEventListener('click',async ev=>{
     if(a==='confirmForget'){await api('remove_note',{id});closePop();await refresh()}
     if(a==='filter'){filter=id;tasks()}
     if(a==='delete')popup('Delete this chat?',`<p>This removes the conversation and its task history. Files and saved notes stay on the PC.</p>${btn('confirmDelete','Delete chat','Trash2','secondary danger',current)}`);
-    if(a==='confirmDelete'){await api('remove_topic',{topic:id});closePop();await navigate('new');await refresh()}
+    if(a==='confirmDelete'){await api('remove_topic',{topic:id});drafts?.forgetTopic(data,id);closePop();await navigate('new');await refresh()}
     if(a==='send')await submit();
     if(a==='steer')steerJob(id);
     if(a==='dictateSteer'&&liveDialog==='steer')await voice.start($('steerText'),$('steerTools'));
@@ -1156,7 +1220,7 @@ document.addEventListener('click',async ev=>{
       await chooseMode(id)
     }
     if(a==='attach'||a==='analyze')attach();
-    if(a==='detach'){files.splice(Number(id),1);renderComposer()}
+    if(a==='detach'){files.splice(Number(id),1);saveDraft();renderComposer()}
     if(a==='use'){
       if(view==='files'){await navigate('new');useFile(id);focusPrompt()}
       else{useFile(id);attach()}

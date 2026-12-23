@@ -102,6 +102,139 @@ class KitTests(unittest.TestCase):
                 assets.refresh_web(self.bundle,requirements=self.requirements)
             self.assertEqual(manifest.read_bytes(),previous)
 
+    def web_fixture(self):
+        self.enterContext(mock.patch.object(assets, "REQUIREMENTS", self.requirements))
+        self.web = self.root / "web"
+        self.web.mkdir()
+        for name in ("index.html", "app.js", "crop.js", "crop.css", "other.js"):
+            (self.web / name).write_bytes(name.encode())
+        for name in ("app.js", "index.html"):
+            self.meta["assets"]["web-" + name] = dict(
+                location="web", path=name, sha256=assets._digest(self.web / name))
+        self.save()
+        self.manifest = self.bundle / "manifest.json"
+        self.before = self.manifest.read_bytes()
+        (self.web / "index.html").write_bytes(b"new script links")
+
+    def refresh(self, *names, dry_run=False):
+        return assets.refresh_web(self.bundle, requirements=self.requirements,
+                                  include_web=names, dry_run=dry_run)
+
+    def test_web_include_repeated_cli_dry_run_then_atomic_update_and_repeat(self):
+        self.web_fixture()
+        args = ["--refresh-web",str(self.bundle),"--include-web","crop.js","--include-web","crop.css"]
+        refresh = assets.refresh_web
+        def run(root, **kwargs):
+            return refresh(root, requirements=self.requirements, **kwargs)
+        with mock.patch.object(assets, "refresh_web", side_effect=run), \
+                contextlib.redirect_stdout(io.StringIO()) as messages:
+            with mock.patch.object(assets, "NamedTemporaryFile", side_effect=AssertionError("Dry run wrote a file")):
+                assets.main([*args,"--dry-run"])
+            self.assertIn("Would update web files index.html, crop.js, crop.css", messages.getvalue())
+            self.assertEqual(self.manifest.read_bytes(), self.before)
+            with mock.patch.object(assets.os, "replace", wraps=os.replace) as replace:
+                assets.main(args)
+                replace.assert_called_once()
+                self.assertEqual(replace.call_args.args[0].parent, self.bundle)
+                self.assertEqual(replace.call_args.args[1], self.manifest)
+        self.assertTrue(self.check().ready)
+        updated = self.manifest.read_bytes()
+        records = json.loads(updated)["assets"]
+        for name in ("index.html","crop.js","crop.css"):
+            self.assertEqual(records["web-" + name],
+                             dict(path=name, location="web", sha256=assets._digest(self.web / name)))
+        self.assertNotIn("web-other.js", records)
+        self.assertEqual(records["base"], self.meta["assets"]["base"])
+        with mock.patch.object(assets, "NamedTemporaryFile", side_effect=AssertionError("Unexpected rewrite")):
+            self.assertEqual(self.refresh("crop.js","crop.css","crop.js"), [])
+            self.assertEqual(self.refresh(), [])
+        self.assertEqual(self.manifest.read_bytes(), updated)
+
+    def test_web_include_rejects_traversal_network_paths_reserved_names_and_non_scripts(self):
+        self.web_fixture()
+        for name in ("../crop.js", "dir/crop.js", r"..\crop.js", r"\\host\file.css", "C:/source.js",
+                     "https://example.invalid/asset.js", "NUL.js", ".hidden.js", "photo.svg", "index.html",
+                     "crop.js:stream.js", "crop.js.", "x"*122+".js"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.refresh("crop.css",name)
+            self.assertEqual(self.manifest.read_bytes(), self.before)
+
+    def test_web_include_never_replaces_a_conflicting_key_or_alias(self):
+        self.web_fixture()
+        with self.assertRaisesRegex(ValueError,"conflicts"):
+            self.refresh("crop.js","Crop.js")
+        for record in (self.meta["assets"]["base"],
+                       dict(location="web",path="other.js",sha256="old")):
+            self.meta["assets"]["web-crop.js"] = record
+            self.save()
+            before = self.manifest.read_bytes()
+            with self.assertRaisesRegex(ValueError,"conflicts"):
+                self.refresh("crop.css","crop.js")
+            self.assertEqual(before, self.manifest.read_bytes())
+
+    def test_web_include_checks_whole_kit_and_all_requested_files_before_write(self):
+        self.web_fixture()
+        with self.assertRaises(FileNotFoundError):
+            self.refresh("crop.css","missing.js")
+        self.assertEqual(self.manifest.read_bytes(), self.before)
+        self.wheel.unlink()
+        for dry_run in (True,False):
+            with self.assertRaisesRegex(ValueError,"Missing wheel"):
+                self.refresh("crop.css","crop.js",dry_run=dry_run)
+            self.assertEqual(self.manifest.read_bytes(), self.before)
+
+    def test_web_include_does_not_lose_concurrent_manifest_or_source_changes(self):
+        self.web_fixture()
+        expected = set(self.bundle.iterdir())
+        check = assets.check_bundle
+        for changed in (self.web / "crop.js",self.manifest):
+            def concurrent_edit(*args,**kwargs):
+                result = check(*args,**kwargs)
+                self.assertTrue(result.ready)
+                changed.write_bytes(b"concurrent change")
+                return result
+            with mock.patch.object(assets, "check_bundle", side_effect=concurrent_edit), \
+                    self.assertRaisesRegex(ValueError,"changed during verification"):
+                self.refresh("crop.js")
+            self.assertEqual(self.manifest.read_bytes(),
+                             b"concurrent change" if changed==self.manifest else self.before)
+            self.assertEqual(set(self.bundle.iterdir()),expected)
+
+    def test_web_include_write_and_replace_errors_leave_no_partial_manifest(self):
+        self.web_fixture()
+        expected = set(self.bundle.iterdir())
+        for method in ("fsync","replace"):
+            with self.subTest(method=method), mock.patch.object(assets.os,method,side_effect=OSError), \
+                    self.assertRaises(OSError):
+                self.refresh("crop.js")
+            self.assertEqual(self.manifest.read_bytes(), self.before)
+            self.assertEqual(set(self.bundle.iterdir()), expected)
+
+    def test_new_web_files_follow_disconnected_staging_and_pass_reverification(self):
+        from tools import disconnected
+        self.web_fixture()
+        self.refresh("crop.js","crop.css")
+        staged = self.root / "isolated"
+        staged.mkdir()
+        copy = disconnected._copy
+        check = assets.check_bundle
+        def copy_fixture(source, name, target):
+            # Only the synthetic app's requirements and declared kit assets
+            # are needed here. Do not stage actual executable modules.
+            if source != self.root or name == "requirements.txt":
+                copy(source, name, target)
+        def verify(root, **kwargs):
+            return check(root, requirements=self.requirements, **kwargs)
+        with mock.patch.object(disconnected,"ROOT",self.root), \
+                mock.patch.object(disconnected,"_copy",side_effect=copy_fixture), \
+                mock.patch.object(assets,"check_bundle",side_effect=verify):
+            disconnected._stage(self.bundle, staged)
+        self.assertEqual({p.name for p in (staged / "web").iterdir()},
+                         {"app.js","index.html","crop.js","crop.css"})
+        with mock.patch.object(assets,"REQUIREMENTS",staged / "requirements.txt"):
+            result = check(staged / "kit", requirements=assets.REQUIREMENTS)
+        self.assertTrue(result.ready,result.report())
+
     def test_tampered_lock_wheel_and_asset_and_stale_requirements(self):
         (self.bundle / assets.LOCK).write_bytes(b"replacement lock")
         self.assertIn(assets.LOCK, self.check().invalid)

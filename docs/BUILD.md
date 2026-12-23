@@ -19,6 +19,8 @@
 
 For the implemented [Windows offline trial](DISCONNECTED.md), see the [issue log](ISSUES.md) and [current checkpoint](STATUS.md#implementation-checkpoint).
 
+**Draft recovery · #10, #20, #21.** [The composer](../web/app.js) calls [draft storage](../web/drafts.js) after input, attachment and link edits. The server supplies an opaque PC session and project scope. Reopening checks the current inventory. The server's existing request ledger handles an unchanged, grant-free retry. Sign out to clear the active scope before rolling back the web assets and kit manifest together. No new database or model dependency is required. See [the browser exercise](STATUS.md#implementation-checkpoint).
+
 1. **Prove 1.0.** Run the baseline. Improve reporting and comparisons, then reproduce setup without network access. See [the first build](FIRST_BUILD.md).
 2. **Prove one full task.** Bring the owner and project identity portion of #6 forward. Deliver a narrow workbook operation from #11 with #17 and #19. Full search and advanced spreadsheet work come later.
 3. **Add sight and verification.** Start the model registry, image input and workspace together. Prove one-model answers before adding model handoffs. Bring the queue from #5 forward before live switching.

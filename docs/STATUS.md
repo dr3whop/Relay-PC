@@ -15,17 +15,18 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Disconnected Windows checks, based on [1ac49a9](https://github.com/dr3whop/Relay-PC/commit/1ac49a9208aa39cc7608913652cb4aed6f478180).** See the [build notes](WINDOWS_BUILD.md) and [issue log](ISSUES.md) for implementation and retests.
+**Draft recovery, following [the disconnected Windows checks](https://github.com/dr3whop/Relay-PC/pull/26).** See the [build notes](WINDOWS_BUILD.md) and [issue log](ISSUES.md) for implementation and retests.
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
 - **Files and apps · #6, #11, #17, #19.** Two migration runs preserved the existing jobs and remembered desktop access. Excel opened the verified synthetic workbook. Stop before saving produced no file. Retrying the original request after restart made no duplicate. A live desktop exercise recovered from a simulated capture error on a practice window.
 - **Offline · #9.** The [isolated Windows job](DISCONNECTED.md) passed first setup and a fresh process restart with local chat, two image checks, a spreadsheet calculation, verified XLSX copies and reopened Word documents. The test detected a deliberately blocked control. The actual workload produced no observed external Winsock or nonlocal DNS attempts. Both prior output hashes survived the restart. The release browser and separate LM Studio desktop application remain outside this evidence.
 - **Calculation checks · #22.** On six extra percentage questions, four original answers were correct. A checked, read-only calculation answered all six correctly. Automatic learning remains planned.
+- **Drafts · #10, #20, #21.** In a separate offline profile, a browser kept an Agent question, its screenshot and the greeting through a server restart. Changing Vision from Automatic to the loaded Qwen3.5 9B and back left other roles intact. There were zero jobs before Send and one completed job afterwards. The answer was 306 g. This checks role selection with one model loaded. A different set of weights and a separate project still need testing.
 
 ### Next implementation step
 
-The launcher checks and both [missing-asset trials](OFFLINE.md#verification-and-remaining-work) passed on Windows. Next test switching Vision with a draft open, including restoration after a restart without a repeated submission. Continue the source and project work in the [build order](BUILD.md#dependency-order). Repeat [case 20](EVALUATION.md) for any added offline adapters and the final release configuration.
+Extend verified owner operations to Word and Slides, then expose local connections and image crop controls. Follow the [build order](BUILD.md#dependency-order). Repeat [case 20](EVALUATION.md) for added offline adapters and the final release configuration.
 
 ## Updates
 

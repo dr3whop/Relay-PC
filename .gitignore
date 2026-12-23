@@ -168,3 +168,5 @@
 !/tests/test_disconnected.py
 !/docs/DISCONNECTED.md
 !/docs/ISSUES.md
+!/web/drafts.js
+!/test_drafts.js

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
-const app = readFileSync(join(__dirname, 'web', 'app.js'), 'utf8');
+const app = ['drafts.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
 const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
 const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -41,6 +41,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
       before(node){node.beforeId=this.id},
+      setSelectionRange(start,end,direction){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction})},
       setRangeText(text, start, end){this.value=this.value.slice(0,start)+text+this.value.slice(end)},
       dispatchEvent(event){this.lastEvent=event.type},
       value: '', textContent: '', innerHTML: '', classList: { add(){}, toggle(){}, remove(){} },
@@ -162,6 +163,81 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   }
   return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll };
 }
+
+test('PC draft survives a Vision change, offline reload, role restore and lost acknowledgement',async()=>{
+  const store=new Map();
+  const launch={home:{offline:true,draftScope:'pc-session-12345678',model:'test',agent_model:'',vision_model:'',
+    displayName:'Maker',workbookCopies:true,files:[{name:'parts.xlsx',size:1024,ts:11}]}};
+  const start=()=>browser(store,[],false,true,launch);
+  const first=await start();
+  await first.click('choose','agent');
+  await first.click('use','parts.xlsx');
+  await first.click('close');
+  const p=first.el('prompt');
+  p.value='Calculate differences and save a new workbook.';
+  p.setSelectionRange(10,21,'forward');p.oninput();
+  await first.click('settings');await settle();
+  first.el('choice').value='test';
+  first.el('visionchoice').value='local-vision';
+  first.el('responseSpeed').value='quick';
+  await first.click('saveSettings');
+  assert.equal(first.home.vision_model,'local-vision');
+  assert.equal(first.sent.length,0);
+  launch.home=first.home;
+  async function resume(){
+    const page=await start();
+    assert.match(page.el('nav').innerHTML,/Drafts/);
+    assert.equal(page.el('prompt').value,'');
+    await page.click('drafts');
+    const [,id]=page.el('dialogbody').innerHTML.match(/data-do="resumeDraft" data-id="(\w+)"/);
+    await page.click('resumeDraft',id);
+    assert.equal(page.el('prompt').value,p.value);
+    assert.equal(page.el('prompt').selectionStart,10);
+    assert.equal(page.el('prompt').selectionEnd,21);
+    assert.match(page.el('chips').innerHTML,/parts.xlsx/);
+    assert.match(page.el('mode').innerHTML,/Agent/);
+    assert.equal(page.sent.length,0);
+    return page;
+  }
+  const second=await resume();
+  second.server.models={models:['test'],vision_models:['local-vision'],previous:{vision_model:''}};
+  await second.click('settings');await settle();
+  await second.click('restoreModel','vision_model');await second.click('close');
+  assert.equal(second.home.vision_model,'');
+  assert.equal(second.home.displayName,'Maker');
+  assert.equal(second.home.model,'test');
+  assert.equal(second.el('prompt').value,p.value);
+  second.server.submitError='Response lost';
+  await second.click('send');
+  launch.home=second.home;
+  const retry=await resume();
+  await retry.click('send');
+  assert.match(retry.sent[0].requestId,/^[a-f0-9]{32}$/);
+  assert.deepEqual(retry.sent,second.sent);
+  await retry.click('drafts');
+  assert.match(retry.el('dialogbody').innerHTML,/No saved drafts/);
+});
+
+test('resume excludes a replaced source, escapes text and respects other sessions',async()=>{
+  const store=new Map(),home={draftScope:'session-123456789',files:[{name:'old.png',ts:1,size:21}]};
+  const first=await browser(store,[],false,true,{home});
+  await first.click('use','old.png');
+  first.el('prompt').value='<img src=x>';first.el('prompt').oninput();
+  const other=await browser(store,[],false,true,{home:{...home,draftScope:'different-12345678'}});
+  await other.click('drafts');assert.match(other.el('dialogbody').innerHTML,/No saved drafts/);
+  home.files[0].ts=2;
+  const page=await browser(store,[],false,true,{home});
+  await page.click('drafts');
+  const html=page.el('dialogbody').innerHTML;
+  assert.match(html,/&lt;img/);
+  const [,id]=html.match(/data-do="resumeDraft" data-id="(\w+)"/);
+  await page.click('resumeDraft',id);
+  assert.doesNotMatch(page.el('chips').innerHTML,/old.png/);
+  assert.match(page.el('snack').textContent,/missing/);
+  assert.equal(page.sent.length,0);
+  await page.click('drafts');await page.click('discardDraft',id);
+  assert.match(page.el('dialogbody').innerHTML,/No saved drafts/);
+});
 
 test('verified workbook suggestion preserves drafts and a retry keeps the same request ID',async()=>{
   const {el,click,server,sent}=await browser(new Map(),[],false,true,{home:{workbookCopies:true}});

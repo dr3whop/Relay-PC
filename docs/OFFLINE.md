@@ -81,9 +81,12 @@ For a machine-specific kit, an asset can include a `location` key. Omit it for a
 After reviewing changes to the web interface, update the declared web hashes with the command below. Each web record must use the asset ID `web-` followed by its filename. Other assets must pass their original checks. The launcher never refreshes hashes automatically.
 
 ```powershell
-.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE"
+.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js --dry-run
+.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js
 .\Start.cmd --check-offline
 ```
+
+Keep a copy of the old manifest with the matching source for rollback. Repeat `--include-web` for each reviewed new JS or CSS file. The first command checks the candidate without changing the manifest. The second rechecks the bundle and applies the changes. A failed check leaves the old manifest in place.
 
 ## Verification and remaining work
 
