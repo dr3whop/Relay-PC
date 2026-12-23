@@ -1,0 +1,15 @@
+#conversationPanel .conversation-filter{display:flex;align-items:center;gap:9px;min-height:32px;cursor:pointer}
+#conversationPanel .conversation-filter input{margin:0;width:18px;height:18px}
+#conversationMatches:empty{display:none}
+#conversationMatches{max-height:46vh;max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
+.conversation-result{display:flex;gap:4px;align-items:center;padding:5px}
+.conversation-result>button:first-child{display:grid;flex:1;min-width:0;justify-content:stretch;gap:5px;padding:10px;overflow-wrap:anywhere}
+.conversation-result>button>span{font-size:14px;font-weight:430;line-height:1.45}
+.conversation-result small{font-size:13px;font-weight:450;color:var(--muted)}
+.conversation-result>.icon{width:40px;height:40px}
+#conversationPanel .row:empty,#conversationPanel small:empty{display:none}
+#conversationPanel button:focus-visible,.message[tabindex="-1"]:focus-visible{outline:3px solid var(--green);outline-offset:1px}
+@media(max-width:420px){
+  #conversationPanel .row.wrap button{flex-grow:1;min-height:42px}
+  .conversation-result>button:first-child{padding:8px}
+}

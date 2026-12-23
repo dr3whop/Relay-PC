@@ -198,3 +198,16 @@
 !/tests/test_preferences.py
 !/web/reply-style.js
 !/test_reply_style.js
+!/conversations.py
+!/edited_exports.py
+!/tests/test_conversations.py
+!/tests/test_edited_exports.py
+!/tests/test_workspace_jobs.py
+!/test_conversations.js
+!/test_workpanel.js
+!/test_message_list.js
+!/web/conversations.js
+!/web/conversations.css
+!/web/workpanel.js
+!/web/workpanel.css
+!/web/message-list.js

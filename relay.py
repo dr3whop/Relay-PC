@@ -36,6 +36,8 @@ import git_connection
 import snapshots
 import crop_sources
 import preferences
+import conversations
+import edited_exports
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -257,12 +259,18 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            r["canExport"]=bool(r["project"]==projects.OWNER and r["origin"]=="desktop" and
+                                r["actor"] and bool(meta.get("offline"))==self.offline)
+            if meta.get("branch"):
+                r["branched"]=True
             for internal in ("actor","project","request_id","request_hash","origin"):
                 r.pop(internal,None)
             if meta.get("workbook"):
                 r["workbook"]=True
             if meta.get("document"):
                 r["documentCopy"]=True
+                if "edited" in meta["document"]:
+                    r["editedFrom"]=meta["document"]["edited"]["source"]
             if r["mode"]=="desktop" and r["state"]=="review":
                 task=self.desktop.tasks.get(r["id"])
                 if task and session and meta.get("owner")==session["id"] and task.review:
@@ -352,8 +360,7 @@ class Relay:
             visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
         items=self.many("""SELECT id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified FROM jobs
              """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",project,project)
-        threads=self.many("""SELECT t.topic,substr((SELECT prompt FROM jobs WHERE topic=t.topic ORDER BY created LIMIT 1),1,85) title,
-            max(t.created) AS ts FROM jobs t """+visible+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",project,project)
+        threads=conversations.recent(self,project)
         files=[f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         copies=is_pc and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if is_pc else None,
@@ -394,7 +401,7 @@ class Relay:
         check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
               "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
-        want_open=None if retrying else projects.workbook_request(d,prompt,files)
+        want_open=None if retrying or d.get("branch") is not None else projects.workbook_request(d,prompt,files)
         request_id,request_hash=projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
         if want_open is not None:
@@ -419,6 +426,7 @@ class Relay:
                 if previous:
                     check(previous.pop("request_hash")==request_hash,"This request ID belongs to a different task.")
                     return previous
+            branch=conversations.prepare_branch(self,d,project)
             document=documents.prepare(self,d,actor,project,origin)
             for name in files:
                 raw=projects.read(self,name,project)
@@ -442,7 +450,11 @@ class Relay:
             if self.offline:
                 meta["offline"]=True
             access=None
-            if document:
+            if branch:
+                check(actor and (paired or self.desktop_session(actor)),"Sign in before branching a chat.")
+                meta["branch"]=branch
+                private=project==projects.OWNER
+            elif document:
                 meta.update(owner=actor,document=document)
                 private=True
             elif want_open is not None:
@@ -657,6 +669,9 @@ class Relay:
                     with self.lock:
                         guard()
                         self.update(jid,answer=answer,output=output,state="done",plan=None)
+                if "edited" in job["context"]["document"]:
+                    finish_document(edited_exports.plan(self,job))
+                    return True
                 if documents.has_receipt(self,jid):
                     finish_document(None)
                     return True
@@ -670,6 +685,7 @@ class Relay:
             hist=history_window(past)
             work=self.work_for(job,cancelled)
             linked=self.linked_context(job)
+            linked.extend(conversations.branch_context(self,job))
             if linked:
                 log("Using linked chats · "+", ".join(item["title"] for item in linked))
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
@@ -799,6 +815,11 @@ class Relay:
             check(pc and name not in ("pair","desktop_windows"),OFFLINE_LIMIT)
             check(name!="desktop_access" or d.get("op")=="revoke",OFFLINE_LIMIT)
             check(name!="access" or d.get("op")!="pick",OFFLINE_LIMIT)
+        if name=="conversations":
+            return conversations.dispatch(self,d,project)
+        if name=="edited_export":
+            check(pc,"Save edited copies from your PC.")
+            return edited_exports.submit(self,session,d)
         if name in ("models","configure","restore_model","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
             check(pc, "Changes to this setting require the PC.")
         if name=="desktop_access":
@@ -958,6 +979,7 @@ class Relay:
                     return {}
                 if op=="retry":
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
+                    check("branch" not in job["context"],"Open the original chat to branch again.")
                     if "workbook" in job["context"] or "document" in job["context"]:
                         check(pc and session["id"]==job["actor"],"Use the original PC session.")
                         last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",
@@ -1027,6 +1049,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
 STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})
 STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
@@ -1103,7 +1126,7 @@ def make_app(core):
                 saved=await run_in_threadpool(core.upload,filename,content,projects.workspace(scope=="desktop",session))
                 return JSONResponse({"name":saved})
             check(r.headers.get("content-type","").split(";")[0]=="application/json","Expected JSON.")
-            d=json.loads(await bounded(r,96000))
+            d=json.loads(await bounded(r,320000 if name=="edited_export" else 96000))
             check(isinstance(d,dict),"Expected a JSON object.")
             if name=="login":
                 return JSONResponse(core.login(scope,d.get("code")))

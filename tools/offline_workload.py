@@ -156,8 +156,10 @@ def exercise(core, port, phase, model_id):
         saved=json.loads(previous.read_text("utf-8"))
         for name,digest in saved.items():
             require(sha256(call("download",{"name":name})).hexdigest()==digest,"Prior output changed.")
-        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx",".pptx"))])==4,
+        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx",".pptx"))])==6,
                 "Lost or repeated export.")
+        prior=call("conversations",dict(op="search",search="Time check first"))["topics"]
+        require(len(prior)==1 and prior[0]["pinned"],"Pinned conversation changed across restart.")
         result["prior_outputs"]=True
 
     def task(prompt, mode="chat", files=None, expected="done", **options):
@@ -165,9 +167,12 @@ def exercise(core, port, phase, model_id):
         ref=call("submit",request)
         if options.get("requestId"):
             require(call("submit",request)==ref,"Repeated submission changed the task.")
+        return wait_for(ref,mode,expected)
+
+    def wait_for(ref,mode,expected="done"):
         deadline=time.monotonic()+240
         while time.monotonic()<deadline:
-            row=call("thread",{"topic":ref["topic"]})["messages"][-1]
+            row=next(j for j in call("thread",{"topic":ref["topic"]})["messages"] if j["id"]==ref["id"])
             if row["state"] not in ("queued","running","applying"):
                 require(row["state"]==expected, "Unexpected state in "+mode+" "+str(row.get("error",""))[:180])
                 return row
@@ -175,9 +180,19 @@ def exercise(core, port, phase, model_id):
         call("action",dict(id=ref["id"],action="cancel"))
         raise TimeoutError("Timed out in "+mode)
 
-    answer=task("How many minutes are in one and a half hours? Reply with only a number.")["answer"]
+    original=task("How many minutes are in one and a half hours? Reply with only a number.")
+    answer=original["answer"]
     require(re.fullmatch(r"90[.]?",answer.strip("* \n")),"Check the arithmetic sample.")
     result["chat"]=True
+    topic=original["topic"]
+    call("conversations",dict(op="rename",topic=topic,title="Time check "+phase))
+    call("conversations",dict(op="pin",topic=topic,enabled=True))
+    pointer=call("conversations",dict(op="branch",topic=topic,id=original["id"]))["branch"]
+    fork=task("Repeat the previous answer as a number only.",branch=pointer,requestId=secrets.token_hex(16))
+    require(fork.get("branched") and fork["topic"]!=topic and re.fullmatch(r"90[.]?",fork["answer"].strip("* \n")),
+            "Branched answer mismatch.")
+    require(len(call("thread",dict(topic=topic))["messages"])==1,"Branch changed the original.")
+    result["conversation"]=True
     samples=Path("docs/samples")
     for source in ("covered","clear"):
         name=call("upload?name=sample.png",(samples/(source+".png")).read_bytes())["name"]
@@ -229,6 +244,18 @@ def exercise(core, port, phase, model_id):
         hashes[owner["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==4,"Duplicate output names.")
     result["owner_documents"]=True
+    for mode in ("docx","pptx"):
+        edited=dict(source=fork["id"],format=mode,content="# Time check\n\nVerified duration is 90 minutes.",
+                    requestId=secrets.token_hex(16))
+        receipt=call("edited_export",edited)
+        require(call("edited_export",edited)==receipt,"Edited export repeated.")
+        job=wait_for(receipt,mode)
+        contents=call("download",dict(name=job["output"]))
+        require(job.get("documentCopy") and "90 minutes" in extract(contents,"."+mode),
+                "Edited copy did not contain the revision.")
+        hashes[job["output"]]=sha256(contents).hexdigest()
+    require(len(hashes)==6,"Edited copy replaced an existing file.")
+    result["edited_copies"]=True
     if phase=="first":
         previous.write_text(json.dumps(hashes),encoding="utf-8")
     return result

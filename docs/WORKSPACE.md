@@ -8,6 +8,12 @@
 
 On the PC, open **Settings** and select **Appearance**. Your choices stay in this browser for the current PC session. **Focus** is temporary. Escape returns to the regular layout. **Reply style** saves the choices used for new Chat and Agent requests. Choose **Restore previous** to undo the last change. Maker, Study and Home currently set writing preferences. They have no effect on permissions or model selection.
 
+Open **Search chats** in the sidebar to search titles and messages. Select the menu beside a result or **Manage chat** below a conversation to rename, pin, archive or undo the last change. A query includes archived chats. Empty search shows recent chats. Lists show up to 100 results.
+
+**Branch** includes up to four completed turns through the reply you selected. **Edit in new chat** copies the question and uses earlier turns only. Both open an unsent text-only Chat. Review the draft before sending. Remove the history chip to use files or change mode. Neither operation copies permissions.
+
+Choose **Edit draft** below a completed answer. Use **Compare**, **Undo** and **Redo**. This tab holds eight working drafts with up to 16 revisions each. Save before reloading. For eligible PC answers, **Save a new copy** writes and reopens a Word or Slides file using the PC document permission. Check Tasks if a save is interrupted. Download the result from its receipt in the chat.
+
 ## Try the designs
 
 Open the HTML files from a clone or a downloaded copy. They are standalone examples with invented data. No application, account or model is connected.
