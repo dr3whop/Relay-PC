@@ -1,10 +1,10 @@
-# Private Git setup and release checklist
+# Git setup and release checklist
 
-## Start from the private repository
+## Start from the repository
 
-1. Sign into [GitHub Desktop](https://github.com/apps/desktop) using the GitHub account that has access to this repository. In **File → Clone Repository** select **Relay-PC**. Choose an empty local folder and click **Clone**.
+1. In [GitHub Desktop](https://github.com/apps/desktop) select **File → Clone Repository → URL**. Enter `https://github.com/dr3whop/Relay-PC`, choose an empty local folder and click **Clone**.
 2. Keep your original app folder intact. If you have used Relay, exit it and back up both that folder and `%LOCALAPPDATA%\RelayPC`. Compare any local code changes before switching. All copies use the same private Windows data.
-3. In the cloned folder open `FIRST_SESSION.html`, then run `Start.cmd`. After the unlock screen appears, run `Check.cmd`. Record the results in your private report. Use one copy at a time.
+3. In the cloned folder open `FIRST_SESSION.html`, then run `Start.cmd`. After the unlock screen appears, run `Check.cmd` with Node.js available for the JavaScript tests. Keep the report private. Use one copy at a time. See [Windows build notes](WINDOWS_BUILD.md) for upgrades and [offline setup](OFFLINE.md) for a staged kit.
 4. In GitHub Desktop check that normal use left the **Changes** list free of personal files. Before future updates, close Relay, back up data and review local changes. Use **Fetch origin** and then **Pull origin** if updates are available. Repeat the checks.
 
 If you are working from an archive, extract it in a fresh directory and start at step 2. Use a clone when you are ready to follow updates in GitHub Desktop.
@@ -13,7 +13,7 @@ If you are working from an archive, extract it in a fresh directory and start at
 
 | Location | Contents |
 | --- | --- |
-| Private repository | Code, tests, dependency ranges, approved plans, issue forms and sanitized changes |
+| Public repository | Code, tests, dependency ranges, approved plans, issue forms and sanitized changes |
 | `%LOCALAPPDATA%\RelayPC` | Private database, paired sessions, files, notes and workflow data |
 | LM Studio model storage | GGUF files and matching vision files |
 | `local-reports` in the working folder | Test results for your use. Ignored by the supplied Git rules. |
@@ -24,7 +24,7 @@ The ignore list allows only reviewed file paths. Add a specific exception in `.g
 ## On each change
 
 1. Record a known working revision and save an offline data backup. Change one thing on a short branch, such as `feature/image-input`. Keep the current working version on `main`.
-2. Run `Check.cmd` before and after. Inspect the report in `local-reports` with a text editor. If a check fails, read the details locally using `.\.venv\Scripts\python.exe -m unittest -v test_relay` in PowerShell from the project folder.
+2. Run `Check.cmd` before and after. Inspect the report in `local-reports` with a text editor. If a check fails, read the details locally using `.\.venv\Scripts\python.exe -m unittest discover -v` and `node --test` in PowerShell from the project folder.
 3. Repeat the same live test. A code check cannot measure the GPU. Record model filenames, context size, time to final answer, GPU memory, correctness and side effects.
 4. Put the reviewed summary in [CHANGELOG.md](../CHANGELOG.md). Use the [patch template](PATCH_TEMPLATE.md) for important releases. Keep private measurements local.
 5. Review the diff, merge passing changes and label a known-good release with a version tag such as `v1.0.0`. For a small fix use `v1.0.1`. For a new compatible feature use `v1.1.0`. The 2.0 plan remains a target until it is verified.
@@ -47,7 +47,7 @@ The ignore list allows only reviewed file paths. Add a specific exception in `.g
 ## References
 
 - [Clone a repository](https://docs.github.com/en/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop)
-- [Private publishing](https://docs.github.com/en/desktop/adding-and-cloning-repositories/adding-an-existing-project-to-github-using-github-desktop)
+- [Publish a project](https://docs.github.com/en/desktop/adding-and-cloning-repositories/adding-an-existing-project-to-github-using-github-desktop)
 - [Ignore rules](https://git-scm.com/docs/gitignore)
 - [Release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)
 - [Revert a commit](https://docs.github.com/en/desktop/managing-commits/reverting-a-commit-in-github-desktop)

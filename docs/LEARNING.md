@@ -2,7 +2,7 @@
 
 [Roadmap](PLAN.md) · [Issue #22](https://github.com/dr3whop/Relay-PC/issues/22) · [Test pack](EVALUATION.md) · [Model upgrades](MODEL_UPGRADES.md) · [Patch report](PATCH_TEMPLATE.md)
 
-**Design for a future build.** The goal is fewer repeat corrections from the owner. Relay 1.0 has no automatic learning loop. Start with one verifiable workflow on the desktop. Keep model weights and application code unchanged during learning.
+**Design for a future build.** The first [checked print-log percentages](WINDOWS_BUILD.md) use a fixed calculation for two question types. Automatic learning remains planned. The goal is fewer repeat corrections from the owner. Keep model weights and application code unchanged during learning.
 
 ## What it should feel like
 

@@ -1,106 +1,263 @@
-"""Run local simulations in temporary folders and produce a private Markdown test record."""
+"""Exercise Relay with simulated services. Never publish logs or test inputs."""
 from collections import Counter
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from datetime import datetime
-import importlib.metadata
+from hashlib import sha256
+from importlib import metadata
 import io
-import os
+import json
 from pathlib import Path
 import platform
 import re
+import shutil
+import subprocess
 import sys
-import unittest
 from time import perf_counter
+import unittest
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-PACKAGES = ("uvicorn", "starlette", "openpyxl", "python-docx", "python-pptx", "pypdf", "reportlab", "lxml")
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
-class Checks(unittest.TextTestResult):
-    def __init__(self, *args, **kw):
-        super().__init__(*args, **kw)
-        self.rows = []
-
-    def stopTest(self, test):
-        super().stopTest(test)
-        outcomes = [(self.errors, "ERROR"), (self.failures, "FAIL"), (self.skipped, "SKIP"),
-                    (self.expectedFailures, "EXPECTED FAILURE")]
-        name = test.id().split(".")[-1]
-        status = next((label for group, label in outcomes
-                       if any(obj == test or getattr(obj, 'test_case', None) == test for obj, _ in group)), "PASS")
-        if test in self.unexpectedSuccesses:
-            status = "UNEXPECTED SUCCESS"
-        self.rows.append((re.sub("[^A-Za-z0-9_]", "", name), status))
+def test_ids(suite):
+    """Capture IDs before unittest replaces executed tests with None."""
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from test_ids(item)
+        else:
+            yield item.id()
 
 
-def version(pkg):
+class Checks(unittest.TestResult):
+    """Only record IDs and result codes, including fixture and subtest errors."""
+    def __init__(self):
+        super().__init__()
+        self.passed = []
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed.append((test.id(), "PASS"))
+
+    def outcomes(self):
+        yield from self.passed
+        for group, status in ((self.errors, "ERROR"), (self.failures, "FAIL"),
+                              (self.skipped, "SKIP"), (self.expectedFailures, "EXPECTED FAILURE")):
+            for case, _ in group:
+                yield getattr(case, "test_case", case).id(), status
+        for case in self.unexpectedSuccesses:
+            yield case.id(), "UNEXPECTED SUCCESS"
+
+
+def summarize(required_ids, discovered_ids, outcomes):
+    """Require a matching, unique successful execution for every discovered case."""
+    required, discovered = Counter(required_ids), Counter(discovered_ids)
+    observed = Counter()
+    results = {}
+    for name, status in outcomes:
+        observed[name] += 1
+        results[name] = status
+    missing = set(required) - set(discovered)
+    duplicates = {n for counts in (required, discovered) for n, count in counts.items() if count > 1}
+    incomplete = {n for n in set(discovered) | set(observed) if observed[n] != discovered[n]}
+    passed = sum(results.get(n) == "PASS" for n in discovered.keys() - duplicates - incomplete)
+    total = len(set(discovered) | set(required))
+    ok = bool(required and discovered and not duplicates and not incomplete and passed == total)
+    return dict(ok=ok, passed=passed, total=total, missing=missing, duplicates=duplicates,
+                incomplete=incomplete, results=results)
+
+
+def run_python(required):
+    loader = unittest.TestLoader()
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        suite = loader.discover(str(ROOT), top_level_dir=str(ROOT))
+        names = list(test_ids(suite))
+        result = Checks()
+        suite.run(result)
+    summary = summarize(required, names, result.outcomes())
+    if loader.errors or not result.wasSuccessful() or len(names) != result.testsRun:
+        summary["ok"] = False
+    return summary
+
+
+def run_command(args):
+    return subprocess.run(args, check=False, cwd=ROOT, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          timeout=120, text=True, encoding="utf-8", errors="replace")
+
+
+def run_node(required):
+    node = shutil.which("node")
+    files = sorted(ROOT.glob("test*.js")) + sorted((ROOT / "tests").rglob("test*.js"))
+    if not node or not files:
+        summary = summarize(required, [], [])
+        summary["note"] = "Node.js unavailable." if not node else "No Node tests discovered."
+        return summary
     try:
-        return importlib.metadata.version(pkg)
-    except importlib.metadata.PackageNotFoundError:
-        return "missing"
+        proc = run_command([node, "--test", "--test-reporter=tap", *map(str, files)])
+    except (OSError, subprocess.TimeoutExpired):
+        return dict(summarize(required, [], []), note="Node tests could not start or timed out.")
+    outcomes = []
+    for line in proc.stdout.splitlines():
+        match = re.fullmatch(r"(not ok|ok) \d+ - (.+?)(?:\s+# (SKIP|TODO)\b.*)?", line)
+        if match:
+            status, title, skipped = match.groups()
+            outcomes.append((title, skipped or ("PASS" if status == "ok" else "FAIL")))
+    summary = summarize(required, [name for name, _ in outcomes], outcomes)
+    if proc.returncode or not re.search(rf"^# pass {len(outcomes)}$", proc.stdout, re.M):
+        summary["ok"] = False
+    return summary
+
+
+def dependencies():
+    """Read version constraints locally and run pip's installed-package check."""
+    try:
+        from packaging.requirements import Requirement
+    except ImportError:
+        try:
+            from pip._vendor.packaging.requirements import Requirement
+        except ImportError:
+            return False, []
+    packages = []
+    for raw in (ROOT / "requirements.txt").read_text(encoding="utf-8-sig").splitlines():
+        line = raw.partition("#")[0].strip()
+        if not line:
+            continue
+        req = Requirement(line)
+        if req.marker and not req.marker.evaluate():
+            continue
+        try:
+            version = metadata.version(req.name)
+            ready = req.specifier.contains(version)
+        except metadata.PackageNotFoundError:
+            version, ready = "missing", False
+        packages.append((req.name, version, ready))
+    try:
+        status = run_command([sys.executable, "-E", "-s", "-B", "-m", "pip", "--isolated",
+                              "--disable-pip-version-check", "check"]).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        status = 1
+    return bool(packages and not status and all(p[-1] for p in packages)), packages
+
+
+def revision():
+    """Fingerprint the actual working files even outside a Git checkout."""
+    digest = sha256()
+    for directory in ("", "noca_win", "web", "tools", "tests"):
+        for path in sorted((ROOT / directory).glob("*")):
+            if path.is_file() and (path.suffix.lower() in {".py", ".cmd", ".js", ".css", ".html"}
+                                   or path.name in {"requirements.txt", "required_tests.json"}):
+                digest.update(path.relative_to(ROOT).as_posix().encode("utf-8") + b"\0")
+                digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()[:16]
+
+
+def git_revision():
+    """The checkout can be a source archive or a working copy with local edits."""
+    git = shutil.which("git")
+    if git and (ROOT / ".git").exists():
+        try:
+            proc = run_command([git, "rev-parse", "--short=12", "--verify", "HEAD"])
+            commit = proc.stdout.strip()
+            if proc.returncode == 0 and re.fullmatch("[a-f0-9]{12,64}", commit):
+                return commit
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "unavailable"
+
+
+def render_report(summary, environment, template):
+    """Insert safe counts and version information into the reviewed patch template."""
+    if any(field not in template for field in ("# Relay patch report", "## Checks", "## Learning check",
+                                               "## Decision", "rollback steps")):
+        raise ValueError("Incomplete patch template")
+    ok = all(group["ok"] for group in summary.values()) and environment["deps_ok"]
+    lines = [
+        "## Simulated checks", "",
+        f"**{'PASS' if ok else 'REVIEW'}**  ",
+        f"Run {environment['date']} on {platform.system()} with Python {platform.python_version()}  ",
+        f"Source fingerprint `{environment['revision']}`"
+        f" · {environment['seconds']:.2f} seconds", "",
+        f"Git revision {environment.get('commit', 'unavailable')}", "",
+        "Live Windows actions, model quality, GPU performance and disconnected startup remain pending.",
+        "Keep the original report private. Publish only a reviewed summary.", "",
+        "| Suite | Passed | Required cases missing | Duplicate IDs | Incomplete results | Status |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for suite, group in summary.items():
+        lines.append(f"| {suite} | {group['passed']}/{group['total']} | {len(group['missing'])} | "
+                     f"{len(group['duplicates'])} | {len(group['incomplete'])} | "
+                     f"{'PASS' if group['ok'] else 'REVIEW'} |")
+    if not ok:
+        lines.extend(["", "Check required tests and the installed environment. Run failed suites locally for details."])
+        for suite, group in summary.items():
+            if group.get("note"):
+                lines.append(f"- {suite} — {group['note']}")
+            counts = Counter(group["results"].values())
+            for kind in ("SKIP", "TODO", "ERROR", "FAIL", "EXPECTED FAILURE", "UNEXPECTED SUCCESS"):
+                if counts[kind]:
+                    lines.append(f"- {suite} {kind} × {counts[kind]}")
+    lines.extend(["", "### Dependency readiness", "",
+                  "Version constraints and pip check " + ("passed." if environment["deps_ok"] else "need review."),
+                  "", "| Package | Installed | Required version met |", "| --- | --- | --- |"])
+    for name, version, ready in environment["packages"]:
+        label = version if re.fullmatch(r"[a-zA-Z0-9+_.!-]+", version) else "unknown"
+        lines.append(f"| {name} | {label} | {'Yes' if ready else 'No'} |")
+    lines.extend(["", "## Change record", ""])
+    header, _, fields = template.partition("\n")
+    fields = fields.replace("Copy this template to a private location. Publish only a reviewed summary.", "")
+    fields = fields.replace("](LEARNING.md)", "](../docs/LEARNING.md)")
+    return header + "\n\n" + "\n".join(lines) + "\n" + fields.strip() + "\n"
+
+
+def write_report(report, date):
+    folder = ROOT / "local-reports"
+    if folder.is_symlink() or folder.resolve() != folder:
+        raise OSError("Unsafe report location")
+    folder.mkdir(exist_ok=True)
+    path = folder / f"Relay-{date:%Y%m%d-%H%M%S}-{uuid4().hex[:12]}.md"
+    with path.open("x", encoding="utf-8") as handle:
+        handle.write(report)
+    return path
 
 
 def main():
-    os.chdir(ROOT)
-    start = datetime.now().astimezone()
-    output = ROOT / "local-reports"
-    if output.is_symlink() or output.resolve() != output:
-        raise OSError("Choose an ordinary local folder for reports.")
-    output.mkdir(exist_ok=True)
-    print("Running Relay's simulated tests. No live model or app is needed.")
-    suite = unittest.defaultTestLoader.loadTestsFromName("test_relay")
-    before = perf_counter()
-    runner = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Checks)
-    result = runner.run(suite)
-    elapsed = perf_counter() - before
-    counts = Counter(state for _, state in result.rows)
-    passed = counts["PASS"]
-    ok = result.wasSuccessful() and passed == result.testsRun and passed >= 11
-    summary = f'{"PASS" if ok else "REVIEW"} | {passed}/{result.testsRun} tests passed'
-    print(summary)
-    for name, state in result.rows:
-        if state != "PASS":
-            print(state, name)
-    if result.testsRun < 11:
-        print("The original suite has 11 tests. Check for missing tests or dependencies.")
-    if not ok:
-        print("For details run .venv\\Scripts\\python.exe -m unittest -v test_relay locally.")
-    lines = [
-        "# Relay | Local test and patch report", "",
-        f"**{summary}**  ", f"Run on {start.isoformat(timespec='seconds')}  ",
-        f"{platform.system()} / Python {platform.python_version()} / {elapsed:.2f} seconds", "",
-        "This result covers simulated app checks only. Windows, model quality and GPU speed require separate checks.",
-        "Use this private copy for measurements. Put only a reviewed summary in the changelog.", "",
-        "## Offline checks", "", "| Test | Result |", "| --- | --- |",
-        *[f"| {name} | {state} |" for name, state in result.rows],
-        "", "## Package versions", "", ", ".join(f"{n} {version(n)}" for n in PACKAGES), "",
-        "## Fill in for this change", "",
-        "- Previous version and proposed version or short commit ID",
-        "- What changed and why",
-        "- Known issue or regression",
-        "- How to undo it and which backup was checked",
-        "- Decision and next step", "",
-        "## Live checks still to run", "",
-        "- [ ] Windows starts Relay, chat works and a declined action stays cancelled.",
-        "- [ ] Image test in LM Studio. Record correct facts and any guesses.",
-        "- [ ] If applicable, test phone access or a render separately.", "",
-        "| Measurement | Before | After |", "| --- | --- | --- |",
-        "| LM Studio version and model file | | |", "| Context length and GPU offload | | |",
-        "| Cold seconds to final answer | | |", "| Median seconds of 3 warm runs | | |",
-        "| Peak dedicated GPU memory in GB | | |", "| Screenshot facts and missing information | | |",
-        "| Any errors or extra model switches | | |", "",
-        "Keep this record private. Omit tokens, machine names, personal prompts, file paths and screenshots.", ""
-    ]
-    report = output / f"Relay-{start:%Y%m%d-%H%M%S-%f}.md"
-    with report.open("x", encoding="utf-8") as handle:
-        handle.write("\n".join(lines))
-    print("Saved in", report.relative_to(ROOT))
-    return 0 if ok else 1
+    print("Checking Relay with simulated services and local packages.", flush=True)
+    date = datetime.now().astimezone()
+    start = perf_counter()
+    try:
+        with chdir(ROOT):
+            required = json.loads((ROOT / "tools/required_tests.json").read_text(encoding="utf-8-sig"))
+            if not isinstance(required, dict) or any(
+                not isinstance(required.get(s), list) or not all(isinstance(n, str) and n.strip()
+                                                                 for n in required[s])
+                for s in ("python", "node")
+            ):
+                raise ValueError("Invalid test manifest")
+            template = (ROOT / "docs/PATCH_TEMPLATE.md").read_text(encoding="utf-8-sig")
+            fingerprint, commit = revision(), git_revision()
+            deps_ok, packages = dependencies()
+            summary = {"Python": run_python(required["python"]), "Node": run_node(required["node"])}
+            for suite, group in summary.items():
+                status = "PASS" if group["ok"] else "REVIEW"
+                print(f"{suite} {status} | {group['passed']}/{group['total']} passed | "
+                      f"{len(group['missing'])} required IDs missing")
+                if group.get("note"):
+                    print(group["note"])
+            print("Dependencies", "PASS" if deps_ok else "REVIEW")
+            environment = dict(date=date.isoformat(timespec="seconds"), revision=fingerprint, commit=commit,
+                               seconds=perf_counter()-start, packages=packages, deps_ok=deps_ok)
+            path = write_report(render_report(summary, environment, template), date)
+    except (OSError, ValueError, ImportError, RuntimeError):
+        print("INCOMPLETE. Check project files, test imports, local packages and report folder permissions.")
+        return 2
+    print("Saved in", path.relative_to(ROOT))
+    if deps_ok and all(group["ok"] for group in summary.values()):
+        return 0
+    print("Review missing or failed checks locally with unittest discover -v and node --test.")
+    return 1
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except OSError:
-        print("Unable to run or write the report. Check the folder, available space and write permission.")
-        sys.exit(2)
+    sys.exit(main())

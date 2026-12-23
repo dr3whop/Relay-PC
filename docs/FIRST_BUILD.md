@@ -2,7 +2,7 @@
 
 [Build guide](BUILD.md) · [Resource register](RESOURCES.md) · [Example files](samples/README.md) · [Test pack](EVALUATION.md)
 
-The following is an engineering plan. Only the **baseline** uses existing application behavior. Keep the current copy runnable. Start each change on a short branch and bring its tests along with it.
+This is the original engineering plan. Compare it with the [implemented Windows changes](WINDOWS_BUILD.md) and [current checkpoint](STATUS.md#implementation-checkpoint). Keep the current copy runnable. Start each change on a short branch and bring its tests along with it.
 
 ## Baseline
 

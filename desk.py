@@ -190,6 +190,36 @@ def table_summary(raw, ext):
             rows.close()
 
 
+def sheet_preview(raw, limit):
+    """Label actual nonempty cells on the first sheet, retaining physical row numbers."""
+    from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
+    wb=load_workbook(io.BytesIO(raw),read_only=True,data_only=True,keep_links=False)
+    try:
+        check(wb.worksheets,"No worksheet found.")
+        sheet=wb.worksheets[0]
+        values=[]
+        used=0
+        clipped=bool((sheet.max_column or 0)>50)
+        for i,row in enumerate(sheet.iter_rows(values_only=True,max_col=min(50,sheet.max_column or 50)),1):
+            if i>10001:
+                clipped=True
+                break
+            cells={get_column_letter(j)+str(i):cell_str(value)
+                   for j,value in enumerate(row,1) if value is not None}
+            if not cells:
+                continue
+            line=json.dumps(cells,ensure_ascii=False)
+            if used+len(line)+1>limit:
+                clipped=True
+                break
+            values.append(line)
+            used+=len(line)+1
+        return dict(worksheet=sheet.title,preview="\n".join(values),preview_clipped=clipped)
+    finally:
+        wb.close()
+
+
 def extract(raw, ext, cap=80000):
     if ext in TEXT:
         return clean(as_text(raw))[:cap]
@@ -377,6 +407,7 @@ def calculate(expr):
 
 class Desk:
     def __init__(self, root):
+        self.offline=os.getenv("RELAY_OFFLINE")=="1"
         self.root = Path(root)
         self.files = self.root / "Files"
         self.flows = self.root / "Workflows"
@@ -385,6 +416,8 @@ class Desk:
             directory(d)
 
     def listing(self, flow=False):
+        if flow and self.offline:
+            return []
         items = []
         for p in directory(self.flows if flow else self.files).iterdir():
             try:
@@ -444,6 +477,7 @@ class Desk:
         return data,hashlib.sha256(raw).hexdigest(),matches[0]
 
     def proposal(self, kind, args):
+        check(not self.offline or kind=="write_file","App launches and workflows are unavailable in offline mode.")
         check(isinstance(args,dict), "Missing tool arguments.")
         if kind=="write_file":
             name=new_name(args.get("name"), upload=False)
@@ -468,6 +502,7 @@ class Desk:
     def perform(self, plan):
         """Only called by explicit user approval. Never execute model-produced commands."""
         kind=plan["kind"]
+        check(not self.offline or kind=="write_file","App launches and workflows are unavailable in offline mode.")
         name=plan["name"]
         if kind=="write_file":
             safe_name(name,OUT_TYPES)

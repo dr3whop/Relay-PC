@@ -9,6 +9,8 @@ _GEMMA = "gemma-4-e4b-it-ultra-uncensored-heretic"
 
 
 def _records(studio, route, field):
+    if getattr(studio, "offline", False) is True:
+        return studio.offline_catalog() if route == "/api/v1/models" else []
     try:
         conn, response = studio.http(route)
     except ValueError as exc:

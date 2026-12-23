@@ -1,0 +1,258 @@
+"""Bounded print-log calculations for Relay's verified-copy operation.
+
+The caller resolves an authorized artifact to bytes, checks its revision again
+before publishing, and owns any file operations. Never open a source path here.
+"""
+import csv
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP, localcontext
+import hashlib
+from io import BytesIO, StringIO
+import re
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from lxml import etree
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill
+
+from desk import CONTROL, SIZES, check, verify_zip
+
+
+HEADERS = ("Part", "Planned_g", "Used_g")
+OUTPUT_HEADERS = (*HEADERS, "Extra_g")
+MAX_ROWS = 10_000
+# Eight integer digits plus three decimals allow summing all 10,000 rows
+# while staying within Excel's 15 significant digits.
+GRAMS = re.compile(r"[0-9]{1,8}(?:[.][0-9]{1,3})?")
+
+
+@dataclass(frozen=True)
+class LogRow:
+    row: int
+    part: str
+    planned: Decimal
+    used: Decimal
+
+
+@dataclass(frozen=True)
+class Report:
+    rows: tuple[LogRow, ...]
+    differences: tuple[Decimal, ...]
+    planned: Decimal
+    used: Decimal
+    total: Decimal
+
+
+def _xlsx_rows(raw, width):
+    """Read literal cells only. Do not trust the worksheet's declared dimensions."""
+    check(isinstance(raw, bytes) and 0 < len(raw) <= SIZES, "Choose an XLSX file up to 8 MB.")
+    try:
+        verify_zip(raw)
+        book = load_workbook(BytesIO(raw), read_only=True, data_only=False, keep_links=False)
+    except Exception:
+        raise ValueError("Select a readable, unencrypted XLSX print log.") from None
+    try:
+        check(book.sheetnames == ["Report"] and len(book.worksheets) == 1
+              and book.worksheets[0].sheet_state == "visible", "Use one visible sheet named Report.")
+        sheet = book.worksheets[0]
+        height = sheet.max_row
+        sheet.reset_dimensions()
+        rows = []
+        iterator = sheet.iter_rows(min_row=1, min_col=1)
+        while True:
+            try:
+                cells = next(iterator, None)
+            except Exception:
+                raise ValueError("The Report sheet contains unreadable cells.") from None
+            if cells is None:
+                break
+            index = len(rows) + 1
+            check(index <= MAX_ROWS + (2 if width == 4 else 1), "The print log exceeds 10,000 parts.")
+            check(len(cells) == width and all(
+                getattr(cell, "row", None) == index and cell.column == column
+                and cell.data_type == ("s" if index == 1 or column == 1 else "n")
+                and cell.value is not None
+                for column, cell in enumerate(cells, 1)),
+                f"Check Report row {index}. Use a part name and literal numbers without blanks or formulas.")
+            rows.append(tuple(cell.value for cell in cells))
+        check(height is None or height == len(rows), "The reported sheet size differs from the actual rows.")
+        return rows
+    finally:
+        book.close()
+
+
+def _csv_rows(raw):
+    try:
+        reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        rows = []
+        for row in reader:
+            check(len(rows) <= MAX_ROWS, "The print log exceeds 10,000 parts.")
+            check(len(row) == 3, f"Use exactly three columns on CSV row {len(rows) + 1}.")
+            rows.append(tuple(row))
+        return rows
+    except (csv.Error, UnicodeError):
+        raise ValueError("Use a UTF-8 CSV file with valid quoting.") from None
+
+
+def inspect_log(raw, ext=".xlsx", *, expected_sha256=None):
+    """Normalize one complete print log, retaining its original worksheet row numbers."""
+    check(isinstance(raw, bytes) and 0 < len(raw) <= SIZES, "Use a nonempty print log up to 8 MB.")
+    if expected_sha256 is not None:
+        check(hashlib.sha256(raw).hexdigest() == expected_sha256, "The source changed. Start a new request.")
+    ext = ext.lower()
+    check(ext in (".csv", ".xlsx"), "Use an XLSX or CSV print log.")
+    lines = _csv_rows(raw) if ext == ".csv" else _xlsx_rows(raw, 3)
+    check(lines and lines[0] == HEADERS, "Use the headers Part, Planned_g and Used_g in that order.")
+    check(len(lines) > 1, "Include at least one part below the headers.")
+    rows = []
+    for i, (part, planned, used) in enumerate(lines[1:], 2):
+        check(isinstance(part, str) and part.strip() and len(part) <= 120 and not CONTROL.search(part),
+              f"Use a part name of 1 to 120 characters in A{i}.")
+        for col, value in (("B", planned), ("C", used)):
+            check(GRAMS.fullmatch(str(value)),
+                  f"Use 0 to 99,999,999.999 grams with up to three decimal places in {col}{i}.")
+        rows.append(LogRow(i, part, Decimal(str(planned)), Decimal(str(used))))
+    return tuple(rows)
+
+
+def compute_differences(rows):
+    """Cross-check the row differences against two independent column sums."""
+    rows = tuple(rows)
+    check(0 < len(rows) <= MAX_ROWS, "Use 1 to 10,000 parts.")
+    with localcontext() as ctx:
+        ctx.prec = 32
+        planned = sum(row.planned for row in rows)
+        used = sum(row.used for row in rows)
+        differences = tuple(row.used - row.planned for row in rows)
+        total = sum(differences)
+        check(total == used - planned, "The differences and column totals disagree.")
+        return Report(rows, differences, planned, used, total)
+
+
+# Only answer a single unambiguous question about an attached three-column log.
+# Keep these read-only calculations separate from the write and launch path.
+_PART = r"(?:the )?(?P<part>[\w][\w '.&()-]{0,119}?)"
+_EXCESS = r"(?:the )?(?:total )?(?:extra (?:grams|material|filament)|excess|overrun)"
+_QUESTIONS = (
+    ("share", rf"what (?:share|percentage|percent) of {_EXCESS} (?:came|comes) from {_PART}"),
+    ("share", rf"what (?:share|percentage|percent) of {_EXCESS} did {_PART} (?:use|account for)"),
+    ("plan", rf"how far over (?:its )?(?:own )?plan was {_PART},? as a percentage"),
+    ("plan", rf"by what (?:percentage|percent) did {_PART} exceed (?:its )?(?:own )?plan"),
+)
+
+
+def percentage_answer(question, raw, ext):
+    """Return an evidence-backed answer or None for ordinary model handling."""
+    prompt = " ".join(question.casefold().split()).rstrip("?.")
+    for kind, pattern in _QUESTIONS:
+        match = re.fullmatch(pattern, prompt)
+        if match:
+            break
+    else:
+        return None
+    try:
+        report = compute_differences(inspect_log(raw, ext))
+    except ValueError:
+        return None
+    part = match["part"]
+    def name(row):
+        return " ".join(row.part.casefold().split())
+    hits = [r for r in report.rows if name(r) == part]
+    if not hits:
+        hits = [r for r in report.rows if name(r).endswith(" " + part)]
+    if len(hits) != 1:
+        return "I couldn't identify one matching part. Use a unique part name from column A."
+    row = hits[0]
+    extra = report.differences[row.row - 2]
+    source = "Report " if ext == ".xlsx" else "CSV "
+    evidence = (f"{source}row {row.row}, C{row.row} minus B{row.row} "
+                f"gives {row.used} g − {row.planned} g = {extra} g.")
+    if kind == "share":
+        base = report.total
+        evidence += f" The whole log used {report.used} g against {report.planned} g planned."
+        if base <= 0:
+            return f"There was no net overrun. Its percentage share is undefined. {evidence}"
+        if any(d < 0 for d in report.differences):
+            return (f"{evidence} Some parts used less than planned. Should I use net extra grams "
+                    "or count only parts that exceeded their plan?")
+    else:
+        base = row.planned
+        if not base:
+            return f"The plan for {row.part} was zero, so the percentage is undefined. {evidence}"
+    with localcontext() as ctx:
+        ctx.prec = 32
+        percent = (extra * 100 / base).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        if kind == "share":
+            answer = f"{row.part} accounted for {percent}% of the total extra grams."
+        elif not extra:
+            answer = f"{row.part} matched its plan exactly (0.0% over)."
+        else:
+            answer = f"{row.part} was {abs(percent)}% {'over' if extra > 0 else 'under'} its plan."
+        return f"{answer}\n\n{evidence} {extra} g ÷ {base} g × 100 = {percent}%."
+
+
+def _xlsx_bytes(book):
+    """Omit volatile metadata so a retry with the same runtime has the same digest."""
+    book.properties.creator = "Relay"
+    source, result = BytesIO(), BytesIO()
+    book.save(source)
+    with ZipFile(source) as archive, ZipFile(result, "w") as stable:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if name == "docProps/core.xml":
+                root = etree.fromstring(data)
+                for tag in ("created", "modified"):
+                    for node in root.findall("{http://purl.org/dc/terms/}" + tag):
+                        root.remove(node)
+                data = etree.tostring(root)
+            stable.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+    return result.getvalue()
+
+
+def write_copy(report):
+    """Stage a new workbook in memory. Never copy source formulas, macros, or links."""
+    check(report == compute_differences(report.rows), "The print log report changed before export.")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Report"
+    sheet.freeze_panes = "A2"
+    sheet.append(OUTPUT_HEADERS)
+    for row, difference in zip(report.rows, report.differences):
+        sheet.append((row.part, row.planned, row.used, difference))
+        # Even a part name starting with '=' must remain inert in Excel.
+        sheet.cell(row.row, 1).data_type = "s"
+    sheet.append(("Total", report.planned, report.used, report.total))
+    sheet.auto_filter.ref = f"A1:D{sheet.max_row - 1}"
+    sheet.column_dimensions["A"].width = min(60, max(18, max(len(r.part) for r in report.rows) + 3))
+    for col in "BCD":
+        sheet.column_dimensions[col].width = 24
+    for cells, bg, fg in ((sheet[1], "17564D", "FFFFFF"), (sheet[sheet.max_row], "E1F0EA", "14382D")):
+        for cell in cells:
+            cell.font = Font(bold=True, color=fg)
+            cell.fill = PatternFill(fill_type="solid", fgColor=bg)
+    return _xlsx_bytes(book)
+
+
+def verify_copy(raw, expected):
+    """Reopen the staged or saved XLSX and independently verify every value."""
+    rows = _xlsx_rows(raw, 4)
+    check(len(rows) == len(expected.rows) + 2 and rows[0] == OUTPUT_HEADERS,
+          "The saved print log has unexpected headers or rows.")
+    with localcontext() as ctx:
+        ctx.prec = 32
+        planned = used = extra = Decimal(0)
+        for index, (values, source) in enumerate(zip(rows[1:-1], expected.rows), 2):
+            part, p, u, d = values
+            p, u, d = Decimal(str(p)), Decimal(str(u)), Decimal(str(d))
+            check((index, part, p, u) == (source.row, source.part, source.planned, source.used)
+                  and d == u - p == expected.differences[index - 2],
+                  f"Report row {index} failed verification.")
+            planned += p
+            used += u
+            extra += d
+        last = rows[-1]
+        totals = tuple(Decimal(str(v)) for v in last[1:])
+        check(last[0] == "Total" and totals == (planned, used, extra)
+              == (expected.planned, expected.used, expected.total) and used - planned == extra,
+              "The saved print log totals failed verification.")
+    return True

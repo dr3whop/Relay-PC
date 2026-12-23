@@ -51,7 +51,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       close(){ this.open = false; pending.push(this.onclose) }
     };
   }
-  const home = { pc, items: [], topics: [], files: [], notes: [], model: 'test',
+  const home = { pc, items: [], topics: [], files: [], notes: [], model: 'test',...launch.home,
     workflows: workflows.map(name => ({ name })) };
   async function fetch(path, options) {
     let body;
@@ -76,6 +76,15 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     }
     else if (path === '/api/models' && server.modelError) return {ok:false,json:async()=>({error:server.modelError})};
     else if (path === '/api/models') body = server.models||{ models: ['test'], vision_models:['local-vision'] };
+    else if (path === '/api/display_name') {
+      body={displayName:home.displayName=JSON.parse(options.body).value.trim()};
+    }
+    else if (path === '/api/restore_model') {
+      const {role}=JSON.parse(options.body);
+      home[role]=server.models.previous[role];
+      delete server.models.previous[role];
+      body={restored:home[role]};
+    }
     else if (path === '/api/configure') {
       Object.assign(home, JSON.parse(options.body));
       body = {};
@@ -121,7 +130,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     },
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
     location: { hash:launch.hash||'', hostname:'127.0.0.1' }, history:{replaceState(){}}, matchMedia: () => ({ matches: true }),
-    fetch, URLSearchParams, AbortController,
+    fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
     ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
@@ -153,6 +162,48 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   }
   return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll };
 }
+
+test('verified workbook suggestion preserves drafts and a retry keeps the same request ID',async()=>{
+  const {el,click,server,sent}=await browser(new Map(),[],false,true,{home:{workbookCopies:true}});
+  await click('use','parts.xlsx');
+  assert.match(el('chips').innerHTML,/Calculate print log differences/);
+  el('prompt').value='Unsent draft';
+  await click('printLog');
+  assert.equal(el('prompt').value,'Unsent draft');
+  el('prompt').value='';
+  await click('printLog');
+  assert.match(el('prompt').value,/save a new workbook, and open it/);
+  assert.equal(sent.length,0);
+  server.submitError='No response';
+  await click('send');
+  server.submitError='';
+  await click('send');
+  assert.equal(sent.length,2);
+  assert.match(sent[0].requestId,/^[0-9a-f]{32}$/);
+  assert.equal(sent[0].requestId,sent[1].requestId);
+});
+
+test('offline workbook suggestion never requests an external viewer',async()=>{
+  const {el,click}=await browser(new Map(),[],false,true,{home:{workbookCopies:true,offline:true}});
+  assert.doesNotMatch(el('page').innerHTML,/Use ComfyUI/);
+  assert.doesNotMatch(el('foot').innerHTML,/Pair phone/);
+  await click('use','print-log.csv');
+  await click('printLog');
+  assert.match(el('prompt').value,/save a new workbook\.$/);
+  await click('modes');
+  assert.doesNotMatch(el('dialogbody').innerHTML,/data-id="(comfy|desktop)"/);
+});
+
+test('PC greeting escapes the name and preserves an unsent prompt when changed',async()=>{
+  const {el,click}=await browser(new Map(),[],false,true,{home:{displayName:'<name>'}});
+  assert.match(el('page').innerHTML,/&lt;name&gt;/);
+  el('prompt').value='keep this draft';
+  await click('settings');
+  el('displayName').value='Sam';
+  await click('saveGreeting');
+  assert.match(el('greeting').textContent,/, Sam\.$/);
+  assert.equal(el('prompt').value,'keep this draft');
+});
 
 for (const mode of ['chat', 'agent', 'docx', 'xlsx', 'pptx', 'comfy']) {
   test(mode + ' stays checked across sends, chats, PC actions and reloads', async () => {
@@ -268,9 +319,10 @@ test('Desktop offers a refreshable PC window picker and remembers only the mode'
 test('a paired phone cannot restore, choose or list Desktop windows', async () => {
   const {click,check,calls,el,server}=await browser(new Map([['relay.mode','desktop']]),[],false,false);
   await check('chat');
+  assert.doesNotMatch(el('page').innerHTML,/Use ComfyUI/);
   for(const name of ['modes','pc']){
     await click(name);
-    assert.doesNotMatch(el('dialogbody').innerHTML,/data-id="desktop"/);
+    assert.doesNotMatch(el('dialogbody').innerHTML,/data-id="(desktop|comfy)"/);
   }
   await click('choose','desktop');
   await click('desktopPicker');
@@ -879,6 +931,25 @@ test('only Settings requests model details and saves vision and response speed c
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(el('modelList').innerHTML,/value="local-vision" selected/);
   assert.match(el('modelList').innerHTML,/value="default" selected/);
+});
+
+test('local comparisons are escaped and restoring one model keeps the other roles',async()=>{
+  const {el,click,server,calls,home}=await browser();
+  server.models={models:['test','old'],vision_models:['vision'],previous:{model:'old',vision_model:''},
+    comparisons:[{text:'test<sample>',vision:'vision',date:'2026-12-23',peak:10240,matched:7,
+      medians:{'01':1.21,'04':2.34,'07':3.45}}]};
+  await click('settings');
+  await settle();
+  assert.match(el('modelList').innerHTML,/Restore old/);
+  assert.match(el('modelList').innerHTML,/Restore Automatic/);
+  assert.match(el('modelList').innerHTML,/test&lt;sample&gt;/);
+  assert.match(el('modelList').innerHTML,/7\/8 sample/);
+  assert.match(el('modelList').innerHTML,/2.34 s/);
+  await click('restoreModel','model');
+  assert.deepEqual(calls.find(c=>c.path==='/api/restore_model').body,{role:'model'});
+  assert.equal(home.model,'old');
+  assert.doesNotMatch(el('modelList').innerHTML,/Restore old/);
+  assert.match(el('modelList').innerHTML,/Restore Automatic/);
 });
 
 test('top picks and model descriptions update on selection without saving or injecting HTML', async () => {

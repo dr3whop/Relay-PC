@@ -1,0 +1,322 @@
+"""Local ASGI and SQLite checks using independent synthetic clients, no live services."""
+import asyncio
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import time
+from unittest import TestCase, mock
+
+import projects
+from relay import LOCAL, Relay, digest, make_app
+from test_access import ScriptedStudio
+from test_vision_images import raster
+
+
+ORIGIN = "https://relay.test-network.ts.net"
+USER = "paired@example.invalid"
+PHONE_SCOPE = ORIGIN + "|" + digest(USER)
+CLIENTS = ("pc", "first", "second")
+
+
+class MigrationTests(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        # Build a pre-project profile using the application's original schema.
+        with mock.patch.object(projects, "migrate"):
+            old = Relay(self.root, ScriptedStudio())
+        try:
+            old.desk.store("before.txt", b"original")
+            old.sql("INSERT INTO notes VALUES('old-note','saved note')")
+            for jid, state in (("pending", "queued"), ("reviewed", "review"), ("past", "done")):
+                plan = json.dumps(old.desk.proposal("write_file", {"name":"draft.txt","content":"old"}))
+                old.sql("""INSERT INTO jobs(id,topic,prompt,mode,model,files,option,state,plan,created,due,modified)
+                           VALUES(?,?,?,'docx','test','[]','',?,?,1,1,1)""",
+                        jid, jid, "Legacy " + jid, state, plan if state == "review" else None)
+            self.desk = old.desk
+        finally:
+            old.close()
+
+    def test_repeated_upgrade_preserves_legacy_data_and_review_modes(self):
+        r = Relay(self.root, ScriptedStudio())
+        self.addCleanup(r.close)
+        def snapshot():
+            return [r.many(f"SELECT * FROM {table}") for table in ("jobs", "notes", "artifacts", "workbook_grant")]
+        original = snapshot()
+        projects.migrate(r.db, r.desk)
+        self.assertEqual(snapshot(), original)
+        self.assertEqual([len(rows) for rows in original], [3, 1, 1, 1])
+        self.assertTrue(all(job["project"] == job["origin"] == "legacy" and job["actor"] is None
+                            for job in original[0]))
+        self.assertEqual(r.job("pending")["state"], "queued")
+        self.assertEqual(r.job("reviewed")["plan"]["name"], "draft.txt")
+        pc = r.home(True)
+        self.assertEqual({j["id"] for j in pc["items"]}, {"pending", "reviewed", "past"})
+        self.assertEqual(pc["notes"], [{"id":"old-note", "value":"saved note"}])
+        self.assertEqual([f["name"] for f in pc["files"]], ["before.txt"])
+        mobile = {"id":"old-pair"}
+        phone = r.home(False, mobile)
+        for section in ("topics", "items", "files", "notes"):
+            self.assertEqual(phone[section], [])
+        with self.assertRaises(ValueError):
+            r.dispatch("thread", {"topic":"reviewed"}, PHONE_SCOPE, mobile)
+        with self.assertRaises(ValueError):
+            r.dispatch("action", {"action":"approve","id":"reviewed"}, PHONE_SCOPE, mobile)
+        with self.assertRaises(ValueError):
+            projects.read(r, "before.txt", projects.workspace(False, mobile))
+        r.studio.steps = ["Review this draft"]
+        self.assertTrue(r.process_one())
+        self.assertEqual(r.job("pending")["state"], "review")
+        self.assertEqual(r.job("reviewed")["state"], "review")
+        self.assertEqual([f["name"] for f in r.desk.listing()], ["before.txt"])
+
+    def test_partial_migration_rolls_back_schema_records_and_version(self):
+        db = sqlite3.connect(self.root / "relay.sqlite3", isolation_level=None)
+        self.addCleanup(db.close)
+        before = db.execute("SELECT * FROM jobs").fetchall()
+        with mock.patch.object(projects.operations, "migrate", side_effect=RuntimeError("interruption")):
+            with self.assertRaisesRegex(RuntimeError, "interruption"):
+                projects.migrate(db, self.desk)
+        self.assertFalse(db.in_transaction)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT * FROM jobs").fetchall(), before)
+        self.assertNotIn("project", {r[1] for r in db.execute("PRAGMA table_info(notes)")})
+        self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='artifacts'").fetchone())
+        projects.migrate(db, self.desk)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], projects.VERSION)
+        self.assertEqual(db.execute("SELECT count(*) FROM artifacts").fetchone()[0], 1)
+
+
+class ProjectBoundaryTests(TestCase):
+    def setUp(self):
+        self.runner = self.enterContext(asyncio.Runner())
+        self.model = ScriptedStudio()
+        self.r = Relay(self.enterContext(TemporaryDirectory()), self.model)
+        self.addCleanup(self.r.close)
+        self.r.persist("model", "simulated")
+        self.app = make_app(self.r)
+        self.tokens = {"pc": self.r.login("desktop", self.r.pin)["token"]}
+        for client in CLIENTS[1:]:
+            # Same Tailscale account, different paired sessions and private workspaces.
+            self.r.ticket = {"origin":ORIGIN, "code":"1234567890", "end":time.time()+300}
+            self.tokens[client] = self.r.login(PHONE_SCOPE, self.r.ticket["code"])["token"]
+        self.actors = {c:self.r.auth("desktop" if c == "pc" else PHONE_SCOPE, t)["id"]
+                       for c,t in self.tokens.items()}
+        self.projects = {c:"owner" if c == "pc" else "paired-" + self.actors[c] for c in CLIENTS}
+
+    async def request(self, client, route, payload, on_receive=None):
+        origin = LOCAL if client == "pc" else ORIGIN
+        path, _, query = route.partition("?")
+        headers = {"host":origin.split("//")[1], "origin":origin, "x-relay":"1",
+                   "authorization":"Bearer " + self.tokens[client], "content-type":"application/json"}
+        if client != "pc":
+            headers["tailscale-user-login"] = USER
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        scope = dict(type="http", http_version="1.1", method="POST", scheme=origin.split(":")[0],
+                     path="/api/"+path, query_string=query.encode(),
+                     headers=[(k.encode(), v.encode()) for k,v in headers.items()])
+        messages = []
+        async def receive():
+            if on_receive:
+                on_receive()
+            return dict(type="http.request", body=raw, more_body=False)
+        async def send(message):
+            messages.append(message)
+        await self.app(scope, receive, send)
+        status = messages[0]["status"]
+        body = b"".join(m.get("body", b"") for m in messages[1:])
+        return status, body if path == "download" and status == 200 else json.loads(body)
+
+    def api(self, client, route, *, expected=200, data=None, **body):
+        status, result = self.runner.run(self.request(client, route, data if data is not None else body))
+        self.assertEqual(status, expected, (client, route, result))
+        return result
+
+    def turn(self, client, **params):
+        params.setdefault("prompt", client + " question")
+        item = self.api(client, "submit", **params)
+        self.model.steps = [client + " answer"]
+        self.assertTrue(self.r.process_one())
+        self.assertEqual(self.r.job(item["id"])["state"], "done")
+        return item
+
+    def test_full_phone_queue_does_not_block_the_pc_or_a_second_phone(self):
+        self.r.db.executemany("INSERT INTO jobs(id,topic,project,state) VALUES(?,?,?,'review')",
+                              [(str(i),str(i),self.projects["first"]) for i in range(60)])
+        self.api("first", "submit", prompt="hello", expected=400)
+        self.api("second", "submit", prompt="hello")
+        self.api("pc", "submit", prompt="hello")
+        self.r.sql("UPDATE jobs SET project='legacy' WHERE project=?", self.projects["first"])
+        self.api("pc", "submit", prompt="hello", expected=400)
+
+    def test_home_notes_history_and_link_candidates_are_per_session(self):
+        for client in CLIENTS:
+            self.r.sql("INSERT INTO notes(id,value,project) VALUES(?,?,?)", client, client+" note", self.projects[client])
+        topics = {}
+        for client in CLIENTS:
+            topics[client] = self.turn(client)["topic"]
+            messages = str(self.model.requests[-1][0])
+            self.assertIn(client+" note", messages)
+            for other in set(CLIENTS) - {client}:
+                self.assertNotIn(other+" note", messages)
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                home = self.api(client, "home", project="owner")
+                self.assertEqual([n["value"] for n in home["notes"]], [client+" note"])
+                self.assertEqual([t["topic"] for t in home["topics"]], [topics[client]])
+                self.assertEqual([j["topic"] for j in home["items"]], [topics[client]])
+                matches = self.api(client, "link_candidates", search="answer")
+                self.assertEqual([t["topic"] for t in matches["topics"]], [topics[client]])
+                message = self.api(client, "thread", topic=topics[client])["messages"][0]
+                self.assertFalse({"actor","project","origin","request_id","request_hash","context"} & message.keys())
+                self.assertEqual(self.api(client, "progress", id=message["id"])["answer"], client+" answer")
+                for other in set(CLIENTS) - {client}:
+                    target = topics[other]
+                    self.api(client, "thread", topic=target, expected=400)
+                    self.api(client, "progress", id=target, expected=400)
+                    self.api(client, "submit", topic=target, prompt="follow up", expected=400)
+                    self.api(client, "submit", links=[target], prompt="link", expected=400)
+                    self.api(client, "remove_topic", topic=target, expected=400)
+        linked = self.turn("first", links=[topics["first"]])
+        self.assertIn("first answer", str(self.model.requests[-1]))
+        self.assertEqual(self.api("first", "thread", topic=linked["topic"])["links"][0]["topic"], topics["first"])
+
+    def test_note_deletion_is_project_scoped(self):
+        self.r.sql("INSERT INTO notes(id,value,project) VALUES('paired','example',?)", self.projects["first"])
+        self.api("second", "remove_note", id="paired", expected=400)
+        self.api("first", "memory", value="denied", expected=400)
+        status, _ = self.runner.run(self.request("pc","remove_note",{"id":"paired"}))
+        self.assertIn(status, (200,400))
+        self.assertEqual([n["value"] for n in self.api("first","home")["notes"]], ["example"])
+
+    def test_client_actor_origin_project_and_request_identity_are_untrusted(self):
+        flags = dict(project="owner", actor=self.actors["pc"], owner=self.actors["pc"], scope="desktop",
+                     pc=True, origin="desktop", context={"owner":self.actors["pc"], "workbook":{"open":True}},
+                     requestId="1"*32, prompt="Ordinary chat")
+        ids = set()
+        for client in CLIENTS:
+            reply = self.api(client, "submit", **flags)
+            self.assertEqual(self.api(client, "submit", **flags), reply)
+            job = self.r.job(reply["id"])
+            ids.add(job["id"])
+            self.assertEqual(job["actor"], self.actors[client])
+            self.assertEqual(job["project"], self.projects[client])
+            self.assertEqual(job["origin"], "desktop" if client == "pc" else "paired")
+            self.assertNotIn("workbook", job["context"])
+            self.assertNotIn("owner", job["context"])
+        self.assertEqual(len(ids), 3)
+        self.api("first", "workbook_access", enabled=True, expected=400)
+        self.api("first", "submit", mode="desktop", **flags, expected=400)
+
+    def test_cancel_review_approval_and_retry_stay_with_the_origin(self):
+        job = self.api("first", "submit", prompt="draft", mode="docx")
+        for other in ("pc", "second"):
+            self.api(other, "action", id=job["id"], action="cancel", expected=400)
+        self.api("first", "action", id=job["id"], action="cancel")
+        for other in ("pc", "second"):
+            self.api(other, "action", id=job["id"], action="retry", expected=400)
+        retry = self.api("first", "action", id=job["id"], action="retry")
+        self.assertEqual(self.r.job(retry["id"])["project"], self.projects["first"])
+        self.model.steps = ["a private draft"]
+        self.assertTrue(self.r.process_one())
+        self.assertEqual(self.r.job(retry["id"])["state"], "review")
+        for other in ("pc", "second"):
+            self.api(other, "action", id=retry["id"], action="approve", expected=400)
+        self.assertEqual(self.r.desk.listing(), [])
+        self.api("first", "action", id=retry["id"], action="approve")
+        output = self.r.job(retry["id"])["output"]
+        self.assertTrue(self.api("first","download",name=output))
+        for other in ("pc", "second"):
+            self.api(other,"download",name=output, expected=400)
+
+    def test_upload_download_thumbnail_and_model_lookup_are_scoped(self):
+        files = {}
+        for i,client in enumerate(CLIENTS):
+            raw = raster(color=(10+i,20,30))
+            name = self.api(client, "upload?name=photo.png&project=owner", data=raw)["name"]
+            files[client] = name
+            self.assertEqual(self.api(client,"download",name=name),raw)
+            self.assertTrue(self.api(client,"thumbnail",name=name)["src"].startswith("data:image/"))
+        self.assertEqual(len(set(files.values())), 3)
+        for client, name in files.items():
+            with self.subTest(client=client):
+                self.assertEqual([f["name"] for f in self.api(client,"home")["files"]], [name])
+                for other in set(CLIENTS) - {client}:
+                    self.api(other,"download",name=name, project=self.projects[client], expected=400)
+                    self.api(other,"thumbnail",name=name, expected=400)
+                    self.api(other,"submit",prompt="Read",files=[name],expected=400)
+        unknown = self.r.desk.store("manual.txt", b"PC only")
+        self.assertEqual(self.api("pc","download",name=unknown), b"PC only")
+        self.api("first","download",name=unknown,expected=400)
+        self.api("first","download",name=files["first"].upper(),expected=400)
+        desk = projects.ProjectDesk(self.r, self.projects["first"])
+        self.assertEqual([f["name"] for f in desk.listing()], [files["first"]])
+        self.assertEqual(desk.listing(True), [])
+        for other in (unknown, files["second"], files["pc"]):
+            with self.assertRaises(ValueError):
+                desk.read(other)
+
+    def test_owner_job_rechecks_reused_phone_filename_before_read(self):
+        name = self.api("pc", "upload?name=notes.txt", data=b"original")["name"]
+        job = self.api("pc", "submit", prompt="Read", files=[name])
+        (self.r.desk.files / name).unlink()
+        self.assertEqual(self.api("first","upload?name=notes.txt",data=b"replacement")["name"],name)
+        self.assertTrue(self.r.process_one())
+        self.assertEqual(self.r.job(job["id"])["state"], "failed")
+        self.assertEqual(self.model.requests, [])
+
+    def test_greeting_is_pc_only_and_optional(self):
+        self.api("pc","display_name",value=" Test ")
+        self.api("first","display_name",value="other",expected=400)
+        self.api("pc","display_name",value="a"*41,expected=400)
+        self.assertEqual(self.api("pc","home")["displayName"],"Test")
+        self.assertEqual(self.api("first","home")["displayName"],"")
+        self.api("pc","display_name",value="")
+        self.assertEqual(self.api("pc","home")["displayName"],"")
+
+    def test_changed_attachment_blocked_at_read_execution_and_retry(self):
+        name = self.api("first", "upload?name=notes.txt", data=b"original")["name"]
+        job = self.api("first", "submit", prompt="Read",files=[name])
+        (self.r.desk.files / name).write_bytes(b"private replacement")
+        self.api("first", "download", name=name, expected=400)
+        self.api("first", "submit", prompt="Read",files=[name], expected=400)
+        self.assertTrue(self.r.process_one())
+        self.assertEqual(self.r.job(job["id"])["state"], "failed")
+        self.assertEqual(self.model.requests, [])
+        self.api("first", "action", action="retry", id=job["id"], expected=400)
+        photo = self.api("first","upload?name=photo.png",data=raster())["name"]
+        (self.r.desk.files / photo).write_bytes(raster(color=(1,2,3)))
+        self.api("first","thumbnail",name=photo,expected=400)
+
+    def test_expired_and_revoked_sessions_lose_files_jobs_and_worker_access(self):
+        expired = self.api("first","submit",prompt="Expire")
+        revoked = self.api("second","submit",prompt="Revoke")
+        self.r.sql("UPDATE sessions SET expires=0 WHERE id=?",self.actors["first"])
+        self.api("pc","revoke",id=self.actors["second"])
+        for client, job in (("first",expired), ("second",revoked)):
+            self.api(client,"home",expected=401)
+            self.api(client,"thread",topic=job["topic"],expected=401)
+            self.api(client,"upload?name=denied.txt",data=b"x",expected=401)
+            self.api(client,"download",name="denied.txt",expected=401)
+            self.api(client,"action",action="cancel",id=job["id"],expected=401)
+            self.assertTrue(self.r.process_one())
+            self.assertEqual(self.r.job(job["id"])["state"], "failed")
+        self.assertEqual(self.r.desk.listing(), [])
+        self.assertEqual(self.model.requests, [])
+
+    def test_revocation_during_body_transfer_precedes_dispatch(self):
+        name = self.api("first","upload?name=private.txt",data=b"private")["name"]
+        for client, route, payload in (("first", "download", {"name":name}),
+                                       ("second", "upload?name=late.txt", b"late")):
+            def revoke():
+                self.r.sql("DELETE FROM sessions WHERE id=?", self.actors[client])
+            with self.subTest(route=route):
+                status, reply = self.runner.run(self.request(client, route, payload, revoke))
+                self.assertEqual(status, 401)
+                self.assertNotIn("private", str(reply))
+        self.assertFalse((self.r.desk.files / "late.txt").exists())
+
+    def test_paired_workflow_request_denied_before_pc_file_lookup(self):
+        with mock.patch.object(self.r.desk,"flow_data") as read:
+            self.api("first", "submit", prompt="test", mode="comfy", option="private.json", expected=400)
+            read.assert_not_called()
