@@ -44,6 +44,9 @@ $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock c
 const voice=setupDictation();
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const connections=typeof setupConnections==='function'?setupConnections():null;
+const cropper=typeof setupCrop==='function'?setupCrop({
+  popup,closePop,download:(name,signal)=>api('download',{name},null,signal),deriveOnServer:true
+}):null;
 const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
 let editingDraft=false,pageGeneration=0;
 function saveDraft(pendingRevision){
@@ -91,6 +94,7 @@ function notify(m){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 function popup(title,body,id='popup'){
+  if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
   liveDialog=id;
   $('dialogbody').innerHTML=`<div class="split dhead"><h2>${esc(title)}</h2>${mini('close','X','Close')}</div><div class="stack">${body}<div class="err" id="msg" role="alert"></div></div>`;
@@ -98,6 +102,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
   if($('dialog').open)$('dialog').close();
   liveDialog='';
@@ -311,7 +316,37 @@ function priorFile(name){
   if(!isImage(name))return btn('download',name,'Paperclip','chip cut',name);
   return `<div class="image-history">
     <button type="button" class="chip image-chip" data-do="download" data-id="${esc(name)}" title="Download ${esc(name)}">${imagePreview(name)}<span class="cut">${esc(name)}</span></button>
-    ${mini('reattach','Plus','Reattach '+name+' to your next message',name)}</div>`;
+    ${mini('reattach','Plus','Reattach '+name+' to your next message',name)}
+    ${cropper?mini('cropSource','Image','Check image source for '+name,name):''}</div>`;
+}
+async function showImageSource(name){
+  const page=pageGeneration,session=ticket;
+  const {details}=await api('crop_source',{name});
+  if(page!==pageGeneration||session!==ticket)return;
+  const c=details?.crop;
+  const description=details?.verified
+    ?`<p>From <strong>${esc(details.source)}</strong></p>
+      <p class="small">Original ${c.sourceWidth} × ${c.sourceHeight} px · Left ${c.x}, top ${c.y} · Selection ${c.width} × ${c.height} px</p>
+      ${btn('download','Download original','Download','secondary',details.source)}`
+    :`<p class="small">${esc(details?.reason||'This image has no recorded crop in this workspace.')}</p>`;
+  popup('Image source',`<bdi>${esc(name)}</bdi>`+description);
+}
+async function cropFile(source){
+  if(!cropper||!composing()||busy||isUploading||!isImage(source)||!files.includes(source))return;
+  const page=pageGeneration,session=ticket,index=files.indexOf(source);
+  const isCurrent=()=>ticket===session&&page===pageGeneration&&files[index]===source;
+  let result;
+  const saved=await cropper.open(source,{isCurrent,submit:async({name,crop,sourceSha256},signal)=>{
+    result=await api('save_crop',{name,source,crop,sourceSha256},null,signal);
+    if(!result.verified||result.source!==source||result.sourceSha256!==sourceSha256)
+      throw Error('The crop could not be verified. Check Relay Files.');
+  }});
+  if(!saved||!isCurrent())return;
+  files[index]=result.name;renderComposer();saveDraft();
+  await refresh(true);
+  if(ticket===session&&page===pageGeneration&&files.includes(result.name)){
+    saveDraft();focusPrompt();notify('Crop attached. The original is still in Relay Files.');
+  }
 }
 async function preview(node){
   const name=node.dataset.preview;
@@ -347,7 +382,8 @@ function renderComposer(){
   const desktop=mode==='desktop';
   $('shell').classList.toggle('desktop-mode',desktop);
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
-  $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
+  $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
+    (cropper&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
   if(offerWorkbook()){
     $('chips').insertAdjacentHTML('beforeend',btn('printLog','Calculate print log differences','FileSpreadsheet','chip'));
@@ -1255,6 +1291,8 @@ document.addEventListener('click',async ev=>{
       await navigator.clipboard.writeText(j.plan?.content||j.answer);notify('Copied.')
     }
     if(a==='download')await download(id);
+    if(a==='crop')await cropFile(id);
+    if(a==='cropSource')await showImageSource(id);
     if(a==='reattach'){
       if(!composing()||busy||isUploading)throw Error('Finish the current task before reattaching an image.');
       if(!files.includes(id))useFile(id);

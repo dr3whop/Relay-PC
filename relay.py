@@ -34,6 +34,7 @@ import document_operations as documents
 import connections
 import git_connection
 import snapshots
+import crop_sources
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -752,6 +753,10 @@ class Relay:
                   "Choose a name up to 40 characters.")
             self.persist("display_name",value.strip())
             return {"displayName":value.strip()}
+        if name=="save_crop":
+            return crop_sources.save(self,session,project,d.get("source"),d.get("sourceSha256"),d.get("crop"),d.get("name"))
+        if name=="crop_source":
+            return {"details":crop_sources.lookup(self,project,text(d.get("name"),110))}
         if name=="connections":
             check(pc and self.desktop_session(session.get("id")),"Use Connections on the PC.")
             op=d.get("op")
@@ -1016,6 +1021,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):
@@ -1041,15 +1047,18 @@ async def bounded(request,limit):
     return b"".join(data)
 
 def make_app(core):
+    # Bind the served HTML and scripts to this server version for its lifetime.
+    # A working PC can keep using its current client during a source upgrade.
+    assets={url:(TYPES[Path(name).suffix],(ROOT/"web"/name).read_bytes()) for url,name in STATIC.items()}
     async def respond(r:Request):
         try:
             path=r.url.path
             if core.offline:
                 check(secure_scope(r)=="desktop",OFFLINE_LIMIT)
-            if path in STATIC and r.method=="GET":
+            if path in assets and r.method=="GET":
                 # Only static content can be seen before login. No database or paths here.
-                filename=ROOT/"web"/STATIC[path]
-                response=Response(filename.read_bytes(),media_type=TYPES[filename.suffix])
+                mime,raw=assets[path]
+                response=Response(raw,media_type=mime)
                 if path=="/" and r.headers.get("host")==f"127.0.0.1:{PORT}" and not (
                         r.headers.get("tailscale-user-login") or r.headers.get("x-forwarded-for")):
                     response.headers["X-Relay-Mode"]="offline" if core.offline else "online"

@@ -18,6 +18,7 @@ def migrate(db, desk):
     """Keep the original local workspace PC-only, with no automatic legacy actions."""
     import document_operations
     import connections
+    import crop_sources
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -43,6 +44,7 @@ def migrate(db, desk):
             db.execute("PRAGMA user_version=1")
         document_operations.migrate(db)
         connections.migrate(db)
+        crop_sources.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

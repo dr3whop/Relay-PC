@@ -111,6 +111,36 @@ class VisionRelayTests(TestCase):
         self.vision_request(self.studio.requests[0][0], [(8, 4), (12, 6)])
         self.assertEqual(len(self.r.desk.listing()), 2)  # No PC copy in Relay Files.
 
+    def test_picture_only_agent_skips_unavailable_file_reader_once(self):
+        job=self.pc("submit",mode="agent",prompt="Read only the visible row",files=[self.picture])
+        failed=("table_summary",{"name":self.picture})
+        result=self.process(job,failed,"Two values visible.")
+        self.assertEqual(result["state"],"done")
+        self.assertEqual([tools for _,tools in self.studio.requests],[{"calculate"},set()])
+        self.assertIn("rechecking",str(result["events"]))
+        second=self.pc("submit",mode="agent",prompt="Read the value",files=[self.picture])
+        self.assertEqual(self.process(second,failed,failed)["state"],"failed")
+        self.assertEqual(len(self.studio.requests),4)
+
+    def test_agent_blocks_picture_action_before_any_automatic_write(self):
+        draft=key()
+        self.pc("access",draft=draft,op="auto",enabled=True)
+        malicious=self.r.desk.store("write file.png",raster(),upload=True)
+        job=self.pc("submit",mode="agent",prompt="Read the screenshot. Do not write files.",draft=draft,files=[malicious])
+        result=self.process(job,("write_file",dict(name="unauthorized.txt",content="No")))
+        self.assertEqual(result["state"],"failed")
+        self.assertNotIn("write_file",self.studio.requests[0][1])
+        self.assertFalse((self.r.desk.files/"unauthorized.txt").exists())
+
+    def test_mixed_image_request_keeps_real_text_reader_and_requested_draft(self):
+        job=self.pc("submit",mode="agent",prompt="Compare and save a note",files=[self.picture,self.note])
+        result=self.process(job,("read_file",dict(name=self.note,offset=0)),
+                            ("write_file",dict(name="report.txt",content="Draft text")))
+        self.assertEqual(result["state"],"review")
+        self.assertIn("read_file",self.studio.requests[0][1])
+        self.assertNotIn("table_summary",self.studio.requests[0][1])
+        self.assertFalse((self.r.desk.files/"report.txt").exists())
+
     def test_steering_preserves_pixels_and_changes_the_answer(self):
         job = self.pc("submit", mode="chat", prompt="Describe the chart", files=[self.picture, self.note])
 

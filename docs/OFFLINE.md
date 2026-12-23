@@ -81,8 +81,8 @@ For a machine-specific kit, an asset can include a `location` key. Omit it for a
 After reviewing changes to the web interface, update the declared web hashes with the command below. Each web record must use the asset ID `web-` followed by its filename. Other assets must pass their original checks. The launcher never refreshes hashes automatically.
 
 ```powershell
-.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js --include-web connections.js --dry-run
-.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js --include-web connections.js
+.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js --include-web connections.js --include-web crop.js --include-web crop.css --dry-run
+.\.venv\Scripts\python.exe -E -s -B tools\offline_assets.py --refresh-web "$env:RELAY_BUNDLE" --include-web drafts.js --include-web connections.js --include-web crop.js --include-web crop.css
 .\Start.cmd --check-offline
 ```
 

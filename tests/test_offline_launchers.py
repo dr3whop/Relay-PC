@@ -41,6 +41,20 @@ class LauncherProfileTests(TestCase):
             for proxy in (b"x-forwarded-for", b"tailscale-user-login"):
                 self.assertNotIn(header, asyncio.run(get_headers(offline, extra=[(proxy,b"test")])))
 
+    def test_active_server_keeps_assets_together_until_restart(self):
+        app = make_app(mock.Mock(offline=True))
+        original = (ROOT/"web"/"app.js").read_bytes()
+        messages = []
+        async def receive():
+            return {"type":"http.request","body":b""}
+        async def send(message):
+            messages.append(message)
+        with mock.patch.object(Path,"read_bytes",return_value=b"new incompatible client"):
+            asyncio.run(app({"type":"http","method":"GET","path":"/app.js","scheme":"http",
+                             "query_string":b"","headers":[(b"host",LOCAL[7:].encode())]},receive,send))
+        self.assertEqual(messages[0]["status"],200)
+        self.assertEqual(messages[1]["body"],original)
+
     def test_probe_checks_response_body_status_and_explicit_header(self):
         with mock.patch("phone_check.http.client.HTTPConnection") as server:
             conn = server.return_value
