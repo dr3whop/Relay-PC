@@ -30,6 +30,8 @@ from gpu_queue import GPUQueue, Cancelled as GPUCancelled
 from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
 from desktop_stop import emergency_stop
 import window_control
+import live_desktop
+import live_overlay
 import operations
 import document_operations as documents
 import connections
@@ -298,6 +300,11 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if meta.get("desktopLive"):
+                r.update(desktopLive=True,desktopGuide=meta["desktopGuide"])
+                task=self.desktop.tasks.get(r["id"])
+                if task and session and task.choice.owner==session["id"]:
+                    r["liveWindow"]=task.choice.target.name
             if "recurrence" in meta:
                 r["recurring"]=True
             if "assistantProfile" in meta:
@@ -429,6 +436,7 @@ class Relay:
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
+                    liveDesktop=bool(personal and workspace and not self.offline and sys.platform=="win32"),
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -459,6 +467,12 @@ class Relay:
         check(not paired or mode not in ("desktop","comfy"),"Use this feature on the PC.")
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
         check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
+        is_live=d.get("desktopAuto")=="live"
+        if is_live or any(k in d for k in ("desktopLive","desktopGuide")):
+            check(is_live and d.get("desktopLive") is True and type(d.get("desktopGuide")) is bool
+                  and mode=="desktop" and d.get("desktopScope","window")=="window" and not retrying
+                  and d.get("desktopEpoch")==self.desktop_epoch and project==projects.OWNER and session,
+                  "Choose a new Live Desktop window on this PC.")
         remember=d.get("desktopRemember",False)
         check(remember is False or (remember is True and mode=="desktop" and
               d.get("desktopScope")=="entire" and d.get("desktopAuto") is True),
@@ -568,8 +582,17 @@ class Relay:
                 private=True
             elif mode=="desktop":
                 check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
+                if is_live:
+                    gpu=self.gpu.status()
+                    check(not self.running and not any(gpu[k] for k in ("paused","busy","waiting","closed"))
+                          and not self.one("""SELECT 1 FROM jobs WHERE state IN ('running','applying')
+                                            OR (state='queued' AND due<=?) LIMIT 1""",now),
+                          "Live Desktop needs an idle PC queue. Finish other tasks and resume GPU work first.")
                 self.desktop.start(session["id"],d.get("window"),topic,jid,
-                                   d.get("desktopAuto",False),d.get("desktopScope","window"))
+                                   d.get("desktopAuto",False),d.get("desktopScope","window"),
+                                   guide=d.get("desktopGuide",False))
+                if is_live:
+                    meta.update(desktopLive=True,desktopGuide=d.get("desktopGuide",False))
                 meta["owner"]=session["id"]
                 meta["desktop_planner"]=self.pref("agent_model") or self.pref("model")
                 private=True
@@ -670,6 +693,8 @@ class Relay:
 
     def desktop_step(self,job,live,log,cancelled):
         jid=job["id"]
+        is_live=job["context"].get("desktopLive") is True
+        guidance=None
         with self.lock:
             task=self.desktop.tasks.get(jid)
         def guard():
@@ -678,7 +703,11 @@ class Relay:
                     raise Stopped()
                 check(task and task is self.desktop.tasks.get(jid) and task.expires>time.monotonic()
                       and self.desktop_session(task.choice.owner),DESKTOP_EXPIRED)
-                if task.automatic:
+                if guidance is not None:
+                    guidance.check()
+                check((task.live is True)==is_live and (not is_live or
+                      (task.automatic and task.guide is job["context"].get("desktopGuide"))),DESKTOP_EXPIRED)
+                if task.automatic and not is_live:
                     check(self.desktop.grants.get((task.choice.owner,job["topic"])) is task.choice,
                           DESKTOP_EXPIRED)
         def commit(send):
@@ -696,11 +725,21 @@ class Relay:
         guard()
         with emergency_stop(stop) if task.automatic else nullcontext():
             if form_control.parse(job["prompt"]) is not None:
+                check(not is_live,"Use Desktop for the dedicated practice form command.")
                 result=local_form.execute(self,job,guard=guard,commit=commit,stage=live.status,log=log)
             else:
-                with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status):
+                with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status,blocking=not is_live):
                     guard()
-                    result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
+                    if is_live:
+                        with live_overlay.watch(task.choice.target,stop) as guidance:
+                            check(time.monotonic() < task.arm_by,
+                                  "Live Desktop could not start immediately. Choose the window again.")
+                            result=live_desktop.run(task,self.studio,job,live.status,log,cancelled,
+                                                    guard,commit,model_chosen,guidance)
+                            guard()
+                        guidance=None
+                    else:
+                        result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
             with self.lock:
                 guard()
                 self.update(jid,answer=result,state="review" if task.review else "done",
@@ -929,10 +968,15 @@ class Relay:
         jid=text(d.get("id"),64)
         with self.lock:
             row=self.one("""SELECT id,topic,state,answer,events,modified,model,mode,
-                json_extract(context,'$.owner') AS owner,project FROM jobs WHERE id=?""",jid)
+                json_extract(context,'$.owner') AS owner,project,
+                json_extract(context,'$.desktopLive') AS is_live,
+                json_extract(context,'$.desktopGuide') AS guide FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
             check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
             owner=row.pop("owner")
+            guide=row.pop("guide")
+            if row.pop("is_live"):
+                row.update(desktopLive=True,desktopGuide=bool(guide))
             live=self.live if self.running==jid and row["state"]=="running" else None
             allowed=bool(live and live.accepting and live.revisions<6
                          and "recurrence" not in self.job(jid)["context"] and
@@ -1082,10 +1126,9 @@ class Relay:
                     self.remember_desktop(session["id"],topic)
                 else:
                     choice=self.desktop.revoke(session["id"],topic)
-                    if not choice:
-                        return {}
                     for jid, task in list(self.desktop.tasks.items()):
-                        if (task.automatic and task.choice is choice and
+                        one_shot=task.live and task.choice.owner==session["id"] and task.choice.topic==topic
+                        if (task.automatic and (task.choice is choice or one_shot) and
                                 self.one("SELECT state FROM jobs WHERE id=?",jid).get("state") in ("running","queued")):
                             self.cancel_task(jid)
                 self.sql("""UPDATE jobs SET modified=? WHERE id=(
@@ -1310,7 +1353,7 @@ STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-che
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
-STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})
+STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css","/ocr-reading.js":"ocr-reading.js"})
 STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
@@ -1459,8 +1502,17 @@ def make_app(core):
         return response
     return Starlette(routes=[Route("/{path:path}",safe_response,methods=["GET","POST"])])
 
+def startup_home(arguments):
+    if not arguments:
+        return Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"RelayPC"
+    root=Path(os.environ.get("LOCALAPPDATA",""))
+    if arguments!=["--live-preview"] or not root.is_absolute():
+        sys.exit("Use the standard Relay launcher or Start Live Preview.cmd on Windows.")
+    return root/"RelayDevelopment"/"LivePreview"/"RelayPC"
+
+
 if __name__=="__main__":
-    home=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"RelayPC"
+    home=startup_home(sys.argv[1:])
     srv=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     if os.name=="nt":
         srv.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
@@ -1468,6 +1520,8 @@ if __name__=="__main__":
         srv.bind(("127.0.0.1",PORT))
         srv.listen(64)
     except OSError:
+        if sys.argv[1:]==["--live-preview"]:
+            sys.exit("Port 8765 is busy. Stop the running copy before starting the preview.")
         sys.exit("Port 8765 is busy. If Relay is already running, open "+LOCAL+" in your browser.")
     core=Relay(home)
     core.start()

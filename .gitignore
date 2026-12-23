@@ -9,6 +9,7 @@
 !/START_HERE.html
 !/Lucide-LICENSE.txt
 !/Start.cmd
+!/Start Live Preview.cmd
 !/Phone.cmd
 !/Check.cmd
 !/requirements.txt
@@ -309,6 +310,22 @@
 !/web/local-form.js
 !/web/local-form.css
 !/test_local_form.js
+!/live_desktop.py
+!/live_overlay.py
+!/tools/live_smoke.py
+!/tools/vision_trials.py
+!/tests/test_live_desktop.py
+!/tests/test_live_overlay.py
+!/tests/test_vision_trials.py
+!/test_live_desktop.js
+!/test_ocr_reading.js
+!/web/ocr-reading.js
+!/docs/LIVE_DESKTOP.md
+!/docs/LIVE_OVERLAY.md
+!/docs/LIVE_UI.md
+!/docs/LIVE_SMOKE.md
+!/docs/VISION_TRIALS.md
+!/docs/OCR_READING.md
 !/local_speech.py
 !/speech_service.py
 !/tests/test_local_speech.py

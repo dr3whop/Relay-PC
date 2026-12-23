@@ -1,5 +1,13 @@
 # Relay change history
 
+## Unreleased · Live Desktop and image transcription · December 23, 2026
+
+- Start Relay normally and pick **Live Desktop** in Personal to point at a control or act in one selected window. Start each task explicitly. Move the mouse, press a key or use Stop to take over. The selected window expires with the task. Use **Stop & dictate** to prepare another instruction.
+- Choose **Read exact text** with one image in Chat to prepare a local transcription request. Check the editable prompt before sending. Scanned PDF indexing still uses Windows OCR.
+- Added a [local model comparison](docs/VISION_TRIALS.md) and a [practice form](docs/LIVE_SMOKE.md). Screen observations and microphone commands are discrete. This version does not stream live audio or retain a screen recording.
+- Reject Live requests on a busy or paused queue. Recheck the selected native field immediately before typing. A changed focus, unexpected value or unverified outcome stops control.
+- Added **Start Live Preview.cmd** for a separate local profile. The Qwen practice run verified a single field entry through the test adapter. Both models read nine synthetic images correctly. Glimmer recovered two table layouts that Qwen missed when correcting Windows OCR. No automatic handoff is enabled.
+
 ## Unreleased · Verified region masks · December 23, 2026
 
 - Mask a rectangle of an eligible verified ComfyUI PNG with a solid color. Keep the original and recheck previous copies. The editor does not start a generation job.

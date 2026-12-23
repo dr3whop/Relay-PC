@@ -1,0 +1,201 @@
+"""Simulated takeover tests. Run this module explicitly with --probe for native checks."""
+from contextlib import contextmanager
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+import live_overlay as overlay
+
+
+class LiveTests(unittest.TestCase):
+    def test_only_physical_activity_counts(self):
+        # Ignore releases from sending the request and the injected SendInput batch.
+        for message in (0x0100, 0x0104):
+            self.assertTrue(overlay._physical("key", message, 0))
+            self.assertFalse(overlay._physical("key", message, 0x10))
+        for message in (0x0200, 0x0201, 0x020a):
+            self.assertTrue(overlay._physical("mouse", message, 0))
+            self.assertFalse(overlay._physical("mouse", message, 1))
+        self.assertFalse(overlay._physical("key", 0x0101, 0))
+        self.assertFalse(overlay._physical("mouse", 0x0202, 0))
+
+    def test_no_private_text_or_unknown_actions(self):
+        self.assertEqual(overlay._cue({"action": "type", "text": "secret"}), ("Typing", None))
+        self.assertEqual(overlay._cue({"action": "click", "x": 0, "y": 1000}, True),
+                         ("Guide", (0, 1000)))
+        for invalid in ({"action": "key"}, {"action": "text"}, {"action": "type"},
+                        {"action": "click", "x": True, "y": 0},
+                        {"action": "scroll", "x": -1, "y": 0}):
+            with self.assertRaises(ValueError):
+                overlay._cue(invalid, True)
+
+    def test_negative_origin_point_and_status_do_not_overlap(self):
+        sprites = overlay._sprites((-500, 20, 501, 301), ("Guide", (500, 50)), 96)
+        left, top, pill = sprites[-2]
+        x, y, ring = sprites[-1]
+        self.assertEqual((x + ring.width // 2, y + ring.height // 2), (-250, 35))
+        self.assertGreater(top, y + ring.height)
+        self.assertEqual(ring.getpixel((ring.width // 2, ring.height // 2))[3], 0)
+
+
+class LifetimeTests(unittest.TestCase):
+    def setUp(self):
+        self.cancelled = threading.Event()
+        self.stop = Mock(side_effect=self.cancelled.set)
+        self.closed = threading.Event()
+        self.display = Mock()
+        self.display.wait.side_effect = lambda: self.activity.wait(.01)
+
+        @contextmanager
+        def fake(target, activity):
+            self.activity = activity
+            try:
+                yield self.display
+            finally:
+                self.closed.set()
+
+        self.enterContext(patch.object(overlay, "_display", fake))
+        self.enterContext(patch.object(overlay.sys, "platform", "win32"))
+
+    def test_job_ends_on_exception_and_display_gets_sanitized_action(self):
+        with self.assertRaisesRegex(RuntimeError, "job failed"):
+            with overlay.watch(object(), self.stop) as monitor:
+                monitor.show({"action": "key", "key": "enter", "explanation": "private"})
+                self.display.draw.assert_called_with(("Pressing a key", None))
+                self.assertFalse(self.closed.is_set())
+                raise RuntimeError("job failed")
+        self.assertTrue(self.closed.is_set())
+        self.stop.assert_not_called()
+
+    def test_setup_failure_blocks_entry(self):
+        self.display.draw.side_effect = OSError()
+        with self.assertRaises(ValueError):
+            with overlay.watch(object(), self.stop):
+                self.fail("Unmonitored job started")
+        self.assertTrue(self.closed.is_set())
+        self.stop.assert_not_called()
+
+    def test_watchdog_rejects_stalled_listener(self):
+        monitor = overlay._Watch()
+        monitor.beat -= 2
+        with self.assertRaises(ValueError):
+            monitor.check()
+
+    def test_guide_rejects_an_occluding_app(self):
+        display = overlay._Windows.__new__(overlay._Windows)
+        display.target = Mock(handle=10, pid=77)
+        display.api = Mock()
+        user = display.api._user32
+        user.IsIconic.return_value = False
+        def assign_pid(hwnd, ptr):
+            ptr._obj.value = 77
+            return 1
+        user.GetWindowThreadProcessId.side_effect = assign_pid
+        display.api.window_at_point.return_value = (11, "other")
+        with patch.object(overlay.windows, "client_rect", return_value=(20, 50, 101, 201)):
+            with self.assertRaisesRegex(ValueError, "Uncover"):
+                display._geometry(("Guide", (500, 500)))
+            display.api.window_at_point.assert_called_with(70, 150)
+            self.assertEqual(display._geometry(("Clicking", (500, 500)))[1], ("Reading", None))
+            user.IsIconic.return_value = True
+            with self.assertRaises(OSError):
+                display._geometry(("Reading", None))
+
+    def test_takeover_blocks_commit_and_cancels_once(self):
+        with overlay.watch(object(), self.stop) as monitor:
+            self.activity.set()
+            with self.assertRaises(ValueError):
+                monitor.check()
+            self.assertTrue(self.cancelled.wait(1))
+            self.assertTrue(self.closed.is_set())
+        self.stop.assert_called_once_with()
+
+    def test_lost_listener_blocks_commit(self):
+        with overlay.watch(object(), self.stop) as monitor:
+            self.display.pump.side_effect = OSError()
+            self.assertTrue(self.cancelled.wait(1))
+            with self.assertRaises(ValueError):
+                monitor.check()
+        self.stop.assert_called_once_with()
+
+    def test_non_windows_unavailable(self):
+        with patch.object(overlay.sys, "platform", "linux"), self.assertRaises(ValueError):
+            with overlay.watch(object(), self.stop):
+                self.fail("Job started on an unsupported platform")
+
+
+def _probe():
+    """Windows only. Draw over our own disposable window without sending input."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    from types import SimpleNamespace
+    import os
+    import window_control as windows
+
+    api = windows.native()
+    u = c.WinDLL("user32")
+    overlay._bind(u, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD,
+                  c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, c.c_void_p)
+    overlay._bind(u, "DestroyWindow", w.BOOL, w.HWND)
+    overlay._bind(u, "IsWindow", w.BOOL, w.HWND)
+    overlay._bind(u, "UpdateWindow", w.BOOL, w.HWND)
+    overlay._bind(u, "ShowWindow", w.BOOL, w.HWND, c.c_int)
+    before = api.active_root_handle()
+    hwnd = overlay._require(u.CreateWindowExW(0x08000088, "#32770", "Relay practice", 0x80000000,
+                                             90, 80, 560, 300, None, None, None, None))
+    try:
+        target = SimpleNamespace(handle=hwnd, pid=os.getpid())
+        # A fixed black rectangle avoids themed buttons animating between paints.
+        mark = overlay._require(u.CreateWindowExW(0, "STATIC", "", 0x50000004,
+                                                    200, 120, 160, 60, hwnd, None, None, None))
+        u.ShowWindow(hwnd, 8)
+        left, top, width, height = rect = windows.client_rect(api, hwnd)
+        # The compositor may still be returning the empty initial dialog.
+        # Require stable painted pixels before testing overlay isolation.
+        previous = None
+        for _ in range(20):
+            u.UpdateWindow(hwnd)
+            u.UpdateWindow(mark)
+            c.WinDLL("dwmapi").DwmFlush()
+            image = windows._print_window(api, target, width, height)
+            if (image.getpixel((280, 150)) != image.getpixel((42, 42)) and
+                    previous == image.tobytes()):
+                break
+            previous = image.tobytes()
+        else:
+            raise AssertionError("Practice window did not finish painting")
+        assert api.active_root_handle() == before, "Practice window affected focus"
+        activity = threading.Event()
+        with overlay._display(target, activity) as display:
+            cue = ("Guide", (500, 500))
+            display.draw(cue)
+            display.pump()
+            assert display.visible == 6
+            dpi = api._user32.GetDpiForWindow(w.HWND(hwnd))
+            for x, y, _ in overlay._sprites(rect, cue, dpi)[:4]:
+                assert api.window_at_point(x, y)[0] == hwnd
+            assert api.window_at_point(left + width // 2, top + 20)[0] == hwnd
+            assert api.window_at_point(left + width // 2, top + height // 2)[0] == hwnd
+            assert api.active_root_handle() == before
+            from PIL import ImageChops
+            diff = ImageChops.difference(windows._print_window(api, target, width, height), image)
+            assert not diff.getbbox(), f"Practice dialog changed at {diff.getbbox()}"
+            display.draw(("Reading", None))
+            assert display.visible == 5
+        assert all(not u.IsWindow(h) for h in display.parts)
+        assert not activity.is_set(), "Physical input interrupted the probe."
+        with overlay.watch(target, activity.set) as monitor:
+            monitor.show({"action": "click", "x": 500, "y": 500}, guide=True)
+            monitor.check()
+        assert not activity.is_set() and api.active_root_handle() == before
+    finally:
+        u.DestroyWindow(hwnd)
+    print("Native guidance probe passed. No input sent.")
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--probe"]:
+        _probe()
+    else:
+        unittest.main()

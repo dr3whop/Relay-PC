@@ -15,6 +15,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+**Live Desktop · #7, #13, #15, #20.** [Windows controls and model comparison](LIVE_DESKTOP.md).
+
+- **Simulations and setup.** The original 797 Python and 236 JavaScript checks passed. The integrated Windows build passed 955 Python and 304 JavaScript checks, with all required tests present. Dependencies passed and a separate offline kit passed its inventory and checksum checks. Live requires the normal PC mode with local inference. The restricted offline profile keeps desktop control disabled.
+- **Windows controls.** A temporary browser checked both choices at 375 and 1280 CSS pixels and submitted a guide. Local Whisper transcribed synthetic speech to an editable draft with no job started. In the [Windows exercise](LIVE_SMOKE.md), both scripted replies and Qwen highlighted the empty field and entered R-728 exactly once through a private test adapter. Physical takeover and duplicate prevention stopped earlier attempts. Global input and broader application coverage remain open.
+- **Local vision.** Both models matched all nine direct transcriptions and three separate action proposals. Windows OCR matched two pages in reading order and guessed the covered digit. Given a Windows transcript and the image, Glimmer matched nine and Qwen matched seven. The [trial results](VISION_TRIALS.md#windows-results) support using Qwen with the original image. In separate Chat browser checks, **Read exact text** prepared a draft and Qwen matched all nine after Send.
+- **Normal startup.** The standard Windows launchers now include Live Desktop and the image transcription shortcut. The [optional preview](LIVE_DESKTOP.md#try-the-preview) uses separate app data and refuses an occupied port. No automatic model switch or change to PDF indexing.
+
 **Image edits · #16 follow-up.** See [edit a verified PNG copy](WORKSPACE.md#edit-a-verified-png-copy).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
@@ -47,6 +54,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Verified region masks.** An edit in the synthetic Windows profile changed exactly 9,216 pixels of a previously saved 768 × 384 ComfyUI card. Both the immediate repeat and a recheck after restart produced the same verified copy. Independent comparison found the requested color throughout the rectangle. All other pixels and the original source bytes matched. This was a local opaque fill. GPU inpainting and live browser controls are unverified.
 
 ### Next implementation step
+
+Continue the Live Desktop exercise on a disposable Windows desktop with a test-only application. Verify real input delivery, hardware Stop, focus changes and prevention of a second action. Compare additional document types before considering automatic OCR review.
 
 Check the [optional connected profile](BUILD.md#issue-18) separately and keep it off by default. Proceed with [release and recovery](BUILD.md#issue-8).
 

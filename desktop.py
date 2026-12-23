@@ -46,6 +46,9 @@ class Task:
     frame: windows.Frame | None = None
     review: dict | None = None
     approved: bool = False
+    live: bool = False
+    guide: bool = False
+    arm_by: float = 0
 
     def approve(self, request):
         check(not self.approved and self.review and self.review["reviewId"] == request.get("reviewId"),
@@ -201,8 +204,9 @@ class Desktop:
         task.automatic = True
         task.expires = choice.expires = float("inf")
 
-    def start(self, owner, token, topic, jid, auto=False, scope="window"):
-        check(auto is False or auto is True or auto == "continue", "Choose a valid Desktop permission.")
+    def start(self, owner, token, topic, jid, auto=False, scope="window", *, guide=False):
+        check(auto is False or auto is True or auto == "continue" or (auto=="live" and scope=="window"),
+              "Choose a valid Desktop permission.")
         check(scope in ("window","entire"),"Choose a valid Desktop access level.")
         if scope == "entire":
             if auto is True:
@@ -219,6 +223,14 @@ class Desktop:
         choice = self.choices.get(token) if isinstance(token, str) else None
         check(choice and choice.owner == owner and choice.expires > time.monotonic()
               and choice.topic in ("", topic), EXPIRED)
+        if auto=="live":
+            check(not choice.topic and not self.grants.get((owner, topic)),
+                  "Turn off existing Desktop access and choose a fresh window for Live Desktop.")
+            self.choices.pop(token)
+            choice.topic = topic
+            self.tasks[jid] = Task(choice, choice.expires, automatic=True, live=True, guide=guide,
+                                   arm_by=time.monotonic()+5)
+            return
         if auto == "continue":
             check(self.grants.get((owner,topic)) is choice, EXPIRED)
         self.revoke(owner, topic)
