@@ -3,6 +3,19 @@
 **Planning update · December 23, 2026**
 [Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
 
+## First desktop session · December 23
+
+**Planning now. Build on the PC later today.** Start with this list. Keep the longer feature plan below as a backlog. The current app is still version 1.0.
+
+- [ ] Stop any earlier copy of Relay. Preserve the app and private data as described in [the backup guide](RELEASES.md). Clone the private repository to a fresh folder and open `FIRST_SESSION.html`.
+- [ ] Close other GPU-heavy work. Start with the [Qwen3.5 9B pair](LOCAL_STACK.md) and one model at a time. Reuse the files if already installed.
+- [ ] Run `Start.cmd` and then `Check.cmd`. Record offline test results separately from live Windows and model results.
+- [ ] Test one text question in Relay and one screenshot in LM Studio. Capture accuracy, wait time and peak dedicated GPU memory under [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). Keep raw reports private.
+- [ ] Pick the first small build from the evidence. Prioritize [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) and [local apps](https://github.com/dr3whop/Relay-PC/issues/17). Prove one end-to-end example with a disposable workbook, automatic save, a Stop control and no Relay approval popups.
+- [ ] After each session, record the observed outcome, what changed, what is still untested and the next action in the relevant issue. Update this plan whenever the order changes. Keep version numbers provisional until checks pass.
+
+## The target experience
+
 Start with a question you can check. Give Relay a screenshot and a worksheet, ask it to explain the discrepancy, then click the answer to see the exact cells and the calculation. Ask for an editable report. Relay should create the copy automatically and show you the result. That single workflow drives the first milestones.
 
 **What stays local** · The end goal is an assistant that works on one Windows 11 Pro desktop with a Ryzen 7 7800X3D, 64 GB of RAM and an RTX 5070 Ti with 16 GB of VRAM. Run models, search, voice, generation, calculations and storage there. GitHub is for source history. Make a separate offline installation kit and prohibit runtime cloud fallback. No new hardware or paid API is required to start.
