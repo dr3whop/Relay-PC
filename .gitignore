@@ -330,3 +330,6 @@
 !/web/recurrences.js
 !/web/recurrences.css
 !/test_recurrences.js
+!/checked_planning.py
+!/tests/test_checked_planning.py
+!/tests/test_evidence_price.py

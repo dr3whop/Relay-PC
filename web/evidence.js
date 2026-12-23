@@ -62,17 +62,30 @@ const {renderEvidence,openEvidence}=(()=>{
       valid(same&&same.a.part===selected.part&&same.planned===part.planned&&same.used===part.used);
     }
     const {metric,compare}=request;
-    valid(['totals','overall','difference','plan','share'].includes(metric)&&typeof compare==='boolean');
+    valid(['totals','overall','difference','plan','share','cost'].includes(metric)&&typeof compare==='boolean');
     valid(!compare||metric==='share');
-    if(['totals','overall'].includes(metric))valid(!part);
+    if(['totals','overall','cost'].includes(metric))valid(!part);
     else if(!part)valid(metric!=='plan'&&request.part===null&&all.difference<=0n&&series.every(r=>r.difference<=0n));
+    let price='';
+    const cost=result.evidence.cost,rate=request.dollars_per_kg;
+    if(metric==='cost'){
+      valid(request.part===null&&typeof rate==='string'&&/^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/.test(rate));
+      valid(cost&&typeof cost.extra_kg==='string'&&/^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/.test(cost.extra_kg));
+      valid(typeof cost.dollars==='string'&&/^(?:0|[1-9]\d{0,14})\.\d{2}$/.test(cost.dollars));
+      const [whole,fraction='']=cost.extra_kg.split('.'),[units,cents='']=rate.split('.');
+      const mass=BigInt(whole+fraction.padEnd(6,'0')),perKg=BigInt(units+cents.padEnd(2,'0'));
+      valid(mass===(all.difference>0n?all.difference:0n));
+      valid(all.difference>0n?series.every(r=>r.difference>=0n):series.every(r=>r.difference<=0n));
+      valid(BigInt(cost.dollars.replace('.',''))===(mass*perKg+500000n)/1000000n);
+      price='<p><strong>Extra filament cost</strong><br>'+cost.extra_kg+' kg × $'+rate+' per kg = $'+cost.dollars+'</p>';
+    }else valid(cost==null&&rate==null);
     const bases=[];
     if(metric==='overall')bases.push('total plan');
     if(part&&metric==='share')bases.push('total excess');
     if(part&&(metric==='plan'||compare))bases.push('part plan');
     valid(Array.isArray(percentages)&&percentages.length===bases.length);
     bases.forEach((base,i)=>checkRatio(percentages[i],base,part,all));
-    return {id:job.id,source,totals,selected,percentages,series,byRow};
+    return {id:job.id,source,totals,selected,percentages,series,byRow,price};
   }
   const ratioTitle={'part plan':'Change from this part’s own plan','total excess':'Share of all extra grams',
     'total plan':'Change from the whole log’s plan'};
@@ -122,6 +135,7 @@ const {renderEvidence,openEvidence}=(()=>{
           <span><bdi>${esc(source.name)}</bdi> · ${source.sheet}</span></div>
         ${selected?`<div><strong><bdi>${esc(selected.part)}</bdi></strong> · A${selected.row}${calculation(id,selected)}</div>`:''}
         <div><strong>All parts</strong>${calculation(id,totals)}</div>
+        ${facts.price}
         ${percentages.length?'<div class="ev-ratios">'+percentages.map(ratio).join('')+'</div>':''}
         ${typeof renderVerifiedChart==='function'?renderVerifiedChart(id,result.evidence):''}
         ${table(facts)}</section>`;

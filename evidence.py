@@ -15,7 +15,7 @@ from desk import SIZES, safe_name
 from workbook import _QUESTIONS, Report, compute_differences, inspect_log
 
 
-Metric = Literal["totals", "overall", "difference", "share", "plan", "ambiguous"]
+Metric = Literal["totals", "overall", "difference", "share", "plan", "cost", "ambiguous"]
 Base = Literal["total plan", "total excess", "part plan"]
 Status = Literal["checked", "corrected", "clarify", "unavailable", "conflict"]
 
@@ -25,6 +25,7 @@ class Request:
     metric: Metric
     part: str | None = None  # No part on a share/difference question asks for the largest.
     compare: bool = False
+    dollars_per_kg: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -57,12 +58,19 @@ class Percentage:
 
 
 @dataclass(frozen=True)
+class Cost:
+    extra_kg: Decimal
+    dollars: Decimal
+
+
+@dataclass(frozen=True)
 class Evidence:
     source: Source
     request: Request
     totals: Amounts
     selected: Amounts | None
     percentages: tuple[Percentage, ...]
+    cost: Cost | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,14 @@ class Verification:
 
 
 # Recognize complete requests only. A follow-up action belongs to normal routing.
+# The price must come from the question. No default rate or inferred currency.
+_PRICE = r"(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?"
+_RATE = (rf"(?:(?:\$ ?|usd )(?P<amount>{_PRICE})|(?P<words>{_PRICE}) (?:dollars?|usd))"
+         r"(?: ?/ ?| (?:per|a) )(?:kg|kilo(?:gram)?)")
+_EXTRA = r"(?:all (?:of )?(?:the )?|the (?:total )?)extra (?:filament|material)"
+_COST = (rf"(?:(?:what|how much) (?:did|does|would) {_EXTRA} cost|"
+         rf"what (?:is|was) the cost of {_EXTRA})")
+_COST_QUESTIONS = (re.compile(rf"at {_RATE},? {_COST}"), re.compile(rf"{_COST} at {_RATE}"))
 _PART = r"(?:the )?(?P<part>[\w][\w '.&()-]{0,119}?)"
 _TOTALS = r"total (?:the )?(?:two numeric columns|planned and (?:actual|used) grams(?: in the (?:csv|workbook|print log))?)"
 _OVERALL = r"(?:calculate (?:the extra grams and )?percent(?:age)? over plan|what (?:is|was) the overrun as a percentage of plan)"
@@ -114,6 +130,10 @@ def parse_question(question: str) -> Request | None:
     compare = text.endswith(". compare its share with its own percentage over plan")
     text = text.removesuffix(". compare its share with its own percentage over plan")
     text = re.sub(r"[.?] show the (?:source cells and )?calculation$", "", text)
+    if not compare:
+        for pattern in _COST_QUESTIONS:
+            if match := pattern.fullmatch(text):
+                return Request("cost", dollars_per_kg=Decimal(match["amount"] or match["words"]))
     for metric, pattern in (*_QUESTIONS, *_OTHER):
         match = re.fullmatch(pattern, text)
         if match and (not compare or metric == "share"):
@@ -160,13 +180,19 @@ def _ratio(base: Base, extra: Decimal, denominator: Decimal) -> Percentage:
 def _calculate(request: Request, source: Source, report: Report) -> Evidence:
     totals = Amounts(f"B2:B{source.last_row}", f"C2:C{source.last_row}",
                      report.planned, report.used, report.total)
-    selected, percentages = None, []
+    selected, percentages, cost = None, [], None
+    if request.metric in ("share", "cost") and min(report.differences) < 0 < max(report.differences):
+        raise _Clarify("Some parts used less than planned. Should the base be the net difference "
+                       "or just the extra grams from parts that exceeded their plan?")
     if request.metric == "overall":
         percentages.append(_ratio("total plan", report.total, report.planned))
+    elif request.metric == "cost":
+        # Convert the full verified overrun, rounding only the final charge.
+        # A log entirely at or below plan has no extra material to charge for.
+        kilograms = max(Decimal(0), report.total) / 1000
+        dollars = (kilograms * request.dollars_per_kg).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cost = Cost(kilograms, dollars)
     elif request.metric in ("difference", "share", "plan"):
-        if request.metric == "share" and min(report.differences) < 0 < max(report.differences):
-            raise _Clarify("Some parts used less than planned. Should the base be the net difference "
-                           "or just the extra grams from parts that exceeded their plan?")
         # Don't invent a numerator when no part exceeded its plan.
         if request.part is not None or max(report.differences) > 0:
             selected = _selection(request, report)
@@ -174,7 +200,7 @@ def _calculate(request: Request, source: Source, report: Report) -> Evidence:
                 percentages.append(_ratio("total excess", selected.difference, report.total))
             if request.metric == "plan" or request.compare:
                 percentages.append(_ratio("part plan", selected.difference, selected.planned))
-    return Evidence(source, request, totals, selected, tuple(percentages))
+    return Evidence(source, request, totals, selected, tuple(percentages), cost)
 
 
 def _observe(request: Request, name: str, raw: bytes, revision: str) -> Evidence:
@@ -213,6 +239,8 @@ def _matches(expected, claim) -> bool:
 def _answer(facts: Evidence) -> str:
     source, selected, totals = facts.source, facts.selected, facts.totals
     lines = []
+    if facts.cost:
+        lines.append(f"The extra filament cost ${facts.cost.dollars}.")
     if selected:
         row = selected.row
         lines.append(f"{source.sheet} row {row} · A{row} “{selected.part}”. "
@@ -226,6 +254,13 @@ def _answer(facts: Evidence) -> str:
         lines.append(f"{source.sheet} · {totals.planned_cells} total {totals.planned} g planned. "
                      f"{totals.used_cells} total {totals.used} g used. "
                      f"The difference is {totals.used} g − {totals.planned} g = {totals.difference} g.")
+    if facts.cost:
+        if totals.difference <= 0:
+            lines.append("No part exceeded its plan, so there were no extra grams to charge for.")
+        grams = max(Decimal(0), totals.difference)
+        lines.append(f"{grams} g ÷ 1,000 g/kg = {facts.cost.extra_kg} kg. "
+                     f"At the rate in your question, {facts.cost.extra_kg} kg × "
+                     f"${facts.request.dollars_per_kg}/kg = ${facts.cost.dollars} to the nearest cent.")
     for ratio in facts.percentages:
         if ratio.value is None:
             if ratio.base == "total excess":

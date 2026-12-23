@@ -45,6 +45,7 @@ import comfy_jobs
 import role_registry
 import second_opinion
 import text_ratios
+import checked_planning
 import project_spaces
 import space_files
 import temporary_chat
@@ -517,7 +518,7 @@ class Relay:
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
-                   and text_ratios.calculate(prompt) is not None)
+                   and (text_ratios.calculate(prompt) is not None or checked_planning.calculate(prompt) is not None))
             check(model or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
@@ -834,8 +835,8 @@ class Relay:
             if job["context"].get("textRatio"):
                 check(job["mode"] in ("chat","agent") and not paths and not job["context"].get("links")
                       and not job["context"].get("branch"),"Check the calculation inputs and try again.")
-                answer=text_ratios.calculate(job["prompt"])
-                check(answer is not None,"Check the percentage and its units.")
+                answer=text_ratios.calculate(job["prompt"]) or checked_planning.calculate(job["prompt"])
+                check(answer is not None,"Check the calculation or job dependencies.")
                 with self.lock:
                     if not cancelled():
                         log("Calculated from the numbers in your message")
