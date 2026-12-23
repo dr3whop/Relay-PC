@@ -1,0 +1,1163 @@
+// Run with node --test test_modes.js. No browser, network, or user storage is used.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const vm = require('node:vm');
+const app = readFileSync(join(__dirname, 'web', 'app.js'), 'utf8');
+const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
+const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+// Run Relay's real recorder controls and PCM conversion against a synthetic two-sample stream.
+function fakeAudio(server) {
+  class MediaRecorder {
+    start(){ this.state='recording' }
+    stop(){
+      this.state='inactive';
+      this.ondataavailable({data:new Blob(['sample'])});
+      queueMicrotask(()=>this.onstop());
+    }
+  }
+  class OfflineAudioContext {
+    async decodeAudioData(){
+      return {length:2,numberOfChannels:1,getChannelData:()=>[0.5,-0.5]};
+    }
+  }
+  const navigator={mediaDevices:{async getUserMedia(){
+    const track={stopped:false,stop(){this.stopped=true}};
+    server.track=track;
+    return {getTracks:()=>[track]};
+  }}};
+  return {navigator,MediaRecorder,OfflineAudioContext,Blob,Event,performance,
+    window:{MediaRecorder,OfflineAudioContext,addEventListener(){}},setInterval(){},clearInterval(){}};
+}
+
+async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
+  const elements = {}, events = {}, sent = [], pending = [];
+  const uploads = [], targets = [], thumbs = [], voice = { cancel(){}, active:false };
+  const timers = new Map(), calls = [], server = {};
+  function el(id) {
+    return elements[id] ??= {
+      id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
+      before(node){node.beforeId=this.id},
+      setRangeText(text, start, end){this.value=this.value.slice(0,start)+text+this.value.slice(end)},
+      dispatchEvent(event){this.lastEvent=event.type},
+      value: '', textContent: '', innerHTML: '', classList: { add(){}, toggle(){}, remove(){} },
+      appendChild(){}, replaceWith(){}, focus(){}, insertAdjacentHTML(where,html){ this.innerHTML+=html }, replaceChildren(){ this.innerHTML = '' },
+      setAttribute(key,value){this[key]=value},
+      addEventListener(name, fn){ this['on'+name] = fn },
+      showModal(){ this.open = true },
+      close(){ this.open = false; pending.push(this.onclose) }
+    };
+  }
+  const home = { pc, items: [], topics: [], files: [], notes: [], model: 'test',
+    workflows: workflows.map(name => ({ name })) };
+  async function fetch(path, options) {
+    let body;
+    if(typeof options.body==='string')calls.push({path,body:JSON.parse(options.body)});
+    if (path === '/api/home' && launch.expired && options.headers.Authorization==='Bearer fake')
+      return {ok:false,status:401,json:async()=>({error:'Please unlock Relay.'})};
+    if (path === '/api/login') body = {token:'new-login'};
+    else if (path === '/api/home') body = home;
+    else if (path === '/api/desktop_windows') body={windows:await server.windows||[]};
+    else if (path === '/api/desktop_access') {
+      server.desktopAccess=JSON.parse(options.body).op==='remember'?{...entirePermit,remembered:true}:null;
+      body={};
+    }
+    else if (path === '/api/transcribe') {
+      calls.push({path,pcm:Array.from(new Int16Array(options.body)),signal:options.signal});
+      body={text:await server.transcript};
+    }
+    else if (path === '/api/format_dictation') {
+      server.formatRequest=options;
+      if(server.formatError)return {ok:false,json:async()=>({error:server.formatError})};
+      body={text:await server.formatted};
+    }
+    else if (path === '/api/models' && server.modelError) return {ok:false,json:async()=>({error:server.modelError})};
+    else if (path === '/api/models') body = server.models||{ models: ['test'], vision_models:['local-vision'] };
+    else if (path === '/api/configure') {
+      Object.assign(home, JSON.parse(options.body));
+      body = {};
+    } else if (path === '/api/progress') body = await server.progress;
+    else if (path === '/api/action') {
+      const action=JSON.parse(options.body).action;
+      if(action==='cancel'&&server.desktopAccess){
+        server.desktopAccess=null;
+        server.job.state='cancelled';
+      }
+      body={};
+    }
+    else if (path === '/api/steer') body = {};
+    else if (path.startsWith('/api/upload?name=')) {
+      const name = decodeURIComponent(path.split('=')[1]);
+      uploads.push({ name, file:options.body, signal:options.signal });
+      if (options.body.pending) await options.body.pending;
+      if (options.body.error) return { ok:false, json:async()=>({error:options.body.error}) };
+      body = { name };
+    } else if (path === '/api/thumbnail') {
+      thumbs.push(JSON.parse(options.body).name);
+      body = { src:'data:image/png;base64,AA==' };
+    }
+    else if (path === '/api/submit') {
+      sent.push(JSON.parse(options.body));
+      if(server.submitError)return {ok:false,json:async()=>({error:server.submitError})};
+      body = { topic: 'one' };
+    } else if (path === '/api/thread') {
+      body = { desktopAccess:server.desktopAccess, messages: [{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
+    } else throw Error(path);
+    return { ok: true, json: async () => structuredClone(body) };
+  }
+  storage.set('relay.device', 'fake');
+  vm.runInNewContext(withDictation?[voiceModes,dictation,app].join('\n'):app, {
+    document: {
+      getElementById: el, addEventListener(name, fn){ events[name] = fn },
+      createElement: () => ({addEventListener(){}}),
+      querySelectorAll(selector) {
+        if(selector!=='[data-preview]')return [];
+        return Array.from(el('chips').innerHTML.matchAll(/data-preview="([^"]+)"/g),
+          ([,preview])=>({isConnected:true,dataset:{preview}}));
+      }
+    },
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
+    location: { hash:launch.hash||'', hostname:'127.0.0.1' }, history:{replaceState(){}}, matchMedia: () => ({ matches: true }),
+    fetch, URLSearchParams, AbortController,
+    setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
+    glyphs: { Check: '<check/>' },
+    ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
+    setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
+    setupAccess: () => ({ reset(){ targets.length=0 }, restore(){}, request:()=>({targets}), chips:()=>'' })
+  });
+  await new Promise(resolve => setImmediate(resolve)); // Finish the initial unlock and home request.
+  async function click(action, id = '') {
+    const button = { dataset: { do:action, id }, isConnected:true };
+    await events.click({ target: { closest: () => button } });
+    while (pending.length) pending.shift()(); // The dialog close event fires after the click.
+  }
+  async function check(mode) {
+    await click('modes');
+    const html = el('dialogbody').innerHTML;
+    assert.ok(html.includes('data-id="'+mode+'" aria-pressed="true"'));
+    assert.equal(html.split('<check/>').length, 2);
+    await click('close');
+  }
+  async function paste(clipboardData) {
+    let prevented=false;
+    await events.paste({clipboardData,preventDefault(){prevented=true}});
+    return prevented;
+  }
+  function poll(){
+    const entry=[...timers].find(([fn])=>fn.name==='pulse');
+    assert.ok(entry,'expected scheduled progress check');
+    return { delay:entry[1], run(){timers.delete(entry[0]);return entry[0]()} };
+  }
+  return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll };
+}
+
+for (const mode of ['chat', 'agent', 'docx', 'xlsx', 'pptx', 'comfy']) {
+  test(mode + ' stays checked across sends, chats, PC actions and reloads', async () => {
+    const storage = new Map([['relay.mode', mode === 'chat' ? 'agent' : 'chat']]);
+    const { el, click, check, sent } = await browser(storage);
+    await click('modes');
+    await click('choose', mode);
+    if (mode === 'comfy') {
+      el('flow').value = 'scene.json';
+      await click('flow');
+    }
+    await click('use', 'notes.txt');
+    el('timed').value = new Date(Date.now()+3600000).toISOString();
+    await click('setTime');
+    el('prompt').value = 'first';
+    await click('send');
+    assert.deepEqual(sent[0].files, ['notes.txt']);
+    assert.ok(sent[0].due > 0);
+    assert.equal(el('prompt').value, '');
+    await check(mode);
+    el('prompt').value = 'second';
+    await click('send');
+    assert.deepEqual(sent[1].files, []);
+    assert.equal(sent[1].due, 0);
+    for (const job of sent) {
+      assert.equal(job.mode, mode);
+      assert.equal(job.option, mode === 'comfy' ? 'scene.json' : '');
+    }
+    await click('new');
+    await check(mode);
+    await click('chat', 'one');
+    await check(mode);
+    await click('launch', 'Calculator');
+    assert.equal(sent[2].mode, 'launch');
+    await check(mode);
+    const reloaded = await browser(storage);
+    await reloaded.check(mode);
+    if (mode === 'comfy') assert.match(reloaded.el('chips').innerHTML, /scene\.json/);
+  });
+}
+
+test('missing workflows keep ComfyUI selected and block submission until a valid choice', async () => {
+  const storage = new Map([['relay.mode','comfy'], ['relay.workflow','gone.json']]);
+  const { el, click, check, sent, home } = await browser(storage, []);
+  await check('comfy');
+  await click('tasks');
+  await click('pc');
+  await click('taskmode','comfy');
+  assert.match(el('dialogbody').innerHTML, /No workflows found/);
+  await click('close');
+  el('prompt').value = 'draw a scene';
+  await click('send');
+  assert.equal(sent.length, 0);
+  assert.equal(el('prompt').value, 'draw a scene');
+  home.workflows.push({ name: 'new.json' });
+  await click('refreshComfy');
+  el('flow').value = 'new.json';
+  await click('flow');
+  await click('send');
+  assert.equal(sent[0].option, 'new.json');
+  home.workflows.length = 0;
+  await click('comfy');
+  await click('refreshComfy');
+  assert.match(el('chips').innerHTML, /Choose workflow/);
+});
+
+test('launch cannot become a saved mode', async () => {
+  const page = await browser(new Map([['relay.mode','launch']]));
+  await page.check('chat');
+});
+
+test('Desktop offers a refreshable PC window picker and remembers only the mode', async () => {
+  const storage=new Map();
+  const {el,click,check,server,sent,home}=await browser(storage);
+  home.model='';
+  await click('pc');
+  assert.match(el('dialogbody').innerHTML,/data-id="desktop"/);
+  await click('taskmode','desktop');
+  assert.match(el('desktopWindows').innerHTML,/No windows/);
+  server.windows=[{id:'opaque-0',name:'Editor <one>'},{id:'opaque-1',name:'Sheet'}];
+  await click('desktopPicker');
+  assert.match(el('desktopWindows').innerHTML,/Editor &lt;one&gt;/);
+  assert.doesNotMatch(el('desktopWindows').innerHTML,/opaque-/);
+  const pick=window=>el('desktopWindows').onclick({target:{closest:()=>({dataset:{window}})}});
+  pick('0');
+  assert.match(el('chips').innerHTML,/Editor &lt;one&gt;/);
+  await click('desktopPicker');
+  assert.match(el('chips').innerHTML,/Choose desktop access/);
+  pick('0');
+  await check('desktop');
+  el('prompt').value='Read the heading.';
+  await click('send');
+  assert.deepEqual(sent[0],{prompt:'Read the heading.',mode:'desktop',window:'opaque-0',topic:''});
+  assert.match(el('chips').innerHTML,/Editor &lt;one&gt;/);
+  await click('desktopPicker');
+  pick('1');
+  el('prompt').value='What is selected?';
+  await click('send');
+  assert.deepEqual(sent[1],{prompt:'What is selected?',mode:'desktop',window:'opaque-1',topic:'one'});
+  await click('new');
+  assert.match(el('chips').innerHTML,/Choose desktop access/);
+  el('prompt').value='Keep this draft.';
+  await click('send');
+  assert.equal(sent.length,2);
+  assert.equal(el('prompt').value,'Keep this draft.');
+  assert.equal(storage.get('relay.mode'),'desktop');
+  assert.doesNotMatch(JSON.stringify([...storage]),/opaque-|Sheet|Editor/);
+  const restored=await browser(storage);
+  await restored.check('desktop');
+  assert.match(restored.el('chips').innerHTML,/Choose desktop access/);
+});
+
+test('a paired phone cannot restore, choose or list Desktop windows', async () => {
+  const {click,check,calls,el,server}=await browser(new Map([['relay.mode','desktop']]),[],false,false);
+  await check('chat');
+  for(const name of ['modes','pc']){
+    await click(name);
+    assert.doesNotMatch(el('dialogbody').innerHTML,/data-id="desktop"/);
+  }
+  await click('choose','desktop');
+  await click('desktopPicker');
+  await check('chat');
+  assert.ok(!calls.some(c=>c.path==='/api/desktop_windows'));
+  server.desktopAccess={id:'abc',name:'Private',auto:true,scope:'entire'};
+  await click('chat','one');
+  assert.doesNotMatch(el('chips').innerHTML,/Private|desktopToggle|desktopRevoke|Entire desktop/);
+  await click('desktopRevoke');
+  assert.ok(!calls.some(c=>c.path==='/api/desktop_access'));
+});
+
+const desktopPermit={id:'editor-1',name:'Editor <one>',auto:true};
+const entirePermit={id:'all-2',name:'Entire desktop',auto:true,scope:'entire'};
+const chooseWindow=(el,index=0)=>el('desktopWindows').onclick({target:{closest:()=>({dataset:{window:String(index)}})}});
+
+test('launcher reuses a valid PC sign-in and only signs in again after a 401',async()=>{
+  for(const expired of [false,true]){
+    const storage=new Map();
+    const {calls}=await browser(storage,[],false,true,{hash:'#join=1234567890',expired});
+    assert.equal(storage.get('relay.device'),expired?'new-login':'fake');
+    assert.equal(calls.filter(c=>c.path==='/api/login').length,expired?1:0);
+    assert.equal(calls.filter(c=>c.path==='/api/home').length,expired?2:1);
+  }
+});
+
+test('a fresh chat saves permission only on the first explicit send',async()=>{
+  const storage=new Map();
+  const {click,el,server,sent,calls}=await browser(storage);
+  await click('choose','desktop');
+  assert.match(el('dialogbody').innerHTML,/Allow and remember full access/);
+  await el('desktopRemember').onclick();
+  assert.match(el('below').textContent,/will be saved/);
+  assert.equal(calls.filter(c=>c.path==='/api/desktop_access').length,0);
+  server.desktopAccess={...entirePermit,remembered:true};
+  server.job={mode:'desktop',state:'done'};
+  el('prompt').value='Open Calculator';
+  await click('send');
+  assert.equal(sent[0].desktopRemember,true);
+  assert.match(el('below').textContent,/saved for this chat/);
+  el('prompt').value='Switch to Calculator';
+  await click('send');
+  assert.equal(sent[1].desktopAuto,'continue');
+  assert.ok(!('desktopRemember' in sent[1]));
+  assert.doesNotMatch(JSON.stringify([...storage]),/all-2|desktopRemember|desktopScope|desktopAccess|desktopAuto/);
+});
+
+test('an existing Desktop chat can save access without replay and refresh its token after restart',async()=>{
+  const {click,el,server,home,sent,calls,poll}=await browser(new Map([['relay.mode','desktop']]));
+  home.items=[{topic:'one',modified:1,state:'done'}];
+  server.job={mode:'desktop',state:'done'};
+  await click('chat','one');
+  await click('desktopPicker');
+  await el('desktopRemember').onclick();
+  assert.equal(sent.length,0);
+  assert.deepEqual(calls.find(c=>c.path==='/api/desktop_access').body,
+    {op:'remember',topic:'one',desktopScope:'entire',desktopAuto:true});
+  assert.match(el('below').textContent,/saved for this chat/);
+  home.desktopEpoch='another-boot';
+  server.desktopAccess={...entirePermit,id:'new-id',remembered:true};
+  await poll().run();
+  el('prompt').value='Open Notepad';
+  await click('send');
+  assert.deepEqual(sent[0],{mode:'desktop',prompt:'Open Notepad',topic:'one',window:'new-id',desktopAuto:'continue',desktopScope:'entire'});
+  await click('desktopToggle');
+  assert.equal(server.desktopAccess,null);
+  assert.doesNotMatch(el('below').textContent,/saved for this chat/);
+});
+
+test('Entire desktop can launch from an empty window list and continues only in the authorized chat',async()=>{
+  const storage=new Map();
+  const {click,el,server,sent,calls}=await browser(storage);
+  await click('choose','desktop');
+  assert.match(el('dialogbody').innerHTML,/Allow entire desktop for this chat/);
+  assert.match(el('dialogbody').innerHTML,/read open windows, launch and switch apps/);
+  assert.match(el('desktopWindows').innerHTML,/No windows/);
+  await el('desktopEntire').onclick();
+  assert.match(el('chips').innerHTML,/Entire desktop/);
+  assert.match(el('chips').innerHTML,/Full access · Turn off/);
+  assert.match(el('below').textContent,/Ctrl\+Shift\+F8/);
+  assert.equal(sent.length,0);
+  server.desktopAccess=entirePermit;
+  server.job={mode:'desktop',state:'done'};
+  el('prompt').value='Open Calculator.';
+  await click('send');
+  assert.deepEqual(sent[0],{mode:'desktop',prompt:'Open Calculator.',topic:'',desktopAuto:true,desktopScope:'entire'});
+  el('prompt').value='Switch to Notepad.';
+  await click('send');
+  assert.deepEqual(sent[1],{mode:'desktop',prompt:'Switch to Notepad.',topic:'one',window:'all-2',desktopAuto:'continue',desktopScope:'entire'});
+  assert.equal(calls.filter(c=>c.path==='/api/desktop_windows').length,1);
+  assert.doesNotMatch(JSON.stringify([...storage]),/all-2|entire|desktopScope|desktopAccess|desktopAuto/);
+  await click('new');
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop|Full access/);
+  const fresh=await browser(storage);
+  fresh.server.desktopAccess=entirePermit;
+  await fresh.click('chat','one');
+  assert.match(fresh.el('chips').innerHTML,/Entire desktop/);
+  await fresh.click('choose','chat');
+  assert.match(fresh.el('chips').innerHTML,/Entire desktop · Turn off/);
+  await fresh.click('desktopRevoke');
+  await fresh.click('choose','desktop');
+  assert.doesNotMatch(fresh.el('chips').innerHTML,/Full access|Entire desktop/);
+  fresh.el('prompt').value='Another request.';
+  await fresh.click('send');
+  assert.equal(fresh.sent.length,0);
+  assert.match(fresh.el('dialogbody').innerHTML,/Allow entire desktop/);
+});
+
+test('A pending full desktop selection is cancelled on turn-off, mode change or failed request',async()=>{
+  const {click,el,server,sent}=await browser();
+  await click('choose','desktop');
+  await el('desktopEntire').onclick();
+  await click('desktopToggle');
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop/);
+  await click('desktopPicker');
+  await el('desktopEntire').onclick();
+  await click('choose','chat');
+  await click('choose','desktop');
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop/);
+  await el('desktopEntire').onclick();
+  server.submitError='Unable to grant desktop control.';
+  el('prompt').value='Launch an app.';
+  await click('send');
+  assert.equal(sent.length,1);
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop/);
+  await click('send');
+  assert.equal(sent.length,1);
+});
+
+test('Changing from the entire desktop to one window revokes the full grant before a manual send',async()=>{
+  const {click,el,server,sent,calls}=await browser(new Map([['relay.mode','desktop']]));
+  server.desktopAccess=entirePermit;
+  server.windows=[desktopPermit];
+  await click('chat','one');
+  await click('desktopPicker');
+  await chooseWindow(el);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/desktop_access').map(c=>c.body),[{topic:'one',op:'revoke'}]);
+  assert.match(el('chips').innerHTML,/Editor/);
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop|Full access/);
+  el('prompt').value='Read the heading.';
+  await click('send');
+  assert.deepEqual(sent[0],{prompt:'Read the heading.',mode:'desktop',topic:'one',window:desktopPermit.id});
+});
+
+test('A window grant stays scoped until entire desktop is explicitly selected',async()=>{
+  const {click,el,server,sent,calls}=await browser(new Map([['relay.mode','desktop']]));
+  server.desktopAccess=desktopPermit;
+  await click('chat','one');
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop|Full access/);
+  await click('desktopPicker');
+  await el('desktopEntire').onclick();
+  assert.equal(calls.filter(c=>c.path==='/api/desktop_access').length,1);
+  server.desktopAccess=entirePermit;
+  server.job={id:'job1',state:'running',mode:'desktop'};
+  el('prompt').value='Open two apps.';
+  await click('send');
+  assert.deepEqual(sent[0],{mode:'desktop',prompt:'Open two apps.',topic:'one',desktopScope:'entire',desktopAuto:true});
+  assert.match(el('page').innerHTML,/Entire desktop/);
+  assert.match(el('page').innerHTML,/Ctrl\+Shift\+F8/);
+  await click('cancel','job1');
+  assert.doesNotMatch(el('chips').innerHTML,/Entire desktop|Full access/);
+  assert.match(el('chips').innerHTML,/Choose desktop access/);
+});
+
+test('Desktop grants require opt-in, continue with server authority and stay in the chosen chat',async()=>{
+  const storage=new Map();
+  const {click,el,server,sent}=await browser(storage);
+  server.windows=[{id:desktopPermit.id,name:desktopPermit.name}];
+  await click('choose','desktop');
+  await chooseWindow(el);
+  assert.match(el('chips').innerHTML,/Allow this window for this chat/);
+  assert.match(el('below').textContent,/change files or submit forms/);
+  await click('desktopToggle');
+  assert.match(el('chips').innerHTML,/Window access · Turn off/);
+  assert.match(el('below').textContent,/Ctrl\+Shift\+F8/);
+  server.desktopAccess=desktopPermit;
+  server.job={mode:'desktop',state:'done'};
+  el('prompt').value='Perform the steps.';
+  await click('send');
+  assert.deepEqual(sent[0],{mode:'desktop',prompt:'Perform the steps.',window:desktopPermit.id,topic:'',desktopAuto:true});
+  el('prompt').value='One more task.';
+  await click('send');
+  assert.deepEqual(sent[1],{mode:'desktop',prompt:'One more task.',window:desktopPermit.id,topic:'one',desktopAuto:'continue'});
+  await click('new');
+  assert.doesNotMatch(el('chips').innerHTML,/Editor|desktopToggle|desktopRevoke/);
+  assert.doesNotMatch(JSON.stringify([...storage]),/editor-1|Editor|desktopAccess|desktopAuto/);
+  const fresh=await browser(storage);
+  assert.doesNotMatch(fresh.el('chips').innerHTML,/Window access|Full access|Editor/);
+  fresh.server.desktopAccess=desktopPermit;
+  await fresh.click('chat','one');
+  assert.match(fresh.el('chips').innerHTML,/Editor &lt;one&gt;/);
+  assert.match(fresh.el('chips').innerHTML,/Window access · Turn off/);
+  await fresh.click('choose','chat');
+  assert.match(fresh.el('chips').innerHTML,/Window access · Turn off/);
+  await fresh.click('desktopRevoke');
+  assert.deepEqual(fresh.calls.filter(c=>c.path==='/api/desktop_access').map(c=>c.body),[{topic:'one',op:'revoke'}]);
+  assert.doesNotMatch(fresh.el('chips').innerHTML,/desktopRevoke|Window access|Full access/);
+  await fresh.click('choose','desktop');
+  fresh.el('prompt').value='Review this step.';
+  await fresh.click('send');
+  assert.deepEqual(fresh.sent[0],{mode:'desktop',prompt:'Review this step.',window:desktopPermit.id,topic:'one'});
+});
+
+test('Choosing another window turns off previous window access and keeps the new selection manual',async()=>{
+  const {click,el,server,sent,calls}=await browser(new Map([['relay.mode','desktop']]));
+  server.desktopAccess=desktopPermit;
+  await click('chat','one');
+  server.windows=[{id:'other',name:'Browser'}];
+  await click('desktopPicker');
+  assert.match(el('dialogbody').innerHTML,/turns off/);
+  await chooseWindow(el);
+  assert.equal(calls.filter(c=>c.path==='/api/desktop_access').length,1);
+  assert.match(el('chips').innerHTML,/Browser/);
+  assert.doesNotMatch(el('chips').innerHTML,/Window access|Full access/);
+  server.desktopAccess=desktopPermit; // An older selection restored from another tab.
+  await click('chat','one');
+  assert.match(el('chips').innerHTML,/Browser/);
+  el('prompt').value='Inspect this.';
+  await click('send');
+  assert.deepEqual(sent[0],{mode:'desktop',prompt:'Inspect this.',window:'other',topic:'one'});
+});
+
+test('A rejected Desktop grant is not reissued after send fails',async()=>{
+  const {click,el,server,sent}=await browser();
+  server.windows=[desktopPermit];
+  await click('choose','desktop');
+  await chooseWindow(el);
+  await click('desktopToggle');
+  server.submitError='Desktop permission expired.';
+  el('prompt').value='Test';
+  await click('send');
+  assert.equal(sent[0].desktopAuto,true);
+  assert.match(el('snack').textContent,/expired/);
+  assert.match(el('chips').innerHTML,/Allow this window for this chat/);
+  server.submitError='';
+  await click('send');
+  assert.equal('desktopAuto' in sent[1],false);
+});
+
+test('Desktop running with window access advertises the stop key and Stop clears the grant',async()=>{
+  const {click,el,server,calls}=await browser(new Map([['relay.mode','desktop']]));
+  server.desktopAccess=desktopPermit;
+  server.job={mode:'desktop',id:'job1',state:'running'};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Ctrl\+Shift\+F8/);
+  assert.match(el('page').innerHTML,/Editor &lt;one&gt;/);
+  assert.match(el('page').innerHTML,/data-do="cancel"/);
+  await click('cancel','job1');
+  assert.equal(calls.filter(c=>c.path==='/api/action').at(-1).body.action,'cancel');
+  assert.doesNotMatch(el('page').innerHTML,/Ctrl\+Shift\+F8/);
+  assert.match(el('chips').innerHTML,/Allow this window for this chat/);
+});
+
+test('Desktop blocks conflicting attachments and schedules without clearing the draft', async () => {
+  const {el,click,check,targets,paste,uploads}=await browser();
+  el('prompt').value='Draft';
+  targets.push({root:'pc',path:'a.png'});
+  await click('choose','desktop');
+  await check('chat');
+  assert.equal(targets.length,1);
+  targets.length=0;
+  await click('use','notes.txt');
+  await click('choose','desktop');
+  assert.match(el('chips').innerHTML,/notes.txt/);
+  await click('detach','0');
+  el('timed').value=new Date(Date.now()+3600000).toISOString();
+  await click('setTime');
+  await click('choose','desktop');
+  assert.match(el('chips').innerHTML,/unschedule/);
+  await click('unschedule');
+  await click('choose','desktop');
+  await check('desktop');
+  assert.equal(await paste({files:[{name:'photo.png',type:'image/png',size:1024}]}),true);
+  assert.equal(uploads.length,0);
+  await click('schedule');
+  assert.match(el('snack').textContent,/Chat or Agent/);
+  assert.equal(el('prompt').value,'Draft');
+});
+
+function desktopJob(point=[330,600]){
+  return {id:'job1',state:'review',mode:'desktop',plan:{
+    kind:'desktop',name:'Window <test>',step:1,explanation:'Select the field.',action:point?'click':'type',
+    content:point?'Click':'Type <test>',preview:'data:image/jpeg;base64,AAAA',point,reviewId:'once'
+  }};
+}
+test('Desktop review can explicitly grant the entire desktop and preserves the corrected click',async()=>{
+  const {el,click,server,calls}=await browser();
+  server.job=desktopJob();
+  await click('chat','one');
+  const allow=el('desktopAllowEntire'),image=el('desktopImage');
+  assert.match(el('page').innerHTML,/Allow entire desktop for this chat/);
+  assert.equal(allow.disabled,true);
+  Object.assign(image,{complete:true,naturalWidth:1600,getBoundingClientRect:()=>({left:0,top:0,width:800,height:400})});
+  image.onload();
+  el('desktopPreview').onclick({clientX:500,clientY:100});
+  server.job={mode:'desktop',state:'running',id:'job1'};
+  server.desktopAccess=entirePermit;
+  const request=allow.onclick();
+  await el('desktopAllow').onclick();
+  await request;
+  assert.deepEqual(calls.filter(c=>c.path==='/api/action').map(c=>c.body),[
+    {action:'approve',id:'job1',point:[625,250],reviewId:'once',desktopAuto:true,desktopScope:'entire'}
+  ]);
+  assert.match(el('page').innerHTML,/Entire desktop/);
+});
+test('Desktop review can apply corrected coordinates and enable single-window access in one request',async()=>{
+  const {el,click,server,calls}=await browser();
+  server.job=desktopJob();
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Allow this window for this chat/);
+  const allow=el('desktopAllow'),apply=el('desktopApply'),image=el('desktopImage');
+  assert.equal(allow.disabled,true);
+  Object.assign(image,{complete:true,naturalWidth:1600,getBoundingClientRect:()=>({left:35,top:60,width:800,height:400})});
+  image.onload();
+  assert.equal(allow.disabled,false);
+  el('desktopPreview').onclick({clientX:435,clientY:160});
+  server.job={mode:'desktop',state:'running',id:'job1'};
+  server.desktopAccess=desktopPermit;
+  const request=allow.onclick();
+  await apply.onclick();
+  await request;
+  assert.deepEqual(calls.filter(c=>c.path==='/api/action').map(c=>c.body),[
+    {action:'approve',id:'job1',point:[500,250],reviewId:'once',desktopAuto:true}
+  ]);
+  assert.match(el('page').innerHTML,/Ctrl\+Shift\+F8/);
+});
+test('Desktop reviews use normalized pointer coordinates and an exact step identifier', async () => {
+  const {el,click,server,calls}=await browser();
+  server.job=desktopJob();
+  await click('chat','one');
+  const html=el('page').innerHTML;
+  assert.match(html,/Window &lt;test&gt;/);
+  assert.match(html,/15 seconds/);
+  assert.doesNotMatch(html,/allowChat|data-do="retry"|data-do="approve"/);
+  const apply=el('desktopApply'),preview=el('desktopPreview'),image=el('desktopImage');
+  assert.equal(apply.disabled,true);
+  Object.assign(image,{complete:true,naturalWidth:1600,getBoundingClientRect:()=>({left:35,top:60,width:800,height:400})});
+  image.onload();
+  assert.equal(apply.disabled,false);
+  const aim=el('desktopAim');
+  assert.deepEqual([aim.x,aim.y],['33%','60%']);
+  preview.onclick({clientX:435,clientY:160});
+  assert.deepEqual([aim.x,aim.y],['50%','25%']);
+  el('desktopReset').onclick();
+  assert.deepEqual([aim.x,aim.y],['33%','60%']);
+  const move=(key,shiftKey)=>preview.onkeydown({key,shiftKey,preventDefault(){}});
+  move('ArrowLeft');move('ArrowDown',true);
+  assert.deepEqual([aim.x,aim.y],['32.9%','61%']);
+  const request=apply.onclick();
+  await apply.onclick();
+  await request;
+  assert.deepEqual(calls.filter(c=>c.path==='/api/action').map(c=>c.body),[
+    {action:'approve',id:'job1',point:[329,610],reviewId:'once'}
+  ]);
+});
+
+test('Desktop disallows stale reviews and invalid previews, sends null points for keyboard actions', async () => {
+  const {el,click,server,calls}=await browser();
+  server.job=desktopJob();
+  Object.assign(el('desktopImage'),{complete:true,naturalWidth:1600});
+  await click('chat','one');
+  const stale=el('desktopApply').onclick;
+  server.job=desktopJob(null);
+  server.job.plan.reviewId='twice';
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/desktopAim/);
+  assert.match(el('page').innerHTML,/Type &lt;test&gt;/);
+  await stale();
+  await el('desktopApply').onclick();
+  assert.deepEqual(calls.filter(c=>c.path==='/api/action').map(c=>c.body),[
+    {action:'approve',id:'job1',point:null,reviewId:'twice'}
+  ]);
+  server.job.plan.preview='https://example.invalid/preview';
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/desktopApply|example.invalid/);
+  await click('decline','job1');
+  assert.equal(calls.filter(c=>c.path==='/api/action').at(-1).body.action,'decline');
+  server.job={id:'job1',mode:'desktop',state:'failed'};
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/retry/);
+});
+
+test('paste handles anonymous images once, preserves the prompt, and offers explicit reattachment', async () => {
+  const { paste, uploads, thumbs, el, click, sent } = await browser();
+  const file={type:'image/png',name:'odd:name',size:1234};
+  el('prompt').value='Describe this.';
+  assert.equal(await paste({files:[file],items:[{kind:'file',getAsFile:()=>file}]}),true);
+  assert.equal(uploads.length,1);
+  assert.match(uploads[0].name,/^Screenshot-\d+\.png$/);
+  assert.deepEqual(thumbs,[uploads[0].name]);
+  assert.match(el('chips').innerHTML,/image-preview/);
+  assert.equal(el('prompt').value,'Describe this.');
+  await click('send');
+  assert.equal(sent[0].prompt,'Describe this.');
+  assert.deepEqual(sent[0].files,[uploads[0].name]);
+  assert.match(el('page').innerHTML,/data-do="reattach"/);
+  assert.equal(el('chips').innerHTML,'');
+  await click('reattach',uploads[0].name);
+  await click('reattach',uploads[0].name);
+  await click('send');
+  assert.equal(sent[1].prompt,'Analyze the attached image.');
+  assert.deepEqual(sent[1].files,sent[0].files);
+  assert.equal(uploads.length,1);
+  assert.equal(thumbs.length,1);
+});
+
+test('pasting ordinary text, dictating, or editing a different dialog never uploads images', async () => {
+  const { paste, uploads, voice, click } = await browser();
+  const file={type:'image/png',name:'a.png',size:12};
+  assert.equal(await paste({items:[{kind:'string',type:'text/plain'}]}),false);
+  voice.active=true;
+  assert.equal(await paste({files:[file]}),false);
+  voice.active=false;
+  await click('modes');
+  assert.equal(await paste({files:[file]}),false);
+  assert.equal(uploads.length,0);
+});
+
+test('picker, drop, and clipboard items share a four-file limit and an 8 MiB per-file limit', async () => {
+  const { paste, uploads, el, click, targets, sent } = await browser();
+  await click('choose','agent');
+  targets.push({root:'folder',path:'reports/photo.JPEG'});
+  const picker=el('pick');
+  picker.files=[{name:'x.JPG',size:8388608},{name:'y.png',size:8388609}];
+  await picker.onchange();
+  assert.match(el('snack').textContent,/8 MB/);
+  assert.equal(uploads.length,0);
+  picker.files=[picker.files[0]];
+  await picker.onchange();
+  const gif={name:'animation.gif',size:20};
+  let dropped=false;
+  await el('box').ondrop({dataTransfer:{files:[gif]},preventDefault(){dropped=true}});
+  assert.equal(dropped,true);
+  const raw=new Blob(['RIFF0000WEBP']);
+  await paste({items:[{kind:'file',getAsFile:()=>raw}]});
+  assert.match(uploads[2].name,/\.webp$/);
+  const bitmap={name:'screenshot.bmp',size:512,type:'image/bmp'};
+  await paste({files:[bitmap]});
+  assert.equal(uploads.length,3);
+  assert.match(el('snack').textContent,/four files/);
+  await click('detach','0');
+  await paste({files:[bitmap]});
+  await click('send');
+  assert.equal(sent[0].mode,'agent');
+  assert.equal(sent[0].prompt,'Analyze the attached images.');
+  assert.equal(sent[0].targets.length,1);
+  assert.deepEqual(sent[0].files,['animation.gif',uploads[2].name,'screenshot.bmp']);
+});
+
+test('file-only submissions do not switch document modes or invent a document prompt', async () => {
+  const { paste, el, click, sent } = await browser();
+  await click('choose','docx');
+  await paste({files:[{name:'image.png',size:10}]});
+  await click('send');
+  assert.equal(sent.length,0);
+  el('prompt').value='Write a report';
+  await click('send');
+  assert.equal(sent[0].mode,'docx');
+  assert.equal(sent[0].prompt,'Write a report');
+});
+
+test('upload failures allow retries and interrupted uploads cannot attach to a different chat', async () => {
+  const { paste, uploads, el, click } = await browser();
+  await paste({files:[{name:'invalid.png',size:13,error:'Invalid PNG'}]});
+  assert.equal(el('snack').textContent,'Invalid PNG');
+  assert.equal(el('send').disabled,false);
+  let resolve;
+  const file={name:'A.png',size:10,pending:new Promise(r=>{resolve=r})};
+  const waiting=paste({files:[file]});
+  await new Promise(r=>setImmediate(r));
+  await paste({files:[file]});
+  assert.equal(uploads.length,2);
+  assert.equal(el('send').disabled,true);
+  await click('new');
+  assert.equal(uploads[1].signal.aborted,true);
+  resolve();
+  await waiting;
+  assert.equal(el('chips').innerHTML,'');
+  assert.equal(el('send').disabled,false);
+});
+
+test('live desktop plans are escaped, update when revised, and clear at the next part', async () => {
+  const {el,click,poll,server}=await browser(new Map([['relay.mode','desktop']]));
+  server.desktopAccess=entirePermit;
+  server.job={id:'job',topic:'one',mode:'desktop',state:'running',due:0,modified:1,
+    events:['Part 1 of 2','Plan · Check <status>','Step 1 · Switched apps']};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Task plan/);
+  assert.match(el('page').innerHTML,/Check &lt;status&gt;/);
+  assert.doesNotMatch(el('page').innerHTML,/Check <status>/);
+  server.progress={...server.job,modified:2,events:[...server.job.events,'Revised plan · Check confirmation','Step 2 · Click']};
+  await poll().run();
+  assert.equal(el('desktopGoals').textContent,'Revised plan · Check confirmation');
+  assert.equal(el('lastEvent').textContent,'Step 2 · Click');
+  server.progress.events.push('Part 2 of 2');
+  server.progress.modified++;
+  await poll().run();
+  assert.equal(el('desktopPart').textContent,'Part 2 of 2');
+  assert.equal(el('desktopPlan').hidden,true);
+  assert.equal(el('runEvent').hidden,true);
+});
+
+test('progress patches the live response, supports steering, and reloads only on completion', async () => {
+  const { el, click, poll, server, calls } = await browser();
+  server.job = {id:'job', topic:'one', state:'queued', due:0, modified:1};
+  el('prompt').value='Check my files.';
+  await click('send');
+  assert.equal(poll().delay,0);
+  const original=el('page').innerHTML;
+  assert.match(original,/data-do="cancel"/);
+  assert.match(original,/data-do="steer"[^>]*hidden/);
+  const threadCount=()=>calls.filter(c=>c.path==='/api/thread').length;
+  assert.equal(threadCount(),1);
+  server.progress = {id:'job', topic:'one', state:'running', modified:2, answer:'<answer>', model:'selected model',
+    elapsed:67, stage:'Reading a file', events:['Started','Checked rows'], can_steer:true};
+  await poll().run();
+  assert.equal(poll().delay,300);
+  assert.deepEqual(calls.at(-1),{path:'/api/progress',body:{id:'job'}});
+  assert.equal(el('page').innerHTML,original);
+  assert.equal(el('liveAnswer').textContent,'<answer>');
+  assert.equal(el('runStage').textContent,'Reading a file');
+  assert.equal(el('runTime').textContent,'1:07');
+  assert.equal(el('lastEvent').textContent,'Checked rows');
+  assert.equal(el('runModel').textContent,'selected model');
+  assert.equal(el('steerJob').hidden,false);
+  await click('steer','job');
+  assert.match(el('dialogbody').innerHTML,/maxlength="2000"/);
+  el('steerText').value=' '.repeat(4);
+  await click('sendSteer','job');
+  assert.match(el('msg').textContent,/2,000/);
+  el('steerText').value='Use the latest file.';
+  await click('sendSteer','job');
+  assert.deepEqual(calls.at(-1),{path:'/api/steer',body:{id:'job', text:'Use the latest file.'}});
+  assert.equal(poll().delay,0);
+  Object.assign(server.progress,{modified:3, can_steer:false, answer:'',stage:'Applying your instruction'});
+  await poll().run();
+  assert.equal(el('steerJob').hidden,true);
+  assert.equal(el('liveAnswer').textContent,'');
+  assert.equal(threadCount(),1);
+  Object.assign(server.job,{state:'done',answer:'Complete'});
+  server.progress.state='done';
+  await poll().run();
+  assert.equal(threadCount(),2);
+  assert.match(el('page').innerHTML,/Complete/);
+  assert.equal(el('compose').hidden,false);
+  assert.ok(poll().delay>300);
+});
+
+test('old progress cannot change another chat, and scheduled work stays at idle cadence', async () => {
+  const { el, click, poll, server } = await browser();
+  server.job={id:'late',topic:'one',state:'queued',due:Date.now()/1000+3600};
+  await click('chat','one');
+  assert.ok(poll().delay>300);
+  server.job.state='running';
+  await click('chat','one');
+  let finish;
+  server.progress=new Promise(resolve=>{finish=resolve});
+  const pending=poll().run();
+  await click('new');
+  const original=el('page').innerHTML;
+  finish({id:'late',topic:'one',state:'running',answer:'stale',stage:'Reading',elapsed:12,events:[]});
+  await pending;
+  assert.equal(el('page').innerHTML,original);
+  assert.equal(el('liveAnswer').textContent,'');
+  assert.ok(poll().delay>300);
+});
+
+test('offline Settings reconnects without submitting a typed API token or resetting choices', async () => {
+  const {el,click,calls,server,poll}=await browser();
+  server.modelError='Could not reach LM Studio. Start its local server in Developer, then retry.';
+  await click('settings');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(el('modelList').innerHTML,/Start Relay/);
+  const count=()=>calls.filter(c=>c.path==='/api/models').length;
+  const before=count();
+  el('lmkey').value='unsaved';
+  server.modelError='';
+  await poll().run();
+  assert.equal(count(),before);
+  el('lmkey').value='';
+  await poll().run();
+  assert.equal(count(),before+1);
+  assert.match(el('modelList').innerHTML,/local-vision/);
+  await poll().run();
+  assert.equal(count(),before+1);
+});
+
+test('only Settings requests model details and saves vision and response speed choices', async () => {
+  const { el, click, calls } = await browser();
+  const modelRequests=()=>calls.filter(c=>c.path==='/api/models');
+  assert.deepEqual(modelRequests()[0].body,{});
+  await click('settings');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(modelRequests().at(-1).body,{details:true});
+  assert.match(el('modelList').innerHTML,/value="quick" selected/);
+  assert.match(el('modelList').innerHTML,/value="">Automatic/);
+  assert.match(el('modelList').innerHTML,/local-vision/);
+  el('choice').value='test';
+  el('agentchoice').value='';
+  el('visionchoice').value='local-vision';
+  el('responseSpeed').value='default';
+  await click('saveSettings');
+  assert.deepEqual(calls.find(c=>c.path==='/api/configure').body,
+    {model:'test',agent_model:'',vision_model:'local-vision',fast:false});
+  await click('settings');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(el('modelList').innerHTML,/value="local-vision" selected/);
+  assert.match(el('modelList').innerHTML,/value="default" selected/);
+});
+
+test('top picks and model descriptions update on selection without saving or injecting HTML', async () => {
+  const { el, click, server, calls }=await browser();
+  server.models={
+    models:['test','tools'],vision_models:['vision'],
+    guide:{
+      test:{description:'Draft <reports>',badges:['Loaded'],detail:'6 GB'},
+      tools:{description:'Calls tools',badges:['Tools'],detail:'32k context'},
+      vision:{description:'Analyze images',badges:['Images'],detail:'8 GB'}
+    },
+    recommended:{model:'test',agent_model:'tools',vision_model:'vision'}
+  };
+  el('choice').value='test';
+  await click('settings');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(el('modelList').innerHTML.split('>Top pick<').length,4);
+  assert.match(el('choiceGuide').innerHTML,/Draft &lt;reports&gt;/);
+  assert.match(el('agentchoiceGuide').innerHTML,/Loaded/);
+  assert.match(el('visionchoiceGuide').innerHTML,/Automatic/);
+  assert.match(el('visionchoiceGuide').innerHTML,/Images/);
+  el('choice').value='tools';el('choice').onchange();
+  assert.match(el('agentchoiceGuide').innerHTML,/Calls tools/);
+  el('agentchoicePick').onclick();el('choicePick').onclick();
+  assert.equal(el('choice').value,'test');
+  assert.equal(el('agentchoice').value,'tools');
+  assert.match(el('agentchoiceGuide').innerHTML,/32k context/);
+  el('visionchoicePick').onclick();
+  assert.equal(el('visionchoice').value,'vision');
+  assert.doesNotMatch(el('visionchoiceGuide').innerHTML,/Automatic/);
+  assert.ok(!calls.some(c=>c.path==='/api/configure'));
+});
+
+async function steeringDialog(storage=new Map()){
+  const page=await browser(storage,[],true);
+  page.server.job={id:'job',topic:'one',state:'running',can_steer:true,modified:1};
+  page.server.transcript='latest';
+  await page.click('chat','one');
+  await page.click('steer','job');
+  assert.match(page.el('dialogbody').innerHTML,/id="steerMic"/);
+  page.el('prompt').value='Leave my main draft alone.';
+  return page;
+}
+
+test('Steer dictation replaces only selected guidance, then waits for explicit send',async()=>{
+  const {el,click,calls,server,sent}=await steeringDialog();
+  const text=el('steerText');
+  text.value='Use previous reports.';
+  text.selectionStart=4;text.selectionEnd=12;
+  await click('dictateSteer');
+  assert.equal(el('voice').beforeId,'steerTools');
+  assert.equal(el('steerTools').hidden,true);
+  assert.equal(text.readOnly,true);
+  el('voiceStop').onclick();
+  await settle();
+  assert.ok(server.track.stopped);
+  assert.deepEqual(calls.find(c=>c.path==='/api/transcribe').pcm,[16384,-16383]);
+  assert.ok(!calls.some(c=>c.path==='/api/format_dictation'),'Verbatim needs no language model');
+  assert.equal(text.value,'Use latest reports.');
+  assert.equal(text.lastEvent,'input');
+  assert.equal(text.readOnly,false);
+  assert.equal(el('prompt').value,'Leave my main draft alone.');
+  assert.equal(el('voice').beforeId,'promptTools');
+  assert.equal(el('voice').hidden,true);
+  assert.equal(el('steerTools').hidden,false);
+  assert.equal(sent.length,0);
+  assert.ok(!calls.some(c=>c.path==='/api/steer'));
+  await click('sendSteer','job');
+  assert.deepEqual(calls.filter(c=>c.path==='/api/steer').map(c=>c.body),[{id:'job',text:'Use latest reports.'}]);
+});
+
+test('cancel and close release Steer microphone, and main dictation still works',async()=>{
+  const {el,click,server,calls}=await steeringDialog();
+  el('steerText').value='Keep this';
+  await click('dictateSteer');
+  el('voiceCancel').onclick();
+  await settle();
+  assert.ok(server.track.stopped);
+  assert.equal(el('dialog').open,true);
+  assert.equal(el('steerText').value,'Keep this');
+  assert.equal(el('voice').beforeId,'promptTools');
+  await click('dictateSteer');
+  assert.equal(server.track.stopped,false);
+  await click('close');
+  await settle();
+  assert.ok(server.track.stopped);
+  assert.equal(el('voice').beforeId,'promptTools');
+  assert.equal(el('voice').hidden,true);
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'||c.path==='/api/steer'));
+  await click('new');
+  el('mic').onclick();
+  await settle();
+  el('voiceStop').onclick();
+  await settle();
+  assert.equal(el('prompt').value,'latest');
+  assert.equal(el('promptTools').hidden,false);
+  assert.ok(server.track.stopped);
+});
+
+test('closing Steer aborts a pending transcription and ignores its late result',async()=>{
+  const {el,click,server,calls}=await steeringDialog();
+  let finish;
+  server.transcript=new Promise(resolve=>{finish=resolve});
+  await click('dictateSteer');
+  el('voiceStop').onclick();
+  await settle();
+  const request=calls.find(c=>c.path==='/api/transcribe');
+  assert.ok(request);
+  await click('close');
+  assert.equal(request.signal.aborted,true);
+  finish('stale text');
+  await settle();
+  assert.equal(el('steerText').value,'');
+  assert.equal(el('prompt').value,'Leave my main draft alone.');
+  assert.ok(!calls.some(c=>c.path==='/api/steer'));
+});
+
+const savedVoice=(choice,custom=[])=>new Map([
+  ['relay.voiceModes',JSON.stringify({choice,custom})]
+]);
+
+async function recordMessage({el}){
+  await el('mic').onclick();
+  el('voiceStop').onclick();
+  await settle();
+}
+
+function checkFormatting({server,calls,sent},mode,target,instructions=''){
+  const requests=calls.filter(c=>c.path==='/api/format_dictation');
+  assert.equal(requests.length,1);
+  assert.equal(server.formatRequest.headers.Authorization,'Bearer fake');
+  // Never include existing typed text, history, or another saved style in a rewrite.
+  assert.deepEqual({instructions:'',...requests[0].body},{mode,target,text:server.transcript,instructions});
+  assert.equal(sent.length,0);
+  assert.ok(!calls.some(c=>c.path==='/api/steer'));
+}
+
+test('Smart prompt rewrites only the spoken selection and can restore it without losing typed text',async()=>{
+  const storage=savedVoice('smart');
+  const page=await browser(storage,[],true);
+  const {el,server}=page;
+  server.transcript='um, compare the totals';
+  server.formatted='compare totals';
+  const input=el('prompt');
+  input.value='Please check everything today.';
+  input.selectionStart=7;input.selectionEnd=23;
+  await recordMessage(page);
+  checkFormatting(page,'smart','message');
+  assert.equal(input.readOnly,false);
+  assert.equal(input.value,'Please compare totals today.');
+  assert.equal(el('promptTools').hidden,false);
+  el('voiceRestore').onclick();
+  assert.equal(input.value,'Please um, compare the totals today.');
+  el('voiceRestore').onclick();
+  assert.equal(input.value,'Please compare totals today.');
+  assert.ok(!JSON.stringify([...storage]).includes(server.transcript));
+});
+
+test('review after typing offers the original separately and clears it on navigation',async()=>{
+  const page=await browser(savedVoice('cleanup'),[],true);
+  const {el,click,server}=page;
+  server.transcript='So, um, compare the reports';
+  server.formatted='Compare the reports.';
+  await recordMessage(page);
+  const edit='Compare the reports for May only.';
+  el('prompt').value=edit;
+  el('voiceRestore').onclick();
+  assert.equal(el('prompt').value,edit);
+  assert.equal(el('voiceAlternate').value,server.transcript);
+  assert.equal(el('voiceAlternate').hidden,false);
+  await click('new');
+  assert.equal(el('voiceAlternate').value,'');
+  assert.equal(el('voiceReview').hidden,true);
+  assert.equal(el('voiceRestore').onclick,null);
+});
+
+test('guidance near the character limit keeps the original if formatting will not fit',async()=>{
+  const page=await steeringDialog(savedVoice('agent'));
+  const {el,click,server}=page;
+  const input=el('steerText');
+  const prefix='a'.repeat(1990)+' ';
+  input.value=prefix;
+  input.selectionStart=input.selectionEnd=prefix.length;
+  server.transcript='April';
+  server.formatted='Focus on April only.';
+  await click('dictateSteer');
+  el('voiceStop').onclick();
+  await settle();
+  checkFormatting(page,'agent','steer');
+  assert.equal(input.value,prefix+server.transcript);
+  assert.equal(input.readOnly,false);
+  assert.equal(el('steerReview').hidden,true);
+});
+
+test('Steer shares the selected dictation mode and keeps guidance separate from the main message',async()=>{
+  const storage=savedVoice('cleanup');
+  const page=await steeringDialog(storage);
+  const {el,click,server}=page;
+  const choice=el('steerVoiceChoice');
+  assert.equal(choice.value,'cleanup');
+  choice.value='agent';
+  choice.onchange();
+  assert.equal(el('voiceChoice').value,'agent');
+  assert.equal(JSON.parse(storage.get('relay.voiceModes')).choice,'agent');
+  server.transcript='uh, focus on April';
+  server.formatted='Objective — Focus on April.';
+  await click('dictateSteer');
+  el('voiceStop').onclick();
+  await settle();
+  checkFormatting(page,'agent','steer');
+  assert.equal(el('steerText').value,server.formatted);
+  el('steerRestore').onclick();
+  assert.equal(el('steerText').value,server.transcript);
+  assert.equal(el('prompt').value,'Leave my main draft alone.');
+});
+
+test('a custom mode submits only the selected style and inserts an editable draft',async()=>{
+  const styles=[
+    {id:'custom-1',label:'Notes',instructions:'Use short bullets.'},
+    {id:'custom-2',label:'Work',instructions:'Use an informal tone.'}
+  ];
+  const page=await browser(savedVoice('custom-1',styles),[],true);
+  const {el,server}=page;
+  server.transcript='buy milk and, uh, bread';
+  server.formatted='- Buy milk\n- Buy bread';
+    el('prompt').value='Shopping list';
+    el('prompt').selectionStart=el('prompt').selectionEnd=el('prompt').value.length;
+  await recordMessage(page);
+  checkFormatting(page,'custom','message',styles[0].instructions);
+    assert.equal(el('prompt').value,'Shopping list\n'+server.formatted);
+    el('voiceRestore').onclick();
+    assert.equal(el('prompt').value,'Shopping list '+server.transcript);
+  assert.equal(el('prompt').readOnly,false);
+});
+
+test('unavailable formatter leaves the original transcript in the draft',async()=>{
+  const page=await browser(savedVoice('cleanup'),[],true);
+  const {el,server}=page;
+  server.transcript='Um, check this.';
+  server.formatError='The local model is offline.';
+  await recordMessage(page);
+  checkFormatting(page,'cleanup','message');
+  assert.equal(el('prompt').value,server.transcript);
+  assert.equal(el('prompt').readOnly,false);
+  assert.equal(el('promptTools').hidden,false);
+});
+
+test('Use original aborts a slow formatter and a late reply cannot replace the draft',async()=>{
+  const page=await browser(savedVoice('smart'),[],true);
+  const {el,server}=page;
+  server.transcript='Actually, just list the dates.';
+  let finish;
+  server.formatted=new Promise(resolve=>{finish=resolve});
+  await recordMessage(page);
+  checkFormatting(page,'smart','message');
+  assert.equal(el('voiceRaw').hidden,false);
+  el('voiceRaw').onclick();
+  await settle();
+  assert.ok(server.formatRequest.signal.aborted);
+  assert.equal(el('prompt').value,server.transcript);
+  el('prompt').value+=' By noon.';
+  finish('stale result');
+  await settle();
+  assert.equal(el('prompt').value,server.transcript+' By noon.');
+});
+
+test('closing Steer cancels formatting and ignores late results',async()=>{
+  const page=await steeringDialog(savedVoice('smart'));
+  const {el,click,server}=page;
+  let finish;
+  server.formatted=new Promise(resolve=>{finish=resolve});
+  await click('dictateSteer');
+  el('voiceStop').onclick();
+  await settle();
+  checkFormatting(page,'smart','steer');
+  await click('close');
+  assert.ok(server.formatRequest.signal.aborted);
+  finish('stale result');
+  await settle();
+  assert.equal(el('steerText').value,'');
+  assert.equal(el('prompt').value,'Leave my main draft alone.');
+});

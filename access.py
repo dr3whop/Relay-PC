@@ -1,0 +1,247 @@
+"""Per-chat, desktop-only file grants. No grant survives a Relay restart."""
+from hashlib import sha256
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import threading
+from desk import OFFICE, SIZES, check, make_file
+import workspace_files as fs
+from edits import inspect_bytes, replace_text
+
+
+def pick_folder():
+    # tkinter's native dialog owns its event loop on a separate main thread.
+    script = """
+import tkinter as tk
+from tkinter.filedialog import askdirectory
+win = tk.Tk()
+win.withdraw()
+win.attributes('-topmost', True)
+print(askdirectory(parent=win, mustexist=True, title='Choose a folder for this Relay chat'))
+win.destroy()
+"""
+    try:
+        return subprocess.run([sys.executable, "-E", "-s", "-X", "utf8", "-c", script],
+                              capture_output=True, encoding="utf-8", timeout=180,
+                              check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Could not open the folder picker. Paste the folder path instead.") from exc
+
+
+def drives():
+    result = []
+    if os.name=="nt" and not hasattr(os,"listdrives"):
+        import ctypes
+        mask=ctypes.windll.kernel32.GetLogicalDrives()
+        paths=[chr(65+i)+":\\" for i in range(26) if mask & (1 << i)]
+    else:
+        paths=os.listdrives() if os.name=="nt" else ["/"]
+    for path in paths:
+        try:
+            root = fs.directory_root(path, allow_drive=True)
+            if Path(root).is_dir():
+                result.append(root)
+        except (ValueError, OSError):
+            continue
+    check(result, "No accessible local drives found.")
+    return result
+
+
+class ChatAccess:
+    def __init__(self, desk):
+        self.lock = threading.RLock()
+        self.desk = desk
+        self.roots = {}
+        self.auto = False
+        self.revision = secrets.token_hex(16)
+
+    def status(self):
+        with self.lock:
+            return {"auto": self.auto, "roots": list(self.roots.values())}
+
+    def change(self, d):
+        op = d.get("op")
+        if op == "pick":
+            return {"path": pick_folder()}
+        with self.lock:
+            if op == "status":
+                return self.status()
+            if op == "browse":
+                root = self.root(d.get("root"))
+                rows = fs.browse(root["path"], d.get("path",""), d.get("offset",0), d.get("search",""))
+                return {"items": rows[:400], "more": len(rows)>400}
+            if op == "auto":
+                self.auto = d.get("enabled") is True
+                return self.status()
+            if op in ("add","full"):
+                full = op == "full"
+                check(not full or d.get("confirm") is True, "Confirm access to all local drives on the PC.")
+                paths = drives() if full else [fs.directory_root(d.get("path"))]
+                if full:
+                    self.roots.clear()
+                for path in paths:
+                    old = [k for k,v in self.roots.items() if os.path.normcase(v["path"]) == os.path.normcase(path)]
+                    for key in old:
+                        del self.roots[key]
+                    key = "f"+secrets.token_hex(3)
+                    self.roots[key] = dict(id=key,path=path,write=d.get("write") is True,full=full)
+            elif op == "remove":
+                self.root(d.get("root"))
+                del self.roots[d["root"]]
+            elif op == "clear":
+                self.roots.clear()
+            else:
+                raise ValueError("Unknown file access option.")
+            self.revision = secrets.token_hex(16)
+            self.auto = False
+            return self.status()
+
+    def root(self, key, write=False):
+        check(isinstance(key,str) and key in self.roots, "Choose a folder granted to this chat.")
+        root = self.roots[key]
+        check(not write or root["write"], "That folder is read-only. Change access on the PC first.")
+        return root
+
+    def require(self, revision):
+        check(revision == self.revision, "File access changed. Check this chat’s permissions and send a new request.")
+
+    def snapshot(self, targets):
+        with self.lock:
+            selected = []
+            for item in targets:
+                check(isinstance(item,dict), "Choose a file from the folder browser.")
+                root = self.root(item.get("root"))
+                path = item.get("path")
+                fs.preview(root["path"],path,limit=0)
+                selected.append(dict(root=root["id"],path=path))
+            return dict(revision=self.revision, targets=selected, auto=self.auto)
+
+    def apply(self, plan, *, automatic=False, revision=""):
+        with self.lock:
+            if automatic:
+                self.require(revision)
+                if not self.auto:
+                    return None
+            if plan["kind"]=="write_file":
+                return self.desk.perform(plan)
+            check(plan["kind"]=="pc_write", "Only file writes can use this permission.")
+            self.require(plan["revision"])
+            folder = self.root(plan["root"], True)["path"]
+            path = plan["path"]
+            previous = fs.read(folder,path) if plan["expected"] else None
+            if previous is not None:
+                check(sha256(previous).hexdigest()==plan["expected"],"The file changed. Read it again before editing.")
+            raw = build_bytes(plan, previous)
+            backup = fs.commit(folder, path, raw, plan["expected"], self.desk.root/"Backups")
+            msg = ("Edited " if backup else "Created ")+plan["name"]
+            if backup:
+                msg += "\nOriginal saved in "+str(self.desk.root/"Backups"/backup)
+            return msg, None
+
+
+def build_bytes(plan, previous):
+    ext = Path(plan["path"]).suffix.lower()
+    new = plan["content"]
+    if plan.get("hex"):
+        try:
+            replacement = bytes.fromhex(new)
+            if previous is None:
+                return replacement
+            old = bytes.fromhex(plan["before"])
+        except ValueError as exc:
+            raise ValueError("Use pairs of hexadecimal digits for a binary patch.") from exc
+        check(old and previous.count(old)==1, "Specify a unique sequence of original bytes.")
+        return previous.replace(old, replacement, 1)
+    if previous is not None:
+        return replace_text(previous, ext, plan["before"], new)
+    if ext in OFFICE or ext in (".csv",".tsv",".json"):
+        return make_file(plan["path"],new)
+    check(ext != ".pdf", "Use Word or plain text for generated documents, or provide valid PDF bytes.")
+    return new.encode("utf-8")
+
+
+class Work:
+    """Only the submitting session's existing grants, checked again on every operation."""
+    def __init__(self, grant, meta, authorize):
+        self.grant, self.meta, self.authorize = grant, meta, authorize
+        self.seen = {}
+
+    def check(self):
+        self.authorize()
+        self.grant.require(self.meta["revision"])
+
+    def status(self):
+        with self.grant.lock:
+            self.check()
+            status = self.grant.status()
+            status["auto"] = status["auto"] and self.meta["auto"]
+            return status
+
+    def read_image(self, root, path):
+        with self.grant.lock:
+            self.check()
+            return fs.read(self.grant.root(root)["path"], path)
+
+    def read(self, root, path, offset=0):
+        with self.grant.lock:
+            self.check()
+            base = self.grant.root(root)["path"]
+            check(type(offset) is int and offset>=0, "Invalid file offset.")
+            _,size = fs.preview(base,path,limit=0)
+            if size<=SIZES:
+                raw = fs.read(base,path)
+                self.seen[(root,path)] = sha256(raw).hexdigest()
+                kind,body = inspect_bytes(raw,Path(path).suffix.lower())
+                if kind=="binary":
+                    body = raw[offset:offset+1024].hex(" ")
+                else:
+                    body = body[offset:offset+6000]
+            else:
+                raw,_ = fs.preview(base,path,limit=6000,offset=offset)
+                kind,body = inspect_bytes(raw,"")
+            return dict(root=root,path=path,format=kind,size=size,offset=offset,preview=body)
+
+    def tool(self, name, args):
+        root, path = args.get("root"), args.get("path")
+        with self.grant.lock:
+            self.check()
+            folder = self.grant.root(root, name in ("file_edit","file_create","file_patch_bytes"))
+            base = folder["path"]
+            if name=="file_read":
+                return self.read(root,path,args.get("offset",0))
+            if name=="folder_list":
+                rows = fs.browse(base,path,args.get("offset",0),args.get("search",""))
+                return dict(items=rows[:40], more=len(rows)>40)
+            check(name in ("file_edit","file_create","file_patch_bytes"),"Unsupported file action.")
+            check(isinstance(path,str) and path and len(path)<4096, "Choose a file within the granted folder.")
+            creating = name=="file_create"
+            old = args.get("before","")
+            new = args.get("content")
+            check(isinstance(old,str) and isinstance(new,str) and len(old)+len(new)<=50000,"Invalid or oversized edit.")
+            expected = ""
+            previous = None
+            if creating:
+                path = fs.validate_new(base,path)
+            else:
+                previous = fs.read(base,path)
+                expected = sha256(previous).hexdigest()
+                check(self.seen.get((root,path))==expected,"Call file_read with this exact root and path before editing.")
+            plan = dict(kind="pc_write",root=root,path=path,name=str(Path(base)/path),revision=self.meta["revision"],
+                        content=new,before=old,expected=expected,operation="Create" if creating else "Edit",
+                        backup=not creating, hex=name=="file_patch_bytes" or (creating and args.get("hex") is True))
+            if creating and not plan["hex"] and Path(path).suffix.lower() in (".csv",".tsv",".json"):
+                plan["content"] = make_file(path,new).decode("utf-8")
+            build_bytes(plan,previous)
+            return plan
+
+    def autosave(self, plan):
+        if not self.meta["auto"]:
+            return None
+        with self.grant.lock:
+            self.check()
+            saved = self.grant.apply(plan, automatic=True, revision=self.meta["revision"])
+            if saved and plan["kind"]=="pc_write":
+                self.seen.pop((plan["root"],plan["path"]),None)
+            return saved

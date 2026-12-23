@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import nullcontext
 from collections import deque
 from pathlib import Path
 from urllib.parse import quote
@@ -23,7 +24,15 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from desk import APPS, Desk, SIZES, check
 from status import snapshot
+from speech import MAX_BYTES as MAX_AUDIO_BYTES, transcribe
+from voice_service import VoiceService
+from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
+from desktop_stop import emergency_stop
+import window_control
+from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
+from vision_images import IMAGE_TYPES, image_url
+from vision_models import select_vision, vision_models, model_guide
 
 ROOT=Path(__file__).resolve().parent
 PORT=8765
@@ -41,6 +50,28 @@ def digest(s):
 def text(x, n):
     check(isinstance(x,str) and 0<len(x.strip())<=n,"Enter text up to "+str(n)+" characters.")
     return x.strip()
+
+def history_window(rows):
+    """Use the existing eight-turn character budget, prioritizing the latest exchange."""
+    def excerpt(value, limit):
+        if len(value)<=limit:
+            return value
+        marker="\n[… excerpt omitted …]\n"
+        tail=(limit-len(marker))//2
+        return value[:limit-len(marker)-tail]+marker+value[-tail:]
+
+    remaining=8*(1300+2300)
+    history=[]
+    for i,row in enumerate(rows):
+        if remaining<500:
+            break
+        # Let short prompts leave space for the preceding draft, including its ending.
+        budget=min(remaining,18000 if i==0 else 3600)
+        prompt=excerpt(row["prompt"],min(budget//2,6000 if i==0 else 1300))
+        answer=excerpt(row["answer"],budget-len(prompt))
+        history.append((prompt,answer))
+        remaining-=len(prompt)+len(answer)
+    return history[::-1]
 
 def qr_svg(url):
     from reportlab.graphics.barcode.qrencoder import QRCode,QRErrorCorrectLevel
@@ -63,17 +94,49 @@ def readable(err):
         return str(err)[:520]
     return "Could not finish ("+type(err).__name__+"). Check the file, model and available memory."
 
+class LiveTask:
+    """Ephemeral progress and instructions for one running job."""
+    def __init__(self, lock):
+        self.lock = lock
+        self.started = time.monotonic()
+        self.stage = "Preparing request"
+        self.accepting = False
+        self.pending = []
+        self.revisions = 0
+
+    def status(self, message):
+        with self.lock:
+            if not self.pending:
+                self.stage = message
+
+    def begin(self):
+        with self.lock:
+            instructions, self.pending = self.pending, []
+            self.accepting = True
+            return instructions
+
+    def end(self):
+        with self.lock:
+            self.accepting = False
+            return bool(self.pending)
+
+
 class Relay:
     def __init__(self, folder, studio=None):
         self.desk=Desk(folder)
         self.studio=studio or Studio(int(os.getenv("RELAY_LM_PORT","1234")))
+        self.voice=VoiceService()
+        self.desktop=Desktop(self.forget_desktop)
+        self.desktop_epoch=key()
         self.lock=threading.RLock()
         self.wake=threading.Event()
         self.stopping=threading.Event()
+        self.grants={}
         self.db=sqlite3.connect(self.desk.root/"relay.sqlite3", check_same_thread=False, isolation_level=None)
         self.db.row_factory=sqlite3.Row
         self.db.executescript("""
           PRAGMA journal_mode=WAL;
+          PRAGMA foreign_keys=ON;
           CREATE TABLE IF NOT EXISTS prefs (k TEXT PRIMARY KEY,v TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, hash TEXT UNIQUE, scope TEXT, created INTEGER, expires INTEGER);
           CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, value TEXT);
@@ -83,14 +146,30 @@ class Relay:
             events TEXT DEFAULT '[]', plan TEXT, output TEXT, error TEXT DEFAULT '', modified REAL);
           CREATE INDEX IF NOT EXISTS queue ON jobs(state,due);
           CREATE INDEX IF NOT EXISTS titles ON jobs(topic,created);
+          CREATE TABLE IF NOT EXISTS pc_topics (topic TEXT PRIMARY KEY);
+          CREATE TABLE IF NOT EXISTS remembered_desktops (
+            owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            topic TEXT NOT NULL REFERENCES pc_topics(topic) ON DELETE CASCADE,
+            PRIMARY KEY(owner,topic));
         """)
+        if "context" not in {r["name"] for r in self.many("PRAGMA table_info(jobs)")}:
+            self.sql("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
+        self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
+                    WHERE mode='desktop' AND state IN ('running','applying','review','queued')""",
+                 "Relay restarted. Check the window before sending a new Desktop task.",time.time())
         self.sql("UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')",
                  "Relay was interrupted. Check any output before trying again.",time.time())
-        self.sql("DELETE FROM sessions WHERE expires<?", time.time())
+        self.sql("DELETE FROM sessions WHERE expires<=?", time.time())
+        for row in self.many("""SELECT d.owner,d.topic FROM remembered_desktops d
+                JOIN sessions s ON s.id=d.owner JOIN pc_topics p ON p.topic=d.topic
+                WHERE s.scope='desktop' AND s.expires>? AND EXISTS
+                    (SELECT 1 FROM jobs j WHERE j.topic=d.topic AND j.mode='desktop')""",time.time()):
+            self.desktop.restore(row["owner"],row["topic"])
         self.pin=str(secrets.randbelow(10**10)).zfill(10)
         self.ticket=None
         self.fails={}
         self.running=None
+        self.live=None
         self.thread=None
 
     def sql(self,q,*params):
@@ -148,36 +227,110 @@ class Relay:
     def job(self,jid):
         r=self.one("SELECT * FROM jobs WHERE id=?",jid)
         check(r, "Task no longer exists.")
-        for k in ("events","files","plan"):
+        for k in ("events","files","plan","context"):
             if r[k] is not None:
                 r[k]=json.loads(r[k])
         return r
 
-    def thread_data(self,tid):
+    def thread_data(self,tid,session=None):
         rows=self.many("SELECT * FROM jobs WHERE topic=? ORDER BY created",tid)
         for r in rows:
             for k in ("events","files","plan"):
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
+            meta=json.loads(r.pop("context"))
+            if r["mode"]=="desktop" and r["state"]=="review":
+                task=self.desktop.tasks.get(r["id"])
+                if task and session and meta.get("owner")==session["id"] and task.review:
+                    r["plan"]=dict(task.review)
+            r["links"]=self.link_titles(meta.get("links",[]))
+            r["targets"]=meta.get("targets",[])
+            if r.get("plan"):
+                r["plan"].pop("revision",None)
         return rows
+
+    def pc_only(self,topic):
+        return bool(self.one("SELECT 1 FROM pc_topics WHERE topic=?",topic))
+
+    def link_titles(self,ids):
+        result=[]
+        for tid in ids:
+            item=self.one("SELECT topic,substr(prompt,1,85) AS title FROM jobs WHERE topic=? ORDER BY created LIMIT 1",tid)
+            if item:
+                result.append(item)
+        return result
+
+    def linked_context(self,job):
+        excerpts=[]
+        for link in self.link_titles(job["context"].get("links",[])):
+            if self.pc_only(link["topic"]) and not self.pc_only(job["topic"]):
+                continue
+            turns=self.many("""SELECT substr(prompt,1,350) AS question,substr(answer,1,900) AS answer
+                FROM jobs WHERE topic=? AND state='done' AND modified<=? ORDER BY created DESC LIMIT 4""",
+                link["topic"],job["created"])
+            if turns:
+                excerpts.append({"title":link["title"],"turns":turns[::-1]})
+        return excerpts
+
+    def file_access(self,session,d):
+        topic=d.get("topic") or ""
+        if topic:
+            check(isinstance(topic,str) and self.one("SELECT 1 FROM jobs WHERE topic=?",topic),"Chat not found.")
+        else:
+            draft=d.get("draft")
+            check(isinstance(draft,str) and re.fullmatch("[0-9a-f]{24}",draft),"Reopen the file access panel.")
+            topic="draft-"+draft
+        with self.lock:
+            key=(session["id"],topic)
+            if key not in self.grants:
+                self.grants[key]=ChatAccess(self.desk)
+                self.grants[key].lock=self.lock
+            access=self.grants[key]
+        return access.change(d)
+
+    def work_for(self,job,cancelled):
+        meta=job["context"]
+        if "revision" not in meta:
+            return None
+        key=(meta["owner"],job["topic"])
+        with self.lock:
+            grant=self.grants.get(key)
+        def authorize():
+            check(not cancelled(),"Task stopped.")
+            check(grant and self.grants.get(key) is grant and self.one(
+                "SELECT 1 FROM sessions WHERE id=? AND scope='desktop' AND expires>?",key[0],time.time()),
+                "File access expired. Grant access in this chat and send a new request.")
+        authorize()
+        return Work(grant,meta,authorize)
 
     def notes(self):
         return self.many("SELECT * FROM notes ORDER BY rowid DESC")
 
     def home(self,is_pc):
+        visible="" if is_pc else " WHERE topic NOT IN (SELECT topic FROM pc_topics) "
         items=self.many("""SELECT id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified FROM jobs
-             ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350""")
+             """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350")
         threads=self.many("""SELECT t.topic,substr((SELECT prompt FROM jobs WHERE topic=t.topic ORDER BY created LIMIT 1),1,85) title,
-            max(t.created) AS ts FROM jobs t GROUP BY t.topic ORDER BY ts DESC LIMIT 100""")
-        return dict(pc=is_pc,items=items,topics=threads,notes=self.notes(),model=self.pref("model"),
+            max(t.created) AS ts FROM jobs t """+visible+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100")
+        return dict(pc=is_pc,desktopEpoch=self.desktop_epoch if is_pc else None,
+                    items=items,topics=threads,notes=self.notes(),model=self.pref("model"),
                     agent_model=self.pref("agent_model"),port=self.studio.port,
+                    vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
                     files=self.desk.listing(),workflows=self.desk.listing(True),
                     folder=str(self.desk.files) if is_pc else "",origin=self.pref("origin") if is_pc else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if is_pc else [])
 
-    def submit(self,d):
+    def submit(self,d,session=None):
         mode=d.get("mode","chat")
-        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch"),"Unknown task mode.")
+        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
+        remember=d.get("desktopRemember",False)
+        check(remember is False or (remember is True and mode=="desktop" and
+              d.get("desktopScope")=="entire" and d.get("desktopAuto") is True),
+              "Only an explicit Entire desktop selection can be remembered.")
+        if mode=="desktop":
+            check(session,"Use Desktop on the PC.")
+            check(not any(d.get(k) for k in ("files","targets","links","due","option","draft")),
+                  "Desktop accepts a window and a message only.")
         option=d.get("option","")
         check(isinstance(option,str) and len(option)<=128,"Unsupported option.")
         if mode=="launch":
@@ -195,23 +348,145 @@ class Relay:
         check(now-120<=due<=now+366*86400,"Choose a time within the next year.")
         jid=key()
         topic=d.get("topic") or jid
+        links=d.get("links",[])
+        targets=d.get("targets",[])
+        check(isinstance(topic,str) and isinstance(links,list) and len(links)<=3
+              and all(isinstance(t,str) and t!=topic for t in links) and len(set(links))==len(links),
+              "Choose up to three other chats.")
+        check(isinstance(targets,list) and len(targets)+len(files)<=4,"Use up to four files in total.")
         with self.lock:
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
-            check(model or mode=="launch","Choose a local model in Settings on the PC first.")
+            check(model or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.one("SELECT 1 FROM jobs WHERE topic=?",topic),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
                       "Finish the previous task in this chat first, or start a new chat.")
             check(self.one("SELECT count(*) n FROM jobs WHERE state IN ('running','queued','review')")["n"]<60,
                   "Finish or cancel older work first (60 active tasks).")
-            self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now)
+            for linked in links:
+                check(self.one("SELECT 1 FROM jobs WHERE topic=? AND state='done'",linked),
+                      "A linked chat has no completed messages. Unlink it and try again.")
+            private=any(self.pc_only(t) for t in [topic,*links])
+            check(session or not private,"This chat is available only on the PC.")
+            meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            access=None
+            if mode=="desktop":
+                check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
+                self.desktop.start(session["id"],d.get("window"),topic,jid,
+                                   d.get("desktopAuto",False),d.get("desktopScope","window"))
+                meta["owner"]=session["id"]
+                meta["desktop_planner"]=self.pref("agent_model") or self.pref("model")
+                private=True
+                model=meta["vision_model"]
+            elif session and mode!="launch":
+                owner=session["id"]
+                source=topic if topic!=jid else "draft-"+str(d.get("draft",""))
+                access=self.grants.get((owner,source))
+                if access and (access.roots or access.auto):
+                    meta.update(owner=owner,**access.snapshot(targets))
+                    private=True
+            check(not targets or "revision" in meta,"Choose the files again under File access.")
+            # Save an opt-in with its new chat, never independently of a failed submission.
+            try:
+                with self.db:
+                    if remember:
+                        self.sql("BEGIN")
+                    if private:
+                        self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",topic)
+                    self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta))
+                    if remember:
+                        self.remember_desktop(session["id"],topic)
+            except Exception:
+                task=self.desktop.tasks.pop(jid,None)
+                # Roll back a new permission, but keep an existing full grant if
+                # a follow-up could not be queued.
+                if task and task.automatic and not (task.choice.entire and d.get("desktopAuto")=="continue"):
+                    self.desktop.revoke(task.choice.owner,topic)
+                raise
+            if access and topic==jid:
+                self.grants[owner,topic]=self.grants.pop((owner,source))
         self.wake.set()
         return dict(topic=topic,id=jid)
 
     def start(self):
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
+
+    def desktop_session(self, owner):
+        return self.one("SELECT id FROM sessions WHERE id=? AND scope='desktop' AND expires>?",owner,time.time())
+
+    def remember_desktop(self, owner, topic):
+        """Called under the Relay lock, only after an explicit full-access choice."""
+        choice=self.desktop.grants.get((owner,topic))
+        check(not choice or choice.entire,"Turn off window access before choosing the entire desktop.")
+        self.sql("INSERT OR IGNORE INTO remembered_desktops(owner,topic) VALUES(?,?)",owner,topic)
+        if choice:
+            choice.remembered=True
+        else:
+            self.desktop.restore(owner,topic)
+
+    def forget_desktop(self, owner, topic):
+        self.sql("DELETE FROM remembered_desktops WHERE owner=? AND topic=?",owner,topic)
+
+    def expire_desktop(self, owner=None):
+        with self.lock:
+            now=time.monotonic()
+            for jid,task in list(self.desktop.tasks.items()):
+                if task.choice.owner==owner or task.expires<=now or not self.desktop_session(task.choice.owner):
+                    self.desktop.tasks.pop(jid)
+                    self.update(jid,state="failed",error=DESKTOP_EXPIRED,plan=None)
+                    if self.running==jid:
+                        self.running=None
+                        self.interrupt()
+            for who,topic in list(self.desktop.grants):
+                if who==owner or not self.desktop_session(who):
+                    self.desktop.revoke(who,topic)
+            self.desktop.choices={k:c for k,c in self.desktop.choices.items()
+                                  if c.owner!=owner and c.expires>now}
+
+    def cancel_task(self, jid):
+        """Caller holds the Relay lock, which also gates the native input batch."""
+        task=self.desktop.tasks.pop(jid,None)
+        if task and task.automatic:
+            self.desktop.revoke(task.choice.owner,task.choice.topic)
+        self.update(jid,state="cancelled",plan=None)
+        if self.running==jid:
+            self.running=None
+            self.interrupt()
+
+    def desktop_step(self,job,live,log,cancelled):
+        jid=job["id"]
+        with self.lock:
+            task=self.desktop.tasks.get(jid)
+        def guard():
+            with self.lock:
+                if cancelled():
+                    raise Stopped()
+                check(task and task is self.desktop.tasks.get(jid) and task.expires>time.monotonic()
+                      and self.desktop_session(task.choice.owner),DESKTOP_EXPIRED)
+                if task.automatic:
+                    check(self.desktop.grants.get((task.choice.owner,job["topic"])) is task.choice,
+                          DESKTOP_EXPIRED)
+        def commit(send):
+            with self.lock:
+                guard()
+                return send()
+        def model_chosen(model):
+            with self.lock:
+                guard()
+                self.update(jid,model=model)
+        def stop():
+            with self.lock:
+                if self.running==jid and self.desktop.tasks.get(jid) is task and self.job(jid)["state"]=="running":
+                    self.cancel_task(jid)
+        guard()
+        with emergency_stop(stop) if task.automatic else nullcontext():
+            result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
+            with self.lock:
+                guard()
+                self.update(jid,answer=result,state="review" if task.review else "done",
+                            plan=json.dumps({"kind":"desktop"}) if task.review else None)
 
     def worker(self):
         while not self.stopping.is_set():
@@ -220,6 +495,7 @@ class Relay:
                 self.wake.wait(1.5)
 
     def process_one(self):
+        self.expire_desktop()
         with self.lock:
             row=self.one("SELECT id FROM jobs WHERE state='queued' AND due<=? ORDER BY due,created LIMIT 1",time.time())
             if not row:
@@ -227,67 +503,207 @@ class Relay:
             jid=row["id"]
             job=self.job(jid)
             self.running=jid
+            self.live=live=LiveTask(self.lock)
             self.update(jid, state="running")
-        events=[]
+        events=job["events"] if job["mode"]=="desktop" else []
         last=0
         def cancelled():
             return self.running!=jid or self.stopping.is_set()
         def on_progress(s,force=False):
             nonlocal last
-            if force or time.monotonic()-last>=0.28:
+            if force or time.monotonic()-last>=0.18:
                 with self.lock:
                     if not cancelled():
                         self.update(jid,answer=visible(s))
                 last=time.monotonic()
         def log(m):
             events.append(m)
+            if job["mode"]=="desktop":
+                del events[:-80]
             with self.lock:
                 if not cancelled():
-                    self.update(jid,events=json.dumps(events))
+                    fields={"events":json.dumps(events)}
+                    if job.get("last_output"):
+                        fields["output"]=job["last_output"]
+                    self.update(jid,**fields)
         try:
+            if job["mode"]=="desktop":
+                self.desktop_step(job,live,log,cancelled)
+                return True
             past=self.many("SELECT prompt,answer FROM jobs WHERE topic=? AND state='done' ORDER BY created DESC LIMIT 8",job["topic"])
-            hist=[(x["prompt"][:1300],x["answer"][:2300]) for x in reversed(past)]
-            result,plan=run_job(self.studio,self.desk,job,hist,[x["value"] for x in self.notes()],on_progress,log,cancelled)
+            hist=history_window(past)
+            work=self.work_for(job,cancelled)
+            linked=self.linked_context(job)
+            if linked:
+                log("Using linked chats · "+", ".join(item["title"] for item in linked))
+            paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
+            if job["mode"]!="launch" and any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths):
+                chosen=select_vision(self.studio,job["model"],job["context"].get("vision_model",""),live.status)
+                if cancelled():
+                    raise Stopped()
+                job["model"]=chosen
+                self.update(jid,model=chosen)
+                log("Vision model · "+chosen)
+            result,plan=run_job(self.studio,self.desk,job,hist,[x["value"] for x in self.notes()],on_progress,log,cancelled,work,linked,live)
             with self.lock:
                 if not cancelled():
-                    self.update(jid, answer=result,plan=json.dumps(plan) if plan else None,state="review" if plan else "done")
+                    if plan and plan["kind"]=="write_file" and work:
+                        saved=work.autosave(plan)
+                        if saved:
+                            status,filename=saved
+                            log(status)
+                            self.update(jid,output=filename)
+                            plan=None
+                    self.update(jid,answer=result,plan=json.dumps(plan) if plan else None,state="review" if plan else "done")
         except Stopped:
             pass
         except Exception as e:
             with self.lock:
                 if not cancelled():
+                    task=self.desktop.tasks.get(jid)
+                    if task and task.automatic:
+                        # A failed task ends here. Keep the chat's whole-desktop
+                        # permission, but never reuse a target from the failed run.
+                        if task.choice.entire and self.desktop_session(task.choice.owner):
+                            task.choice.target=None
+                        else:
+                            self.desktop.revoke(task.choice.owner,job["topic"])
                     self.update(jid,state="failed",error=readable(e))
         finally:
-            self.running=None
+            with self.lock:
+                if job["mode"]=="desktop" and self.one("SELECT state FROM jobs WHERE id=?",jid).get("state") not in ("review","queued"):
+                    self.desktop.tasks.pop(jid,None)
+                self.running=None
+                self.live=None
         return True
+
+    def interrupt(self):
+        if isinstance(self.studio,Studio):
+            self.studio.interrupt()
+
+    def progress(self, name, d, pc, session):
+        jid=text(d.get("id"),64)
+        with self.lock:
+            row=self.one("""SELECT id,topic,state,answer,events,modified,model,
+                json_extract(context,'$.owner') AS owner FROM jobs WHERE id=?""",jid)
+            check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
+            owner=row.pop("owner")
+            live=self.live if self.running==jid and row["state"]=="running" else None
+            allowed=bool(live and live.accepting and live.revisions<6 and
+                         (not owner or (pc and owner==session["id"])))
+            if name=="steer":
+                check(allowed,"This response can no longer be steered. Send a follow-up message.")
+                note=text(d.get("text"),2000)
+                updated=self.one("SELECT prompt FROM jobs WHERE id=?",jid)["prompt"]+"\n\nUpdated instruction: "+note
+                check(len(updated)<=12000,"Keep the combined request under 12,000 characters.")
+                self.update(jid,prompt=updated)
+                live.pending.append(note)
+                live.revisions+=1
+                live.accepting=False
+                live.stage="Applying your instruction"
+                self.interrupt()
+                return {}
+            row.update(events=json.loads(row["events"]),can_steer=allowed,
+                       stage=live.stage if live else "",elapsed=int(time.monotonic()-live.started) if live else 0)
+            return row
 
     def dispatch(self,name,d,scope,session):
         pc=scope=="desktop"
-        if name in ("models","configure","pair","revoke","memory","remove_note","remove_topic","end_pair"):
+        if name in ("models","configure","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
             check(pc, "Changes to this setting require the PC.")
+        if name=="desktop_access":
+            topic=text(d.get("topic"),64)
+            op=d.get("op")
+            check(op in ("remember","revoke"),"Choose Full access from the Desktop window or review.")
+            with self.lock:
+                if op=="remember":
+                    check(d.get("desktopScope")=="entire" and d.get("desktopAuto") is True
+                          and d.get("window") is None,"Choose Entire desktop to remember access.")
+                    check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
+                    check(self.pc_only(topic) and self.one(
+                        "SELECT 1 FROM jobs WHERE topic=? AND mode='desktop'",topic),
+                        "Use Desktop in this chat first.")
+                    check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('queued','running','review','applying')",topic),
+                          "Finish the current task before changing desktop access.")
+                    self.remember_desktop(session["id"],topic)
+                else:
+                    choice=self.desktop.revoke(session["id"],topic)
+                    if not choice:
+                        return {}
+                    for jid, task in list(self.desktop.tasks.items()):
+                        if (task.automatic and task.choice is choice and
+                                self.one("SELECT state FROM jobs WHERE id=?",jid).get("state") in ("running","queued")):
+                            self.cancel_task(jid)
+                self.sql("""UPDATE jobs SET modified=? WHERE id=(
+                    SELECT id FROM jobs WHERE topic=? ORDER BY created DESC LIMIT 1)""",time.time(),topic)
+                return {}
+        if name=="desktop_windows":
+            targets=window_control.list_windows()
+            with self.lock:
+                check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
+                return self.desktop.offer(session["id"],targets)
+        if name=="access":
+            return self.file_access(session,d)
+        if name in ("progress","steer"):
+            return self.progress(name,d,pc,session)
+        if name=="thumbnail":
+            filename=text(d.get("name"),110)
+            return {"src":image_url(self.desk.read(filename),Path(filename).suffix.lower(),thumbnail=True)}
+        if name=="link_candidates":
+            search=d.get("search","")
+            check(isinstance(search,str) and len(search)<=100,"Search using up to 100 characters.")
+            query="""SELECT t.topic,(SELECT substr(prompt,1,85) FROM jobs WHERE topic=t.topic ORDER BY created LIMIT 1) title,
+               max(t.created) AS ts FROM jobs t WHERE t.state='done' AND t.topic<>?
+               AND (instr(lower(t.prompt),lower(?)) OR instr(lower(t.answer),lower(?)))"""
+            if not pc:
+                query+=" AND t.topic NOT IN (SELECT topic FROM pc_topics)"
+            return {"topics":self.many(query+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",d.get("topic",""),search,search)}
         if name=="pc_status":
             return snapshot(self.desk.root)
         if name=="home":
             return self.home(pc)
         if name=="thread":
-            return {"messages":self.thread_data(text(d.get("topic"),64))}
+            tid=text(d.get("topic"),64)
+            with self.lock:
+                check(pc or not self.pc_only(tid),"Open this chat on your PC.")
+                rows=self.thread_data(tid,session)
+                if not pc:
+                    for row in rows:
+                        row["links"]=[l for l in row["links"] if not self.pc_only(l["topic"])]
+                grant=self.grants.get((session["id"],tid)) if pc else None
+                return {"messages":rows,"links":rows[-1]["links"] if rows else [],
+                        "desktopAccess":self.desktop.status(session["id"],tid) if pc else None,
+                        "access":grant.status() if grant else {"auto":False,"roots":[]}}
         if name=="logout":
-            self.sql("DELETE FROM sessions WHERE id=?",session["id"])
+            with self.lock:
+                self.expire_desktop(session["id"])
+                self.sql("DELETE FROM sessions WHERE id=?",session["id"])
+                self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
         if name=="models":
             if "token" in d and d["token"]:
                 self.studio.token=text(d["token"],1024)
                 check("\n" not in self.studio.token and "\r" not in self.studio.token,"Enter a valid token.")
-            return {"models":self.studio.models()}
+            result={"models":self.studio.models()}
+            if d.get("details") is True:
+                result.update(model_guide(self.studio,result["models"]))
+            return result
         if name=="configure":
             # Accept only IDs actually present on this machine.
             models=self.studio.models()
             m=d.get("model")
             agent=d.get("agent_model","")
             check(m in models and (not agent or agent in models),"Select an available model and try again.")
+            vision=d.get("vision_model","")
+            check(vision=="" or vision in vision_models(self.studio),"Choose an available vision model or Automatic.")
+            check(isinstance(d.get("fast",True),bool),"Choose a response speed.")
             with self.lock:
                 self.persist("model",m)
                 self.persist("agent_model",agent)
+                if "vision_model" in d:
+                    self.persist("vision_model",vision)
+                if "fast" in d:
+                    self.persist("response_speed","quick" if d["fast"] else "default")
             return {}
         if name=="pair":
             origin=text(d.get("origin"),250).rstrip("/").lower()
@@ -317,38 +733,70 @@ class Relay:
             self.sql("DELETE FROM notes WHERE id=?",text(d.get("id"),64))
             return {}
         if name=="submit":
-            return self.submit(d)
+            return self.submit(d,session if pc else None)
         if name=="remove_topic":
             tid=text(d.get("topic"),64)
             with self.lock:
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",tid),
                       "Cancel unfinished work before deleting the chat.")
                 self.sql("DELETE FROM jobs WHERE topic=?",tid)
+                self.sql("DELETE FROM pc_topics WHERE topic=?",tid)
+                self.desktop.grants={k:v for k,v in self.desktop.grants.items() if k[1]!=tid}
+                self.desktop.choices={k:c for k,c in self.desktop.choices.items() if c.topic!=tid}
+                self.grants={k:v for k,v in self.grants.items() if k[1]!=tid}
             return {}
         if name=="action":
             op=d.get("action")
             jid=text(d.get("id"),64)
             with self.lock:
                 job=self.job(jid)
+                check(pc or not self.pc_only(job["topic"]),"Manage this task on your PC.")
                 state=job["state"]
                 if op=="cancel" or op=="decline":
                     check(state in ("queued","running","review"),"Task has already finished.")
-                    self.update(jid,state="cancelled",plan=None)
-                    if self.running==jid:
-                        self.running=None
-                        try:
-                            if self.studio.active and self.studio.active.sock:
-                                self.studio.active.sock.shutdown(socket.SHUT_RDWR)
-                        except (OSError,AttributeError):
-                            pass
+                    self.cancel_task(jid)
+                    return {}
+                if job["mode"]=="desktop":
+                    check(op=="approve" and state=="review","Review the latest Desktop step first.")
+                    task=self.desktop.tasks.get(jid)
+                    check(pc and task and task.choice.owner==session["id"] and self.desktop_session(session["id"]),
+                          "Review the step in the original PC session.")
+                    check(not self.running or self.running==jid,"Wait for the active task to finish first.")
+                    task.approve(d)
+                    if d.get("desktopAuto") is True:
+                        self.desktop.allow(task,entire=d.get("desktopScope")=="entire")
+                    self.update(jid,state="queued",plan=None,due=0)
+                    self.wake.set()
                     return {}
                 if op=="retry":
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
-                    return self.submit({k:job[k] for k in ("prompt","mode","files","option")})
+                    check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
+                    return self.submit(dict(links=job["context"].get("links",[]),
+                        **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None)
                 check(state=="review" and op=="approve" and job["plan"],"This request is no longer waiting for approval.")
+                kind=job["plan"]["kind"]
+                grant=self.grants.get((session["id"],job["topic"])) if pc else None
+                if kind=="pc_write":
+                    check(pc and grant and job["context"].get("owner")==session["id"],
+                          "File access has expired. Decline and request the change again on the original PC.")
+                    grant.require(job["plan"]["revision"])
+                if d.get("allowChat") is True:
+                    check(pc and kind in ("pc_write","write_file"),"Only file saves can be approved for a chat.")
+                    grant_revision=grant.revision if grant else None
                 self.update(jid,state="applying")
             try:
-                status,filename=self.desk.perform(job["plan"])
+                if kind=="pc_write":
+                    with self.lock:
+                        check(self.grants.get((session["id"],job["topic"])) is grant,"Access expired.")
+                        status,filename=grant.apply(job["plan"])
+                else:
+                    status,filename=self.desk.perform(job["plan"])
+                if d.get("allowChat") is True:
+                    with self.lock:
+                        live=self.grants.get((session["id"],job["topic"]))
+                        if live is grant and (live is None or live.revision==grant_revision):
+                            self.file_access(session,dict(topic=job["topic"],op="auto",enabled=True))
+                            self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",job["topic"])
                 answer=job["answer"] or (job["plan"]["content"] if job["plan"]["kind"]=="write_file" else "")
                 self.update(jid,state="done",output=filename,answer=(answer+"\n\n"+status).strip(),plan=None,
                             events=json.dumps(job["events"]+["Approved on "+("PC" if pc else "paired device")]))
@@ -360,6 +808,7 @@ class Relay:
 
     def close(self):
         self.stopping.set()
+        self.interrupt()
         self.wake.set()
         if self.thread:
             self.thread.join(1)
@@ -367,7 +816,8 @@ class Relay:
             self.db.close()
 
 
-STATIC={"/":"index.html","/app.js":"app.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
+STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
+STATIC.update({"/"+name:name for name in ("links.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):
@@ -409,6 +859,10 @@ def make_app(core):
             session=core.auth(scope,token[7:]) if token.startswith("Bearer ") else {}
             if not session and name!="login":
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if name=="transcribe":
+                check(r.headers.get("content-type")=="application/octet-stream","Expected recorded audio.")
+                samples=await bounded(r,MAX_AUDIO_BYTES)
+                return JSONResponse({"text":await run_in_threadpool(transcribe,samples)})
             if name=="upload":
                 filename=r.query_params.get("name","")
                 content=await bounded(r,SIZES)
@@ -419,6 +873,8 @@ def make_app(core):
             check(isinstance(d,dict),"Expected a JSON object.")
             if name=="login":
                 return JSONResponse(core.login(scope,d.get("code")))
+            if name=="format_dictation":
+                return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
             if name=="download":
                 filename=text(d.get("name"),110)
                 b=await run_in_threadpool(core.desk.read,filename)
@@ -431,7 +887,7 @@ def make_app(core):
         response=await respond(r)
         response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
               "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-              "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()"})
+              "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(self), geolocation=()"})
         return response
     return Starlette(routes=[Route("/{path:path}",safe_response,methods=["GET","POST"])])
 
