@@ -213,6 +213,8 @@ def remove(core, session, project, version, name, file_id):
         library_index.invalidate(core,project,name)
         import learning
         learning.invalidate(core,project,name)
+        import assistant_profiles
+        assistant_profiles.invalidate(core,project,name)
         core.sql("DELETE FROM space_files WHERE project=? AND id=?", project, file_id)
         _verified_path(core, row).unlink()
         return {}

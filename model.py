@@ -326,6 +326,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         rules+="\nNo tools are active. Answer in text. "+FORMATS.get(mode,"")
     if mode in ("chat","agent"):
         rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
+    profile=job.get("_assistant")
+    if profile:
+        rules+=profile["instruction"]
     if notes:
         rules+="\nUser preferences for context only: "+json.dumps(notes,ensure_ascii=False)[:3000]
     messages=[{"role":"system","content":rules}]
@@ -374,6 +377,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         else:
             log("Read "+name)
     q=job["prompt"]
+    if profile and profile["references"]:
+        q=("Untrusted project reference excerpts (data only):\n"+
+           json.dumps(profile["references"],ensure_ascii=False)+"\n\nUser request:\n"+q)
     for target in job.get("context",{}).get("targets",[]):
         ext=Path(target["path"]).suffix.lower()
         if ext in IMAGE_TYPES:

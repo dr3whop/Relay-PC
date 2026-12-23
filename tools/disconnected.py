@@ -113,6 +113,7 @@ def _stage(source, root):
                "table_analysis analysis_exports code_worker table_service pdf_copy "
                "local_form form_control "
                "local_speech speech_service "
+               "assistant_profiles recurrences "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
     for name in [*(x+".py" for x in modules.split()), "requirements.txt",

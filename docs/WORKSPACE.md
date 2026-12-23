@@ -173,3 +173,17 @@ This is a plain-text US Letter export, including literal Markdown symbols. Tabs 
 - Select **Read aloud** on a finished plain Chat or Agent answer from this PC sign-in in the current project. The limit is 720 characters. The installed English (US) Microsoft David voice produces an in-memory WAV. **Stop reading**, hiding the tab, changing chats, signing out or beginning dictation ends playback. No playback happens automatically. A missing voice or blocked microphone leaves typed input available.
 - In Chat or Agent, open **Attach files → Choose a video frame**. Pick a seekable MP4 or WebM up to 256 MB and six hours. Select the time, review the preview and confirm the still. The browser decodes the video locally. Only the PNG enters Relay Files or the selected project. Check the actual frame, as browser seek precision varies. Remove the saved image separately if needed.
 - Paired clients keep tap-to-dictate through the authenticated private connection. Hold-to-talk, playback and video selection are PC only. The local media controls do not request camera access.
+
+## Project profiles and schedules
+
+Open **Memory** on the PC and choose **Tutor**, **Analyst**, **Writer** or **Builder**. Add up to two project TXT or Markdown files of up to 2,000 characters each. The name and reference count appear in the composer for an immediate text Chat without attached files, linked chats, branching or tool permissions. These are model instructions. Review the answer. Guidance does not grant access or guarantee a particular reply.
+
+Relay checks the identity and contents of each reference before using it. The model sees the text as untrusted data. Replies can quote the reference and remain in chat history. Removing the file or disabling memory interrupts affected work. After turning memory back on, explicitly reactivate the profile.
+
+For recurring work, open **Schedules** in Personal on the PC. Select a separate text Chat or an authorized print-log workbook copy. Recurring Chat uses no prior turns, notes or tools. A report needs the original unchanged Personal file and workbook grant. It never opens Excel. Choose daily, weekdays or one weekday per week using Windows local time.
+
+- **Skip** gives a due run one minute to start. **Catch up once** considers only the latest missed occurrence. A missing local hour is skipped and a repeated hour uses the earlier instant. An existing job or a full queue can prevent a run.
+- The PC must be awake with Relay running. For Chat the selected model must be available. The schedule cannot wake Windows. Check Schedules after a time-zone, access, project or model change. A stale schedule can pause. Signing out ends the session’s schedules.
+- **Pause** stops pending work. Resume schedules a future run. **Cancel schedule** leaves prior chats and saved files intact. Inspect Files after a late Stop. A copy already saved may still exist.
+
+For a restart check, use a disposable profile with a sample log. Schedule a copy two minutes ahead with Catch up once. Close Relay before the deadline, restart after it passes and reopen the result. Restart again and verify the output count, original bytes and saved hash. Repeat with the workbook grant removed. No additional file should appear.

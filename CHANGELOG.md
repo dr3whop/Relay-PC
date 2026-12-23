@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Project assistants and recurring work · December 23, 2026
+
+- Personal and named projects can opt into Tutor, Analyst, Writer or Builder guidance for plain Chat. Personal can repeat standalone Chat prompts or verified print-log reports on a daily, weekday or weekly schedule. Choose whether to skip missed work or catch up once.
+
 ## Unreleased · Voice and selected media · December 23, 2026
 
 - Added on-demand local playback for eligible signed-in PC replies, dictation removal in messages and steering, a mass-price calculation and a timestamped video frame picker. Kept tap-to-dictate on signed-in paired clients. Hold Ctrl+Shift+Space to talk in either PC input. Playback and video selection stay on the local PC page. Short Word notes now request a single paragraph by default.

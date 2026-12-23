@@ -33,6 +33,8 @@ class SpaceFilesTests(TestCase):
         self.personal = self.core.desk.files / "report.txt"
         self.personal.write_bytes(b"Personal marker")
         project_spaces.migrate(self.core.db)
+        import assistant_profiles
+        assistant_profiles.migrate(self.core.db)
         files.migrate(self.core.db)
         self.session = {"id": "one"}
         self.state = project_spaces.dispatch(self.core, self.session, dict(op="create", name="Maker", version=0))

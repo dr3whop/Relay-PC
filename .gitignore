@@ -320,3 +320,13 @@
 !/web/read-aloud.js
 !/test_read_aloud.js
 !/tests/test_media_routes.py
+!/assistant_profiles.py
+!/tests/test_assistant_profiles.py
+!/test_assistant_profiles.js
+!/web/assistant-profiles.js
+!/web/assistant-profiles.css
+!/recurrences.py
+!/tests/test_recurrences.py
+!/web/recurrences.js
+!/web/recurrences.css
+!/test_recurrences.js

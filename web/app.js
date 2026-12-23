@@ -57,6 +57,8 @@ const library=typeof setupLibrary==='function'?setupLibrary():null;
 const learning=typeof setupLearning==='function'?setupLearning():null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
+const assistantProfiles=typeof setupAssistantProfiles==='function'?setupAssistantProfiles():null;
+const recurrences=typeof setupRecurrences==='function'?setupRecurrences():null;
 const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
 const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
@@ -187,6 +189,8 @@ $('dialog').addEventListener('close',()=>{
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
   codeCheck?.cleanup();
+  recurrences?.cleanup();
+  assistantProfiles?.cleanup();
   analysis?.cleanup();
   learning?.cleanup();
   library?.cleanup();
@@ -286,6 +290,7 @@ function renderSidebar(){
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
+  if(recurrences&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''));
   if(analysis&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''));
   if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
   if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
@@ -520,7 +525,7 @@ function renderComposer(){
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
-  $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
+  $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips()+(assistantProfiles?.badge()||''));
   for(const name of ['mode','linkChats','pcAccess','chatAccess','clock'])$(name).disabled=!!branchDraft;
   if(branchDraft){
     const from=data.topics.find(t=>t.topic===branchDraft.topic)?.title||'earlier chat';
@@ -638,6 +643,7 @@ async function removeProjectFile(id,confirm){
 }
 function memory(){
   if(projectSpaces?.memory()){
+    assistantProfiles?.mount();
     learning?.mount();
     return;
   }
@@ -881,7 +887,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -901,6 +907,8 @@ function renderChat(){
 
 async function navigate(v,topic='',preserve=false){
   codeCheck?.cleanup();
+  recurrences?.cleanup();
+  assistantProfiles?.cleanup();
   analysis?.cleanup();
   learning?.cleanup();
   library?.cleanup();
@@ -929,6 +937,7 @@ async function navigate(v,topic='',preserve=false){
   if(v==='files')filePage();
   if(v==='memory')memory();
   if(v==='library')await library?.mount();
+  if(v==='recurrences')await recurrences?.mount();
   if(v==='analysis')await analysis?.mount();
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
@@ -971,6 +980,7 @@ async function refresh(force=false,skipThread=false){
     if(view==='tasks')tasks();
     if(view==='memory')memory();
     if(view==='library')library?.sync();
+    if(view==='recurrences')recurrences?.sync();
     if(view==='analysis')analysis?.sync();
     if(view==='files')filePage();
     if(view==='chat'&&!skipThread)await updateChat(force);
@@ -1274,6 +1284,7 @@ async function submit(options={}){
       // resolves to the original job in the server's request ledger.
       delete body.draft;
     }
+    if(!options.prompt)Object.assign(body,assistantProfiles?.request(body));
     const content=copy?JSON.stringify(body):null;
     const pending=copy&&copySubmission?.content===content?copySubmission.id:null;
     const receipt=options.prompt?null:saveDraft(pending);
@@ -1458,7 +1469,7 @@ document.addEventListener('click',async ev=>{
       'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
-    if(['tasks','new','memory','files','library','analysis'].includes(a)){filter='All';await navigate(a)}
+    if(['tasks','new','memory','files','library','analysis','recurrences'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='speak')return readAloud?.toggle(id);

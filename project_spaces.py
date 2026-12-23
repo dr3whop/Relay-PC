@@ -107,6 +107,9 @@ def dispatch(core, session, data):
             check(data.keys() == {"op", "version", "enabled", "memoryRevision"}
                   and type(data["enabled"]) is bool and type(data["memoryRevision"]) is int
                   and data["memoryRevision"] == state["memoryRevision"], _STALE)
+            if not data["enabled"]:
+                import assistant_profiles
+                assistant_profiles.invalidate(core,state["project"])
             core.sql("""UPDATE project_spaces SET memory=?,memory_revision=memory_revision+1
                         WHERE id=? AND memory<>?""", data["enabled"], state["project"], data["enabled"])
         else:
@@ -147,7 +150,8 @@ def begin_request(core, session, headers, name):
             check(name in {"submit","thread","conversations","link_candidates","progress","steer","action",
                            "remove_topic","memory","edit_note","remove_note","upload","download","thumbnail",
                            "remove_file","evidence_cells","temporary_chat","reply_style","format_dictation",
-                           "transcribe","speak","models","configure","restore_model","gpu","library","learning"},
+                           "transcribe","speak","models","configure","restore_model","gpu","library","learning",
+                           "assistant_profiles"},
                   "Switch to Personal to use this feature.")
         session.update(_space=project, _version=int(revision))
         actor=session["id"]

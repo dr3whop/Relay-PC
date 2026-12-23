@@ -54,6 +54,8 @@ import table_service
 import local_form
 import form_control
 import speech_service
+import assistant_profiles
+import recurrences
 import learning
 import projects
 from access import ChatAccess, Work
@@ -170,6 +172,7 @@ class Relay:
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
         self.local_forms={}
+        self.schedule_issue=False
         self.desktop_epoch=key()
         self.lock=threading.RLock()
         self.project_requests={}
@@ -293,6 +296,10 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if "recurrence" in meta:
+                r["recurring"]=True
+            if "assistantProfile" in meta:
+                r["profileTurn"]=True
             if speech_service.eligible(self,r,meta,session,project):
                 r["canSpeak"]=True
             if session and r["actor"]==session["id"] and second_opinion.eligible(self,r,meta):
@@ -425,6 +432,7 @@ class Relay:
                     displayName=self.pref("display_name") if is_pc else "",
                     documentCopies=personal and documents.enabled(self),
                     replyStyle=preferences.get(self,project) if is_pc else None,
+                    assistantProfile=assistant_profiles.current(self,project) if workspace else None,
                     items=items,topics=threads,notes=project_spaces.notes(self,project) if workspace else self.notes(project),
                     model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
@@ -439,6 +447,9 @@ class Relay:
         actor=(paired or session or {}).get("id")
         origin="paired" if paired else "desktop" if session else "legacy"
         mode=d.get("mode","chat")
+        if "assistantProfile" in d:
+            check(origin=="desktop" and mode=="chat" and not retrying,
+                  "Choose a profile in Memory for a new text Chat on this PC.")
         if named:
             check(session and mode=="chat" and not any(d.get(k) for k in
                   ("draft","option","targets","due","window","desktopScope","desktopAuto","saveCopy")),
@@ -568,6 +579,10 @@ class Relay:
                 if access and (access.roots or access.auto):
                     meta.update(owner=owner,**access.snapshot(targets))
                     private=True
+            marker=assistant_profiles.prepare(self,session,project,(session or {}).get("_version",0),d,meta)
+            if marker:
+                meta["assistantProfile"]=marker
+                private=True
             if mode in documents.FORMATS and d.get("saveCopy") is False:
                 meta["draftOnly"]=True
             if (origin=="desktop" and mode=="chat" and len(files)==1 and not retrying and not d.get("due")
@@ -711,6 +726,12 @@ class Relay:
 
     def process_one(self):
         self.expire_desktop()
+        try:
+            recurrences.tick(self)
+            self.schedule_issue=False
+        except (sqlite3.Error, OSError, ValueError, OverflowError):
+            # A failed recurrence claim rolls back. Keep manual work available.
+            self.schedule_issue=True
         with self.lock:
             # Keep pending work in its original profile. A missing flag denotes
             # a normal installation, including all jobs that predate this flag.
@@ -748,6 +769,7 @@ class Relay:
                     self.update(jid,**fields)
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
+            recurrences.validate(self,job,starting=True)
             if job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid):
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
                     answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
@@ -767,6 +789,7 @@ class Relay:
                     with self.lock:
                         if cancelled():
                             raise Stopped()
+                        recurrences.validate(self,job)
                         self.check_workbook(job)
                 result,output=operations.execute(self,job,verify_workbook_access,log,live.status)
                 with self.lock:
@@ -801,6 +824,9 @@ class Relay:
                 if document:
                     documents.validate(self,job)
             # Recheck both permissions and reference data after any wait.
+            recurrences.validate(self,job,starting=True)
+            if "assistantProfile" in job["context"]:
+                job["_assistant"]=assistant_profiles.context(self,job)
             paired=job["origin"]=="paired"
             if paired:
                 check(self.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
@@ -825,6 +851,8 @@ class Relay:
                 AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created DESC LIMIT 8""",
                 job["topic"],project,project)
             hist=history_window(past)
+            if "recurrence" in job["context"]:
+                hist=[]
             work=self.work_for(job,cancelled)
             linked=self.linked_context(job)
             check(len(linked)==len(job["context"].get("links",[])),
@@ -854,6 +882,10 @@ class Relay:
                 return True
             with self.lock:
                 if not cancelled():
+                    recurrences.validate(self,job)
+                    if "_assistant" in job:
+                        check(assistant_profiles.context(self,job)==job["_assistant"],
+                              "Profile changed. Check references before sending again.")
                     if plan and plan["kind"]=="write_file" and work and not job["context"].get("draftOnly"):
                         saved=work.autosave(plan)
                         if saved:
@@ -900,7 +932,8 @@ class Relay:
             check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
             owner=row.pop("owner")
             live=self.live if self.running==jid and row["state"]=="running" else None
-            allowed=bool(live and live.accepting and live.revisions<6 and
+            allowed=bool(live and live.accepting and live.revisions<6
+                         and "recurrence" not in self.job(jid)["context"] and
                          (not owner or (pc and owner==session["id"])))
             if name=="steer":
                 check(allowed,"This response can no longer be steered. Send a follow-up message.")
@@ -927,6 +960,15 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="recurrences":
+            check(pc and not named,"Open Schedules in Personal on the PC.")
+            result=recurrences.dispatch(self,session,d)
+            if self.schedule_issue:
+                result["delayed"]=True
+            return result
+        if name=="assistant_profiles":
+            check(pc,"Manage assistant profiles on the PC.")
+            return assistant_profiles.dispatch(self,session,project,session.get("_version",0),d)
         if name=="local_form":
             check(pc and not named and not self.offline,"Use the practice window on the PC in Personal.")
             return local_form.dispatch(self,session,d)
@@ -1087,6 +1129,8 @@ class Relay:
         if name=="logout":
             with self.lock:
                 self.expire_desktop(session["id"])
+                if pc:
+                    recurrences.revoke(self,session["id"])
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
@@ -1168,6 +1212,8 @@ class Relay:
                     self.wake.set()
                     return {}
                 if op=="retry":
+                    check(not any(key in job["context"] for key in ("recurrence","assistantProfile")),
+                          "Review the schedule or profile before starting a new task.")
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
                     check("branch" not in job["context"],"Open the original chat to branch again.")
                     if comfy_jobs.has_receipt(self,jid):
@@ -1251,6 +1297,7 @@ STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","se
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
+STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})
 STATIC.update({"/"+name:name for name in ("read-aloud.js","video-frame.js","video-frame.css")})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
 STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-check.js")})
