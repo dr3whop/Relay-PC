@@ -33,6 +33,12 @@ Offer **Brief**, **Step by step** and **Detailed** answers. Apply the current re
 
 **Continuity check** · Pin a sample Maker draft, select the tray cells and change the theme. Visit Study and confirm it cannot retrieve Maker details. Switch just the vision model between tasks, restart offline and resume Maker. Confirm the evidence, draft, theme and applicable defaults. Restore the previous model and repeat. Reset just the accent and verify the work is untouched.
 
+## What improved
+
+Under **Settings → Learning**, show a short local history of [learned changes](LEARNING.md). No rating prompt after each task. Show a small **Checked** link on an answer when a source or tool supports it. Keep unresolved checks visible.
+
+**Example entry** · “Maker · Checked which total a percentage refers to. The earlier answer used the tray budget. Both new examples passed. No follow-up work yet.” Expand to see the scope, check, evidence, affected version and the last time this method ran. Separate practice results from real follow-ups. Offer **Undo** to revert the change, **Forget** to remove its supporting case and **Pause learning** to stop new collection and testing. Make inferred style choices editable alongside explicit preferences.
+
 ## The working screen
 
 | Project rail | Conversation | Work panel |

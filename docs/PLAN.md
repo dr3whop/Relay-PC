@@ -1,7 +1,7 @@
 # Relay 2.0 · A local Windows assistant
 
 **Planning update · December 23, 2026**
-[Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Model upgrades](MODEL_UPGRADES.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
+[Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Model upgrades](MODEL_UPGRADES.md) · [Learning](LEARNING.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
 
 ## First desktop session · December 23
 
@@ -12,6 +12,7 @@
 - [ ] Run `Start.cmd` and then `Check.cmd`. Record offline test results separately from live Windows and model results.
 - [ ] Test one text question in Relay and one screenshot in LM Studio. Capture accuracy, wait time and peak dedicated GPU memory under [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). Keep raw reports private.
 - [ ] Record the current Chat and Agent model IDs, exact files, runtime and settings in the private [patch report](PATCH_TEMPLATE.md). Choose one sample draft to reopen after future upgrades. This needs no second download.
+- [ ] Use the [print-log questions](EVALUATION.md#learning-drills) to record the first answer and the checked answer separately. Try a fresh example. This is a baseline only. Automatic learning is still planned.
 - [ ] Pick the first small build from the evidence. Prioritize [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) and [local apps](https://github.com/dr3whop/Relay-PC/issues/17). Prove one end-to-end example with a disposable workbook, automatic save, a Stop control and no Relay approval popups.
 - [ ] After each session, record the observed outcome, what changed, what is still untested and the next action in the relevant issue. Update this plan whenever the order changes. Keep version numbers provisional until checks pass.
 
@@ -30,6 +31,18 @@ Start with a question you can check. Give Relay a screenshot and a worksheet, as
 **Models** · [Upgrades #20](https://github.com/dr3whop/Relay-PC/issues/20) starts with the first baseline. Before adding specialists, map Chat, Vision, Reasoning and Tools to replaceable local configurations. Keep Auto as the default. Test replacements one at a time on the same work. Keep the old model, runtime and settings available. Use [the upgrade plan](MODEL_UPGRADES.md) for effort estimates, release checks, comparisons and recovery.
 
 **Proof** · Switch Vision alone, resume a draft with the correct source and personal settings after an offline restart, then restore the previous model without losing the draft or repeating an action. Include the result in every relevant patch report. No external release checks run in offline mode.
+
+## Learn from mistakes without repeated feedback
+
+[Learning plan](LEARNING.md) · [Issue #22](https://github.com/dr3whop/Relay-PC/issues/22). Start with the print log. Catch a wrong percentage using the source cells and a calculator. Test the corrected method on different figures. Apply it to future matching tasks only after it passes. Keep a quiet **What improved** history with Undo.
+
+| Stage | Deliverable | How to verify it |
+| --- | --- | --- |
+| Baseline and 1.0.1 | Separate the first result, corrected result and unknown cases in private reports. | A corrected error remains visible in the first-pass count. |
+| 1.2 · Verification | Check arithmetic, sources and tool results automatically. Give a safe read-only step one retry. | A wrong denominator is caught. A hidden digit stays unknown. A timed-out write is never replayed as a test. |
+| 1.3 · Idle tests | Use the existing GPU queue to compare one reversible change on synthetic cases. | Trials stop for foreground work. A faster strategy that guesses a digit fails. |
+| 1.4 · Project memory | Apply validated project rules and limited style preferences without approval popups. Track, forget and restore them locally. | A new input works on the first pass. Another project and temporary chat inherit no learned rule. |
+| Every upgrade | Recheck relevant fixes when a role, model or runtime changes. | A failing rule reverts without losing the draft or changing any access. |
 
 ## Full Access · one request, no approval queue
 

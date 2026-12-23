@@ -52,6 +52,10 @@ A normal chat upgrade should never require retraining or rebuilding document sea
 4. Fix the priority before comparing. Prefer more correct answers with no new critical miss, no lost required capability and acceptable total wait. Break a tie with lower median total time. If close, repeat. Keep the current choice when the difference is inconclusive. A failed mandatory test, incomplete coverage of required cases, permission leak, invented source or unexpected network call blocks promotion. Preserve [release criteria](EVALUATION.md) separately.
 5. **Example decision** · A candidate reads the obscured digit as 6. It loses the Vision comparison even if faster. A text candidate that corrects the schedule twice can take Reasoning alone if it passes the other checks. Neither example is a measured score.
 
+## Check previously learned fixes
+
+Keep [confirmed failure cases](LEARNING.md) independent of the model. Run affected cases against the new configuration with and without optional workarounds. Keep required checks enabled. A candidate may pass without an old workaround. Retire it for the new configuration only after the controls pass. Restore the prior configuration’s compatible rule versions on rollback, excluding anything since forgotten or disabled. Preserve explicit preferences throughout.
+
 ## Recovery drill
 
 - Stage the candidate separately. Never overwrite the working files. Verify the old model, companion files, runtime and settings are still available locally. Prevent cleanup of active, queued or rollback dependencies.

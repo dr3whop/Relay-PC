@@ -1,5 +1,11 @@
 # Relay change history
 
+## Learning from mistakes · December 23, 2026
+
+- Planned independent verification, limited automatic corrections, idle regression tests and reversible project preferences in #22.
+- Added an example with two different percentage questions, follow-up cases, local progress measures and a model upgrade check.
+- Planning only. Relay 1.0 behavior, data collection and scheduled work are unchanged.
+
 ## Personal workspace and model upgrades · December 23, 2026
 
 - Planned a personal home screen, focus view and independent project preferences. Added a continuity check for drafts and evidence.
