@@ -139,7 +139,11 @@ def exercise(core, port, phase, model_id):
     headers["Authorization"]="Bearer "+call("login",{"code":core.pin})["token"]
     home=call("home")
     require(home["offline"] and home["pc"],"Profile mismatch.")
-    for route in ("pair","desktop_windows"):
+    require(home["github"] is False and not any(Path(p).exists() for p in
+            ("github_service.py","github_reader.py","web/github-issues.js")),
+            "Connected provider included in isolated runtime.")
+    call("/github-issues.js",expected=404)
+    for route in ("pair","desktop_windows","github","image_mask","local_form"):
         call(route,expected=400)
     for mode in ("desktop","comfy","launch"):
         call("submit",{"mode":mode,"prompt":"Check offline boundary."},400)

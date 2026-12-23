@@ -355,3 +355,11 @@
 !/web/image-mask.js
 !/web/image-mask.css
 !/test_image_mask.js
+!/github_reader.py
+!/github_service.py
+!/tests/test_github_reader.py
+!/tests/test_github_service.py
+!/tests/test_github_routes.py
+!/web/github-issues.js
+!/test_github_issues.js
+!/docs/GITHUB_READER.md

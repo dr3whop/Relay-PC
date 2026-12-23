@@ -73,6 +73,7 @@ const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
 }):null;
 let ignoreStyle=false;
+const githubIssues=typeof setupGitHubIssues==='function'?setupGitHubIssues():null;
 const connections=typeof setupConnections==='function'?setupConnections():null;
 const cropper=typeof setupCrop==='function'?setupCrop({
   popup,closePop,download:(name,signal)=>api('download',{name},null,signal),deriveOnServer:true
@@ -162,6 +163,7 @@ function notify(m){
 function popup(title,body,id='popup'){
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
+  if(liveDialog==='github')githubIssues?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
@@ -176,6 +178,7 @@ function popup(title,body,id='popup'){
 function closePop(){
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
+  if(liveDialog==='github')githubIssues?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
@@ -190,6 +193,7 @@ $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
+  if(liveDialog==='github')githubIssues?.cleanup();
   if(liveDialog==='videoFrame')videoFrame?.cleanup();
   if(liveDialog==='codeCheck')codeCheck?.cleanup();
   if(liveDialog==='steer')voice.cancelSteer?.();
@@ -1245,6 +1249,7 @@ function settings(){
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
+  ${githubIssues&&data.pc&&!data.offline&&data.github&&!namedProject()?btn('github','GitHub issues','Link','secondary'):''}
   ${connections?btn('connections','Connections','Link','secondary'):''}
   <details><summary>Word, PDF and Slides copies</summary>
     <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Use Edit draft to export a PDF of your text. Copies can use attached Relay files.</p>
@@ -1570,6 +1575,7 @@ document.addEventListener('click',async ev=>{
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='speak')return readAloud?.toggle(id);
     if(a==='imageMask')return imageMask?.open(id);
+    if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);
