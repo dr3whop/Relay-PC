@@ -105,6 +105,10 @@ class _Engine(Studio):
     def interrupt(self):
         self._transport.interrupt()
 
+    def review_client(self):
+        """Keep cancellation private to this request and retain the pinned listener."""
+        return _Engine(self.process, self.port, self.model_id, self._transport.token)
+
     def http(self, route, payload=None, timeout=5, cancelled=None):
         if route == "/v1/chat/completions" and isinstance(payload, dict) and payload.get("model") == self.model_id:
             # The server already has --reasoning off.

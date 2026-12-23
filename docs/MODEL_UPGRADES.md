@@ -4,6 +4,14 @@
 
 **Available on Windows.** In Settings, choose **Chat & documents**, **Agent** and **Vision**. After a change, use **Restore** for that role while the previous choice is still available. Queued jobs retain their selections. The [offline profile](OFFLINE.md) keeps separate choices. Run [the local comparison](MEASURE.md) to populate **Results on this PC** from complete reports. **Top pick** estimates model suitability from metadata. See [Windows build notes](WINDOWS_BUILD.md) for details.
 
+## Saved roles and second opinions
+
+**Settings → Saved model roles** shows the current profile, revision and previous choices. Each PC request keeps its role revision. An ID here identifies a selection and any configuration fields reported by the local server. A changed context limit can create a new revision. File hashes and quality checks require separate measurements.
+
+Leave **Reasoning** on **Auto · Same as chat** for everyday use. On a completed text-only Chat answer, choose **Second opinion**. Relay sends the original question and answer together once, without tools, notes or chat history. The model must already be loaded. If you saved a different Reasoning choice, select the corresponding button to use it. Stop cancels the check. Dismiss, leaving the chat or reloading removes the review.
+
+The review is a model judgment. Check important calculations against the underlying numbers. The source message stays unchanged. Use the original signed-in PC session. Attachments, branches and linked chats do not support this action. If the model list has changed, refresh Settings and restore the earlier choice for the affected role.
+
 ## Planned model manager
 
 Keep **Auto** next to the composer. A small activity entry explains a choice in ordinary language, for example “Read the screenshot with Vision, then checked the total with the calculator.” Put maintenance under **Settings → Models**. Only show a different model name when the owner expands the details.

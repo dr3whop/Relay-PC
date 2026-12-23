@@ -237,3 +237,14 @@
 !/web/render-receipt.js
 !/web/render-receipt.css
 !/test_render_receipt.js
+!/role_registry.py
+!/second_opinion.py
+!/tests/test_role_registry.py
+!/tests/test_second_opinion.py
+!/tests/test_role_routes.py
+!/web/model-roles.js
+!/web/model-roles.css
+!/web/second-opinion.js
+!/web/second-opinion.css
+!/test_model_roles.js
+!/test_second_opinion.js

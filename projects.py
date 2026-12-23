@@ -23,6 +23,7 @@ def migrate(db, desk):
     import conversations
     import evidence_store
     import comfy_jobs
+    import role_registry
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -53,6 +54,7 @@ def migrate(db, desk):
         conversations.migrate(db)
         evidence_store.migrate(db)
         comfy_jobs.migrate(db)
+        role_registry.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

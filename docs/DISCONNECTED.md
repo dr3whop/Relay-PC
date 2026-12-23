@@ -30,6 +30,8 @@ Both commands accept an optional absolute kit path. The default is `RELAY_BUNDLE
 
 The GPU scheduling check pauses each process, waits for a queued task, cancels it before generation, then resumes the normal exercises. The second process must start unpaused. This tests the queue with a CPU backend. GPU memory behavior needs a separate device check.
 
+The model settings exercise rejects an unavailable Reasoning choice, saves an explicit selection and restores the shared Chat model. The job must retain that role revision. The test requests one second opinion through a new connection to the same pinned engine and checks the original task is unchanged. This tests delivery and isolation. Review quality is measured separately.
+
 ## Limits and recovery
 
 This covers the specific Windows job and the observed event providers. The HTTP client exercises Relay's server and static responses. Separately installed browsers, GUI updaters, plugins, the ordinary LM Studio desktop process and unrelated Windows services are outside the trial. The model server comes from the staged backend and uses its own test adapter. Do not infer the network behavior of a separate desktop program from these results. The cold restart starts new processes on the same boot.

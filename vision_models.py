@@ -61,10 +61,12 @@ def vision_models(studio) -> list[str]:
     return list(_catalog(studio))
 
 
-def model_guide(studio, models):
+def model_guide(studio, models, *, observe=None):
     """Relative fit estimates for the installed models, never a benchmark score."""
     rows=_records(studio, "/api/v1/models", "models")
     vision=_catalog(studio,rows)
+    if observe:
+        observe(rows)
     guide={}
     scores={"model":{}, "agent_model":{}, "vision_model":{}}
     for row in rows:

@@ -118,7 +118,7 @@ def exercise(core, port, phase, model_id):
     result={}
     headers={"Host":LOCAL.split("://")[1],"Origin":LOCAL,"X-Relay":"1","Content-Type":"application/json"}
     def call(route,data=None,expected=200):
-        with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=20)) as conn:
+        with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=55 if route=="second_opinion" else 20)) as conn:
             if route.startswith("/"):
                 conn.request("GET",route,headers=headers)
             else:
@@ -162,6 +162,25 @@ def exercise(core, port, phase, model_id):
         require(len(prior)==1 and prior[0]["pinned"],"Pinned conversation changed across restart.")
         result["prior_outputs"]=True
 
+    def roles():
+        result=call("models",{"details":True})["roleMap"]
+        require(result["profile"]=="offline" and result["roles"]["chat"]["effective"]==model_id,
+                "Wrong model role profile.")
+        return result
+    initial=roles()
+    require(initial["roles"]["reasoning"]["auto"],"Reasoning did not keep the shared model.")
+    call("configure",dict(model=model_id,reasoning_model="unavailable"),400)
+    require(roles()==initial,"An unavailable candidate changed the registry.")
+    call("configure",dict(model=model_id,reasoning_model=model_id))
+    changed=roles()
+    require(not changed["roles"]["reasoning"]["auto"] and changed["revision"]>initial["revision"],
+            "Reasoning selection was not recorded.")
+    call("restore_model",dict(role="reasoning_model"))
+    restored=roles()
+    require(restored["roles"]["reasoning"]["auto"] and restored["revision"]>changed["revision"],
+            "Reasoning rollback did not restore the shared model.")
+    result["roles"]=True
+
     def task(prompt, mode="chat", files=None, expected="done", **options):
         request=dict(prompt=prompt,mode=mode,files=files or [],**options)
         ref=call("submit",request)
@@ -195,6 +214,13 @@ def exercise(core, port, phase, model_id):
     answer=original["answer"]
     require(re.fullmatch(r"90[.]?",answer.strip("* \n")),"Check the arithmetic sample.")
     result["chat"]=True
+    require(original.get("canReview"),"Second opinion unavailable.")
+    saved=core.job(original["id"])
+    require(saved["context"]["roleMap"]["revision"]==restored["revision"],"Job lost its model role revision.")
+    review=call("second_opinion",dict(id=original["id"],digest=original["reviewDigest"]))
+    require(review["model"]==model_id and review["text"] and review["verified"] is False
+            and core.job(original["id"])==saved,"The review did not preserve the original exchange.")
+    result["review"]=True
     topic=original["topic"]
     call("conversations",dict(op="rename",topic=topic,title="Time check "+phase))
     call("conversations",dict(op="pin",topic=topic,enabled=True))

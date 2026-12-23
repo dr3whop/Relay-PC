@@ -1,9 +1,10 @@
 """One previous local selection per model role, separate for each Relay profile."""
 from desk import check
 from vision_models import vision_models
+import role_registry
 
 
-ROLES = ("model", "agent_model", "vision_model")
+ROLES = tuple(role_registry.ROLES.values())
 
 
 def _key(core, role):
@@ -22,9 +23,9 @@ def _validate(studio, choices):
     for role, value in choices.items():
         check(role in ROLES and isinstance(value, str) and (value or role != "model"),
               "Select an available model and try again.")
-    if choices.get("model") or choices.get("agent_model"):
+    if any(choices.get(key) for key in ("model", "agent_model", "reasoning_model")):
         available = studio.models()
-        for role in ("model", "agent_model"):
+        for role in ("model", "agent_model", "reasoning_model"):
             check(not choices.get(role) or choices[role] in available,
                   "Select an available model and try again.")
     if choices.get("vision_model"):
@@ -48,11 +49,12 @@ def configure(core, data):
             core.persist(role, value)
         if "fast" in data:
             core.persist("response_speed", "quick" if data["fast"] else "default")
+        role_registry.current(core)
     return {}
 
 
 def restore(core, role):
-    check(role in ROLES, "Choose Chat, Agent or Vision.")
+    check(role in ROLES, "Choose Chat, Agent, Vision or Reasoning.")
     with core.lock:
         saved = previous(core)
         check(role in saved, "There is no previous selection for this role.")
@@ -65,4 +67,5 @@ def restore(core, role):
               "Model settings changed. Refresh before restoring.")
         core.persist(role, value)
         core.sql("DELETE FROM prefs WHERE k=?", _key(core, role))
+        role_registry.current(core)
     return {"restored":value}

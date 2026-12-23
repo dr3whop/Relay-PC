@@ -42,6 +42,8 @@ import edited_exports
 import evidence
 import evidence_store
 import comfy_jobs
+import role_registry
+import second_opinion
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -205,7 +207,7 @@ class Relay:
             return dict(r) if r else {}
 
     def pref_key(self,k):
-        if self.offline and k in ("model","agent_model","vision_model","response_speed"):
+        if self.offline and k in ("model","agent_model","vision_model","reasoning_model","response_speed"):
             return "offline."+k
         return k
 
@@ -264,6 +266,12 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if session and r["actor"]==session["id"] and second_opinion.eligible(self,r,meta):
+                r["canReview"]=True
+                r["reviewDigest"]=second_opinion.source_digest(r)
+                choice=self.pref("reasoning_model")
+                if choice and choice!=r["model"]:
+                    r["reasoningModel"]=choice
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
                 receipt=comfy_jobs.info(self,r["id"])
                 if receipt:
@@ -512,6 +520,8 @@ class Relay:
             try:
                 with self.db:
                     self.sql("BEGIN")
+                    if origin=="desktop":
+                        meta["roleMap"]=role_registry.bind(self)
                     if private:
                         self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",topic)
                     self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context,
@@ -986,7 +996,9 @@ class Relay:
                 check("\n" not in self.studio.token and "\r" not in self.studio.token,"Enter a valid token.")
             result={"models":self.studio.models()}
             if d.get("details") is True:
-                result.update(model_guide(self.studio,result["models"]))
+                def capture(rows):
+                    result["roleMap"]=role_registry.observe(self,rows)
+                result.update(model_guide(self.studio,result["models"],observe=capture))
                 result["previous"]=model_choices.previous(self)
                 import model_results
                 result["comparisons"]=model_results.recent(ROOT/"local-reports",result["models"])
@@ -1139,6 +1151,7 @@ STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/sty
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
+STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
@@ -1226,6 +1239,9 @@ def make_app(core):
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if name=="format_dictation":
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
+            if name=="second_opinion":
+                check(scope=="desktop", "Request a second opinion on your PC.")
+                return JSONResponse(await second_opinion.review(core,session,r,d))
             if name=="download":
                 filename=text(d.get("name"),110)
                 b=await run_in_threadpool(projects.read,core,filename,projects.workspace(scope=="desktop",session))
