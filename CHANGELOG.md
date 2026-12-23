@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Calculate explicit text percentages · December 23, 2026
+
+- Chat and Agent now calculate supported explicit percentages without waiting for the model. The answer shows the division. Mixed kilograms and grams are converted before calculation. Other prompts continue through the regular workflow.
+
 ## Unreleased · Saved model roles and optional reviews · December 23, 2026
 
 - Inspect saved role revisions in Settings. Reasoning shares Chat by default. Restore its previous choice without changing other roles.

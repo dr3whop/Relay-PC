@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Role revisions and Second opinion · #20, #4.** See [model choices](MODEL_UPGRADES.md#saved-roles-and-second-opinions).
+**Direct percentage answers · #4, #15.** See the [denominator exercise](EVALUATION.md#learning-drills).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -32,10 +32,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **GPU scheduling.** On a separate browser profile with the loaded local Qwen model, paused Agent work offered Stop before generation. The cancelled task stayed stopped. The next request waited, resumed and returned 41 for 17 + 24. The display returned to Idle with zero waiting. Foreground priority, simulated load failure, disconnect and delayed release passed with test backends. The preceding source verification run passed disconnected startup and restart after the listener fix.
 - **Render recovery.** The GPU queue build passed both isolated runs with no observed external attempts or missing trace events. Separately, a Windows browser submitted a 768 × 384 card to a local CPU ComfyUI server. The saved PNG matched the server output byte for byte across a Relay restart. A controlled pause after a second real submission allowed Stop, restart and explicit recovery of the same ID with exactly one image. This used built-in nodes with no checkpoint. GPU generation, masked edits and independent provider network isolation still need testing.
 - **Optional review.** A separate browser profile moved from shared Chat to an explicit Reasoning selection and back through three revisions. Qwen3.5 9B gave 80% on a text-only example with 66 of 90 g. Its first review gave the correct number with a contradictory verdict. With the revised instruction three local trials and a browser rerun all flagged the error and gave approximately 73.3%. This tests one example and one model. Automatic handoff remains off. The isolated workload checks selection rollback, review delivery and preservation of the original turn.
+- **First-pass correction.** Repeating the exact failing text in a fresh Chat produced 73.3% with 66 g divided by 90 g. In the same live browser, Agent converted 0.24 kg to 240 g and gave 27.5% for the increase to 306 g. Both used direct decimal arithmetic. The preceding role and review workload passed both disconnected launches with no observed external or nonlocal DNS attempts and no lost events.
 
 ### Next implementation step
 
-Fix the direct [text calculation](BUILD.md#issue-4) for explicit percentages and test changed units and ambiguous denominators. Continue with [project isolation](BUILD.md#issue-6), memory controls and source-aware search.
+Isolate [projects and memory](BUILD.md#issue-6), preserve Personal chats and access controls and verify same-name files, stale tabs and temporary chat before adding source-aware research.
 
 ## Updates
 

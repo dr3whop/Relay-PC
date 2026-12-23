@@ -248,3 +248,6 @@
 !/web/second-opinion.css
 !/test_model_roles.js
 !/test_second_opinion.js
+!/text_ratios.py
+!/tests/test_text_ratios.py
+!/tests/test_ratio_routes.py
