@@ -2,6 +2,14 @@
 
 **Test build · December 23, 2026.** Read the [status and evidence](STATUS.md#implementation-checkpoint) before upgrading. This is a source distribution. Use the full Git commit in the package name to identify its code and tests. Keep the matching tested archive, checksum and recovery copy private.
 
+## Reproduce this build
+
+Use [6a52d4d8532c3120e22aaaba52fef01e486773ee](https://github.com/dr3whop/Relay-PC/commit/6a52d4d8532c3120e22aaaba52fef01e486773ee) in a separate checkout with the instructions for [building the source package](RELEASES.md#test-a-source-package). Look for 356 tracked files and a ZIP of 3,750,730 bytes.
+
+The SHA-256 of the ZIP built by Relay’s rehearsal tool is `1f9904bdd28efa3a85f47c0b7a786e7902559940530e61ee157d75ae1473414b`. GitHub generates its own download archives with different metadata. This digest applies only to the output of the tool at this exact commit.
+
+Read the [verification record](STATUS.md#implementation-checkpoint) for the measured scope. Newer changes on main have their own test history.
+
 ## Try it
 
 1. Stop any older Relay, preserve its app directory and follow [Back up and recover](RELEASES.md#back-up-and-recover). Keep a matched pre-upgrade copy of the private Windows profile.

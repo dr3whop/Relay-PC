@@ -15,6 +15,17 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Verified release candidate · December 23
+
+The [Windows source candidate at 6a52d4d](https://github.com/dr3whop/Relay-PC/commit/6a52d4d8532c3120e22aaaba52fef01e486773ee) includes [review and reminders](WORKSPACE.md#review-a-draft-locally), [Live Desktop guidance](LIVE_DESKTOP.md) and [recovery checks](RELEASES.md#test-a-source-package). See [candidate scope and remaining device checks](RELEASE_CANDIDATE.md). The results below apply to that revision.
+
+- **Reproduction and restore.** The same 356 tracked files produced a matching ZIP on recheck. Both the clean source and extracted package passed 1,046 Python and 320 JavaScript tests plus dependency verification. A disposable profile exercised an interrupted job, migration, project isolation and upload restoration. Separately, two openings of a stopped profile copy preserved all existing rows and private files. The previous application opened a fresh restore of its own matching data. The original backup remained unchanged.
+- **Disconnected operation.** The app from the verified ZIP started from a fresh environment and restarted in a separate process on the same Windows boot. All 26 checks passed on both launches. Eight output hashes survived restart. The first observation could not account for every process. It is recorded as incomplete. On a fresh isolated repeat accounting for all 35 processes, the measured group made zero external connection attempts and zero nonlocal DNS requests, with no lost trace events. Separate probes for code, OCR and speech passed. Missing wheel and projector trials stopped before installation. A loopback test covered simulated pairing, scope and revocation.
+- **Local answers.** Qwen3.5 9B with Relay met all eight sample checks. Both additional direct image readings passed. The tray was 66 g over its plan and the obscured digit stayed unknown. Six new formatting tasks used fresh profiles with Quick and Standard in alternating order. Both retained the requested facts on all six. Quick flagged and retained one nine-word answer to an eight-word request. Standard met all six format requirements on its own attempts. These were independent outputs. This small test cannot establish a general advantage.
+- **Limits.** The offline trace covers staged Windows processes. Other desktop programs and the browser were outside the measurement. The paired client and speech input were synthetic. Keep the remaining [device checks](RELEASE_CANDIDATE.md#before-a-stable-release) pending.
+
+### Earlier milestones
+
 **Release testing · #8.** See the [candidate guide](RELEASE_CANDIDATE.md) and [recovery checks](RELEASES.md#test-a-source-package).
 
 **Offline review · #4, #22.** See [review depth](WORKSPACE.md#review-a-draft-locally) and [reminder controls](WORKSPACE.md#what-improved).
@@ -74,7 +85,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Next implementation step
 
-Verify the [release package](RELEASES.md#test-a-source-package) on the exact candidate commit, including a clean staged environment and cold process restart. Keep the unfinished device checks in the [candidate guide](RELEASE_CANDIDATE.md).
+Before a stable release, complete the [remaining device and accessibility checks](RELEASE_CANDIDATE.md#before-a-stable-release). Repeat the source, upgrade and network tests on any newer revision offered for distribution.
 
 For [local review](BUILD.md#issue-4), expand the comparison with unseen prompts, alternate the order and grade content preservation independently. Keep calculator rule promotion disabled.
 
