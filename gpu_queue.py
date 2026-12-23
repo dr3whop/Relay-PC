@@ -1,0 +1,143 @@
+"""One cooperative reservation for Relay's model loads, inference and renders.
+
+The caller holds the reservation through backend completion. Cancelling a
+waiter never releases the running owner's slot. This coordinates one Relay
+process and cannot detect other programs using the same GPU.
+"""
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from math import isfinite
+from threading import Condition, Event
+from time import monotonic
+from typing import Callable
+
+
+class Busy(ValueError):
+    """Immediate acquisition declined or the wait limit expired."""
+
+
+class Cancelled(Exception):
+    """Stop was requested before work began."""
+
+
+@dataclass(frozen=True, eq=False)
+class Lease:
+    owner: str
+    kind: str
+    idle: bool
+    _cancelled: Callable[[], bool] = field(repr=False)
+    _stop: Event = field(default_factory=Event, repr=False)
+
+    def cancelled(self):
+        """Check between stages, while streaming and before any effect."""
+        return self._stop.is_set() or self._cancelled()
+
+
+class GPUQueue:
+    def __init__(self):
+        self._changed = Condition()
+        self._foreground = deque()
+        self._idle = deque()
+        self._active = None
+        self._since = 0.0
+        self._paused = False
+        self._closed = False
+
+    def status(self):
+        """Aggregate local progress only. Never expose job or session identifiers."""
+        with self._changed:
+            active = self._active
+            return dict(busy=active is not None, paused=self._paused, kind=active.kind if active else None,
+                        idle=bool(active and active.idle),
+                        yielding=bool(active and active.idle and active._stop.is_set()),
+                        waiting=len(self._foreground) + len(self._idle),
+                        elapsed=int(monotonic() - self._since) if active else 0, closed=self._closed)
+
+    def set_paused(self, paused):
+        """Hold new work until resumed. Only active idle trials should yield."""
+        if type(paused) is not bool:
+            raise ValueError("Choose whether to pause GPU work.")
+        with self._changed:
+            if self._closed:
+                raise Cancelled()
+            self._paused = paused
+            if paused and self._active and self._active.idle:
+                self._active._stop.set()
+            self._changed.notify_all()
+            return self.status()
+
+    def wake(self):
+        """Promptly recheck external Stop flags without waiting for the next poll."""
+        with self._changed:
+            self._changed.notify_all()
+
+    def close(self):
+        with self._changed:
+            self._closed = True
+            if self._active:
+                self._active._stop.set()
+            self._changed.notify_all()
+
+    @contextmanager
+    def reserve(self, owner, kind, *, cancelled=lambda: False, stage=None, timeout=None,
+                blocking=True, idle=False):
+        """FIFO within each priority. Idle owners must poll lease.cancelled() to yield.
+
+        timeout bounds the wait only. Keep the context in the actual working
+        thread even if its HTTP caller times out or disconnects.
+        """
+        if not isinstance(owner, str) or not owner or not isinstance(kind, str) or not kind:
+            raise ValueError("Specify a GPU request ID and task kind.")
+        if timeout is not None and (not isfinite(timeout) or timeout < 0):
+            raise ValueError("Specify a finite nonnegative wait time.")
+        deadline = monotonic() + timeout if timeout else None
+        lease = Lease(owner, kind, idle, cancelled)
+        lane = self._idle if idle else self._foreground
+        if lease.cancelled():
+            raise Cancelled()
+        with self._changed:
+            if self._closed:
+                raise Cancelled()
+            active = self._active
+            if (active and active.owner == owner) or any(
+                    item.owner == owner for line in (self._foreground, self._idle) for item in line):
+                raise Busy("This task already has a GPU reservation or is waiting for one.")
+            lane.append(lease)
+        try:
+            last_stage = None
+            while True:
+                # Callbacks may acquire Relay's job lock. Never call them under the condition.
+                if lease.cancelled():
+                    raise Cancelled()
+                with self._changed:
+                    if self._closed:
+                        raise Cancelled()
+                    remaining = deadline - monotonic() if deadline is not None else None
+                    if remaining is not None and remaining <= 0:
+                        raise Busy("Timed out waiting for the GPU.")
+                    if not self._paused and self._active is None and (self._foreground or self._idle)[0] is lease:
+                        lane.popleft()
+                        self._active = lease
+                        self._since = monotonic()
+                        break
+                    if not blocking or timeout == 0:
+                        raise Busy("GPU work is paused." if self._paused else "The GPU is in use.")
+                    if self._active and self._active.idle and not idle:
+                        self._active._stop.set()
+                    message = "GPU work is paused" if self._paused else "Waiting for the GPU"
+                    if stage is None or last_stage == message:
+                        self._changed.wait(.1 if remaining is None else min(.1, remaining))
+                        continue
+                stage(message)
+                last_stage = message
+            if lease.cancelled():
+                raise Cancelled()
+            yield lease
+        finally:
+            with self._changed:
+                if self._active is lease:
+                    self._active = None
+                else:
+                    lane.remove(lease)
+                self._changed.notify_all()

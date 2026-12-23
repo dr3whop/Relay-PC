@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import webbrowser
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from collections import deque
 from pathlib import Path
 from urllib.parse import quote
@@ -26,6 +26,7 @@ from desk import APPS, Desk, SIZES, check
 from status import snapshot
 from speech import MAX_BYTES as MAX_AUDIO_BYTES, transcribe
 from voice_service import VoiceService
+from gpu_queue import GPUQueue, Cancelled as GPUCancelled
 from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
 from desktop_stop import emergency_stop
 import window_control
@@ -140,7 +141,8 @@ class Relay:
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
-        self.voice=VoiceService()
+        self.gpu=GPUQueue()
+        self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
         self.desktop_epoch=key()
         self.lock=threading.RLock()
@@ -562,6 +564,7 @@ class Relay:
         self.update(jid,state="cancelled",plan=None)
         if self.running==jid:
             self.running=None
+            self.gpu.wake()
             self.interrupt()
 
     def desktop_step(self,job,live,log,cancelled):
@@ -591,7 +594,9 @@ class Relay:
                     self.cancel_task(jid)
         guard()
         with emergency_stop(stop) if task.automatic else nullcontext():
-            result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
+            with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status):
+                guard()
+                result=task.run(self.studio,job,live.status,log,cancelled,guard,commit,model_chosen)
             with self.lock:
                 guard()
                 self.update(jid,answer=result,state="review" if task.review else "done",
@@ -632,6 +637,7 @@ class Relay:
             self.live=live=LiveTask(self.lock)
             self.update(jid, state="running")
         events=job["events"] if job["mode"]=="desktop" else []
+        reservation=ExitStack()
         last=0
         def cancelled():
             return self.running!=jid or self.stopping.is_set()
@@ -685,6 +691,14 @@ class Relay:
                 if documents.has_receipt(self,jid):
                     finish_document(None)
                     return True
+            paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
+            vision=any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths)
+            if job["mode"]!="launch" and not job["context"].get("printLogSha256"):
+                kind="vision" if vision else job["mode"] if job["mode"] in ("chat","agent") else "document"
+                reservation.enter_context(self.gpu.reserve(jid,kind,cancelled=cancelled,stage=live.status))
+                if document:
+                    documents.validate(self,job)
+            # Recheck both permissions and reference data after any wait.
             paired=job["origin"]=="paired"
             if paired:
                 check(self.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
@@ -700,8 +714,7 @@ class Relay:
             linked.extend(conversations.branch_context(self,job))
             if linked:
                 log("Using linked chats · "+", ".join(item["title"] for item in linked))
-            paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
-            if job["mode"]!="launch" and any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths):
+            if job["mode"]!="launch" and vision:
                 chosen=select_vision(self.studio,job["model"],job["context"].get("vision_model",""),live.status)
                 if cancelled():
                     raise Stopped()
@@ -730,7 +743,7 @@ class Relay:
                             self.update(jid,output=filename)
                             plan=None
                     self.update(jid,answer=result,plan=json.dumps(plan) if plan else None,state="review" if plan else "done")
-        except Stopped:
+        except (Stopped,GPUCancelled):
             pass
         except Exception as e:
             with self.lock:
@@ -745,6 +758,7 @@ class Relay:
                             self.desktop.revoke(task.choice.owner,job["topic"])
                     self.update(jid,state="failed",error=readable(e))
         finally:
+            reservation.close()
             with self.lock:
                 if job["mode"]=="desktop" and self.one("SELECT state FROM jobs WHERE id=?",jid).get("state") not in ("review","queued"):
                     self.desktop.tasks.pop(jid,None)
@@ -837,6 +851,21 @@ class Relay:
             check(name!="access" or d.get("op")!="pick",OFFLINE_LIMIT)
         if name=="conversations":
             return conversations.dispatch(self,d,project)
+        if name=="gpu":
+            check(pc and self.desktop_session(session.get("id")),"Manage the GPU queue from this PC.")
+            op=d.get("op","status")
+            check(op in ("status","pause","resume"),"Choose a queue action.")
+            if op!="status":
+                return self.gpu.set_paused(op=="pause")
+            state=self.gpu.status()
+            if not self.offline:
+                try:
+                    graphics=snapshot(self.desk.root).get("NVIDIA graphics")
+                    if graphics:
+                        state["metrics"]={"NVIDIA graphics":graphics}
+                except OSError:
+                    pass
+            return state
         if name=="evidence_cells":
             return evidence_store.cells(self,project,d.get("id"),d.get("row"))
         if name=="edited_export":
@@ -1060,6 +1089,7 @@ class Relay:
 
     def close(self):
         self.stopping.set()
+        self.gpu.close()
         self.interrupt()
         self.wake.set()
         if self.thread:
@@ -1071,6 +1101,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
 STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})

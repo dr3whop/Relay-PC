@@ -53,7 +53,7 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(route,"/api/v1/models")
             return mock.Mock(),io.BytesIO(json.dumps({"models":rows}).encode())
         with mock.patch.object(studio,"http",side_effect=request), mock.patch("vision_models._load_gemma") as load, \
-                mock.patch("voice_service.subprocess.run") as cli:
+                mock.patch("subprocess.run") as cli:
             self.assertEqual(studio.models(),["local"])
             self.assertEqual(select_vision(studio,"local","",lambda *_:None),"alias")
             self.assertEqual(editor_model(studio,"local"),"local")

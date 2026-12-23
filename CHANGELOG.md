@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · GPU scheduling and pause · December 23, 2026
+
+- Open Settings to see GPU work and pause new inference. Current foreground work can finish. Resume or restart to continue.
+- Dictation no longer requests an extra helper model. Keep using the original transcript for steering while the model is busy.
+
 ## Unreleased · Verified calculations and source cells · December 23, 2026
 
 - Attach one supported print log in Chat or Agent. Compare percentages, inspect the chart or table and click a row to recheck its cells. This calculation can run without a model.

@@ -180,6 +180,17 @@ def exercise(core, port, phase, model_id):
         call("action",dict(id=ref["id"],action="cancel"))
         raise TimeoutError("Timed out in "+mode)
 
+    require(not call("gpu")["paused"],"Process startup kept a stale GPU pause.")
+    require(call("gpu",dict(op="pause"))["paused"],"GPU pause failed.")
+    waiting=call("submit",dict(prompt="This task should never reach the model."))
+    deadline=time.monotonic()+12
+    while call("gpu")["waiting"]!=1:
+        require(time.monotonic()<deadline,"GPU work did not wait for resume.")
+        time.sleep(.1)
+    call("action",dict(id=waiting["id"],action="cancel"))
+    cancelled=call("thread",dict(topic=waiting["topic"]))["messages"][-1]
+    require(cancelled["state"]=="cancelled" and not cancelled["answer"],"A cancelled waiter generated output.")
+    require(not call("gpu",dict(op="resume"))["paused"],"GPU resume failed.")
     original=task("How many minutes are in one and a half hours? Reply with only a number.")
     answer=original["answer"]
     require(re.fullmatch(r"90[.]?",answer.strip("* \n")),"Check the arithmetic sample.")
@@ -263,6 +274,9 @@ def exercise(core, port, phase, model_id):
         hashes[job["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==6,"Edited copy replaced an existing file.")
     result["edited_copies"]=True
+    state=call("gpu",dict(op="pause"))
+    require(state["paused"] and not state["busy"] and not state["waiting"],"GPU slot was not released.")
+    result["queue"]=True
     if phase=="first":
         previous.write_text(json.dumps(hashes),encoding="utf-8")
     return result

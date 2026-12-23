@@ -12,7 +12,7 @@ import voice_service
 
 class VoiceServiceTests(TestCase):
     def setUp(self):
-        self.launch = self.enterContext(mock.patch("voice_service.subprocess.run"))
+        self.launch = self.enterContext(mock.patch("subprocess.run"))
         self.model = self.enterContext(test_relay.simulated_model())
         self.app = test_relay.HTTPTests()
         self.addCleanup(self.app.doCleanups)
@@ -110,8 +110,6 @@ class VoiceServiceTests(TestCase):
         self.r.start()
         self.addCleanup(release_chat.set)
         self.addCleanup(interrupted.set)
-        jid = self.r.submit({"prompt": "Ongoing work"})["id"]
-        self.assertTrue(chat_open.wait(2))
         editor = Studio(self.model.server_port)
         editor.generate = wait_for_disconnect
         editor.interrupt = interrupted.set
@@ -125,10 +123,14 @@ class VoiceServiceTests(TestCase):
                 self.assertEqual(editor.token, self.r.studio.token)
                 self.assertEqual(self.send(mode="smart", text="Second request")[0], 400)
                 self.assertFalse(interrupted.is_set())
+                jid = self.r.submit({"prompt": "Ongoing work"})["id"]
+                self.assertFalse(chat_open.is_set())
             self.assertTrue(interrupted.wait(2))
         self.assertTrue(self.r.voice.lock.acquire(timeout=2))
         self.r.voice.lock.release()
-        self.assertEqual(self.send(mode="cleanup", text="Again."), (200, {"text":"Result ready."}))
+        self.assertTrue(chat_open.wait(2))
+        self.assertEqual(self.send(mode="cleanup", text="Again.")[0], 400)
+        self.assertEqual(self.send(mode="verbatim", text="Continue."),(200, {"text":"Continue."}))
         self.r.studio.interrupt.assert_not_called()
         self.assertEqual(self.r.job(jid)["state"], "running")
         self.assertEqual(self.r.job(jid)["prompt"], "Ongoing work")
@@ -136,13 +138,12 @@ class VoiceServiceTests(TestCase):
 
     def test_helper_resolution_uses_fixed_local_model_and_falls_back_on_loader_error(self):
         client = mock.Mock(port=1234)
-        helper = voice_service._HELPER
-        row = {"key":helper, "loaded_instances":[{"id":"existing-instance"}]}
-        with mock.patch("voice_service.sys.platform", "win32"), mock.patch("voice_service._records", return_value=[row]):
+        row = {"key":"default", "loaded_instances":[{"id":"existing-instance"}]}
+        other = {"key":"another-model","loaded_instances":[{"id":"unrelated"}]}
+        with mock.patch("voice_service._records", return_value=[other,row]) as lookup:
             self.assertEqual(voice_service.editor_model(client, "default"), "existing-instance")
-            self.launch.assert_not_called()
             row["loaded_instances"] = []
-            self.assertEqual(voice_service.editor_model(client, "default"), helper)
-            self.assertEqual(self.launch.call_args.args[0][1:3], ["load", helper])
-            self.launch.side_effect = OSError("Unavailable")
             self.assertEqual(voice_service.editor_model(client, "default"), "default")
+            lookup.side_effect = OSError("Unavailable")
+            self.assertEqual(voice_service.editor_model(client, "default"), "default")
+        self.launch.assert_not_called()
