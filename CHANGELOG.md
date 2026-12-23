@@ -1,5 +1,11 @@
 # Relay change history
 
+## Unreleased · Offline review and project reminders · December 23, 2026
+
+- Choose Quick, Standard or Deep under Settings → Review depth. Standard checks simple arithmetic and explicit answer formats and allows one local repair. Deep can also review plain text. Check the activity log for unresolved drafts and unverified model judgments.
+- Memory → What improved shows arithmetic and format reminders from checked corrections. Pause or reset them locally. Temporary chats, memory-off work and tool actions cannot teach reminders.
+- Print-log answers now check the requested percentage against the original row values independently. Persistent disagreement stops the calculation after one reread.
+
 ## Unreleased · Opt-in issue reader · December 23, 2026
 
 - Added an optional PC-only GitHub issue reader for a single repository. It requires a dedicated GitHub App, explicit sign-in and manual refresh. The feature stays disabled by default.

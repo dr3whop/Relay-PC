@@ -15,6 +15,16 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+**Offline review · #4, #22.** See [review depth](WORKSPACE.md#review-a-draft-locally) and [reminder controls](WORKSPACE.md#what-improved).
+
+- **Offline boundary after #49.** The refreshed kit passed inventory and checksum checks. A new staged copy loaded the server and offline workload without the optional GitHub modules or dialog. A disposable offline PC session reported Standard review and no connected service. Qwen3.5 9B corrected the supplied draft, applied the reminder on a new question and returned 14 in Deep mode.
+- **Live Desktop integration.** After including Live Desktop and image transcription, 979 Python and 307 JavaScript checks passed, with no missing required tests. Dependencies and the refreshed kit passed. The disconnected staging list now includes both Live Desktop modules. In a disposable copy the server and workload imported, and the transcription script was present. Local Qwen repeated the repair, reminder and Deep checks. This integration has not had a separate network trace.
+- **Main integration.** The merge with local media, project assistants, recurrences, planning and mask edits passed 935 Python tests, 294 JavaScript tests, installed dependency checks and a separate offline inventory check. The first integration test exposed a rejected profile request. After the fix a tutor turn retained its references, used one model call and saved no reminder. A new local Qwen run repeated the list repair and applied the changed count. A fresh network trace of this integration is pending.
+- **Verified in development.** After integrating the Desktop practice changes, all 851 Python tests, 246 JavaScript tests, dependency checks and the offline kit inventory passed. A simulated 27.5% result for 66 of 90 g triggered one source reread. The corrected case returned 73.3%. Repeated disagreement left the percentage unresolved. Scripted Chat and Agent checks covered a successful repair, invalid output, cancellation, project isolation, restart, reset and deletion of the supporting chat.
+- **Local model.** In a temporary offline profile with Qwen3.5 9B already loaded, a deliberately supplied one-line draft became two bullets about Mars. A fresh Saturn request used the reminder and passed its new three-item check. A Deep review returned 14 for three boxes of four gears plus two loose gears.
+- **Limits.** The [small format comparison](EVALUATION.md#offline-review-trials) met the exact word count in 7 of 12 first drafts and 10 of 12 final answers. Two repairs stayed unresolved. Reminders showed no consistent first-pass advantage. These checks measure format only.
+- **Windows.** The review build with the data export changes passed both [disconnected launches](DISCONNECTED.md), including the calculation 37 × 14, a Deep review of the sixth planet, the controlled list repair and a fresh three-bullet request. The observed workload made zero external connection or nonlocal DNS attempts and lost no trace events. The separate blocked control was detected. That trace predates the word-count feedback, a date-range exclusion, a label fix and the Desktop practice merge. The ordinary browser and LM Studio desktop process are outside the trace.
+
 **Optional online profile · #18.** The [GitHub issue reader](GITHUB_READER.md) is off by default and excluded from the disconnected runtime.
 
 **Live Desktop · #7, #13, #15, #20.** [Windows controls and model comparison](LIVE_DESKTOP.md).
@@ -57,6 +67,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Optional GitHub issue reader.** Verified a separate Windows helper with scripted provider responses and blocked sockets. User-bound Windows protection and recovery passed on disposable bytes. The PC handler denied paired devices and other projects. Synthetic tests covered expiry, cancellation, authorization changes, pagination and removing local state. No real GitHub App was configured and no provider sign-in was attempted. The disconnected trial verified absence of the provider on both starts. After merging the Live Desktop update, include its imported modules in staging while keeping desktop actions disabled.
 
 ### Next implementation step
+
+For [local review](BUILD.md#issue-4), expand the comparison with unseen prompts, alternate the order and grade content preservation independently. Keep calculator rule promotion disabled.
 
 Prepare [release and recovery](BUILD.md#issue-8). Verify the final source ZIP, migration, offline setup and cold restart, rollback, privacy and accessibility. List unverified hardware and live-provider checks separately.
 

@@ -203,6 +203,39 @@ def _calculate(request: Request, source: Source, report: Report) -> Evidence:
     return Evidence(source, request, totals, selected, tuple(percentages), cost)
 
 
+def _verify_percentages(request: Request, report: Report, facts: Evidence) -> None:
+    """Check the requested bases and rounded values independently of _ratio."""
+    expected = []
+
+    def expect(base: Base, numerator: Decimal, denominator: Decimal) -> None:
+        value = None
+        if denominator > 0:
+            # The input contract limits grams to three decimals. Integer milligrams
+            # let us round exact tenths of a percent, including negative ties.
+            num, den = int(numerator * 1000), int(denominator * 1000)
+            tenths, remainder = divmod(abs(num) * 1000, den)
+            if 2 * remainder >= den:
+                tenths += 1
+            value = Decimal(-tenths if num < 0 else tenths).scaleb(-1)
+        expected.append(Percentage(base, numerator, denominator, value))
+
+    total = report.used - report.planned
+    if request.metric == "overall":
+        expect("total plan", total, report.planned)
+    elif request.metric in ("share", "plan") and (request.part is not None or max(report.differences) > 0):
+        part = facts.selected
+        if not part or type(part.row) is not int or not 2 <= part.row <= len(report.rows) + 1:
+            raise _Conflict
+        row = report.rows[part.row - 2]
+        extra = row.used - row.planned
+        if request.metric == "share":
+            expect("total excess", extra, total)
+        if request.metric == "plan" or request.compare:
+            expect("part plan", extra, row.planned)
+    if not _matches(tuple(expected), facts.percentages):
+        raise _Conflict
+
+
 def _observe(request: Request, name: str, raw: bytes, revision: str) -> Evidence:
     ext = Path(name).suffix.lower()
     rows = inspect_log(raw, ext, expected_sha256=revision)
@@ -220,7 +253,9 @@ def _observe(request: Request, name: str, raw: bytes, revision: str) -> Evidence
                 or any(row.row != index or row.used - row.planned != delta
                        for index, (row, delta) in enumerate(zip(rows, report.differences), 2))):
             raise _Conflict
-        return _calculate(request, source, report)
+        facts = _calculate(request, source, report)
+        _verify_percentages(request, report, facts)
+        return facts
 
 
 def _matches(expected, claim) -> bool:
@@ -284,8 +319,8 @@ def verify_print_log(question: str, name: str, raw: bytes, *, expected_sha256: s
                      claim: Evidence | None = None, reread: Callable[[], bytes] | None = None) -> Verification | None:
     """None leaves unrelated prompts to normal routing. No paths are opened here.
 
-    An optional reread must return bytes from the caller's previously authorized
-    attachment. Without it, a recheck reparses the same immutable snapshot.
+    A cancellable caller checks for Stop before rereading its previously authorized
+    attachment. Without a reader a recheck reparses the same immutable snapshot.
     """
     request = parse_question(question)
     if request is None:

@@ -74,7 +74,27 @@ Offer **Brief**, **Step by step** and **Detailed** answers. Apply the current re
 
 **Continuity check** · Pin a sample Maker draft, select the tray cells and change the theme. Visit Study and confirm it cannot retrieve Maker details. Switch just the vision model between tasks, restart offline and resume Maker. Confirm the evidence, draft, theme and applicable defaults. Restore the previous model and repeat. Reset just the accent and verify the work is untouched.
 
+## Review a draft locally
+
+In **Settings → Review depth**, choose a level and save the model selection. This choice applies to new requests in the current runtime profile. Response speed is a separate model setting.
+
+| Depth | What happens before the answer appears |
+| --- | --- |
+| Quick | Keep calculator, source and format checks. Remove a single Markdown wrapper around valid JSON when JSON alone was requested. Skip extra model calls. |
+| Standard (default) | If a supported format check fails, ask the same local model for one repair. Check the replacement against the entire detected format. |
+| Deep | Also review eligible plain replies for missing requirements and mistakes. The model can keep the draft or propose a replacement. The activity log labels model judgment as unverified. |
+
+Try “Give exactly 3 bullet points about layer height.” Or ask “Describe the moon in at most 10 words.” For JSON, end with “Return only JSON.” Relay checks simple English instructions, one bullet per line and whitespace-separated word counts. A passing check establishes the requested shape only. A conflicting request such as “two bullets per material” can need human review.
+
+On a signed-in PC, Chat and Agent can check a plain answer before publishing it. For “What is 37 * 14?” the local calculator supplies **518** even if the draft is wrong. This check recognizes two signed integers with addition, subtraction or multiplication. Existing percentage and print-log calculators continue to handle their own questions. The print-log checker independently verifies the denominator and rounding, then rereads the original once on disagreement.
+
+The optional review pass has no tools. It uses the same local model and a bounded copy of the request, draft and recent conversation. After any tool use, steering, continuation, retry, attachment, link or file grant, Relay skips that pass. Project assistant profiles and recurring tasks keep their own instructions and do not teach reminders. Exports and desktop actions keep their own safeguards. Stop cancels the check. When a repair fails, Relay keeps the original draft with an activity note. Use **Second opinion** separately for a manual review.
+
 ## What improved
+
+**Review reminders.** A fresh PC Chat or Agent task can teach a reminder after a wrong standalone integer or a failed format check receives a checked correction. Relay saves a fixed check name, such as bullet count, the supporting job reference and scope metadata. A later matching request uses the new count or a fresh calculation. The lesson contains no copied draft, prompt, number or model-written instructions. Normal chat history still includes the conversation. Deep review by itself cannot teach an assertion.
+
+Open **Memory → What improved** to see reminders for this project and model settings. Pause learning to stop use and collection. Reset learned changes or delete the supporting chat to remove a reminder. It expires after 90 days. A reminder applies only to matching fresh turns with the same effective model, profile and configuration. Changing models, turning off memory or starting a temporary chat prevents reuse. No model weights change.
 
 Under **Settings → Learning**, show a short local history of [learned changes](LEARNING.md). No rating prompt after each task. Show a small **Checked** link on an answer when a source or tool supports it. Keep unresolved checks visible.
 

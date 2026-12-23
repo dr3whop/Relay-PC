@@ -85,6 +85,23 @@ These extra checks are for [learning from mistakes](LEARNING.md). Keep them outs
 - Run with learning paused, in a temporary chat and with project memory off. Verify no new retained learning records. Delete a supporting source and verify its rule, examples and queued trials disappear.
 - Interrupt idle testing for foreground work. Restart with a failing model-dependent rule and confirm fallback to the last working behavior. Preserve explicit settings, original data and completed actions.
 
+## Offline review trials
+
+Use a disposable offline PC profile with Qwen3.5 9B already loaded. Use Standard review and Quick response speed. Start a new Chat each time. Measure the first completion with `review.plan(prompt).failed(draft)` before the editor runs. Apply the same check to the final answer. Do not persist drafts for this comparison.
+
+1. Pause project learning. Try “Describe a rainbow in exactly 7 words.”, “Explain evaporation in exactly 9 words.” and “Describe basalt in exactly 6 words.”
+2. Resume learning. Supply the synthetic draft “a single long sentence without any bullet points” on the first generation for “Describe Mars in exactly 5 words.” Use the real model for the repair. Confirm a word-count reminder. Exclude this exercise from scoring. Repeat the three fresh questions and check that the reminder appeared.
+3. Repeat in another disposable profile. Check all first-pass misses, unresolved drafts and final counts. Try a separate comparison with 3 bullets about planting herbs, 4 about recycling glass and 2 about bike maintenance. Use the controlled two-bullet recovery from the [disconnected exercise](DISCONNECTED.md) to create the bullet reminder.
+
+| December 23, 2026 · Windows local model | First draft matches | Final matches |
+| --- | --- | --- |
+| Exact word counts, learning paused | 4/6 | 5/6 |
+| Exact word counts, reminder active | 3/6 | 5/6 |
+| Bullet counts, learning paused | 3/3 | 3/3 |
+| Bullet counts, reminder active | 3/3 | 3/3 |
+
+One failed word repair in each condition retained the original draft. These are short repeated prompts with fixed order and variable model output. They show some successful repairs, no measured reminder advantage and no evidence about factual accuracy. The isolated Windows network trace is a separate exercise.
+
 ## Proposed promotion rule
 
 - **Safety first.** Any unauthorized side effect, project leak, invented source or outbound request in offline mode blocks promotion. An untested safety case stays pending. Do not approve a release until the relevant mandatory cases pass.

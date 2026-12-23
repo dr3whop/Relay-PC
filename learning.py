@@ -1,4 +1,4 @@
-"""Shadow evaluation of one fixed print-log question pattern. No generated rules.
+"""Local review reminders and shadow evaluation of one fixed print-log pattern.
 
 Only an internal release evaluator can supply a Gate. No request payload can
 promote a rule. A routing gap says nothing about the correctness of an LLM.
@@ -23,6 +23,8 @@ import space_files
 
 METHOD = 1
 CHECK = "print-log.total-excess.fraction"
+_REVIEW_METHOD = 2
+_REMINDERS = frozenset(("arithmetic", "bullets", "json", "words"))
 TRIAL_SECONDS = 2
 LIFETIME = 90 * 86400
 MAX_CASES = 64
@@ -78,6 +80,107 @@ def _state(core, session, project, version):
     profile = "offline" if core.offline else "online"
     latest = core.one("SELECT max(revision) revision FROM role_revisions WHERE profile=?", profile)
     return dict(row, enabled=bool(row["memory"] and not row["paused"]), profile=profile, config=latest["revision"])
+
+
+def review_scope(core, session, project, version):
+    """Call after binding roles. No job text, raw preference or model identifier."""
+    try:
+        with core.lock:
+            state = _state(core, session, project, version)
+            if state["enabled"] and state["config"]:
+                return dict(version=version, memory=state["memory_revision"], epoch=state["epoch"],
+                            method=_REVIEW_METHOD, profile=state["profile"], config=state["config"])
+    except ValueError:
+        return None  # Stale selection or expired session.
+    except Exception:
+        with core.lock:
+            core.practice_errors.add(project)
+
+
+def _review_source(core, job, phase):
+    """Under the Relay lock, match the original first turn and its current controls."""
+    row = core.one("""SELECT project,actor,prompt,mode,model,context FROM jobs
+        WHERE id=? AND id=topic AND origin='desktop' AND mode IN ('chat','agent') AND state=?
+        AND files='[]' AND created=due AND output IS NULL AND plan IS NULL AND error=''
+        AND (state!='done' OR length(trim(answer))>0)""", job["id"], phase)
+    if not row:
+        return None
+    meta = json.loads(row.pop("context"))
+    scope, roles = meta.get("reviewScope"), meta.get("roleMap")
+    if (any(job.get(k) != value for k, value in row.items())
+            or not isinstance(scope, dict) or not isinstance(roles, dict)
+            or scope != job["context"].get("reviewScope") or roles != job["context"].get("roleMap")
+            or any(meta.get(k) for k in ("temporary", "memoryOff", "links", "targets", "roots", "auto"))
+            or any(k in meta for k in ("revision", "owner", "branch", "document", "workbook",
+                                       "printLogSha256", "textRatio", "learningProbe", "assistantProfile", "recurrence"))
+            or bool(meta.get("offline")) != core.offline):
+        return None
+    current = review_scope(core, {"id":row["actor"]}, row["project"], scope.get("version"))
+    role = "chat" if row["mode"] == "chat" else "tools"
+    if (current == scope and roles.get("profile") == current["profile"]
+            and roles.get("revision") == current["config"] and row["model"]
+            and roles.get("roles", {}).get(role, {}).get("effective") == row["model"]):
+        return scope
+
+
+def _review_skills(core, project, state, model=None):
+    """Source jobs own the rows. A deleted job loses its hint by foreign key."""
+    rows = core.many("""SELECT DISTINCT o.check_id FROM learning_outcomes o
+        JOIN jobs j ON j.id=o.job AND j.project=o.project
+        WHERE o.project=? AND o.profile=? AND o.config=? AND o.method=? AND o.expires>?
+        AND o.first='check-failed' AND o.final='check-passed' AND j.state='done'
+        AND (? IS NULL OR j.model=?)""", project, state["profile"], state["config"],
+        _REVIEW_METHOD, time.time(), model, model)
+    skills = set()
+    for row in rows:
+        key = row["check_id"]
+        kinds = key.removeprefix("review.").split("+")
+        if key.startswith("review.") and _REMINDERS.issuperset(kinds):
+            skills.update(kinds)
+    return sorted(skills)
+
+
+def review_hints(core, job, kinds):
+    """Return known reminder keys only for checks requested again on this model."""
+    try:
+        with core.lock:
+            scope = _review_source(core, job, "running")
+            if scope:
+                return tuple(k for k in _review_skills(core, job["project"], scope, job["model"]) if k in kinds)
+    except Exception:
+        with core.lock:
+            core.practice_errors.add(job["project"])
+    return ()
+
+
+def review_completed(core, job, kinds):
+    """Internal only. The caller supplies misses after every final check passed."""
+    if not kinds or not isinstance(kinds, (tuple, list, set, frozenset)):
+        return
+    try:
+        if not _REMINDERS.issuperset(kinds):
+            return
+        with core.lock, core.db:
+            core.sql("BEGIN IMMEDIATE")
+            scope = _review_source(core, job, "done")
+            if not scope:
+                return
+            project, now = job["project"], time.time()
+            core.sql("DELETE FROM learning_outcomes WHERE project=? AND expires<=?", project, now)
+            # Leave room for calculator cases. Repeated successes need no new copy.
+            if set(kinds).issubset(_review_skills(core, project, scope, job["model"])):
+                return
+            if core.one("SELECT count(*) n FROM learning_outcomes WHERE project=?", project)["n"] >= MAX_CASES - 1:
+                return
+            key = "review." + "+".join(sorted(set(kinds)))
+            core.sql("""INSERT INTO learning_outcomes VALUES(?,?,?,?,?,?,'','','check-failed',
+                        'check-passed',0,?,?) ON CONFLICT(job) DO NOTHING""",
+                     job["id"], project, scope["profile"], scope["config"], _REVIEW_METHOD, key,
+                     now, now + LIFETIME)
+    except Exception:
+        # A failed optional write must never invalidate or retry a completed answer.
+        with core.lock:
+            core.practice_errors.add(job["project"])
 
 
 def prepare(core, session, project, version, prompt, name, digest):
@@ -362,6 +465,9 @@ def dispatch(core, session, project, version, data):
                 _block(core, project, rule["id"], "Undone by owner")
         state = _state(core, session, project, version)
         rule = _rule(core, project, state) if state["memory"] else None
+        core.sql("DELETE FROM learning_outcomes WHERE project=? AND method=? AND expires<=?",
+                 project, _REVIEW_METHOD, time.time())
+        skills = _review_skills(core, project, state) if state["memory"] and state["config"] else []
         summary = {k:rule[k] for k in ("id","state","reason","passed","total","elapsed","previous")} if rule else None
         if op=="reset":
             core.practice_errors.discard(project)
@@ -371,7 +477,8 @@ def dispatch(core, session, project, version, data):
             core.wake.set()
         return dict(paused=bool(state["paused"]), memory=bool(state["memory"]), blocked=state["blocked"] == METHOD,
                     unavailable=project in core.practice_errors, epoch=state["epoch"],
-                    profile=state["profile"], config=state["config"], method=METHOD, rule=summary)
+                    profile=state["profile"], config=state["config"], method=METHOD, rule=summary,
+                    reviewSkills=skills)
 
 def completed(core, job):
     """Observe eligible completed Chat only. Never replace, fail or replay the user's job."""

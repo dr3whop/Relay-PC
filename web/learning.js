@@ -5,6 +5,7 @@
 function setupLearning(){
   let mounted=null;
   const count=n=>Number.isSafeInteger(n)&&n>=0;
+  const formatNames=new Map([['bullets','bullet count'],['json','valid JSON'],['words','word count'],['arithmetic','local arithmetic']]);
   function valid(){
     const w=data?.workspace;
     return view==='memory'&&ticket&&data?.pc===true&&typeof w?.project==='string'
@@ -33,6 +34,9 @@ function setupLearning(){
     if(!v||v.memory!==s.memory||v.profile!==(s.offline?'offline':'online')||
        typeof v.paused!=='boolean'||typeof v.blocked!=='boolean'||v.method!==1||
        !(v.config===null||count(v.config)&&v.config>0)||
+       (v.reviewSkills!==undefined&&(!Array.isArray(v.reviewSkills)||v.reviewSkills.length>formatNames.size||
+        (v.reviewSkills.length&&(!v.memory||!v.config))||new Set(v.reviewSkills).size!==v.reviewSkills.length||
+        !v.reviewSkills.every(code=>formatNames.has(code))))||
        (v.enabled!==undefined&&typeof v.enabled!=='boolean')||
        (r!==null&&(!v.memory||!v.config||typeof r?.id!=='string'||!/^[a-f0-9]{24}$/.test(r.id)||
         !['pending','tested','active','reverted'].includes(r.state)||r.previous!=='direct'||
@@ -50,7 +54,7 @@ function setupLearning(){
   const confirmations={
     undo:['Undo this rule','Return to the original calculator for future questions. Completed answers stay unchanged.'],
     forget:['Forget this case','Remove this practice result and its rule. Your original chat and attachment stay in Relay.'],
-    reset:['Reset learned changes','Remove all practice cases and rules for this project across model settings and profiles. Keep your files, chats and preferences.']
+    reset:['Reset learned changes','Remove all arithmetic and format reminders, practice cases and rules for this project across model settings and profiles. Keep your files, chats and preferences.']
   };
   function controls(v){
     if(!v)return ['status'];
@@ -79,11 +83,22 @@ function setupLearning(){
     const v=s.value,r=v?.rule;
     let body='';
     if(v){
-      const label=!v.memory?'Memory off':v.paused?'Paused':v.blocked?'Blocked':
-        v.enabled===false?'Off':canUndo(v)?'Rule enabled':r?.state==='pending'?'Awaiting practice':'Practice only';
-      body='<div class="learning-summary"><strong>'+(r?'Print log percentages':'Project learning')+'</strong>'+
-        '<span class="learning-label">'+label+'</span></div><p>'+description(v)+'</p>';
-      if(v.paused&&v.memory)body+='<p class="small">Collection and practice are paused in this project.</p>';
+      const reminders=v.reviewSkills?.map(code=>formatNames.get(code))||[];
+      if(reminders.length){
+        const paused=v.paused||v.enabled===false;
+        const title=v.reviewSkills.includes('arithmetic')?'Review reminders':'Format reminders';
+        body='<div class="learning-summary"><strong>'+title+'</strong>'+
+          '<span class="learning-label">'+(paused?'Paused':'Active')+'</span></div>'+
+          '<p>After correcting earlier drafts, Relay saved reminders about '+new Intl.ListFormat('en').format(reminders)+
+          '. They apply only to matching requests in this project.</p>';
+      }
+      if(!reminders.length||r||v.blocked||v.unavailable){
+        const label=!v.memory?'Memory off':v.paused?'Paused':v.blocked?'Blocked':
+          v.enabled===false?'Off':canUndo(v)?'Rule enabled':r?.state==='pending'?'Awaiting practice':'Practice only';
+        body+='<div class="learning-summary"><strong>'+(r||v.blocked?'Print log percentages':'Project learning')+'</strong>'+
+          '<span class="learning-label">'+label+'</span></div><p>'+description(v)+'</p>';
+      }
+      if(v.paused&&v.memory)body+='<p class="small">Collection and practice are paused in this project. Review reminders are paused too.</p>';
       if(r){
         if(r.total)body+='<p class="learning-score"><b>'+r.passed+' of '+r.total+
           ' checks passed</b> · '+r.elapsed+' ms on sample print logs</p>';
@@ -101,7 +116,7 @@ function setupLearning(){
           (canUndo(v)?button('undo','Undo rule'):'')+(r?button('forget','Forget case',true):'')+
           button('reset','Reset learned changes',true)+'</div>';
       }
-      body+='<p class="small">Practice uses invented examples. Temporary chats are excluded.</p>';
+      body+='<p class="small">Calculator practice uses invented examples. Temporary chats are excluded.</p>';
     }
     s.root.innerHTML='<div class="card learning-card"><div class="split"><h2>What improved</h2>'+
       button('status','Refresh')+'</div>'+body+'<p class="learning-feedback '+(error?'danger':'small')+
@@ -109,7 +124,7 @@ function setupLearning(){
   }
   function snapshot(v){
     return JSON.stringify([v.config,v.profile,v.method,v.paused,v.memory,v.blocked,v.enabled,
-      v.revision,v.epoch,v.rule?.revision,v.rule?.id,v.rule?.state,v.rule?.passed,v.rule?.total]);
+      v.revision,v.epoch,v.reviewSkills,v.rule?.revision,v.rule?.id,v.rule?.state,v.rule?.passed,v.rule?.total]);
   }
   async function run(s,op){
     if(!current(s)||s.controller||!controls(s.value).includes(op))return;

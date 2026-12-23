@@ -32,6 +32,8 @@ The GPU scheduling check pauses each process, waits for a queued task, cancels i
 
 The model settings exercise rejects an unavailable Reasoning choice, saves an explicit selection and restores the shared Chat model. The job must retain that role revision. The test requests one second opinion through a new connection to the same pinned engine and checks the original task is unchanged. This tests delivery and isolation. Review quality is measured separately.
 
+The [offline review](WORKSPACE.md#review-a-draft-locally) exercise uses the real local model for arithmetic and a Deep review of a one-word astronomy answer. It then injects a single synthetic first draft missing two bullets. The actual model must repair the format with no tools. A fresh question changes the planet and asks for three bullets. Check for a scoped reminder, the new count and an empty reminder list after reset. This controlled miss tests recovery. It cannot estimate the usual error rate.
+
 The project exercise creates Workshop and uploads a second log with the same name and a different tray row. The client checks the project-specific percentage and source cells, an outdated request and denial of Personal history. The cold run opens Workshop again, verifies the stored upload and disabled memory, removes the copy and checks the original Personal file. A Temporary Chat must return an answer with no change to the database write count.
 
 In Workshop, the Library exercise explicitly indexes a second table, two dated extracts and a 42-page PDF. On each start it checks page 41, coverage for blank page 2, the two values in chronological order and C3. On restart, removing the Workshop table must clear its results. Personal must have no imported sources.

@@ -2,7 +2,7 @@
 
 [Roadmap](PLAN.md) · [Issue #22](https://github.com/dr3whop/Relay-PC/issues/22) · [Test pack](EVALUATION.md) · [Model upgrades](MODEL_UPGRADES.md) · [Patch report](PATCH_TEMPLATE.md)
 
-**Design for a future build.** The first [checked print-log percentages](WINDOWS_BUILD.md) use a fixed calculation for two question types. Automatic learning remains planned. The goal is fewer repeat corrections from the owner. Keep model weights and application code unchanged during learning.
+**Available now.** [Local review reminders](WORKSPACE.md#what-improved) use past checked corrections to reinforce simple arithmetic and explicit answer formats. A separate print-log practice trial uses invented rows. The broader procedure learning described below remains a design. Keep model weights and application code unchanged during learning.
 
 ## What it should feel like
 
