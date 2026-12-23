@@ -1,0 +1,50 @@
+/* Existing draft chips stay removable when Desktop is selected. */
+#shell.desktop-mode :is(#chatAccess,#pcAccess,#clock,#linkChats,#promptTools [data-do="attach"]){display:none}
+#shell.desktop-mode #below{width:100%;text-align:center}
+#desktopWindows{max-height:min(40dvh,360px);overflow:auto;overscroll-behavior:contain}
+#desktopWindows .listrow{padding:13px 15px;font-size:14px}
+#desktopWindows bdi{overflow-wrap:anywhere}
+#desktopWindows .listrow:focus-visible{outline-offset:-3px}
+.desktop-entire{display:grid;gap:9px;background:#f3f7f3;border:1px solid #ccdad1;border-radius:14px;padding:16px}
+.desktop-entire .row{color:var(--green)}
+.desktop-entire .small,.desktop-opt-in .small{line-height:1.5}
+.desktop-entire button.primary,.desktop-opt-in button{white-space:normal;line-height:1.3}
+.desktop-entire button.primary{margin-top:3px}
+.desktop-remember{display:grid;gap:7px;margin-top:3px;border-top:1px solid #ccdad1;padding-top:12px}
+.desktop-remember strong{color:var(--green);font-size:14px}
+.desktop-remember button{white-space:normal;line-height:1.3}
+.desktop-chip{max-width:100%}
+.desktop-chip:hover{background:#dbece2}
+.desktop-toggle{background:#fff;box-shadow:inset 0 0 0 1px #ccdad1}
+.desktop-toggle:hover{background:#eff5f0}
+.desktop-allowed,.desktop-opt-in button{color:#783e12;background:#fff0d6;box-shadow:inset 0 0 0 1px #ebc890}
+.desktop-allowed:hover,.desktop-opt-in button:hover{background:#ffe5b9}
+.desktop-opt-in{display:grid;gap:9px;justify-items:start;border-top:1px solid #ead9b8;padding-top:12px}
+.desktop-opt-in .small,.desktop-live{color:#6c3d1c}
+.desktop-live{background:#fff2da;border:1px solid #ebd3aa;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:10px 12px;border-radius:10px;font-size:13px;min-width:0}
+.desktop-live bdi{flex:1 1 135px}
+.desktop-live span{width:100%}
+.desktop-plan{border-top:1px solid #ccdad1;padding-top:7px;color:#315846}
+.desktop-plan summary{font-weight:600;cursor:pointer}
+.desktop-plan div{margin-top:5px;line-height:1.5;overflow-wrap:anywhere}
+.desktop-live kbd,.desktop-opt-in kbd,.desktop-entire kbd{font:inherit;font-weight:650;white-space:nowrap}
+.desktop-review{grid-template-columns:minmax(0,1fr);gap:12px}
+.desktop-review h3{flex:1;min-width:0}
+#desktopPreview{position:relative;justify-self:center;width:fit-content;max-width:100%;background:#fff;box-shadow:0 0 0 1px #c8cfc6}
+#desktopPreview[tabindex]{cursor:crosshair;touch-action:manipulation}
+#desktopPreview:focus-visible{outline:3px solid #548975;outline-offset:3px}
+#desktopImage{display:block;max-width:100%;max-height:52dvh;width:auto;height:auto;user-select:none}
+.desktop-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;overflow:visible}
+#desktopAim{overflow:visible;stroke-linecap:round}
+.desktop-position{display:grid;gap:4px}
+#desktopCoords{font-size:14px;font-variant-numeric:tabular-nums;color:var(--green)}
+#desktopStatus{color:var(--warm);font-weight:600}
+#desktopStatus:empty{display:none}
+@media(max-width:525px){
+  #shell.desktop-mode #box #promptTools{grid-template-columns:minmax(0,1fr) auto auto}
+  #shell.desktop-mode #promptTools .voice-picker{grid-column:1;justify-self:start}
+  #shell.desktop-mode #promptTools #mode{grid-column:2}
+  #shell.desktop-mode #promptTools #send{grid-column:3}
+  .desktop-review{padding:14px;gap:10px}
+  .desktop-review .row button{flex:1}
+}

@@ -8,52 +8,88 @@ const mini=(action,icon,label,id='')=>`<button type="button" class="icon" data-d
 const when=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${title}</h3><p>${msg}</p>${action}</div>`;
 const modes={chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
+modes.desktop=['Desktop','Monitor','Work across apps with full access or choose one window.'];
 const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Review',applying:'Applying',failed:'Failed',cancelled:'Stopped'};
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
 const authKey="relay.device";
+const modeChoices=()=>['chat','agent',...(data?.pc?['desktop']:[]),'docx','xlsx','pptx','comfy'];
+let desktopWindow=null,desktopReview=null,desktopAccess=null;
+const desktopLifetime=10*60*1000;
+const desktopWarning='Window access lets Relay click and type in this window without asking. Mistakes can change files or submit forms.';
+const entireWarning='With full access, Relay can read open windows, launch and switch apps, click and type without asking. Mistakes can change files or submit forms.';
+const entireLabel='Allow entire desktop for this chat';
+const entireDesktop=choice=>choice?.scope==='entire';
+const desktopStopKey='Ctrl+Shift+F8';
+const modeKey='relay.mode', workflowKey='relay.workflow';
 let ticket=localStorage.getItem(authKey)||'', data=null, current='', view='new', mode='chat', option='', files=[], due=0, busy=false, topicData=[], version='', filter='All', toastTimer, polling=false, liveDialog='', lastGood=0, lastCheck=0, online=null, forcedBottom=true, isUploading=false;
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',I(el.dataset.icon)));
 $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
+const voice=setupDictation();
+const chatLinks=setupLinks(), pcFiles=setupAccess();
+let homeRequest=0, threadRequest=0, modelRequest=0, lastHome=0, retryModels=false;
 function notify(m){
   if($('dialog').open&&$('msg')){$('msg').textContent=m;return}
   $('snack').textContent=m;$('snack').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 function popup(title,body,id='popup'){
+  if(liveDialog==='steer')voice.cancelSteer?.();
   liveDialog=id;
   $('dialogbody').innerHTML=`<div class="split dhead"><h2>${esc(title)}</h2>${mini('close','X','Close')}</div><div class="stack">${body}<div class="err" id="msg" role="alert"></div></div>`;
   if(!$('dialog').open)$('dialog').showModal();
   $('dialog').scrollTop=0;
 }
-function closePop(){if($('dialog').open)$('dialog').close();liveDialog=''}
-$('dialog').addEventListener('close',()=>{$('dialogbody').replaceChildren();liveDialog=''});
+function closePop(){
+  if(liveDialog==='steer')voice.cancelSteer?.();
+  if($('dialog').open)$('dialog').close();
+  liveDialog='';
+}
+$('dialog').addEventListener('close',()=>{
+  if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  if(liveDialog==='steer')voice.cancelSteer?.();
+  $('dialogbody').replaceChildren();liveDialog=''
+});
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function lock(){
+  homeRequest++;threadRequest++;modelRequest++;
+  desktopWindow=desktopReview=desktopAccess=null;
+  stopUpload();previews.clear();observer?.disconnect();
+  voice.cancel();voice.choices?.close();voice.clearReview?.('voice');
   ticket=''; localStorage.removeItem(authKey);closePop();
   $('shell').hidden=true;$('gate').hidden=false;
-  data=null;$('code').value='';
+  data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
 }
-async function api(route,body={},file=null){
-  const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',headers:{'X-Relay':'1',Authorization:'Bearer '+ticket,'Content-Type':file?'application/octet-stream':'application/json'},body:file||JSON.stringify(body)});
+async function api(route,body={},file=null,signal){
+  const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',signal,headers:{'X-Relay':'1',Authorization:'Bearer '+ticket,'Content-Type':file?'application/octet-stream':'application/json'},body:file||JSON.stringify(body)});
   if(r.status===401)lock();
   if(route==='download'&&r.ok)return r.blob();
   const v=await r.json();
   if(!r.ok)throw Error(v.error||'Could not complete request.');
   return v;
 }
-async function unlock(code){
+async function unlock(code,fromLauncher=false){
   $('gateError').textContent='';
   try{
-    if(code){ticket=(await api('login',{code})).token;localStorage.setItem(authKey,ticket)}
+    // A launch link includes a new code even when this PC browser is still signed in.
+    // Keep the valid session that owns saved chat permissions. A 401 clears ticket.
+    let home;
+    if(fromLauncher&&code&&ticket&&location.hostname==='127.0.0.1'){
+      try{home=await api('home')}catch(error){if(ticket)throw error}
+    }
+    if(code&&!home){ticket=(await api('login',{code})).token;localStorage.setItem(authKey,ticket)}
     if(!ticket)return;
-    data=await api('home');lastGood=Date.now();
+    data=home||await api('home');lastHome=lastGood=Date.now();
+    const saved=localStorage.getItem(modeKey);
+    mode=modeChoices().includes(saved)?saved:'chat';
+    option=mode==='comfy'?availableWorkflow(localStorage.getItem(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
   }catch(e){$('gateError').textContent=e.message}
 }
 $('unlock').onsubmit=e=>{e.preventDefault();unlock($('code').value.trim())};
 function shortModel(){
+  if(mode==='desktop')return data.vision_model||'Automatic vision';
   let id=(mode==='agent'&&data.agent_model)||data.model||'';
   return id.replace(/^.*\//,'').replace(/-uncensored-heretic-v3(-gguf)?/i,' · Heretic').replace(/\.gguf$/,'')||'Choose model'
 }
@@ -63,19 +99,222 @@ function renderSidebar(){
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${t.topic}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
   $('foot').innerHTML=(data.pc?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
-  $('model').innerHTML=`<span class="dot ${data.model&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
-  $('model').title=data.model||'Connect to LM Studio';
+  $('model').innerHTML=`<span class="dot ${(data.model||mode==='desktop')&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
+  $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
 function resetDraft(){
-  mode='chat';files=[];option='';due=0;$('prompt').value='';
+  voice.clearReview?.('voice');
+  files=[];due=0;$('prompt').value='';
+}
+function availableWorkflow(name){
+  return data.workflows.some(f=>f.name===name)?name:'';
+}
+function chooseMode(next,workflow){
+  if(!modeChoices().includes(next))return;
+  if(next==='desktop')checkDesktopDraft();
+  if(next!=='desktop'&&desktopWindow?.armed){
+    if(entireDesktop(desktopWindow))desktopWindow=null;
+    else desktopWindow.armed=false;
+  }
+  mode=next;
+  option=mode==='comfy'?availableWorkflow(workflow??localStorage.getItem(workflowKey)):'';
+  localStorage.setItem(modeKey,mode);
+  if(option)localStorage.setItem(workflowKey,option);
+  renderComposer();
+  if(view==='new')renderSetup();
+  if(mode==='desktop'&&!desktopWindow)return pickDesktop();
+  if(mode==='comfy'&&!option){comfy();return}
+  closePop();focusPrompt()
+}
+function checkDesktopDraft(){
+  if(!data?.pc)throw Error('Use Desktop on this PC.');
+  if(isUploading)throw Error('Wait for your upload to finish before choosing Desktop.');
+  if(files.length||pcFiles.request().targets.length||chatLinks.ids().length||due)
+    throw Error('Remove attachments, linked chats and scheduled times before using Desktop. Your draft is unchanged.');
+}
+function hasDesktopAccess(){
+  return !!(data?.pc&&current&&desktopAccess?.topic===current&&desktopAccess.id===desktopWindow?.id
+    &&entireDesktop(desktopAccess)===entireDesktop(desktopWindow));
+}
+function restoreDesktopAccess(grant){
+  const previous=desktopAccess;
+  desktopAccess=data?.pc&&current&&grant?.auto===true&&grant.id
+    ?{id:grant.id,name:grant.name,topic:current,scope:grant.scope,remembered:grant.remembered===true}:null;
+  if(desktopAccess&&(!desktopWindow||desktopWindow.bound||desktopWindow.id===grant.id)){
+    desktopWindow={...desktopAccess,bound:true,expires:Infinity};
+  }else if(previous&&desktopWindow?.id===previous.id){
+    if(entireDesktop(desktopWindow))desktopWindow=null;
+    else desktopWindow.expires=Date.now()+desktopLifetime;
+  }
+  if(previous||desktopAccess)renderComposer();
+}
+async function revokeDesktop(){
+  if(!data?.pc||!current||desktopAccess?.topic!==current)return;
+  const topic=current;
+  await api('desktop_access',{topic,op:'revoke'});
+  if(current!==topic||!data?.pc)return;
+  threadRequest++; // A thread response started before revocation can contain the old grant.
+  restoreDesktopAccess(null);
+  await refresh(true);
+}
+function toggleDesktop(){
+  if(mode!=='desktop'||!data?.pc||!desktopWindow||desktopWindow.topic!==current||busy)return;
+  if(hasDesktopAccess())return revokeDesktop();
+  if(entireDesktop(desktopWindow)){desktopWindow=null;renderComposer();return}
+  if(desktopWindow.expires<=Date.now())return pickDesktop();
+  desktopWindow.armed=!desktopWindow.armed;
+  renderComposer();
+}
+function desktopRevokeChip(){
+  return `<button type="button" class="chip desktop-allowed" data-do="desktopRevoke"
+    title="Turn off Desktop access for ${esc(desktopAccess.name)}">${I('Monitor')}${entireDesktop(desktopAccess)?'Entire desktop':'Window access'} · Turn off${I('X')}</button>`;
+}
+async function pickDesktop(){
+  if(mode!=='desktop'||!data?.pc||busy)return;
+  // Listing windows invalidates the previous list's unused permissions.
+  if(desktopWindow&&!desktopWindow.bound){desktopWindow=null;renderComposer()}
+  const canSaveNow=current&&topicData.some(j=>j.mode==='desktop')&&!topicData.some(j=>active(j.state));
+  popup('Desktop access',`<section class="desktop-entire">
+      <div class="row">${I('Monitor')}<strong>Entire desktop</strong></div>
+      <p class="sub">${entireWarning}</p>
+      <p class="small">Full access starts when you send and lasts until Relay restarts. Stop with <kbd>${desktopStopKey}</kbd> or the Stop button in Relay.</p>
+      <button type="button" class="primary" id="desktopEntire">${I('ShieldCheck')}${entireLabel}</button>
+      <div class="desktop-remember">
+        <strong>Remember after restart</strong>
+        <p class="small">${desktopAccess?.remembered?'Saved':canSaveNow?'Save now':'Save on send'} for this chat and PC sign-in only. Stop, Turn off or signing out clears the permission. Relay never resumes interrupted Desktop tasks.</p>
+        ${desktopAccess?.remembered?'':'<button type="button" class="secondary" id="desktopRemember">Allow and remember full access</button>'}
+      </div>
+    </section>
+    <div class="split"><strong>One window</strong>${btn('desktopPicker','Refresh','RefreshCw','secondary mini')}</div>
+    <p class="sub">Keep the app open. Review each step or allow automatic control of that window only.</p>
+    <div id="desktopWindows" class="list" aria-live="polite"><p class="hint">Looking for windows…</p></div>
+    <p class="hint">Relay sends window images to the local vision model. Keep passwords and private information out of view.</p>
+    <p class="small">${desktopAccess?'A new selection turns off the previous permission.':'Manual window selections last 10 minutes. Sending a request renews the selection.'}</p>`,'desktop');
+  const list=$('desktopWindows');
+  const expires=Date.now()+desktopLifetime;
+  const topic=current;
+  const currentPicker=()=>liveDialog==='desktop'&&$('desktopWindows')===list&&data?.pc&&current===topic&&mode==='desktop';
+  let selecting=false;
+  const select=async choice=>{
+    if(!currentPicker()||selecting||busy)return;
+    selecting=true;
+    if(desktopAccess){
+      try{await revokeDesktop()}
+      catch(err){selecting=false;if(currentPicker())notify(err.message);return}
+      if(!currentPicker())return;
+    }
+    desktopWindow={...choice,topic};
+    closePop();renderComposer();focusPrompt();
+  };
+  // Allow full access even when there are no open windows to list.
+  $('desktopEntire').onclick=()=>select({name:'Entire desktop',scope:'entire',armed:true,expires:Infinity});
+  if(!desktopAccess?.remembered)$('desktopRemember').onclick=async()=>{
+    if(!canSaveNow)return select({name:'Entire desktop',scope:'entire',armed:true,remembered:true,expires:Infinity});
+    if(!currentPicker()||selecting||busy)return;
+    selecting=true;
+    try{
+      if(desktopAccess&&!entireDesktop(desktopAccess))await revokeDesktop();
+      if(!currentPicker())return;
+      await api('desktop_access',{op:'remember',topic,desktopScope:'entire',desktopAuto:true});
+      if(!currentPicker())return;
+      desktopWindow=null;
+      closePop();
+      await refresh(true);
+      if(current===topic)focusPrompt();
+    }catch(err){selecting=false;notify(err.message)}
+  };
+  try{
+    const {windows}=await api('desktop_windows');
+    if(!currentPicker())return;
+    list.innerHTML=windows.map((w,i)=>`<button type="button" class="listrow" data-window="${i}">
+      ${I('Monitor')}<bdi class="grow">${esc(w.name)}</bdi>${I('ChevronRight')}</button>`).join('')||
+      '<p class="hint">No windows available. Open or restore the app, then select Refresh.</p>';
+    list.onclick=async e=>{
+      const option=e.target.closest('button[data-window]');
+      if(!option||!currentPicker()||option.disabled)return;
+      if(Date.now()>=expires){notify('Refresh the list to choose a window.');return}
+      const choice=windows[Number(option.dataset.window)];
+      if(choice?.id)await select({id:choice.id,name:choice.name,expires});
+    };
+  }catch(e){
+    if(currentPicker())list.innerHTML=`<p class="hint" role="alert">${esc(e.message)}</p>`;
+  }
+}
+const isImage=name=>/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(name);
+const previews=new Map();
+let observer;
+function imagePreview(name){
+  return `<span class="image-preview" data-preview="${esc(name)}">${I('Image')}</span>`;
+}
+function priorFile(name){
+  if(!isImage(name))return btn('download',name,'Paperclip','chip cut',name);
+  return `<div class="image-history">
+    <button type="button" class="chip image-chip" data-do="download" data-id="${esc(name)}" title="Download ${esc(name)}">${imagePreview(name)}<span class="cut">${esc(name)}</span></button>
+    ${mini('reattach','Plus','Reattach '+name+' to your next message',name)}</div>`;
+}
+async function preview(node){
+  const name=node.dataset.preview;
+  if(!name||!ticket||!node.isConnected)return;
+  delete node.dataset.preview;
+  const key=ticket,stamp=data.files.find(f=>f.name===name)?.ts;
+  let cached=previews.get(name);
+  if(!cached||(cached.stamp&&stamp&&cached.stamp!==stamp)){
+    const result=api('thumbnail',{name}).then(r=>r.src).catch(()=>'');
+    cached={stamp,result};
+    previews.set(name,cached);
+    if(previews.size>48)previews.delete(previews.keys().next().value);
+  }
+  cached.stamp??=stamp;
+  const src=await cached.result;
+  if(ticket!==key||!node.isConnected||!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(src))return;
+  const image=document.createElement('img');
+  image.addEventListener('load',()=>node.replaceChildren(image),{once:true});
+  image.alt='';image.src=src;
+}
+function showPreviews(){
+  if(typeof IntersectionObserver!=='undefined'){
+    observer??=new IntersectionObserver(entries=>{
+      for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);preview(e.target)}
+    });
+    observer.disconnect();
+  }
+  for(const node of document.querySelectorAll('[data-preview]')){
+    if(observer)observer.observe(node);else preview(node);
+  }
 }
 function renderComposer(){
+  const desktop=mode==='desktop';
+  $('shell').classList.toggle('desktop-mode',desktop);
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
-  $('chips').innerHTML=files.map((f,i)=>`<button class="chip" data-do="detach" data-id="${i}" title="Remove attachment">${I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option,'Image','chip'):'');
-  $('below').textContent=mode==='agent'?'Relay will ask before making changes on your PC.':(['docx','xlsx','pptx','comfy'].includes(mode)?'Review your draft before it runs or saves.':'');
+  $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
+  $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
+  if(desktop){
+    if(desktopWindow&&desktopWindow.expires<=Date.now())desktopWindow=null;
+    $('chips').insertAdjacentHTML('beforeend',`<button class="chip desktop-chip" type="button" data-do="desktopPicker" aria-haspopup="dialog">
+      ${I('Monitor')}<bdi class="cut">${esc(desktopWindow?.name||'Choose desktop access')}</bdi>${I('ChevronDown')}</button>`);
+    if(desktopWindow&&data.pc){
+      const enabled=hasDesktopAccess()||desktopWindow.armed===true;
+      const label=entireDesktop(desktopWindow)?'Full access · Turn off':enabled?'Window access · Turn off':'Allow this window for this chat';
+      $('chips').insertAdjacentHTML('beforeend',`<button type="button" class="chip desktop-toggle${enabled?' desktop-allowed':''}"
+        data-do="desktopToggle" aria-pressed="${enabled}" ${busy?'disabled':''}>${I('ShieldCheck')}${label}</button>`);
+    }
+  }
+  if(desktopAccess&&(!desktop||!hasDesktopAccess()))$('chips').insertAdjacentHTML('beforeend',desktopRevokeChip());
+  showPreviews();
+  $('below').textContent=mode==='comfy'?'Review the prompt before it runs.':pcFiles.auto?'Files save automatically in this chat.':mode==='agent'?'Review changes before they run.':(['docx','xlsx','pptx'].includes(mode)?'Review your draft before saving.':'');
   $('send').disabled=busy||isUploading;
   $('clock').classList.toggle('activebtn',!!due);
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
+  if(desktop){
+    $('below').textContent=!desktopWindow?'Choose the entire desktop or a single window.':
+      entireDesktop(desktopWindow)?(desktopWindow.remembered
+        ?(desktopWindow.armed?'Full access will be saved when you send.':'Full access saved for this chat after restart.')
+        :'Full access for this chat. Relay can open and switch apps.')+' Stop or '+desktopStopKey+' turns it off.':
+      hasDesktopAccess()||desktopWindow.armed
+        ?'This window only. Keep it active. Stop or '+desktopStopKey+' ends automatic control.'
+        :'You review each step. '+desktopWarning;
+    $('prompt').placeholder=desktopWindow&&!entireDesktop(desktopWindow)?'What should Relay do in this window?':'What should Relay do on your desktop?';
+  }
   renderSidebar()
 }
 function hero(){
@@ -89,7 +328,8 @@ function hero(){
 }
 function renderSetup(){
   if(!$('setup'))return;
-  $('setup').innerHTML=(!data.model||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${data.model?'Reconnect LM Studio':'Connect your local model'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settings','Connect','ArrowRight','primary'):''}</div>`:'';
+  const needsModel=mode!=='desktop'&&!data.model;
+  $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settings','Connect','ArrowRight','primary'):''}</div>`:'';
 }
 function screen(title,sub,action,content){
   $('title').textContent=title;
@@ -102,11 +342,12 @@ function tasks(){
   screen('Tasks','Chats and scheduled work run one at a time on your PC.',btn('pc','New task','Plus','primary'),tabs+(results?'<div class="list">'+results+'</div>':empty('ListChecks','No tasks here', 'Choose New task to get started.')));
 }
 function fileRows(picking=false){
-  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}</div>`).join('')+'</div>':empty('FolderClosed','No files yet','Upload a trusted file or save a draft from a chat.')
+  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}</div>`).join('')+'</div>':empty('FolderClosed','No files yet','Upload a trusted file or save a draft from a chat.')
 }
 function filePage(){
-  screen('Files','Only attachments you choose are sent to the local model.',btn('upload','Upload','Upload','primary'),
+  screen('Files','To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
     `<div class="stack">${fileRows()}${data.pc?`<div class="hint">Local folder · ${esc(data.folder)}<br>Remove files using Windows File Explorer.</div>`:''}</div>`)
+  showPreviews();
 }
 function memory(){
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
@@ -116,37 +357,255 @@ function memory(){
 function rich(s){
   return String(s||'').split('```').map((part,i)=>i%2?'<pre>'+esc(part)+'</pre>':esc(part).replace(/^#{1,4} (.+)$/gm,'<b class="head">$1</b>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>')).join('');
 }
+function desktopStep(job){
+  const p=job.plan;
+  if(!data.pc||!p?.reviewId||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p.preview||'')){
+    desktopReview=null;
+    return `<p class="err">The preview is unavailable. Stop and request a new step.</p>${btn('decline','Stop','CircleStop','secondary danger',job.id)}`;
+  }
+  // A progress refresh can re-render the same review. Corrections belong only to this step.
+  if(desktopReview?.reviewId!==p.reviewId||desktopReview.id!==job.id)
+    desktopReview={id:job.id,reviewId:p.reviewId,point:p.point,applying:false};
+  const point=desktopReview.point;
+  const sight='M-17 0h12 M5 0h12 M0 -17v12 M0 5v12 M-10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0';
+  return `<section class="approval card stack desktop-review" aria-label="Review desktop step">
+    <div class="row">${I('ShieldCheck')}<h3>Step ${esc(p.step)} of up to 8 · <bdi>${esc(p.name)}</bdi></h3></div>
+    <p class="sub">${esc(p.explanation)}</p>
+    <pre>${esc(p.content)}</pre>
+    <div id="desktopPreview" ${point?'tabindex="0" role="group" aria-label="Adjust the target" aria-describedby="desktopHelp"':''}>
+      <img id="desktopImage" alt="Window preview of ${esc(p.name)}" draggable="false" src="${p.preview}">
+      ${point?`<svg class="desktop-overlay" aria-hidden="true">
+        <svg id="desktopAim" x="${point[0]/10}%" y="${point[1]/10}%">
+          <path d="${sight}" stroke="white" stroke-width="5"/><path d="${sight}" stroke="#b41c24" stroke-width="2.5"/>
+          <circle r="2.4" fill="#b41c24" stroke="white"/>
+        </svg></svg>`:''}
+    </div>
+    ${point?`<div class="desktop-position">
+      <div class="split"><strong role="status" id="desktopCoords"></strong><button class="secondary mini" id="desktopReset" type="button">Reset</button></div>
+      <p class="small" id="desktopHelp">Click the preview to move the target, or focus it and use the arrow keys. Hold Shift for larger steps.</p>
+    </div>`:''}
+    <p class="sub">Choose Apply step, then switch to this window within <strong>15 seconds</strong> and leave it active. Relay will recheck the window and propose the next step if needed. Reviews expire in 10 minutes.</p>
+    <div class="row">
+      <button type="button" class="primary" id="desktopApply" disabled>${I('Check')}Apply step</button>
+      ${btn('decline','Stop','CircleStop','secondary danger',job.id)}
+    </div>
+    <div class="desktop-opt-in">
+      <strong>Apply and continue automatically</strong>
+      <p class="small">Choose one window or the entire desktop. ${entireWarning} Stop with <kbd>${desktopStopKey}</kbd> or the Stop button.</p>
+      <div class="row wrap">
+        <button type="button" class="secondary" id="desktopAllow" disabled>${I('ShieldCheck')}Allow this window for this chat</button>
+        <button type="button" class="secondary" id="desktopAllowEntire" disabled>${I('Monitor')}${entireLabel}</button>
+      </div>
+    </div>
+    <p id="desktopStatus" role="status" class="small"></p>
+  </section>`;
+}
+function bindDesktopStep(job){
+  const state=desktopReview;
+  if(!state)return;
+  const image=$('desktopImage'),preview=$('desktopPreview'),apply=$('desktopApply'),allow=$('desktopAllow'),entire=$('desktopAllowEntire'),status=$('desktopStatus');
+  const valid=()=>desktopReview===state&&apply===$('desktopApply')&&data?.pc;
+  const update=()=>{
+    if(!valid())return;
+    entire.disabled=allow.disabled=apply.disabled=state.applying||!image.naturalWidth;
+    status.textContent=state.applying?'Switch to the chosen window now.':!image.complete?'Loading preview…':
+      !image.naturalWidth?'The preview could not load. Stop and request a new step.':'';
+  };
+  image.onload=()=>{
+    update();
+    if(valid())apply.closest?.('.desktop-review')?.scrollIntoView({block:'nearest'});
+  };
+  image.onerror=update;
+  update();
+  if(state.point){
+    const clamp=n=>Math.max(0,Math.min(1000,Math.round(n)));
+    const move=([x,y])=>{
+      if(!valid()||state.applying)return;
+      state.point=[clamp(x),clamp(y)];
+      const [left,top]=state.point.map(n=>n/10+'%');
+      $('desktopAim').setAttribute('x',left);
+      $('desktopAim').setAttribute('y',top);
+      $('desktopCoords').textContent=left+' across, '+top+' down';
+      $('desktopReset').disabled=state.point.every((n,i)=>n===job.plan.point[i]);
+    };
+    move(state.point);
+    $('desktopReset').onclick=()=>move(job.plan.point);
+    preview.onclick=event=>{
+      const box=image.getBoundingClientRect();
+      if(box.width&&box.height&&image.naturalWidth)
+        move([1000*(event.clientX-box.left)/box.width,1000*(event.clientY-box.top)/box.height]);
+    };
+    preview.onkeydown=event=>{
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+      if(!delta||event.altKey||event.ctrlKey||event.metaKey)return;
+      event.preventDefault();
+      move(state.point.map((n,i)=>n+delta[i]*(event.shiftKey?10:1)));
+    };
+  }
+  const approve=async scope=>{
+    if(!valid()||apply.disabled||state.applying)return;
+    state.applying=true;update();
+    try{
+      await api('action',{action:'approve',id:state.id,reviewId:state.reviewId,point:state.point,
+        ...(scope?{desktopAuto:true}:{}),...(scope==='entire'?{desktopScope:'entire'}:{})});
+      await refresh(true);
+      tick(0);
+    }catch(e){
+      if(valid()){state.applying=false;update();status.textContent=e.message}
+    }
+  };
+  apply.onclick=()=>approve();
+  allow.onclick=()=>approve('window');
+  entire.onclick=()=>approve('entire');
+}
 function review(j){
+  if(j.mode==='desktop')return desktopStep(j);
   const p=j.plan;if(!p)return '';
+  if(p.kind==='pc_write')return pcFiles.review(j);
   return `<div class="approval card stack"><div class="row">${I('ShieldCheck')}<h3>${p.kind==='write_file'?'Create':p.kind==='open_app'?'Open':'Queue'} ${esc(p.name)}?</h3></div>
    <p class="sub">${p.kind==='write_file'?'This creates a new file in Relay Files. Existing copies keep their names.':p.kind==='comfy'?'Run your trusted workflow on the PC with this text in node '+esc(p.node)+'. Check GPU memory before approving.':'Review the action before it runs on your PC.'}</p>
-   <pre>${esc(p.content)}</pre><div class="row">${btn('approve',p.kind==='write_file'?'Approve & save':p.kind==='comfy'?'Approve & queue':'Approve & open','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div></div>`
+   <pre>${esc(p.content)}</pre><div class="row">${btn('approve',p.kind==='write_file'?'Approve & save':p.kind==='comfy'?'Approve & queue':'Approve & open','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div>
+   ${p.kind==='write_file'&&data.pc&&!pcFiles.auto?`<div class="pc-always"><p class="small">Skip future reviews for file saves in this chat, including writable PC locations. Untrusted content could cause unwanted changes.</p>${btn('allowChat','Save & allow writes for this chat','Pencil','secondary',j.id)}</div>`:''}</div>`
+}
+const streaming=job=>job?.state==='running'||job?.state==='queued';
+const canSteer=job=>job?.state==='running'&&job.mode!=='desktop'&&job.can_steer===true;
+function elapsed(seconds){
+  const n=Math.max(0,Math.floor(seconds||0));
+  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+function stage(job){
+  if(job.state==='queued'&&job.due>Date.now()/1000+1)return 'Scheduled for '+when(job.due);
+  return job.stage||(job.state==='queued'?'Waiting in the queue':job.answer?'Writing response':'Starting');
+}
+function desktopProgress(job){
+  let part='',plan='',event='';
+  for(const message of job.events){
+    if(/^Part \d+ of \d+$/.test(message)){part=message;plan=event=''}
+    else if(/^(Plan|Revised plan) · /.test(message)){plan=message;event=''}
+    else event=message;
+  }
+  return {part,plan,event};
+}
+function runningResponse(job){
+  const desktop=job.mode==='desktop';
+  const {part,plan,event}=desktop?desktopProgress(job):{event:job.events.at(-1)};
+  return `<div id="liveAnswer" class="prose">${esc(job.answer)}</div>
+    <section class="run-info" aria-label="Task progress">
+      ${job.mode==='desktop'&&desktopAccess?`<div class="desktop-live"><strong>${entireDesktop(desktopAccess)?'Full access':'Window access'}</strong>
+        <bdi class="cut">${esc(desktopAccess.name)}</bdi>
+        <span>Stop or <kbd>${desktopStopKey}</kbd> ends the task and turns off automatic control.</span></div>`:''}
+      <div class="run-summary">
+        <div class="run-stage">${I('LoaderCircle','spin')}<strong id="runStage" role="status">${esc(stage(job))}</strong></div>
+        <span id="runTime" aria-label="Elapsed time" ${job.state==='running'?'':'hidden'}>${elapsed(job.elapsed)}</span>
+        <div class="run-actions">
+          <button type="button" class="secondary mini" id="steerJob" data-do="steer" data-id="${esc(job.id)}" ${canSteer(job)?'':'hidden'}>${I('SlidersHorizontal')}Steer</button>
+          ${btn('cancel','Stop','CircleStop','secondary mini danger',job.id)}
+        </div>
+      </div>
+      ${desktop?`<div id="desktopPart" class="small" ${part?'':'hidden'}>${esc(part)}</div>
+        <details class="desktop-plan" id="desktopPlan" ${plan?'':'hidden'}>
+          <summary>Task plan</summary><div id="desktopGoals">${esc(plan)}</div>
+        </details>`:''}
+      <div class="run-event" id="runEvent" ${event?'':'hidden'}>${I('CheckCheck')}<span id="lastEvent">${esc(event)}</span></div>
+      <div class="small cut" id="runModel">${esc(job.model)}</div>
+    </section>`;
+}
+function showProgress(job,update){
+  const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
+  const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value};
+  Object.assign(job,update);
+  text('liveAnswer',job.answer||'');
+  text('runStage',stage(job));
+  text('runTime',elapsed(job.elapsed));
+  $('runTime').hidden=job.state!=='running';
+  text('runModel',job.model||'');
+  let event=job.events.at(-1)||'';
+  if(job.mode==='desktop'){
+    const progress=desktopProgress(job);
+    text('desktopPart',progress.part);
+    $('desktopPart').hidden=!progress.part;
+    text('desktopGoals',progress.plan);
+    $('desktopPlan').hidden=!progress.plan;
+    event=progress.event;
+  }
+  text('lastEvent',event);
+  $('runEvent').hidden=!event;
+  $('steerJob').hidden=!canSteer(job);
+  if(bottom)page.scrollTop=page.scrollHeight;
+}
+function steerJob(id){
+  const job=topicData.at(-1);
+  if(job?.id!==id||!canSteer(job))throw Error('This task is no longer accepting guidance.');
+  popup('Steer this task',`<p class="sub">Restart the current response with your new direction. Relay keeps completed tool results. You can steer up to six times per task.</p>
+    <label>New instructions<textarea id="steerText" maxlength="2000" rows="5" placeholder="Focus on the last three months and show totals."></textarea></label>
+    <label id="steerOverflow" hidden>The transcript would exceed the 2,000-character limit. Copy the part you want to keep.
+      <textarea id="steerTranscript" readonly rows="4"></textarea>
+    </label>
+    <div class="voice-review" id="steerReview" hidden>
+      <span id="steerLabel" role="status"></span><button type="button" id="steerRestore" class="mini">Use original</button>
+      <textarea id="steerAlternate" rows="3" aria-label="Alternate guidance" readonly hidden></textarea>
+    </div>
+    <div id="steerTools" class="row wrap">
+      <div class="voice-picker">
+        <button type="button" id="steerMic" data-do="dictateSteer" class="icon light" title="Dictate in English · transcribed on this PC" aria-label="Dictate guidance">${$('mic').innerHTML}</button>
+        <select id="steerVoiceChoice" aria-label="Guidance dictation mode"></select>
+      </div>
+      <div class="grow"></div>
+      ${btn('close','Cancel')}${btn('sendSteer','Send guidance','Send','primary',id)}
+    </div>`,'steer');
+  voice.choices?.bind($('steerVoiceChoice'));
+  $('steerText').focus();
+}
+async function sendGuidance(id){
+  if(voice.active)return;
+  const input=$('steerText'),text=input.value.trim(),job=topicData.at(-1);
+  if(!text||text.length>2000)throw Error('Enter instructions up to 2,000 characters.');
+  if(job?.id!==id||!canSteer(job))throw Error('This task is no longer accepting guidance. Copy your instructions to send them as a new message.');
+  input.readOnly=true;
+  try{await api('steer',{id,text})}
+  finally{input.readOnly=false}
+  if(input===$('steerText')&&liveDialog==='steer'){
+    closePop();notify('Guidance sent.');
+  }
+  tick(0);
 }
 function renderChat(){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const last=topicData.at(-1);
   $('title').textContent=topicData[0]?.prompt||'Chat';
   page.innerHTML=`<section class="messages wrapbox">${topicData.map(j=>{
-    let show=j.answer&&j.answer!==j.plan?.content;
-    return `<div class="message"><div class="mine"><div class="context">${modes[j.mode][0]} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(f=>btn('download',f,'Paperclip','chip cut',f)).join('')}</div>
-     <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'?badge(j):''}</div>
+    const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
+    return `<div class="message"><div class="mine"><div class="context">${modes[j.mode][0]} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
+     <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
+     ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(j.answer)}</div>`:''}
      ${j.state==='review'?review(j):''}
-     ${['running','queued','applying'].includes(j.state)?`<div class="pending">${I('LoaderCircle','spin')}${j.state==='queued'?(j.due>Date.now()/1000?'Scheduled for '+when(j.due):'Waiting in the queue'):j.state==='applying'?'Applying your approved action':j.answer?'Writing…':'Working on your PC…'}</div>`:''}
+     ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${['running','queued'].includes(j.state)?btn('cancel','Stop','CircleStop','secondary mini',j.id):''}${['failed','cancelled'].includes(j.state)?btn('retry','Retry in new chat','RefreshCw','secondary mini',j.id):''}</div></div>`
-  }).join('')}${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}</section>`;
+     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry','Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
+  }).join('')}${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
+  ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}</section>`;
   $('compose').hidden=last&&active(last.state);
+  if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
+  else desktopReview=null;
+  showPreviews();
   if(forcedBottom||bottom){page.scrollTop=page.scrollHeight;forcedBottom=false}
 }
 
 async function navigate(v,topic='',preserve=false){
+  threadRequest++;
+  desktopReview=null;
+  if(v!=='chat'||desktopWindow?.topic!==topic)desktopWindow=null;
+  if(v!=='chat'||desktopAccess?.topic!==topic)desktopAccess=null;
+  stopUpload();
+  voice.cancel();voice.choices?.close();
   closePop();$('shell').classList.remove('opened');
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   if(!preserve)resetDraft();
   if(view==='chat'||view==='new')$('page').replaceChildren();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
+  chatLinks.reset();pcFiles.reset();
   $('page').scrollTop=0;
   renderSidebar();
   if(v==='new')hero();
@@ -155,7 +614,8 @@ async function navigate(v,topic='',preserve=false){
   if(v==='memory')memory();
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
-    await updateChat(true)
+    await updateChat(true);
+    if(currentWork())tick(0);
   }
 }
 async function updateChat(force=false){
@@ -163,23 +623,31 @@ async function updateChat(force=false){
   const req=current;
   const stamp=data.items.filter(x=>x.topic===current).map(x=>x.modified).join('|');
   if(!force&&version===stamp&&stamp)return;
+  const seq=++threadRequest;
   const result=await api('thread',{topic:req});
-  if(view!=='chat'||current!==req)return;
+  if(view!=='chat'||current!==req||seq!==threadRequest)return;
   if(!result.messages.length){await navigate('new');return}
+  if(!topicData.length)chatLinks.restore(result.links);
+  pcFiles.restore(result.access);
+  restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;renderChat()
 }
-async function refresh(force=false){
+async function refresh(force=false,skipThread=false){
+  const seq=++homeRequest;
   const info=await api('home');
-  if(!ticket)return;
+  if(!ticket||seq!==homeRequest)return;
   let prev=data;
-  data=info;lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  // Restarted servers issue fresh desktop tokens even if no messages changed.
+  if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
+  data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
+    if(option&&!availableWorkflow(option)){option='';renderComposer()}
     renderSidebar();
     if(view==='new')renderSetup();
     if(view==='tasks')tasks();
     if(view==='memory')memory();
     if(view==='files')filePage();
-    if(view==='chat')await updateChat(force);
+    if(view==='chat'&&!skipThread)await updateChat(force);
   }
 }
 async function probe(){
@@ -188,36 +656,128 @@ async function probe(){
   try{let r=await api('models');online=!data?.model||r.models.includes(data?.model)}catch{online=false}
   renderSidebar();if(data)renderSetup();
 }
+function currentWork(){
+  const job=topicData.at(-1);
+  if(view==='chat'&&streaming(job)&&(job.state==='running'||job.due<=Date.now()/1000+1))return job;
+}
+async function pollProgress(job){
+  const update=await api('progress',{id:job.id});
+  if(!ticket||busy||view!=='chat'||job!==topicData.at(-1)||update.topic!==current||update.id!==job.id)return;
+  lastGood=Date.now();
+  if($('model').textContent==='Reconnecting…')renderSidebar();
+  if(!streaming(update)){
+    await refresh(true);
+    if(liveDialog==='steer'&&topicData.at(-1)?.id===job.id){
+      notify('This task stopped accepting guidance. Copy your instructions to use them in a new message.');
+    }
+    return;
+  }
+  if(update.modified<job.modified)return;
+  showProgress(job,update);
+  // Other tasks can change even while this one is generating.
+  if(Date.now()-lastHome>5000)await refresh(false,true);
+}
 async function pulse(){
-  if(!ticket||!data||document.hidden||polling||busy)return;
+  if(polling){repoll=true;return}
   polling=true;
   try{
-    await refresh();
-    if(view==='chat'&&data?.items.some(j=>j.topic===current&&j.state==='running'))await updateChat();
-    if(Date.now()-lastCheck>60000&&data?.pc&&!data.items.some(j=>j.state==='running'))probe();
-  }catch(e){if(ticket&&Date.now()-lastGood>7000)$('model').textContent='Reconnecting…'}
-  finally{polling=false}
+    if(!ticket||!data||document.hidden||busy)return;
+    const job=currentWork();
+    if(job)await pollProgress(job);
+    else await refresh();
+    if(liveDialog==='settings'){
+      if(retryModels&&!$('lmkey').value)await loadModels(true);
+    }else if(Date.now()-lastCheck>(online===false?6500:60000)&&data?.pc&&!data.items.some(j=>j.state==='running'))probe();
+  }catch(e){
+    if(ticket&&Date.now()-lastGood>7000)$('model').textContent='Reconnecting…'
+  }finally{
+    polling=false;tick(repoll?0:undefined);repoll=false;
+  }
 }
-function tick(){setTimeout(async()=>{await pulse();tick()},data?.items.some(j=>j.state==='running'||j.state==='queued'&&j.due<Date.now()/1000+2)?850:3900)}
+let pollTimer,repoll=false;
+function tick(delay){
+  clearTimeout(pollTimer);
+  if(delay===undefined){
+    const background=data?.items.some(j=>j.state==='running'||j.state==='queued'&&j.due<Date.now()/1000+2);
+    delay=currentWork()?300:background?1100:3900;
+    const tail=topicData.at(-1);
+    if(tail?.state==='queued')delay=Math.min(delay,Math.max(300,tail.due*1000-Date.now()-900));
+  }
+  pollTimer=setTimeout(pulse,delay);
+}
 function opts(ids,selected){
   return ids.map(k=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(k)}</option>`).join('')
 }
-async function loadModels(){
-  if(!$('modelList'))return;
-  const token=$('lmkey').value.trim();
-  $('modelList').innerHTML='<p class="small">Checking LM Studio…</p>';
+function modelPicker(panel,{models,vision_models=[],guide={},recommended={}}){
+  const preferred=data.model||recommended.model||models.find(x=>/qwen4/i.test(x));
+  const fields=[
+    {id:'choice',label:'Chat & documents',models,value:preferred,pick:recommended.model},
+    {id:'agentchoice',label:'Agent',models,value:data.agent_model,pick:recommended.agent_model,inherit:'Same as chat'},
+    {id:'visionchoice',label:'Vision',models:vision_models,value:data.vision_model,pick:recommended.vision_model,inherit:'Automatic'}
+  ];
+  function field({id,label,models,value,pick,inherit}){
+    const use=esc('Use '+pick+' for '+label);
+    return `<div class="model-field">
+      <div class="model-heading">
+        <label for="${id}">${esc(label)}</label>
+        ${models.includes(pick)?`<button type="button" id="${id}Pick" class="model-pick" title="${use}" aria-label="${use}">
+          <strong>Top pick</strong><span class="cut">${esc(pick)}</span></button>`:''}
+      </div>
+      <select id="${id}" aria-describedby="${id}Guide">${inherit?`<option value="">${inherit}</option>`:''}${opts(models,value)}</select>
+      <div id="${id}Guide" class="model-guide" aria-live="polite"></div>
+    </div>`;
+  }
+  function update(){
+    for(const {id,pick,models} of fields){
+      const automatic=id==='visionchoice'&&!$(id).value;
+      const selected=$(id).value||(automatic?pick:$('choice').value);
+      const info=guide[selected]||{};
+      const guidance=automatic?(models.length?'Automatic chooses an available local vision model.':'Load a vision model in LM Studio to analyze images.'):'';
+      const description=info.description||(!guidance?'No model details available.':'');
+      $(id+'Guide').innerHTML=`<p>${guidance}${automatic&&description?' <b>Top pick</b> · ':''}${esc(description)}</p>
+        <div class="model-facts">${(info.badges||[]).map(b=>`<span>${esc(b)}</span>`).join('')}${esc(info.detail)}</div>`;
+    }
+  }
+  panel.innerHTML=`${fields.map(field).join('')}
+    <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Relay hasn’t benchmarked them.</p>
+    <div class="speed-field">
+      <label for="responseSpeed">Response speed</label>
+      <select id="responseSpeed" aria-describedby="quickHint">
+        <option value="quick" ${data.fast!==false?'selected':''}>Quick</option>
+        <option value="default" ${data.fast===false?'selected':''}>Model default</option>
+      </select>
+      <p id="quickHint" class="small">Quick reduces reasoning on supported models.</p>
+    </div>
+    ${btn('saveSettings','Save model selection','Check','primary')}`;
+  for(const {id,pick,models} of fields){
+    $(id).addEventListener('change',update);
+    if(models.includes(pick))$(id+'Pick').addEventListener('click',()=>{
+      $(id).value=pick;update();$(id).focus();
+    });
+  }
+  update();
+}
+async function loadModels(reconnecting=false){
+  const panel=$('modelList'),seq=++modelRequest;
+  if(!panel)return;
+  retryModels=false;
+  const relevant=()=>seq===modelRequest&&panel===$('modelList')&&liveDialog==='settings';
+  const token=reconnecting?'':$('lmkey').value.trim();
+  if(!reconnecting)panel.innerHTML='<p class="small">Checking LM Studio…</p>';
   try{
-    let result=await api('models',token?{token}:{});
-    if(!$('modelList'))return;
-    $('lmkey').value='';
-    let list=result.models,preferred=data.model||list.find(x=>/qwen4.*heretic/i.test(x))||list.find(x=>/qwen4/i.test(x));
+    const result=await api('models',token?{token,details:true}:{details:true});
+    if(!relevant())return;
+    if(!reconnecting)$('lmkey').value='';
     online=true;$('msg').textContent='';
-    $('modelList').innerHTML=list.length?`<label>Chat and document model<select id="choice">${opts(list,preferred)}</select></label>
-      <label>Agent model<select id="agentchoice"><option value="">Same as chat</option>${opts(list,data.agent_model)}</select></label>
-      <p class="small">Use a model with tool support for Agent mode. Start with standard Qwen if Heretic misses tool calls.</p>
-      ${btn('saveSettings','Save model selection','Check','primary')}`:'<p class="hint">The server is online. Load a model in LM Studio and press Refresh.</p>';
+    if(result.models.length)modelPicker(panel,result);
+    else panel.innerHTML='<p class="hint">The server is online. Load a model in LM Studio and press Refresh.</p>';
   }catch(e){
-    online=false;if($('modelList'))$('modelList').innerHTML=`<p class="hint">${esc(e.message)}</p>`
+    if(!relevant())return;
+    online=false;
+    retryModels=e.message.startsWith('Could not reach LM Studio.');
+    panel.innerHTML=retryModels
+      ?'<p class="hint" role="status">LM Studio is offline. Double-click <b>Start Relay</b> on your desktop to reconnect. This list will refresh automatically.</p>'
+      :`<p class="hint">${esc(e.message)}</p>`;
   }
   if(data){renderSidebar();renderSetup()}
 }
@@ -227,8 +787,9 @@ function settings(){
     return
   }
   popup('Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
-  <p class="sub">In LM Studio, load Qwen and open <b>Developer → Start server</b>. Keep network sharing off. Relay connects to <code>127.0.0.1:${data.port}</code>.</p>
+  <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
+  <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
   <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Paired phones can see this shared workspace. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
   <div class="split">${btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');loadModels()
@@ -252,12 +813,12 @@ async function makeQR(){
   $('qr').innerHTML=`<div class="stack"><img class="qr" alt="Scan to pair your phone" src="${r.qr}"><p class="pin">${r.code.slice(0,5)} ${r.code.slice(5)}</p><p class="small">Single use. Expires in five minutes at ${when(r.expires)}. Or open the address above on your phone and enter this code.</p>${btn('endPair','Invalidate code','X')}</div>`;
   $('qr').scrollIntoView({block:'nearest'});
 }
-const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
+const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
 function modesDialog(title,ids){
   popup(title,'<div>'+ids.map(k=>pickMode(k)).join('')+'</div>')
 }
 function pcTask(){
-  popup('Run a PC task',`<div>${pickMode('agent','taskmode')}${pickMode('comfy','taskmode')}</div>
+  popup('Run a PC task',`<div>${pickMode('agent','taskmode')}${data.pc?pickMode('desktop','taskmode'):''}${pickMode('comfy','taskmode')}</div>
   <h3>Try a Windows action</h3><p class="sub">These work without a model. Relay will ask for approval first.</p>
   <div class="row wrap">${btn('launch','Calculator','Calculator','secondary','Calculator')}${btn('launch','Notepad','FileText','secondary','Notepad')}${btn('launch','Files folder','FolderOpen','secondary','Files folder')}</div>`)
 }
@@ -276,23 +837,62 @@ function schedule(){
   popup('Schedule this task',`<label>Start time on this device<input type="datetime-local" id="timed" value="${local}"></label><p class="sub">Set a time, then send the request. The PC must be awake with Relay and LM Studio running. Missed tasks start when Relay reopens.</p><p class="hint">One-time schedule. File saves and PC actions still wait for your approval.</p>${btn('setTime','Set time','CalendarClock','primary')}${due?btn('unschedule','Remove schedule','X'):''}`)
 }
 function attach(){
-  popup('Attach files',`<p class="small">Use up to 4 trusted files, 8 MB each. The model receives text previews, up to 18,000 characters total. Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG or JSON. Copies remain in Relay Files.</p>
+  popup('Attach files',`<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
+  <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in Relay Files. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>
   ${btn('upload','Upload from this device','Upload','primary')}
+  <p id="attachProgress" class="small" role="status" hidden></p>
+    ${data.pc?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
   <div class="split"><strong>Relay Files</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
+  showPreviews();
 }
 async function submit(options={}){
-  const p=options.prompt||$('prompt').value.trim();if(!p){$('prompt').focus();return}
-  if(!data.model&&options.mode!=='launch'){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  if(voice.active)return;
+  const kind=options.mode||mode;
+  let p=options.prompt||$('prompt').value.trim();
+  if(!p&&['chat','agent'].includes(options.mode||mode)){
+    const count=files.filter(isImage).length+pcFiles.request().targets.filter(f=>isImage(f.path)).length;
+    if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
+  }
+  if(!p){$('prompt').focus();return}
+  if(!data.model&&!['launch','desktop'].includes(kind)){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
+  if(kind==='comfy'&&!option){comfy();return}
+  if(kind==='desktop'){
+    checkDesktopDraft();
+    if(!desktopWindow||desktopWindow.topic!==current||desktopWindow.expires<=Date.now()
+      ||(entireDesktop(desktopWindow)&&!desktopWindow.armed&&!hasDesktopAccess())){
+      desktopWindow=null;renderComposer();return pickDesktop();
+    }
+  }
+  const windowChoice=kind==='desktop'?desktopWindow:null;
+  // Only an explicit opt-in can create a grant. Later requests must match a live server grant.
+  const desktopAuto=windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
   busy=true;renderComposer();
   try{
-    const res=await api('submit',{prompt:p,mode,option,due,files,topic:current,...options});
-    closePop();await refresh();await navigate('chat',res.topic);
-  }finally{busy=false;$('send').disabled=false}
+    const res=await api('submit',windowChoice
+      ?{prompt:p,mode:kind,topic:current,window:windowChoice.id,desktopAuto,
+        ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
+        ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
+      :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options});
+    if(windowChoice&&windowChoice===desktopWindow){
+      if(entireDesktop(windowChoice))desktopWindow=null; // Only the server may restore this grant.
+      else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
+    }
+    closePop();await refresh(false,true);await navigate('chat',res.topic);
+  }catch(error){
+    if(entireDesktop(windowChoice)&&windowChoice===desktopWindow)desktopWindow=null;
+    else if(windowChoice)windowChoice.armed=false;
+    if(windowChoice&&desktopAuto&&ticket&&view==='chat')await updateChat(true).catch(()=>{});
+    throw error;
+  }finally{
+    busy=false;$('send').disabled=false;
+    if(windowChoice&&ticket&&data)renderComposer();
+  }
 }
 function useFile(name){
+  if(mode==='desktop')throw Error('Switch to Chat or Agent to attach a file.');
   if(files.includes(name))files=files.filter(x=>x!==name);
-  else if(files.length<4)files.push(name);else throw Error('Attach up to four files.');
+  else if(files.length+pcFiles.request().targets.length<4)files.push(name);else throw Error('Attach up to four files.');
   renderComposer();
 }
 function focusPrompt(){if(matchMedia('(min-width:750px)').matches)$('prompt').focus()}
@@ -301,20 +901,108 @@ $('prompt').addEventListener('keydown',e=>{
     e.preventDefault();submit().catch(e=>notify(e.message))
   }
 });
-$('pick').addEventListener('change',async()=>{
-  const batch=Array.from($('pick').files);$('pick').value='';
-  if(!batch.length)return;
-  const justStore=view==='files';isUploading=true;$('send').disabled=true;
+let uploadController;
+function stopUpload(){
+  uploadController?.abort();
+  uploadController=null;isUploading=false;
+  $('uploadStatus').hidden=true;
+  if($('attachProgress'))$('attachProgress').hidden=true;
+  $('box').classList.remove('file-drop');
+  $('send').disabled=busy;
+}
+const imageTypes={'image/png':'png','image/x-png':'png','image/jpeg':'jpg','image/jpg':'jpg','image/pjpeg':'jpg','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/x-ms-bmp':'bmp'};
+async function uploadName(file,paste){
+  const name=(file.name||'').trim(),type=(file.type||'').toLowerCase();
+  let ext=imageTypes[type];
+  if(!ext&&!isImage(name)&&paste&&file.slice){
+    // A copied bitmap can lack a useful name and MIME type. Only inspect its header.
+    const h=String.fromCharCode(...new Uint8Array(await file.slice(0,12).arrayBuffer()));
+    if(h.startsWith('\x89PNG'))ext='png';
+    else if(h.startsWith('\xff\xd8\xff'))ext='jpg';
+    else if(h.startsWith('GIF8'))ext='gif';
+    else if(h.startsWith('BM'))ext='bmp';
+    else if(h.startsWith('RIFF')&&h.slice(8)==='WEBP')ext='webp';
+  }
+  if(!ext&&!isImage(name)){
+    if(paste||type.startsWith('image/'))throw Error('Use a PNG, JPEG, WebP, GIF or BMP image.');
+    return name;
+  }
+  const suffix=name.split('.').pop().toLowerCase().replace(/^jpeg$/,'jpg');
+  if(isImage(name)&&(!ext||suffix===ext)&&!/^\.|^(?:CON|PRN|AUX|NUL|COM\d|LPT\d) *\.|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/i.test(name))return name;
+  return 'Screenshot-'+Date.now()+'.'+(ext||suffix);
+}
+async function uploadFiles(batch,paste=false){
+  if(!batch.length||!data||voice.active||busy)return;
+  batch=[...new Set(batch)];
+  if(isUploading){notify('Wait for the current upload to finish.');return}
+  const justStore=view==='files';
+  if(!justStore&&mode==='desktop'){notify('Switch to Chat or Agent to attach a file.');return}
+  if(!justStore&&$('compose').hidden)return;
+  const controller=uploadController=new AbortController();
+  const {signal}=controller;
+  isUploading=true;$('send').disabled=true;
+  const status=$('uploadStatus');
   try{
-    if(!justStore&&batch.length+files.length>4)throw Error('Attach up to four files at once.');
-    for(const f of batch){
-      if(f.size>8388608)throw Error('Use files smaller than 8 MB.');
-      let res=await api('upload?name='+encodeURIComponent(f.name),{},f);
-      if(!justStore)useFile(res.name)
+    const existing=justStore?0:files.length+pcFiles.request().targets.length;
+    if(batch.length+existing>4)throw Error('Attach up to four files in total, including PC files.');
+    if(batch.some(f=>f.size>8388608))throw Error('Each file must be 8 MB or smaller.');
+    if(batch.some(f=>!f.size))throw Error('Choose a nonempty file.');
+    const names=await Promise.all(batch.map(f=>uploadName(f,paste)));
+    for(const [i,file] of batch.entries()){
+      if(signal.aborted)return;
+      status.textContent='Uploading '+(i+1)+' of '+batch.length+'…';
+      status.hidden=justStore;
+      if(liveDialog==='attach'){
+        $('attachProgress').hidden=false;
+        $('attachProgress').textContent=status.textContent;
+      }
+      const result=await api('upload?name='+encodeURIComponent(names[i]),{},file,signal);
+      if(signal.aborted)return;
+      previews.delete(result.name);
+      if(!justStore&&!files.includes(result.name))useFile(result.name);
     }
-    closePop();notify(justStore?'Saved to Relay Files.':'Attached to this message.');
-  }catch(e){notify(e.message)}
-  finally{isUploading=false;$('send').disabled=false;await refresh(true).catch(e=>notify(e.message))}
+    if(liveDialog==='attach')closePop();
+    if(!liveDialog)notify(justStore?'Saved to Relay Files.':'Attached to this message.');
+  }catch(e){
+    if(!signal.aborted)notify(e.name==='TypeError'?'Upload failed. Check the Relay connection.':e.message);
+  }finally{
+    if(!signal.aborted){
+      stopUpload();
+      await refresh(true).catch(e=>notify(e.message));
+    }
+  }
+}
+$('pick').addEventListener('change',()=>{
+  const batch=Array.from($('pick').files);$('pick').value='';
+  return uploadFiles(batch);
+});
+function composing(){
+  return data&&!voice.active&&!$('compose').hidden&&!document.querySelector?.('dialog.voice-editor[open]')&&(!$('dialog').open||liveDialog==='attach');
+}
+document.addEventListener('paste',event=>{
+  if(event.defaultPrevented||!composing()||!event.clipboardData)return;
+  const clip=event.clipboardData;
+  // Browsers often expose the same bitmap in both files and items.
+  const incoming=clip.files?.length?Array.from(clip.files):Array.from(clip.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
+  const batch=incoming.filter(f=>isImage(f.name)||!f.type||f.type==='application/octet-stream'||f.type.startsWith('image/'));
+  if(!batch.length)return;
+  event.preventDefault();
+  return uploadFiles(batch,true);
+});
+$('box').addEventListener('dragover',event=>{
+  if(!Array.from(event.dataTransfer?.types||[]).includes('Files'))return;
+  event.preventDefault();
+  if(composing())$('box').classList.add('file-drop');
+});
+$('box').addEventListener('dragleave',event=>{
+  if(!$('box').contains(event.relatedTarget))$('box').classList.remove('file-drop');
+});
+$('box').addEventListener('drop',event=>{
+  $('box').classList.remove('file-drop');
+  const batch=Array.from(event.dataTransfer?.files||[]);
+  if(!batch.length)return;
+  event.preventDefault();
+  if(composing())return uploadFiles(batch);
 });
 async function download(name){
   let blob=await api('download',{name});
@@ -331,6 +1019,7 @@ document.addEventListener('click',async ev=>{
     if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a==='settings')settings();
+    if(a==='voiceModes')voice.choices.manage();
     if(a==='diagnose'){
       popup('PC status','<p class="small">Checking memory and storage…</p>','diagnose');
       const pc=await api('pc_status');
@@ -348,7 +1037,8 @@ document.addEventListener('click',async ev=>{
     }
     if(a==='scan')await loadModels();
     if(a==='saveSettings'){
-      await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value});
+      await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value,
+        vision_model:$('visionchoice').value,fast:$('responseSpeed').value==='quick'});
       online=true;closePop();await refresh(true);notify('Local model connected.')
     }
     if(a==='remember'){
@@ -361,23 +1051,35 @@ document.addEventListener('click',async ev=>{
     if(a==='delete')popup('Delete this chat?',`<p>This removes the conversation and its task history. Files and saved notes stay on the PC.</p>${btn('confirmDelete','Delete chat','Trash2','secondary danger',current)}`);
     if(a==='confirmDelete'){await api('remove_topic',{topic:id});closePop();await navigate('new');await refresh()}
     if(a==='send')await submit();
+    if(a==='steer')steerJob(id);
+    if(a==='dictateSteer'&&liveDialog==='steer')await voice.start($('steerText'),$('steerTools'));
+    if(a==='sendSteer'){el.disabled=true;await sendGuidance(id)}
     if(a==='pc')pcTask();
-    if(a==='launch')await submit({prompt:'Open '+id+' on my PC.',mode:'launch',option:id,topic:'',files:[],due:0});
+    if(a==='launch')await submit({prompt:'Open '+id+' on my PC.',mode:'launch',option:id,topic:'',files:[],links:[],targets:[],draft:'',due:0});
+    if(mode==='desktop'&&['attach','analyze','use','accessPicker','schedule','setTime'].includes(a))
+      throw Error('Switch to Chat or Agent to use files or schedule a task.');
+    if(a==='accessPicker')pcFiles.open();
     if(a==='copy'){
       let j=topicData.find(j=>j.id===id);
       await navigator.clipboard.writeText(j.plan?.content||j.answer);notify('Copied.')
     }
     if(a==='download')await download(id);
-    if(a==='create')modesDialog('Create a file',['docx','xlsx','pptx']);
-    if(a==='modes')modesDialog('Choose a mode',['chat','agent','docx','xlsx','pptx','comfy']);
-    if(a==='comfy')comfy();
-    if(a==='refreshComfy'){await refresh();comfy()}
-    if(a==='flow'){
-      option=$('flow').value;mode='comfy';closePop();renderComposer();focusPrompt()
+    if(a==='reattach'){
+      if(!composing()||busy||isUploading)throw Error('Finish the current task before reattaching an image.');
+      if(!files.includes(id))useFile(id);
+      focusPrompt();
     }
+    if(a==='create')modesDialog('Create a file',['docx','xlsx','pptx']);
+    if(a==='modes')modesDialog('Choose a mode',modeChoices());
+    if(a==='desktopPicker')await pickDesktop();
+    if(a==='desktopToggle')await toggleDesktop();
+    if(a==='desktopRevoke')await revokeDesktop();
+    if(a==='comfy'){if(mode==='comfy')comfy();else chooseMode('comfy')}
+    if(a==='refreshComfy'){await refresh();comfy()}
+    if(a==='flow')chooseMode('comfy',$('flow').value);
     if(a==='choose'||a==='taskmode'){
       if(a==='taskmode'&&view!=='new')await navigate('new');
-      if(id==='comfy'){comfy()}else{mode=id;option='';closePop();renderComposer();focusPrompt()}
+      await chooseMode(id)
     }
     if(a==='attach'||a==='analyze')attach();
     if(a==='detach'){files.splice(Number(id),1);renderComposer()}
@@ -385,7 +1087,7 @@ document.addEventListener('click',async ev=>{
       if(view==='files'){await navigate('new');useFile(id);focusPrompt()}
       else{useFile(id);attach()}
     }
-    if(a==='upload')$('pick').click();
+    if(a==='upload'&&!isUploading&&!busy)$('pick').click();
     if(a==='schedule')schedule();
     if(a==='unschedule'){due=0;closePop();renderComposer()}
     if(a==='setTime'){
@@ -393,10 +1095,10 @@ document.addEventListener('click',async ev=>{
       if(!val||val<Date.now())throw Error('Select a time in the future.');
       due=Math.floor(val/1000);closePop();renderComposer()
     }
-    if(['approve','decline','cancel','retry'].includes(a)){
+    if(['approve','allowChat','decline','cancel','retry'].includes(a)){
       el.disabled=true;
-      let result=await api('action',{action:a,id});
-      await refresh(true);
+      let result=await api('action',{action:a==='allowChat'?'approve':a,allowChat:a==='allowChat',id});
+      await refresh(true,!!result.topic);
       if(result.topic)await navigate('chat',result.topic);
     }
   }catch(err){notify(err.message)}
@@ -404,6 +1106,6 @@ document.addEventListener('click',async ev=>{
 });
 const code=new URLSearchParams(location.hash.slice(1)).get('join');
 if(location.hash)history.replaceState(null,'',location.pathname);
-unlock(code);
+unlock(code,true);
 tick();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick(0)});

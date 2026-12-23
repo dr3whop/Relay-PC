@@ -16,13 +16,18 @@ from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from http.client import HTTPConnection
 
+from vision_images import IMAGE_TYPES, validate_image
+
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
-TYPES = TEXT | OFFICE | {".pdf"}
+TYPES = TEXT | OFFICE | {".pdf"} | IMAGE_TYPES
 SIZES = 8 * 1024 * 1024
-OUT_TYPES = {".md", ".txt", ".docx", ".xlsx", ".pptx"}
+OUT_TYPES = TEXT | OFFICE
 APPS = ("Notepad", "Calculator", "Files folder")
-BAD = re.compile(r'[\\/<>:"|?*\x00-\x1f\u202a-\u202e\u2066-\u2069]')
+NAME_LIMIT = 110  # Also enforced by the download endpoint.
+CONTROL = re.compile(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069\ud800-\udfff]')
+PUNCTUATION = re.compile(r'[<>"|?*]')
+BAD = re.compile(r'[\\/:]|' + CONTROL.pattern + '|' + PUNCTUATION.pattern)
 RESERVED = re.compile(r'^(?:CON|PRN|NUL|AUX|CLOCK\$|CONIN\$|CONOUT\$|(?:LPT|COM)[0-9¹²³]) *[.]', re.I)
 
 
@@ -32,10 +37,63 @@ def check(condition, message):
 
 
 def safe_name(name, extensions):
-    check(isinstance(name, str) and 1 < len(name) <= 110 and not BAD.search(name)
-          and not name.startswith(".") and name.strip(" .") == name and not RESERVED.match(name)
-          and Path(name).suffix.lower() in extensions, "Use a simple filename with a supported extension.")
+    """Check an exact leaf name. Never redirect reads or approved writes."""
+    check(isinstance(name, str) and name.strip(), "Please provide a filename.")
+    check(len(name) <= NAME_LIMIT, f"Use at most {NAME_LIMIT} characters for the filename.")
+    check(not re.search(r'[\\/:]', name), "Use a filename without folders, drive letters or streams.")
+    check(not BAD.search(name),
+          'Remove control characters and the Windows filename characters < > " | ? *.')
+    check(not name.startswith(".") and name.strip(" .") == name,
+          "Remove spaces and dots from the beginning and end of the filename.")
+    check(not RESERVED.match(name), "Windows reserves this filename. Choose a different name.")
+    ext = Path(name).suffix.lower()
+    if ext not in extensions:
+        reason = f"Unsupported file type {ext[:24]}." if ext else "The filename needs an extension."
+        action = "Relay can create" if extensions == OUT_TYPES else "Relay accepts"
+        raise ValueError(f"{reason} {action} {', '.join(sorted(extensions))}.")
     return name
+
+
+def numbered_name(name, n=0):
+    """Keep the extension and collision number intact when shortening a name."""
+    path = Path(name)
+    tail = (f" ({n})" if n else "") + path.suffix
+    stem = path.stem[:NAME_LIMIT - len(tail)]
+    if os.name != "nt":  # Most POSIX filesystems also cap UTF-8 filenames at 255 bytes.
+        stem = stem.encode()[:255 - len(tail.encode())].decode(errors="ignore")
+    return stem.rstrip(" .") + tail
+
+
+def new_name(name, *, upload):
+    """Normalize new names before showing an attachment or an approval request."""
+    if not upload and (name is None or name == ""):
+        name = "Relay"
+    check(isinstance(name, str) and not CONTROL.search(name),
+          "Provide a filename without control or text direction characters.")
+    name = name.strip()
+    if not upload:
+        # Suggested output locations are ignored. Only use the final label.
+        if len(name) >= 2 and name[0] == name[-1] and name[0] in "\"'\x60":
+            name = name[1:-1].strip()
+        path = name.replace("\\", "/")
+        check(not path.startswith("//") and ".." not in path.split("/") and "://" not in path,
+              "Use just a filename. Relay saves files in Relay Files.")
+        name = path.rsplit("/", 1)[-1].strip()
+    check(name and not name.startswith(".") and "/" not in name and "\\" not in name
+          and not re.match(r"^[A-Za-z]:", name),
+          "Use a filename without folders or a leading dot.")
+    # Clean punctuation in titles and times. Refuse alternate data streams.
+    name = re.sub(r'(?<=\d):(?=\d{2}\b)|:(?= )', "-", name)
+    check(":" not in name, "Remove drive letters and colons from the filename.")
+    name = PUNCTUATION.sub("_", name).rstrip(" .")
+    ext = Path(name).suffix
+    if not upload:
+        aliases = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx", ".markdown": ".md", ".text": ".txt"}
+        name = Path(name).stem + aliases.get(ext.lower(), ext or ".txt")
+    extensions = TYPES if upload else OUT_TYPES
+    if Path(name).suffix.lower() in extensions:
+        name = numbered_name(name)
+    return safe_name(name, extensions)
 
 
 def regular(p):
@@ -170,12 +228,57 @@ def extract(raw, ext, cap=80000):
     raise ValueError("Unsupported file type.")
 
 
+def literal_cell(value):
+    """Store formula-like CSV and TSV cells as literal text, including headers."""
+    clean_value = re.sub(r"^[\s\ufeff\u200b]+", "", value)
+    if clean_value.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+        if not re.fullmatch(r"[+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", clean_value.rstrip()):
+            return "'" + value
+    return value
+
+
+def prepare_text(body, ext):
+    """Validate and prepare the same text for both the review and the file."""
+    check(ext in TEXT, "Choose a supported text format.")
+    check(isinstance(body, str) and body.strip() and len(body) <= 50000,
+          "Use 1–50,000 characters per export.")
+    if ext == ".json":
+        def bad_constant(value):
+            raise ValueError(f"{value} is not a valid JSON value.")
+        try:
+            json.loads(body, parse_constant=bad_constant)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON at line {e.lineno}, column {e.colno}. {e.msg}.") from e
+        except RecursionError as e:
+            raise ValueError("The JSON has too many nested levels.") from e
+        return body
+    body = clean(body)
+    check(body.strip(), "The file needs some text.")
+    if ext in (".csv", ".tsv"):
+        sep = "\t" if ext == ".tsv" else ","
+        source = io.StringIO(body.removeprefix("\ufeff"), newline="")
+        rows = csv.reader(source, delimiter=sep, strict=True)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, delimiter=sep)
+        try:
+            for row in rows:
+                if rows.line_num == 1 and row:
+                    check(not row[0].strip().lower().startswith("sep="),
+                          "Remove the separator directive. Use commas for CSV or tabs for TSV.")
+                writer.writerow(literal_cell(cell) for cell in row)
+        except csv.Error as e:
+            raise ValueError(f"Check the {ext} formatting near line {rows.line_num}.") from e
+        body = output.getvalue()
+        check(0 < len(body) <= 50000, "Use 1–50,000 characters in the formatted table.")
+    return body
+
+
 def make_file(name, body):
     ext = Path(name).suffix.lower()
+    if ext in TEXT:
+        return prepare_text(body, ext).encode("utf-8")
     body = clean(body.strip())
     check(body and len(body) <= 50000, "Use 1–50,000 characters per export.")
-    if ext in (".md", ".txt"):
-        return body.encode("utf-8")
     stream = io.BytesIO()
     if ext == ".docx":
         from docx import Document
@@ -305,15 +408,18 @@ class Desk:
         return b
 
     def store(self, name, content, upload=False):
-        safe_name(name,TYPES if upload else OUT_TYPES)
+        name = new_name(name, upload=True) if upload else safe_name(name, OUT_TYPES)
         check(0 < len(content) <= SIZES,"Use a nonempty file up to 8 MB.")
-        if upload and Path(name).suffix.lower() in OFFICE:
-            verify_zip(content)
         if upload:
+            ext = Path(name).suffix.lower()
+            if ext in OFFICE:
+                verify_zip(content)
+            elif ext in IMAGE_TYPES:
+                validate_image(content, ext)
             check(sum(f["size"] for f in self.listing())+len(content) <= 512*1024*1024,
                   "Move old files from the Relay Files folder before uploading more.")
         for n in range(200):
-            candidate = name if not n else Path(name).stem[:92] + " ("+str(n)+")" + Path(name).suffix
+            candidate = numbered_name(name, n) if n else name
             p = directory(self.files) / candidate
             try:
                 with p.open("xb") as dst:
@@ -340,9 +446,12 @@ class Desk:
     def proposal(self, kind, args):
         check(isinstance(args,dict), "Missing tool arguments.")
         if kind=="write_file":
-            name=safe_name(args.get("name"),OUT_TYPES)
+            name=new_name(args.get("name"), upload=False)
             body=args.get("content")
             check(isinstance(body,str) and 0<len(body.strip())<=50000,"Empty or oversize content.")
+            ext=Path(name).suffix.lower()
+            if ext in TEXT:
+                body=prepare_text(body, ext)
             return dict(kind=kind,name=name,content=body)
         if kind=="open_app":
             app=args.get("app")

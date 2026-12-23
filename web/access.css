@@ -1,0 +1,87 @@
+/* File access for the current desktop chat */
+#composeMeta{display:flex;align-items:center;gap:6px 15px;flex-wrap:wrap;margin-top:8px}
+#composeMeta:has(#pcAccess[hidden]):has(#below:empty){display:none}
+#composeMeta #below{margin:0;flex:1 1 180px}
+#pcAccess,#chatAccess{display:inline-flex;align-items:center;gap:6px;line-height:1.3;padding:7px 10px;border-radius:16px;font-size:13px;font-weight:560;background:white;color:#476159;box-shadow:inset 0 0 0 1px var(--line)}
+#pcAccess svg,#chatAccess svg{width:16px;height:16px}
+#pcAccess{max-width:100%;text-align:left}
+#chatAccess{white-space:nowrap;flex:none}
+#chatAccess[data-scope=active],#pcAccess[data-scope=active]{background:var(--soft);color:var(--green);box-shadow:inset 0 0 0 1px #c6ded2}
+#chatAccess[data-scope=warning],#pcAccess[data-scope=warning]{background:#fff2dc;color:#894213;box-shadow:inset 0 0 0 1px #f0cf9d}
+#pcAccess:hover,#chatAccess:hover{box-shadow:inset 0 0 0 1px currentColor}
+#chips .pc-reference,#pcSelected .pc-reference{background:#e9eff7;color:#345a88}
+
+dialog:has(#accessPanel){width:580px;max-width:calc(100% - 24px)}
+#accessPanel{margin:0;padding:0;border:0;gap:17px;font-size:14px}
+#accessPanel[disabled]{cursor:progress}
+#accessPanel .row,#accessPanel .split{gap:8px}
+#accessPanel .row>button:not(.chip){flex:none}
+#accessPanel h3{font-size:16px}
+#accessPanel .pc-section{display:grid;gap:10px;min-width:0}
+#accessPanel .pc-section>*{min-width:0}
+#accessPanel .row>input{flex:1}
+#accessPanel .pc-check{display:flex;align-items:start;gap:9px;cursor:pointer;font-weight:500}
+#accessPanel .pc-check input{width:16px;height:16px;flex:none;margin:2px 0 0}
+#accessPanel .pc-add{display:flex;flex-wrap:wrap;gap:8px;justify-content:end}
+#accessPanel .pc-add button{padding:9px 13px}
+#accessPanel .pc-full{background:#fbf6ed;border:1px solid #eee2cf;padding:12px 15px;border-radius:13px}
+#accessPanel .pc-full summary{color:#7b4818;margin:0}
+#accessPanel .pc-full .pc-section{margin-top:10px}
+#accessPanel .pc-full p{font-size:13px;color:#75471f}
+
+.pc-auto{padding:14px 16px;border-radius:15px;background:#f2f6f0;border:1px solid #dbe8dd}
+.pc-auto.pc-enabled{background:#fff5e4;border-color:#f0d3a3}
+.pc-auto button{width:100%;padding:0;font-weight:640;font-size:15px;color:var(--green);gap:8px}
+.pc-auto button:hover{background:transparent}
+.pc-auto .grow{min-width:0}
+.pc-auto .small{margin-top:7px;line-height:1.45}
+#pcRisk{font-weight:560;color:#8f451f}
+.pc-switch{width:38px;height:22px;flex:none;background:#74847d;border-radius:15px;display:flex;align-items:center;padding:3px}
+.pc-switch:before{content:"";width:16px;height:16px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0002}
+.pc-enabled .pc-switch{background:var(--green);justify-content:end}
+.pc-place{display:flex;align-items:center;gap:3px;padding:4px}
+.pc-place>button:first-child{flex:1;min-width:0;padding:9px;color:var(--green)}
+.pc-place .grow{min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.pc-place small{display:block;font-weight:450}
+.pc-place button.danger{flex:none}
+.pc-breadcrumb{display:block;background:var(--side);padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 Consolas,monospace;border-radius:10px}
+#pcRows{max-height:min(37dvh,380px);overflow-y:auto;overscroll-behavior:contain}
+#pcRows button{font-size:14px;padding:12px;gap:10px}
+#pcRows button[aria-pressed=true]{background:var(--soft);color:var(--green)}
+#pcRows button svg{width:17px;height:17px}
+#pcRows small{margin:0;white-space:nowrap}
+#pcSelected .chip{max-width:100%;min-width:0}
+
+.pc-review{border-color:#d6e5dc}
+.pc-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.pc-previews>div{min-width:0}
+.pc-previews b{font-size:13px;color:var(--muted)}
+.pc-previews pre{margin-top:6px;min-height:60px;overflow:auto;tab-size:4}
+.pc-previews pre:empty:before{content:"(empty)";color:var(--muted);font-style:italic}
+.pc-always{display:grid;gap:9px;border-top:1px solid var(--line);padding-top:12px}
+.pc-always .small{color:#71421d}
+.pc-always button{justify-self:start;background:#fff6e8;color:#793f11;box-shadow:inset 0 0 0 1px #ecd3aa}
+.pc-always button:hover{background:#ffefd4}
+
+@media(max-width:720px){
+  #chatAccess{font-size:12px;gap:4px;padding:7px 8px}
+  #composeMeta{gap:6px 10px}
+  #pcAccess{font-size:12px}
+  #accessPanel input:not([type=checkbox]){font-size:16px}
+  #accessPanel .pc-add button{flex:1;padding:9px 6px;white-space:nowrap}
+  #accessPanel .pc-add svg{display:none}
+  .pc-auto{padding:11px 12px}
+  .pc-auto button{font-size:14px}
+  .pc-review{padding:14px}
+  .pc-review .primary{white-space:normal}
+}
+@media(max-width:430px){
+  .top:has(#chatAccess:not([hidden])) #model{min-width:0;padding:7px 8px;gap:5px}
+  .top:has(#chatAccess:not([hidden])) #title{max-width:26%}
+  #chatAccess[data-scope=none] span,.pc-auto button>svg{display:none}
+  #accessPanel .pc-add{gap:6px}
+  #accessPanel .pc-add button{font-size:12px}
+  #pcRows button{padding:10px;gap:6px}
+  #pcPaging button{padding:6px 8px}
+  #pcPaging svg{display:none}
+}
