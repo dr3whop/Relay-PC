@@ -87,6 +87,10 @@ After reviewing changes to the web interface, update the declared web hashes wit
 
 ## Verification and remaining work
 
+After upgrading, restart any older Relay instance once. The local root page reports its active profile to [phone_check.py](../phone_check.py) via the `X-Relay-Mode` header. The Qwen shortcut checks this before starting LM Studio. `Phone.cmd` requires a normal online Relay session. Neither helper starts for an unknown running profile. Independently running services remain under their own controls.
+
+To test two incomplete setups, run `.\.venv\Scripts\python.exe -E -s -B tools\offline_faults.py` from the app folder. Supply an absolute kit directory as the last argument for a custom kit. The [rehearsal](../tools/offline_faults.py) verifies the source, creates a disposable launcher and kit, omits a wheel and separately points the shadow projector record at an absent file. It checks the diagnostics, return codes and absence of environment or profile writes. A Python audit hook blocks unexpected network and process activity during preflight. The source inventory must still pass at the end. Keep the kit unchanged and repair missing components manually.
+
 Run `.\.venv\Scripts\python.exe -E -s -B -m unittest tests.test_offline_assets` for isolated checks. On Windows the inventory-only launcher exercises both a missing kit and a complete synthetic inventory. Setup and restart tests simulate the installer. The synthetic wheels contain no executable package.
 
 Run `tests.test_offline_runtime` with the same test command for the runtime boundaries, cross-profile queue, model allowlist and document export. A Windows trial also exercised real wheel installation and reuse in a disposable app environment. The local HTTP smoke test used simulated model responses.

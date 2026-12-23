@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Branch `feature/relay-owner`, based on [3872d10](https://github.com/dr3whop/Relay-PC/commit/3872d1052524c0f597e4b901f1b74264bb678540).** The first Windows changes are described in the [build notes](WINDOWS_BUILD.md). The remaining roadmap covers multiple releases.
+**Offline verification branch, based on [22e4a40](https://github.com/dr3whop/Relay-PC/commit/22e4a40f9fd3d9baa87c7614242fa4a5c6eb6b5a).** The first Windows changes are described in the [build notes](WINDOWS_BUILD.md). The remaining roadmap covers multiple releases.
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -25,7 +25,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Next implementation step
 
-Complete [case 20](EVALUATION.md) in an isolated Windows environment with external traffic blocked. Start from the staged kit, log attempted connections for Relay and the model service, and repeat the missing-wheel and missing-projector cases. Preserve normal networking on the working PC. Then test switching Vision with a draft open, persistence after a restart and recovery with no repeated action. Continue the source and project work in the [build order](BUILD.md#dependency-order).
+The launcher checks and both [missing-asset trials](OFFLINE.md#verification-and-remaining-work) passed on Windows. Complete [case 20](EVALUATION.md) in an isolated Windows environment with external traffic blocked. Start from the staged kit and log attempted connections for Relay and the model service. Preserve normal networking on the working PC. Then test switching Vision with a draft open, persistence after a restart and recovery with no repeated action. Continue the source and project work in the [build order](BUILD.md#dependency-order).
 
 ## Updates
 

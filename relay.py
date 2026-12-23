@@ -984,7 +984,11 @@ def make_app(core):
             if path in STATIC and r.method=="GET":
                 # Only static content can be seen before login. No database or paths here.
                 filename=ROOT/"web"/STATIC[path]
-                return Response(filename.read_bytes(),media_type=TYPES[filename.suffix])
+                response=Response(filename.read_bytes(),media_type=TYPES[filename.suffix])
+                if path=="/" and r.headers.get("host")==f"127.0.0.1:{PORT}" and not (
+                        r.headers.get("tailscale-user-login") or r.headers.get("x-forwarded-for")):
+                    response.headers["X-Relay-Mode"]="offline" if core.offline else "online"
+                return response
             if not path.startswith("/api/") or r.method!="POST":
                 return Response(status_code=404)
             check(r.headers.get("x-relay")=="1" and r.headers.get("origin"),"Use the Relay app.")
