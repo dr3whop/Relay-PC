@@ -13,6 +13,9 @@
 .desktop-remember{display:grid;gap:7px;margin-top:3px;border-top:1px solid #ccdad1;padding-top:12px}
 .desktop-remember strong{color:var(--green);font-size:14px}
 .desktop-remember button{white-space:normal;line-height:1.3}
+#methodSummary{white-space:pre-line;overflow-wrap:anywhere}
+#methodSummary:empty{display:none}
+#desktopCheckpoint{border-left:3px solid var(--green);padding-left:10px;overflow-wrap:anywhere}
 .desktop-chip{max-width:100%}
 .desktop-chip:hover{background:#dbece2}
 .desktop-toggle{background:#fff;box-shadow:inset 0 0 0 1px #ccdad1}

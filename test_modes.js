@@ -77,6 +77,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     }
     else if (path === '/api/download') return {ok:true,blob:async()=>({})};
     else if (path === '/api/desktop_windows') body={windows:await server.windows||[]};
+    else if (path === '/api/learning') body=await server.practice;
     else if (path === '/api/desktop_access') {
       server.desktopAccess=JSON.parse(options.body).op==='remember'?{...entirePermit,remembered:true}:null;
       body={};
@@ -673,6 +674,47 @@ test('a paired phone cannot restore, choose or list Desktop windows', async () =
 
 const desktopPermit={id:'editor-1',name:'Editor <one>',auto:true};
 const entirePermit={id:'all-2',name:'Entire desktop',auto:true,scope:'entire'};
+
+test('Desktop recovery methods can be checked and cleared without granting or revoking access',async()=>{
+  const {click,el,server,home,sent,calls}=await browser(new Map([['relay.mode','desktop']]), [], false, true, {home:{desktopMethods:true}});
+  home.items=[{topic:'one',modified:1,state:'done'}];
+  server.job={mode:'desktop',state:'done'};
+  server.desktopAccess=entirePermit;
+  await click('chat','one');
+  await click('desktopPicker');
+  assert.match(el('dialogbody').innerHTML,/What worked in this chat/);
+  assert.equal(calls.filter(c=>c.path==='/api/learning').length,0);
+  server.practice={enabled:true,methods:{plan:'concise',browser:'graphics',editor:'invented'}};
+  await el('desktopMethods').onclick();
+  assert.match(el('methodSummary').textContent,/shorter plan/);
+  assert.match(el('methodSummary').textContent,/Windows Graphics Capture/);
+  assert.doesNotMatch(el('methodSummary').textContent,/invented/);
+  assert.equal(el('clearDesktopMethods').hidden,false);
+  server.practice={enabled:true,methods:{}};
+  await el('clearDesktopMethods').onclick();
+  assert.equal(el('clearDesktopMethods').hidden,true);
+  assert.match(el('methodSummary').textContent,/Access is unchanged/);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/learning').map(c=>c.body),
+    [{op:'desktop_status',topic:'one'},{op:'desktop_clear',topic:'one'}]);
+  assert.equal(calls.filter(c=>c.path==='/api/desktop_access').length,0);
+  assert.equal(sent.length,0);
+});
+
+test('Delayed desktop lessons stay out of another dialog',async()=>{
+  const {click,el,server,home}=await browser(new Map([['relay.mode','desktop']]), [], false, true, {home:{desktopMethods:true}});
+  home.items=[{topic:'one',modified:1,state:'done'}];
+  server.job={mode:'desktop',state:'done'};
+  server.desktopAccess=entirePermit;
+  await click('chat','one');
+  await click('desktopPicker');
+  let finish;
+  server.practice=new Promise(resolve=>{finish=resolve});
+  const pending=el('desktopMethods').onclick();
+  await click('close');
+  finish({enabled:true,methods:{plan:'concise'}});
+  await pending;
+  assert.doesNotMatch(el('methodSummary').textContent,/shorter plan/);
+});
 const chooseWindow=(el,index=0)=>el('desktopWindows').onclick({target:{closest:()=>({dataset:{window:String(index)}})}});
 
 test('launcher reuses a valid PC sign-in and only signs in again after a 401',async()=>{

@@ -26,6 +26,7 @@ _AFTER_QUERY = re.compile(r"(?:switch back to|tell me|summarize|report|describe|
                           r"(?:click(?: on)?|open) (?:the |a )?"
                           r"(?:first|second|third|top) (?:search )?(?:result|link))\b", re.I)
 _QUOTES = {'"':'"', "'":"'", '“':'”', '‘':'’', '`':'`'}
+_USE = re.compile(r"(use)\s+(?=\S)", re.I)
 
 
 def _mask(text):
@@ -65,6 +66,12 @@ def split_commands(prompt: str) -> list[str]:
     start = 0
     for join in _JOIN.finditer(masked):
         following = _ACTION.match(masked, join.end())
+        # A completed app switch is separate evidence for its next visual task.
+        # Never split a search, dictated text, or a standalone "use ..." request here.
+        if (not following and re.search(r"\bthen,?\s+$", join[0], re.I)
+                and re.fullmatch(r"open|launch|start|switch\s+(?:back\s+)?to|bring up|focus", action[1], re.I)
+                and not _QUERY.search(masked, start, join.start())):
+            following = _USE.match(masked, join.end())
         if not following:
             continue
         # Keep browser, engine and query together for Relay's verified search path.

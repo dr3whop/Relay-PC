@@ -387,12 +387,45 @@ function desktopRevokeChip(){
   return `<button type="button" class="chip desktop-allowed" data-do="desktopRevoke"
     title="Turn off Desktop access for ${esc(desktopAccess.name)}">${I('Monitor')}${entireDesktop(desktopAccess)?'Entire desktop':'Window access'} · Turn off${I('X')}</button>`;
 }
+function desktopMethods(topic,currentPicker){
+  const load=$('desktopMethods'),clear=$('clearDesktopMethods'),summary=$('methodSummary');
+  const grant=desktopAccess.id;
+  const currentGrant=()=>currentPicker()&&desktopAccess?.id===grant&&entireDesktop(desktopAccess);
+  async function inspect(reset){
+    if(!currentGrant()||load.disabled||reset&&clear.hidden)return;
+    load.disabled=clear.disabled=true;
+    summary.textContent=reset?'Clearing saved methods…':'Checking this chat…';
+    try{
+      const response=await api('learning',{op:reset?'desktop_clear':'desktop_status',topic});
+      if(!currentGrant())return;
+      const saved=response.methods||{},lines=[];
+      if(response.enabled){
+        if(saved.plan==='concise'||saved.plan==='regular')
+          lines.push(saved.plan==='concise'?'Try a shorter plan first.':'Try a detailed plan first.');
+        for(const [group,name] of [['browser','Browsers'],['editor','Editors'],['other','Other apps']]){
+          if(['print','graphics'].includes(saved[group]))lines.push(name+' · '+
+            (saved[group]==='graphics'?'Windows Graphics Capture':'PrintWindow'));
+        }
+      }
+      clear.hidden=!lines.length;
+      summary.textContent=lines.join('\n')||(!response.enabled?'Learning is off for this chat.':
+        reset?'Saved methods cleared. Access is unchanged.':'No recovery methods saved yet.');
+    }catch(error){
+      if(currentGrant())summary.textContent=error.message;
+    }finally{
+      load.disabled=clear.disabled=false;
+    }
+  }
+  load.onclick=()=>inspect(false);
+  clear.onclick=()=>inspect(true);
+}
 async function pickDesktop(){
   const live=mode==='live',epoch=data?.desktopEpoch;
   if(!desktopMode()||!data?.pc||busy||(live&&!liveAvailable()))return;
   // Listing windows invalidates the previous list's unused permissions.
   if(desktopWindow&&!desktopWindow.bound){desktopWindow=null;renderComposer()}
   const canSaveNow=current&&topicData.some(j=>j.mode==='desktop'&&!j.desktopLive)&&!topicData.some(j=>active(j.state));
+  const canInspect=data.desktopMethods===true&&!live&&current&&desktopAccess?.topic===current&&entireDesktop(desktopAccess);
   const intro=live?`<section class="desktop-entire" id="liveEntireChoice" hidden>
       <button type="button" class="primary" id="liveEntire" disabled>${I('Monitor')}Entire desktop</button>
       <p class="sub">The local vision model can see all visible apps for one task. Guide me only points or answers. Act for me can open, restore and switch apps, click and type.</p>
@@ -407,6 +440,12 @@ async function pickDesktop(){
         <p class="small">${desktopAccess?.remembered?'Saved':canSaveNow?'Save now':'Save on send'} for this chat and PC sign-in only. Stop, Turn off or signing out clears the permission. Relay never resumes interrupted Desktop tasks.</p>
         ${desktopAccess?.remembered?'':'<button type="button" class="secondary" id="desktopRemember">Allow and remember full access</button>'}
       </div>
+      ${canInspect?`<div class="desktop-remember">
+        <button type="button" id="desktopMethods" class="secondary mini">What worked in this chat</button>
+        <p class="small">Relay can remember which planning or capture method recovered a verified task. It saves no images or inputs as lessons.</p>
+        <div id="methodSummary" role="status" class="small"></div>
+        <button type="button" id="clearDesktopMethods" class="secondary mini" hidden>Clear saved methods</button>
+      </div>`:''}
         </section>
     ${localForm?.button()||''}`;
   popup(live?'Live Desktop':'Desktop access',`${intro}
@@ -420,6 +459,7 @@ async function pickDesktop(){
   const topic=current;
   const currentPicker=()=>liveDialog==='desktop'&&$('desktopWindows')===list&&data?.pc&&current===topic
     &&(live?mode==='live'&&liveAvailable()&&epoch===data.desktopEpoch:mode==='desktop');
+  if(canInspect)desktopMethods(topic,currentPicker);
   let selecting=false;
   const select=async choice=>{
     if(!currentPicker()||selecting||busy)return;
@@ -836,13 +876,14 @@ function stage(job){
   return job.stage||(job.state==='queued'?'Waiting in the queue':job.answer?'Writing response':'Starting');
 }
 function desktopProgress(job){
-  let part='',plan='',event='';
+  let part='',plan='',event='',checkpoint='';
   for(const message of job.events){
-    if(/^Part \d+ of \d+$/.test(message)){part=message;plan=event=''}
+    if(/^Part \d+ of \d+$/.test(message)){part=message;plan=event=checkpoint=''}
     else if(/^(Plan|Revised plan) · /.test(message)){plan=message;event=''}
+    else if(message.startsWith('Progress check · ')){checkpoint=message;event=''}
     else event=message;
   }
-  return {part,plan,event};
+  return {part,plan,event,checkpoint};
 }
 const liveJob=job=>job?.mode==='desktop'&&job.desktopLive===true;
 function liveStatus(job){
@@ -880,7 +921,7 @@ async function dictateNextLive(id){
 }
 function runningResponse(job){
   const desktop=job.mode==='desktop';
-  const {part,plan,event}=desktop?desktopProgress(job):{event:job.events.at(-1)};
+  const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
   return `<div id="liveAnswer" class="prose">${esc(job.answer)}</div>
     <section class="run-info" aria-label="Task progress">
       ${liveJob(job)?liveStatus(job):job.mode==='desktop'&&desktopAccess?`<div class="desktop-live"><strong>${entireDesktop(desktopAccess)?'Full access':'Window access'}</strong>
@@ -896,6 +937,7 @@ function runningResponse(job){
         </div>
       </div>
       ${desktop?`<div id="desktopPart" class="small" ${part?'':'hidden'}>${esc(part)}</div>
+        <div id="desktopCheckpoint" class="small" ${checkpoint?'':'hidden'}>${esc(checkpoint)}</div>
         <details class="desktop-plan" id="desktopPlan" ${plan?'':'hidden'}>
           <summary>Task plan</summary><div id="desktopGoals">${esc(plan)}</div>
         </details>`:''}
@@ -920,6 +962,8 @@ function showProgress(job,update){
     const progress=desktopProgress(job);
     text('desktopPart',progress.part);
     $('desktopPart').hidden=!progress.part;
+    text('desktopCheckpoint',progress.checkpoint);
+    $('desktopCheckpoint').hidden=!progress.checkpoint;
     text('desktopGoals',progress.plan);
     $('desktopPlan').hidden=!progress.plan;
     event=progress.event;

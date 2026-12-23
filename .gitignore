@@ -373,3 +373,8 @@
 !/review.py
 !/tests/test_review.py
 !/tests/test_review_learning.py
+!/desktop_learning.py
+!/tests/test_desktop_learning.py
+!/tests/test_agent_completion.py
+!/tests/test_live_recovery.py
+!/tests/test_desktop_progress.py

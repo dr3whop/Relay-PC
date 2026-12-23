@@ -14,6 +14,7 @@ import time
 from zipfile import BadZipFile
 
 from desk import check
+import desktop_learning
 import evidence
 from gpu_queue import Busy, Cancelled
 import project_spaces
@@ -35,6 +36,7 @@ _PATTERN = re.compile(r"what fraction of the combined overrun came from (?:the )
 
 def migrate(db):
     """Within projects.migrate. Deleting a source job also removes its dependent trial."""
+    desktop_learning.migrate(db)
     db.execute("""CREATE TABLE IF NOT EXISTS learning_controls(
         project TEXT PRIMARY KEY REFERENCES project_spaces(id) ON DELETE CASCADE,
         paused INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0,
@@ -442,6 +444,8 @@ def dispatch(core, session, project, version, data):
     """PC controls only. Trial and release decisions are not client operations."""
     check(type(data) is dict, _INVALID)
     op = data.get("op")
+    if op in ("desktop_status","desktop_clear"):
+        return desktop_learning.dispatch(core,session,project,version,data)
     check((op in ("status", "pause", "resume", "reset") and data.keys() == {"op"})
           or (op in ("undo", "forget") and data.keys() == {"op","id"}), _INVALID)
     with core.lock, core.db:
@@ -450,6 +454,7 @@ def dispatch(core, session, project, version, data):
         if op in ("pause", "resume", "reset"):
             if op == "reset":
                 core.sql("DELETE FROM learning_outcomes WHERE project=?", project)
+                desktop_learning.reset(core,project)
             paused = state["paused"] if op == "reset" else int(op == "pause")
             core.sql("""INSERT INTO learning_controls(project,paused,epoch) VALUES(?,?,1)
                       ON CONFLICT(project) DO UPDATE SET paused=excluded.paused,epoch=epoch+1""", project, paused)

@@ -4,6 +4,31 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Reason, Execute and Learn
+
+This change uses the existing Windows launcher, local models, Pillow, SQLite and the existing Desktop and Agent permissions. Follow [the local setup](FIRST_BUILD.md) and [the Live Desktop checks](LIVE_DESKTOP.md). The storage change uses [SQLite foreign keys](https://www.sqlite.org/foreignkeys.html). No additional installation, model download or remote service is required.
+
+1. **Reason.** [desktop_plan.plan](../desktop_plan.py) takes the literal request, current part and earlier results. It accepts up to eight distinct visible outcomes. Try the other planning budget once if the reply is unusable. The plan is advisory. Only the user's literal parts can select a native shortcut. In [desktop_navigation.Navigator.revise](../desktop_navigation.py), check the Reasoning role bound when the job was queued. Use it only on a revision if it is explicitly selected and [already loaded](../second_opinion.py). Otherwise retain the planner. The operator and result checker still use the vision model.
+2. **Execute.** In `_operate`, count inputs per part. After four, or before repeating a covered click, text entry or submission, read a new frame and call `desktop_plan.check_result` without tools. Return the visible answer on completion. Pass missing work back to the operator and recapture before input. The running task shows the last check. Stop on a blocker, three identical incomplete checks or the retry limit. Allow up to three plan revisions at distinct input counts and at most 64 decisions per part. The one-task [Live Desktop loop](LIVE_DESKTOP.md#entire-desktop-and-notepad) uses its own limits and fresh checks.
+3. **Finish explicit file lists.** In [model.run_job](../model.py), `_requested_outputs` recognizes simple creation requests naming two to eight supported files with automatic saving enabled. When PC folders are available, require an explicit Relay Files destination. Keep the remaining filenames in the tool schema, verify text bytes or reopen Office content, then check earlier copies against their saved hashes. If a model declares completion early, prompt once for the missing work. Stop with a partial result if it still falls short. A new instruction cancels the old checklist. Reopening a file does not establish the quality of its contents.
+4. **Learn.** [learning.migrate](../learning.py) creates `desktop_methods`. [Relay.submit and desktop_step](../relay.py) bind the personal PC session, chat, grant and settings revision. [desktop_learning](../desktop_learning.py) records a successful fallback only after the whole ordinary Desktop task finishes. With memory and learning enabled, it can change the order of two capture methods per app category or two planning budgets. It stores method codes with scope, source and expiry metadata. It never stores actions, screen pixels or text in this table. Keep at most 64 entries per sign-in, valid for 90 days. Live, offline, temporary and single-window work are excluded.
+5. **Inspect and reset.** Under [Desktop access](../web/app.js), choose **What worked in this chat** and **Clear saved methods**. The PC-only learning endpoint reads or clears this chat. Clearing invalidates in-flight lessons and leaves the permission alone. Revoking the grant clears its preferences. Project reset clears all Personal methods.
+
+For a literal app switch followed by “then use Next”, [split_commands](../desktop_sequences.py) separates the switch from the visual objective. Pass the selected executable name as evidence to the target check. If the repeat guard would stop an identical Next click, `Progress.pagination` requires the same window and focus, changed images, an explicit Next request and a verified target. `desktop_plan.page_advance` asks the vision model to compare the previous and current frames. Require consecutive page numbers, an unchanged total on subsequent comparisons and another page remaining. Reject a missing count, a form or a submission. This exception is for ordinary whole-desktop navigation.
+
+When `desktop_plan.check_result` would accept a counted instruction such as “Check all 10 items”, `_unfinished_count` asks for a separate reading of a visible counter. This pass receives the screen without the request, prior answer or action history. A matching task counter below the requested total changes the result to incomplete. Missing or unrelated counters leave the original verdict intact. A blocked verdict stays blocked. The check applies to ordinary Desktop and Live Act. It cannot guarantee that the model reads a counter correctly.
+
+Run the following from the repository root with the existing environment. All Windows inputs and model replies in these tests are simulated.
+
+```powershell
+.\.venv\Scripts\python.exe -E -s -B -m unittest test_desktop_sequences tests.test_desktop_progress tests.test_live_recovery tests.test_agent_completion tests.test_desktop_learning
+node --test test_modes.js
+```
+
+Repeat the full [release checks](RELEASES.md) in a fresh checkout. For a local model smoke test, use a disposable profile and substitute two generated editor frames with different counts for all native window calls. Force the first planning reply to truncate and report a capture fallback. Verify each answer against its frame, confirm the second task tries the successful methods first, then clear the codes. In the same disposable profile enable automatic saves for a new Agent chat and ask for `notes.txt` and `report.md` in Relay Files. Inspect both copies.
+
+To roll back, stop Relay, preserve the profile using [the recovery guide](RELEASES.md#back-up-and-recover), and restore the preceding source with its matching web manifest. The earlier app ignores the additional table. To discard preferences, clear them before switching versions. Keep the pinned offline candidate separate.
+
 ## Code map
 
 | Existing entry point | Responsibility |

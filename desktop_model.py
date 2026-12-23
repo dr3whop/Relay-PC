@@ -5,6 +5,10 @@ from model import Stopped
 from desktop_plan import InvalidDecision, decision, generate
 
 
+class RepeatedInput(InvalidDecision):
+    """Inspect the outcome of an earlier input before considering more work."""
+
+
 _KEYS = ("tab", "enter", "escape", "left", "right", "up", "down", "space", "backspace", "home", "end")
 _FIELDS = {
     "click": {"x", "y"},
@@ -163,7 +167,7 @@ requested, the target is unclear or entry is unsafe, return only
     if step["action"] == "type" and history and (history[-1] == describe(step) or
             (len(history) >= 3 and history[-1] == history[-3] and history[-2] == describe(step))):
         if navigation is not None:
-            raise InvalidDecision("That text was already sent. Verify the field and choose a different next step.")
+            raise RepeatedInput("That text was already sent. Verify the field and choose a different next step.")
         return {"action":"done", "explanation":"That text was just sent. Check the window before entering it again."}
     return step
 

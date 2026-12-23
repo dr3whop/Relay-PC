@@ -1,4 +1,5 @@
 """Whole-desktop jobs. Choices are resolved from local snapshots, never model-supplied paths."""
+from hashlib import sha256
 import re
 import time
 
@@ -34,6 +35,70 @@ def _identity(target):
     return target.handle, target.pid, target.generation
 
 
+def _capture_class(app):
+    name = app.casefold()
+    if name in _BROWSERS:
+        return "browser"
+    if name in ("notepad.exe", "wordpad.exe", "winword.exe", "notepad++.exe"):
+        return "editor"
+    return "other"
+
+
+class Progress:
+    """One literal part. Discard transient screen signatures when the part ends."""
+    def __init__(self):
+        self.sent = set()
+        self.inputs = 0
+        self.last_check = 0
+        self.checks = []
+        self.needs_check = False
+        self.previous_click = None
+        self.page = None
+
+    def signature(self, selected, frame, action):
+        kind = action["action"]
+        # Timing, explanations and pointer jitter must not turn an uncertain
+        # write or click into a second attempt against the same observation.
+        if kind == "type":
+            effect = ("type", sha256(action["text"].encode()).digest())
+        elif kind in ("click","double_click"):
+            effect = ("click", action["x"]//10, action["y"]//10)
+        elif kind == "key" and action["key"] in ("enter","space"):
+            effect = ("key",action["key"])
+        else:
+            return None
+        return (_identity(selected), frame.focus, sha256(frame.jpeg).digest(), effect)
+
+    def pagination(self, studio, vision, request, signature, frame, action, cancelled):
+        if (action["action"] != "click" or not self.previous_click
+                or not re.search(r"\bnext\b", request["current_part"], re.I)):
+            return None
+        prior, previous = self.previous_click
+        if prior[:2]!=signature[:2] or prior[2]==signature[2] or prior[3]!=signature[3]:
+            return None
+        advance = desktop_plan.page_advance(studio, vision, request, previous, frame, action, cancelled)
+        if advance and (not self.page or self.page == (advance[0], advance[2])):
+            return advance[1:]
+        return None
+
+    def record(self, signature, frame, action, page):
+        if signature is not None:
+            self.sent.add(signature)
+        self.previous_click = (signature,frame) if action["action"]=="click" else None
+        self.page = page
+        self.inputs += 1
+
+    def due(self):
+        return self.needs_check or self.inputs-self.last_check >= 4
+
+    def checked(self, evidence):
+        self.last_check = self.inputs
+        self.needs_check = False
+        self.checks.append(" ".join(evidence.casefold().split()))
+        if self.checks.count(self.checks[-1]) >= 3:
+            raise ValueError("Desktop could not confirm the requested result. " + evidence)
+
+
 class Navigator:
     def __init__(self, task, stage, log, guard, commit):
         self.task, self.stage, self.log = task, stage, log
@@ -43,6 +108,8 @@ class Navigator:
         self.history = task.history
         self.routes = []
         self.capture_methods = {}
+        self.practice = None
+        self.reasoner = None
         self.launched = set()
         self.apps = apps.catalog()
 
@@ -52,14 +119,34 @@ class Navigator:
         del self.history[:-12]
         self.log(f"Step {self.task.count} · {label}")
 
+    def revise(self, studio, planner, request, cancelled):
+        """Only use an explicitly selected, already loaded Reasoning role on a miss."""
+        if self.reasoner and self.reasoner != planner:
+            from second_opinion import _loaded
+            self.guard()
+            try:
+                planner = _loaded(studio, self.reasoner)
+            except ValueError:
+                self.log("Reasoning model unavailable · continuing with the original planner")
+            else:
+                self.log("Using the selected Reasoning model to revise the remaining work")
+            self.guard()
+        return desktop_plan.plan(studio, planner, request, cancelled, self.stage, practice=self.practice)
+
     def observe(self):
         """Follow a loading title only on the original, still-foreground window."""
         key = _identity(self.selected)
+        group = _capture_class(self.selected.app)
+        method = self.capture_methods.get(key)
+        if method is None:
+            method = self.practice.preferred(group, "print") if self.practice else "print"
+            if method == "graphics":
+                self.log("Using the capture method that recovered this chat's earlier task")
         for attempt in range(4):
             self.guard()
             try:
                 frame = windows.capture(self.selected, guard=self.guard, stage=self.stage,
-                                        preferred=self.capture_methods.get(key,"print"))
+                                        preferred=method)
             except windows.TitleChanged:
                 self.guard()
                 current = windows.current_target()
@@ -71,6 +158,8 @@ class Navigator:
                 continue
             self.guard()
             self.capture_methods[key] = frame.method
+            if self.practice and frame.attempts>1 and frame.method!=method:
+                self.practice.recovered(group,frame.method)
             if frame.attempts>1:
                 method = "Windows Graphics Capture" if frame.method=="graphics" else "PrintWindow"
                 self.log(f"Recovered the window image on attempt {frame.attempts} using {method}")
@@ -194,7 +283,7 @@ def _operate(nav, studio, planner, vision, request, cancelled):
     options = game_options(nav.selected,request["current_part"])
     if options:
         request = dict(request, game_options=options)
-    goals = desktop_plan.plan(studio, planner, request, cancelled, nav.stage)
+    goals = desktop_plan.plan(studio, planner, request, cancelled, nav.stage, practice=nav.practice)
     nav.guard()
     if goals:
         nav.log("Plan · " + " → ".join(goals)[:600])
@@ -219,14 +308,17 @@ def _operate(nav, studio, planner, vision, request, cancelled):
                 raise ValueError("Desktop needs your help. " + evidence)
             feedback = evidence
     retries = waits = 0
-    revised = False
-    missing = []
+    progress = Progress()
+    revisions = 0
+    revised_at = -1
     rejected = set()
-    while True:
+    # A successful input alone cannot reset every retry budget. Allow long
+    # requests to advance while bounding cycles across changing windows.
+    for _ in range(64):
         other, programs, info = nav.view(request["current_part"] + " " + " ".join(goals))
         info.update(current_part=request["current_part"] if request["current_part"]!=request["user_request"]
                     else "The entire user_request", previous_results=request["previous_results"],
-                    plan=goals, feedback=feedback)
+                    plan=goals, feedback=feedback, inputs_sent=progress.inputs)
         if "expected_result" in request:
             info["expected_result"] = request["expected_result"]
         frame = None
@@ -236,8 +328,27 @@ def _operate(nav, studio, planner, vision, request, cancelled):
             frame = nav.observe()
             info["current"] = nav.selected.name
         nav.guard()
-        nav.stage("Choosing the next action" if frame else "Choosing a program or window")
         try:
+            if frame and progress.due():
+                nav.stage("Checking progress before sending more input")
+                status, evidence = desktop_plan.check_result(
+                    studio, vision, dict(request, progress_checkpoint=True), task.history,
+                    desktop_plan.image_url(frame), "", cancelled)
+                nav.guard()
+                if status == "blocked":
+                    raise ValueError("Desktop needs your help. " + evidence)
+                if status == "complete":
+                    nav.log("Checked the requested outcome in " + nav.selected.app)
+                    return evidence
+                stalled = progress.needs_check
+                progress.checked(evidence)
+                nav.log("Progress check · " + evidence[:360])
+                if stalled:
+                    raise desktop_plan.InvalidDecision("Avoid the repeated input. " + evidence)
+                feedback = "Progress check: " + evidence[:360]
+                # Re-observe after a slow verifier. Never use its frame to click.
+                continue
+            nav.stage("Choosing the next action" if frame else "Choosing a program or window")
             numbered = bool(frame and frame.controls and not (task.history and task.history[-1].startswith("Type ")))
             action = desktop_model.propose(studio, vision if frame else planner, request["user_request"],
                                            desktop_plan.image_url(frame, mark_controls=numbered) if frame else None,
@@ -271,19 +382,23 @@ def _operate(nav, studio, planner, vision, request, cancelled):
                     return evidence
                 if status == "blocked":
                     raise ValueError("Desktop needs your help. " + evidence)
-                missing.append(evidence)
-                if missing.count(evidence) >= 3:
-                    raise ValueError("Desktop could not confirm the requested result. " + evidence)
+                progress.checked(evidence)
                 raise desktop_plan.InvalidDecision("The result is incomplete. " + evidence)
             if kind in ("open", "switch"):
                 nav.route(action, other, programs)
             elif frame:
+                signature = progress.signature(nav.selected, frame, action)
+                if signature is not None and signature in progress.sent:
+                    raise desktop_model.RepeatedInput(
+                        "This input was already sent on the same screen. Inspect the result without repeating it.")
                 if kind in ("click","double_click") or action.get("key") in ("enter","space"):
                     target = (hash(frame.jpeg),action.get("x"),action.get("y"),action.get("key"))
                     if target in rejected:
                         raise desktop_plan.InvalidDecision("That target was already rejected. " + feedback[:240])
                     nav.stage("Checking the proposed control against your request")
-                    status, evidence = desktop_plan.check_target(studio,vision,request,task.history,frame,action,cancelled)
+                    current_request = dict(request, observed_app=nav.selected.app)
+                    status, evidence = desktop_plan.check_target(
+                        studio, vision, current_request, task.history, frame, action, cancelled)
                     nav.guard()
                     if status == "blocked":
                         raise ValueError("Desktop needs your help. " + evidence)
@@ -292,14 +407,21 @@ def _operate(nav, studio, planner, vision, request, cancelled):
                         location = f'({action["x"]}, {action["y"]})' if "x" in action else action["key"]
                         raise desktop_plan.InvalidDecision(f"Skipped {location}. " + evidence)
                 before = task.recent.copy()
+                page = None
                 if task._repeating(frame, action):
-                    raise desktop_plan.InvalidDecision("This action is repeating. Choose a different approach.")
+                    task.recent[:] = before
+                    page = progress.pagination(studio, vision, request, signature, frame, action, cancelled)
+                    nav.guard()
+                    if not page:
+                        raise desktop_plan.InvalidDecision("This action is repeating. Choose a different approach.")
+                    nav.log(f"Verified page {page[0]} of {page[1]} before continuing")
                 try:
                     nav.apply(frame, action)
                 except windows.PreviewChanged:
                     # Nothing was dispatched. Never re-use stale coordinates or debit this as an action.
                     task.recent[:] = before
                     raise desktop_plan.InvalidDecision("The view changed before input. Inspect the new screen.") from None
+                progress.record(signature, frame, action, page)
             else:
                 raise ValueError("Choose an app before entering desktop input.")
             retries = waits = 0
@@ -307,28 +429,35 @@ def _operate(nav, studio, planner, vision, request, cancelled):
             feedback = ""
         except desktop_plan.InvalidDecision as exc:
             nav.guard()
+            if isinstance(exc, desktop_model.RepeatedInput) and progress.last_check != progress.inputs:
+                progress.needs_check = True
             retries += 1
             if retries > 3:
                 raise ValueError("Desktop could not make further progress. " + str(exc)) from None
             feedback = str(exc)[:360]
             nav.log("Rechecking · " + feedback)
-            if not revised and (missing or retries>=2):
-                revised = True
+            if (revisions<3 and revised_at!=progress.inputs and
+                    (progress.checks or retries>=2) and not progress.needs_check):
+                revisions += 1
+                revised_at = progress.inputs
                 revision = dict(request, previous_plan=goals, recent_actions=task.history[-8:],
                                 issue=feedback)
-                replacement = desktop_plan.plan(studio, planner, revision, cancelled, nav.stage)
+                replacement = nav.revise(studio, planner, revision, cancelled)
                 nav.guard()
                 if replacement:
                     goals = replacement
                     nav.log("Revised plan · " + " → ".join(goals)[:600])
             nav.stage("Rechecking the screen and adjusting the next step")
             time.sleep(.35)
+    raise ValueError("Desktop reached the planning limit before it could verify the result. Check the last visible step.")
 
 
 def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_chosen):
     guard()
     stage("Checking installed programs and open windows")
     nav = Navigator(task,stage,log,guard,commit)
+    nav.practice = job.get("_desktopLearning")
+    nav.reasoner = job["context"].get("roleMap",{}).get("roles",{}).get("reasoning",{}).get("selected")
     guard()
     prompt = job["prompt"]
     reviewed = task.approved
@@ -351,6 +480,7 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
         nav.routes.clear()
         if len(parts)>1:
             log(f"Part {index} of {len(parts)}")
+            stage(f"Working on part {index} of {len(parts)}")
         try:
             # Native shortcuts accept only literal parts of the user's original command.
             result = None if reviewed else browser_search(nav,part) or nav.simple(part)
@@ -366,6 +496,8 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
                 result = _operate(nav, studio, planner, vision, request, cancelled)
             guard()
             results.append(result)
+            if len(parts)>1:
+                log(f"Confirmed part {index} of {len(parts)}")
         except ValueError as exc:
             if len(parts)==1:
                 raise

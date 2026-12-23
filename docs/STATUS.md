@@ -15,6 +15,18 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Reason, Execute and Learn · Desktop and Agent
+
+- **Reason.** A whole-desktop task now plans observable outcomes. When a step stalls, Relay can use a selected, loaded Reasoning model to revise the remaining work. The vision model checks the result. See [the implementation and test procedure](BUILD.md#reason-execute-and-learn).
+- **Execute.** Desktop checks progress after four inputs or before repeating a covered input. Live Act can extend a visual task from eight steps to twelve and then sixteen with new screen evidence and an independent check. Agent can track two to eight explicitly named outputs with automatic saving. Try “Create notes.txt and report.md in Relay Files. Put a short description of Mars in each.”
+- **Learn.** In a Personal chat with ordinary full Desktop access, open **What worked in this chat** to inspect or clear capture and planning preferences. These hints are learned only from a successful recovery with memory and learning enabled. They grant no access.
+- **Local model check.** Qwen3.5 9B read two different counts from generated editor frames in a disposable profile. After a simulated capture fallback and a truncated planning reply, the following task tried the working methods first. Both Mars files were reopened and contained the requested topic. The test substituted Windows calls and sent no native input.
+- **Recovery tests with Qwen.** A simulated five-page Stock Viewer exposed an early completion claim on page one. The independent check rejected it. Relay revised its plan, verified page changes, clicked Next four times in the simulation and read the correct total of 93. A separate injected early success after saving only the first Mars file led Qwen to create only the missing second file.
+- **Live Act checkpoint.** Qwen initially reported ten checked items when only eight were marked. On retest, a separate reading of the counter rejected early completion. The operator continued to ten, verified the result and ended control. This test used generated screens, scripted click proposals and local model checks of the targets and results.
+- **Restart and reset.** The disposable profile restored the same chat's permission with a fresh token and tried the learned methods first. Clearing the methods kept its remembered permission.
+- **Automated checks.** A clean checkout passed 1,150 Python and 325 JavaScript tests plus dependency verification. A 362-file source rehearsal passed the migration, interruption, project isolation and recovery checks.
+- **Isolated Windows run.** All 12 changed runtime files matched the staged copies. The [disconnected workload](DISCONNECTED.md#what-runs) passed 26 first-start and 27 cold-restart checks, including synthetic dictation and eight saved files. Windows accounted for 35 processes and recorded zero external connection attempts, nonlocal DNS queries or lost trace events. This covers the isolated workload. Interactive Windows input, the browser and the LM Studio desktop app were outside the trace.
+
 ### Live Desktop across apps · #7, #13, #15
 
 Use [Entire desktop or one window](LIVE_DESKTOP.md#entire-desktop-and-notepad) for one task. Guide me is the default.
@@ -96,6 +108,8 @@ The [Windows source candidate at 6a52d4d](https://github.com/dr3whop/Relay-PC/co
 - **First candidate rehearsal.** Before the local review merge, 1,022 Python and 317 JavaScript tests passed in a clean Windows checkout with matching dependencies. The first package reproduced 353 source files. The older profile and interrupted job checks passed, and independent verification of the saved archive matched.
 
 ### Next implementation step
+
+Exercise the new progress checks on real Windows controls using disposable documents. Compare the longer Live Act path with a run interrupted by physical takeover. Check how often a separate Reasoning model improves recovery on unseen requests before changing the default model.
 
 Before a stable release, complete the [remaining device and accessibility checks](RELEASE_CANDIDATE.md#before-a-stable-release). Repeat the source, upgrade and network tests on any newer revision offered for distribution.
 

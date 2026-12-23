@@ -200,7 +200,7 @@ class Desktop:
         choice = self.grants.pop((owner, topic), None)
         if choice:
             choice.expires = time.monotonic() + TTL
-            if choice.remembered and self.forget:
+            if choice.entire and self.forget:
                 self.forget(owner, topic)
                 choice.remembered = False
         return choice
