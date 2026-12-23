@@ -1,5 +1,9 @@
 # Relay change history
 
+## Windows candidate verification · December 23, 2026
+
+- Documentation only. Recorded the [exact tested revision, source ZIP checksum and recovery instructions](docs/RELEASE_CANDIDATE.md#reproduce-this-build). The disconnected repeat passed with complete process accounting. The earlier incomplete measurement and remaining hardware checks stay visible in the [status record](docs/STATUS.md#implementation-checkpoint).
+
 ## Unreleased · Windows release rehearsal · December 23, 2026
 
 - Check the profile before startup writes and rehearse packaging, migration and recovery in disposable folders. Improve labels, contrast and sidebar keyboard controls. Limit actions on attached documents to the current request. See [release checks and remaining gaps](docs/RELEASE_CANDIDATE.md).
