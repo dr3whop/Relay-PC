@@ -1,0 +1,34 @@
+# Disconnected Windows trial
+
+[Offline kit](OFFLINE.md) · [Fault checks](OFFLINE.md#verification-and-remaining-work) · [Issue 9](https://github.com/dr3whop/Relay-PC/issues/9) · [Build issue log](ISSUES.md)
+
+Use this test to check whether a fresh copy of Relay, its installer and the local inference process can complete work when Windows denies network access. Keep the normal app and its private profile separate. No existing model is unloaded, no firewall setting is changed and no browser or phone is started.
+
+## Run it
+
+Use 64-bit Windows with the matching installed CPython and the reviewed kit. The test account must be able to create an AppContainer and start a Windows trace. A member of Performance Log Users can run the trace on the tested setup. The ordinary app environment supplies the controller's imports. Use a local, writable user profile and leave enough free space for a full copy of the model, projector, backend, interpreter, kit and a new virtual environment. This test uses the CPU. A run can take several minutes.
+
+The kit must specify the same multimodal GGUF for Chat and Vision, the matching projector and the reviewed `llama-server.exe` runtime plus its dependent DLLs. Include every served web asset. Only use an inventory you trust. Rehearsal inputs are copies of the project samples.
+
+```powershell
+.\.venv\Scripts\python.exe -E -s -B tools\offline_faults.py
+.\.venv\Scripts\python.exe -E -s -B -X utf8 tools\disconnected.py
+```
+
+Both commands accept an optional absolute kit path. The default is `RELAY_BUNDLE` or `%LOCALAPPDATA%\RelayDevelopment\kit`. A zero exit and a PASS in the private `local-reports/disconnected-*.json` indicate success. An external connection or nonlocal DNS attempt fails even if Windows prevented it. Missing observations, failed assertions and lost events cannot pass. Do not upload the report.
+
+## What runs
+
+1. [The controller](../tools/disconnected.py) runs a separate calibration job. One local connection must work. A single connection to a reserved documentation address must return Windows access denied. Both attempts must be visible to the observer. The controls are excluded from the actual workload.
+2. [The Windows launcher](../tools/offline_container.py) creates a fresh per-user [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) with zero network capabilities and a job that closes its children on termination. Only a new temporary folder receives permissions for that identity. The host holds its ancestor directories open throughout the test and the child checks the remaining path including the shared boundary.
+3. The controller verifies the real kit and independently copies the required files. References to installed runtime files are relocated inside the copied kit with their original digests. CPython uses a disposable copy of its standard library. The [test temporary folder helper](../tools/offline_temp.py) inherits the private test folder's access list because the [standard Windows 0700 setting](https://docs.python.org/3.12/library/os.html#os.mkdir) excludes the container identity. Installed Python files and existing environments are unchanged.
+4. [The workload](../tools/offline_workload.py) calls the production offline bootstrap with the same no-index installation and hash checks. A fresh Uvicorn instance serves Relay on an ephemeral loopback port. A local HTTP client retrieves the static files, checks authentication, rejects pairing and unavailable tools, configures the test model, then submits synthetic requests through the actual queue.
+5. [The engine adapter](../tools/offline_engine.py) runs the kit's native llama.cpp server with its offline flag, a private one-use key file and a loopback port. The host checks that the listener belongs to the job. The child confirms the listener PID matches the server it launched. Only the model list and chat completions routes are used. No provider account or regular API token is passed.
+6. The first process and model exit. A second process verifies the kit, starts the engine again and checks the saved role choices, both prior export hashes and the output count. Both passes require the correct text calculation, a visible and obscured image result, checked spreadsheet arithmetic, a reopened workbook and a reopened Word document. The controller removes the temporary files and AppContainer when finished.
+7. [The observer](../tools/offline_trace.py) uses [Windows ETW](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-enabletraceex2) for Winsock connect, ConnectEx, datagram and DNS query events. [Job notifications](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port) include short-lived child processes. The observer checks the total process count, discards unrelated event records before reading their payloads and retains aggregate counts only. Unsupported event formats or incomplete coverage require review.
+
+## Limits and recovery
+
+This covers the specific Windows job and the observed event providers. The HTTP client exercises Relay's server and static responses. Separately installed browsers, GUI updaters, plugins, the ordinary LM Studio desktop process and unrelated Windows services are outside the trial. The model server comes from the staged backend and uses its own test adapter. Do not infer the network behavior of a separate desktop program from these results. The cold restart starts new processes on the same boot.
+
+If a trial fails, consult the local diagnostic and the [issue log](ISSUES.md). Repair the kit or test setup and repeat from a new disposable environment. A missing ETW permission is a coverage gap. Keep the trace requirement in place. To roll back, stop the test and use the previous checkout and matched manifest. The regular Relay database is never migrated by this test.

@@ -14,6 +14,8 @@ REQUIREMENTS = Path(__file__).resolve().parents[1] / "requirements.txt"
 LOCK = "requirements-win.lock"
 PLATFORM = sysconfig.get_platform().replace("-", "_")
 PYTHON = platform.python_version()
+# Only the disconnected test child receives a parent-pinned sandbox path.
+_pinned_root = None
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*)==([a-zA-Z0-9.+!_-]+)((?:\s+--hash=sha256:[0-9A-Fa-f]{64})+)")
 _DIRECT = re.compile(r"([\w.-]+)>=([0-9.]+)(?:,<([0-9.]+))?")
@@ -67,7 +69,17 @@ def _local(path):
         if ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 5, 6):
             raise ValueError("Local drive required")
     for part in [*reversed(path.parents), path]:
-        entry = part.lstat()
+        try:
+            entry = part.lstat()
+        except PermissionError:
+            # An AppContainer can traverse the parent of the staged app but
+            # cannot inspect it. Only allow this above the verified app root.
+            # Windows must resolve the complete, existing root to itself.
+            app = _pinned_root
+            if (app is None or os.name != "nt" or part not in app.parents or not path.is_relative_to(app)
+                    or ".." in path.parts or app.resolve(strict=True) != app):
+                raise
+            continue
         if stat.S_ISLNK(entry.st_mode) or getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise ValueError("Linked file")
     return path

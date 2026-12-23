@@ -157,3 +157,14 @@
 !/tests/test_offline_launchers.py
 !/tests/test_offline_faults.py
 !/tools/offline_faults.py
+!/tools/disconnected.py
+!/tools/offline_container.py
+!/tools/offline_engine.py
+!/tools/offline_temp.py
+!/tools/offline_trace.py
+!/tools/offline_workload.py
+!/tests/test_offline_engine.py
+!/tests/test_offline_trace.py
+!/tests/test_disconnected.py
+!/docs/DISCONNECTED.md
+!/docs/ISSUES.md

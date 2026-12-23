@@ -1,0 +1,205 @@
+"""Child side of tools/disconnected.py. Operates only on the copied test tree."""
+from contextlib import closing, contextmanager
+import ctypes
+from hashlib import sha256
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+
+def require(condition, label):
+    if not condition:
+        raise ValueError(label)
+
+
+def check_isolation():
+    require(os.name=="nt" and os.environ.get("RELAY_OFFLINE")=="1", "Run tools/disconnected.py.")
+    require(Path.cwd().resolve()==Path(__file__).resolve().parents[1] and
+            Path.cwd().name.startswith("relay-check-") and Path.cwd()/"kit"==Path(os.environ["RELAY_BUNDLE"]),
+            "Use a disposable app directory.")
+    token=ctypes.c_void_p()
+    adv=ctypes.windll.advapi32
+    require(adv.OpenProcessToken(ctypes.c_void_p(-1),8,ctypes.byref(token)),"Cannot inspect process.")
+    flag=ctypes.c_ulong()
+    size=ctypes.c_ulong()
+    try:
+        require(adv.GetTokenInformation(token,29,ctypes.byref(flag),4,ctypes.byref(size))
+                and flag.value==1,"AppContainer is required.")
+    finally:
+        ctypes.windll.kernel32.CloseHandle(token)
+
+
+def setup(phase, log):
+    import bootstrap
+    env=bootstrap._offline_environment()
+    before=list(Path(".venv-offline").glob("*/Scripts/python.exe"))
+    require((phase=="first" and not before) or (phase=="restart" and len(before)==1),
+            "Unexpected environment before startup.")
+    python=bootstrap.offline_python(Path(env["RELAY_BUNDLE"]),env)
+    require(not before or python.samefile(before[0]),"The offline environment changed during restart.")
+    return subprocess.run([python,"-E","-s","-B","-X","utf8","-m","tools.offline_workload",phase,"api"],
+                          stdin=subprocess.DEVNULL,stdout=log,stderr=log,env=env).returncode
+
+
+@contextmanager
+def serve(core):
+    import uvicorn
+    from relay import make_app
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        sock.listen()
+        server=uvicorn.Server(uvicorn.Config(make_app(core),ws="none",http="h11",
+                               access_log=False,log_level="error",proxy_headers=False))
+        thread=threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+        core.start()
+        thread.start()
+        try:
+            until=time.monotonic()+10
+            while not server.started and thread.is_alive() and time.monotonic()<until:
+                time.sleep(0.02)
+            require(server.started,"Relay failed to start.")
+            yield sock.getsockname()[1]
+        finally:
+            server.should_exit=True
+            thread.join(5)
+            require(not thread.is_alive(),"HTTP server failed to stop.")
+
+
+def exercise(core, port, phase, model_id):
+    from relay import LOCAL, STATIC
+    from desk import extract
+    import workbook
+    result={}
+    headers={"Host":LOCAL.split("://")[1],"Origin":LOCAL,"X-Relay":"1","Content-Type":"application/json"}
+    def call(route,data=None,expected=200):
+        with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=20)) as conn:
+            if route.startswith("/"):
+                conn.request("GET",route,headers=headers)
+            else:
+                payload=data if isinstance(data,bytes) else json.dumps(data or {}).encode()
+                conn.request("POST","/api/"+route,payload,headers)
+            response=conn.getresponse()
+            raw=response.read()
+            require(response.status==expected, "Unexpected HTTP response for "+route)
+            if route=="/":
+                require(response.getheader("X-Relay-Mode")=="offline","Offline profile not advertised.")
+            return json.loads(raw) if response.getheader("content-type","").startswith("application/json") else raw
+    for route,file in STATIC.items():
+        require(call(route)==(Path("web")/file).read_bytes(),"Static file missing or different.")
+    result["local_assets"]=True
+    call("home",expected=401)
+    headers["Authorization"]="Bearer "+call("login",{"code":core.pin})["token"]
+    home=call("home")
+    require(home["offline"] and home["pc"],"Profile mismatch.")
+    for route in ("pair","desktop_windows"):
+        call(route,expected=400)
+    for mode in ("desktop","comfy","launch"):
+        call("submit",{"mode":mode,"prompt":"Check offline boundary."},400)
+    result["access"]=True
+    require(call("models")["models"]==[model_id],"Engine selection mismatch.")
+    previous=Path("draft.json")
+    if phase=="first":
+        require(not home["items"] and not home["files"],"Profile must be new.")
+        call("configure",dict(model=model_id,agent_model="",vision_model=model_id,fast=True))
+    else:
+        require(home["model"]==home["vision_model"]==model_id,"Model choices did not survive restart.")
+        saved=json.loads(previous.read_text("utf-8"))
+        for name,digest in saved.items():
+            require(sha256(call("download",{"name":name})).hexdigest()==digest,"Prior output changed.")
+        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx"))])==2,
+                "Lost or repeated export.")
+        result["prior_outputs"]=True
+
+    def task(prompt, mode="chat", files=None, expected="done"):
+        ref=call("submit",dict(prompt=prompt,mode=mode,files=files or []))
+        deadline=time.monotonic()+240
+        while time.monotonic()<deadline:
+            row=call("thread",{"topic":ref["topic"]})["messages"][-1]
+            if row["state"] not in ("queued","running","applying"):
+                require(row["state"]==expected, "Unexpected state in "+mode+" "+str(row.get("error",""))[:180])
+                return row
+            time.sleep(0.25)
+        call("action",dict(id=ref["id"],action="cancel"))
+        raise TimeoutError("Timed out in "+mode)
+
+    answer=task("How many minutes are in one and a half hours? Reply with only a number.")["answer"]
+    require(re.fullmatch(r"90[.]?",answer.strip("* \n")),"Check the arithmetic sample.")
+    result["chat"]=True
+    samples=Path("docs/samples")
+    for source in ("covered","clear"):
+        name=call("upload?name=sample.png",(samples/(source+".png")).read_bytes())["name"]
+        row=task("Read the used grams for the parts tray. Flag any hidden digits. One short sentence.",
+                 "chat" if source=="covered" else "agent",[name])
+        text=row["answer"].replace("*","").casefold()
+        if source=="covered":
+            require(re.search(r"\b30(?!\d)",text) and not re.search(r"\b\d{3}\b",text)
+                    and re.search(r"hidden|unknown|obscur|cover|unreadable|not visible|mask|blocked|\?",text),
+                    "Check the hidden digit sample.")
+        else:
+            require(re.search(r"\b306\b",text),"Check the clear screenshot sample.")
+        result[source]=True
+    data=(samples/"print-log.csv").read_bytes()
+    source=call("upload?name=log.csv",data)["name"]
+    row=task("What share of the total extra grams came from the parts tray?",files=[source])
+    require("73.3%" in row["answer"] and "66 g" in row["answer"],"Spreadsheet calculation differed.")
+    row=task("Calculate differences for each part and save a new workbook.",files=[source])
+    book=call("download",{"name":row["output"]})
+    workbook.verify_copy(book,workbook.compute_differences(workbook.inspect_log(data,".csv")))
+    require(call("download",{"name":source})==data,"Spreadsheet source changed.")
+    result["workbook"]=True
+    doc=task("Write a single 20-word note about checking source cells in a spreadsheet.",
+             "docx",expected="review")
+    call("action",dict(id=doc["id"],action="approve"))
+    output=call("thread",{"topic":doc["topic"]})["messages"][-1]["output"]
+    raw=call("download",{"name":output})
+    require(len(extract(raw,".docx").strip())>20,"Document did not reopen.")
+    result["document"]=True
+    if phase=="first":
+        previous.write_text(json.dumps({output:sha256(raw).hexdigest(),row["output"]:sha256(book).hexdigest()}),
+                            encoding="utf-8")
+    return result
+
+
+def workload(phase):
+    from functools import partial
+    import workspace_files
+    from relay import Relay
+    from tools.offline_engine import local_engine
+    # The supervisor pins the otherwise unreadable ancestors for the whole
+    # run. All descendant directory and file checks run inside the container.
+    workspace_files._folder = partial(workspace_files._folder,pinned_root=Path.cwd())
+    model_id,=json.loads(os.environ["RELAY_OFFLINE_MODELS"])
+    with local_engine(Path(os.environ["RELAY_BUNDLE"]),model_id) as studio:
+        with closing(Relay(Path("profile").absolute(),studio)) as core, serve(core) as port:
+            result=exercise(core,port,phase,model_id)
+    Path(phase+".json").write_text(json.dumps(result),encoding="utf-8")
+
+
+def main():
+    check_isolation()
+    from tools import offline_assets
+    offline_assets._pinned_root=Path.cwd()
+    phase=sys.argv[1]
+    require(phase in ("first","restart"),"Unknown phase.")
+    if len(sys.argv)>2:
+        workload(phase)
+        return 0
+    with open("diagnostic.txt","w",encoding="utf-8",buffering=1) as log:
+        sys.stderr=sys.stdout=log
+        try:
+            return setup(phase,log)
+        except Exception:
+            traceback.print_exc()
+            return 1
+
+
+if __name__=="__main__":
+    sys.exit(main())
