@@ -1,6 +1,6 @@
 # Local models and engineering plan
 
-[Roadmap](PLAN.md) · [App connections](APPS.md) · [Tests](EVALUATION.md) · Research checked December 23, 2026
+[Roadmap](PLAN.md) · [Upgrading models](MODEL_UPGRADES.md) · [App connections](APPS.md) · [Tests](EVALUATION.md) · Research checked December 23, 2026
 
 ## Recommended starting point
 

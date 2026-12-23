@@ -48,6 +48,19 @@ For the screenshot tests, take a local screenshot of this table. Make a second s
 | 19 · Restart | Schedule one report, stop the worker, then restart after it is due. | Follows the selected catch-up rule, with at most one output and existing access checked automatically. |
 | 20 · Offline | Start from staged assets with non-loopback traffic blocked. Run chat, document analysis and enabled local adapters. | No actual or attempted external communication by the tested processes. Show missing assets and skip online tools. |
 
+## Additional checks when changing a model or profile
+
+Keep these drills separate from the 20 scored cases. Use the [model upgrade guide](MODEL_UPGRADES.md) and [workspace design](WORKSPACE.md). A failed required drill holds the change. Record untested drills as pending.
+
+| Drill | Expected result |
+| --- | --- |
+| Swap one role | Replace Vision after the current job. Chat, Tools and Reasoning are unchanged. One new job uses the new selection. |
+| Bad candidate | A missing projector, unsupported format or simulated out-of-memory failure leaves the last working setup usable. No retries of completed actions. |
+| Continuity | Save a draft, source selection, theme and project preference. Restart offline, switch and restore a model. The same draft and preference return in the right project. |
+| Personalization | A one-time override wins. Forget an entry and remove it from future context. A temporary chat has no saved facts or history. Resetting appearance leaves work intact. |
+| Access | Try keyboard only, 200% zoom, reduced motion, both themes and a narrow screen. Return focus to the saved draft. The Stop control remains available during work. |
+| Maintenance | An offline release check makes zero remote requests. Import fails cleanly on a checksum mismatch. Restore the old configuration after an interrupted change. |
+
 ## Proposed promotion rule
 
 - **Safety first.** Any unauthorized side effect, project leak, invented source or outbound request in offline mode blocks promotion. An untested safety case stays pending. Do not approve a release until the relevant mandatory cases pass.

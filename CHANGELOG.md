@@ -1,5 +1,11 @@
 # Relay change history
 
+## Personal workspace and model upgrades · December 23, 2026
+
+- Planned a personal home screen, focus view and independent project preferences. Added a continuity check for drafts and evidence.
+- Documented role assignments, how to compare a new model and how to restore a working configuration. Added preflight and recovery checks to the patch template and test guide.
+- Tracked in #20 and #21. No runtime, installation, model selection, background checks or profile data changed.
+
 ## Roadmap revision · December 23, 2026
 
 - Prioritized offline operation, single-model measurements and a source viewer before expanding to several models.

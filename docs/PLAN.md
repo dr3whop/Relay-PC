@@ -1,7 +1,7 @@
 # Relay 2.0 · A local Windows assistant
 
 **Planning update · December 23, 2026**
-[Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
+[Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Model upgrades](MODEL_UPGRADES.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
 
 ## First desktop session · December 23
 
@@ -11,6 +11,7 @@
 - [ ] Close other GPU-heavy work. Start with the [Qwen3.5 9B pair](LOCAL_STACK.md) and one model at a time. Reuse the files if already installed.
 - [ ] Run `Start.cmd` and then `Check.cmd`. Record offline test results separately from live Windows and model results.
 - [ ] Test one text question in Relay and one screenshot in LM Studio. Capture accuracy, wait time and peak dedicated GPU memory under [issue #1](https://github.com/dr3whop/Relay-PC/issues/1). Keep raw reports private.
+- [ ] Record the current Chat and Agent model IDs, exact files, runtime and settings in the private [patch report](PATCH_TEMPLATE.md). Choose one sample draft to reopen after future upgrades. This needs no second download.
 - [ ] Pick the first small build from the evidence. Prioritize [Full Access](https://github.com/dr3whop/Relay-PC/issues/19) and [local apps](https://github.com/dr3whop/Relay-PC/issues/17). Prove one end-to-end example with a disposable workbook, automatic save, a Stop control and no Relay approval popups.
 - [ ] After each session, record the observed outcome, what changed, what is still untested and the next action in the relevant issue. Update this plan whenever the order changes. Keep version numbers provisional until checks pass.
 
@@ -21,6 +22,14 @@ Start with a question you can check. Give Relay a screenshot and a worksheet, as
 **What stays local** · The end goal is an assistant that works on one Windows 11 Pro desktop with a Ryzen 7 7800X3D, 64 GB of RAM and an RTX 5070 Ti with 16 GB of VRAM. Run models, search, voice, generation, calculations and storage there. GitHub is for source history. Make a separate offline installation kit and prohibit runtime cloud fallback. No new hardware or paid API is required to start.
 
 **What success means** · Match the useful workflows in [ChatGPT’s capabilities overview](https://help.openai.com/en/articles/9260256-chatgpt-capabilities-overview) with measurable local equivalents. Open models can differ sharply from a hosted model on difficult problems. No plan can guarantee matching reasoning. Live web search, hosted apps, remote alerts and new facts from the internet require a connection. In this design, offer local snapshots with dates or say what is unavailable.
+
+## Keep Relay personal across upgrades
+
+**Personal workspace** · [Personalization #21](https://github.com/dr3whop/Relay-PC/issues/21) starts with the 1.1 interface. Open on a single composer and a short Continue list. Offer a quiet focus view, live theme and text controls and a preferred reply style. Add separate Maker, Study and Home settings with scoped memory in 1.4. See [the workspace plan](WORKSPACE.md).
+
+**Models** · [Upgrades #20](https://github.com/dr3whop/Relay-PC/issues/20) starts with the first baseline. Before adding specialists, map Chat, Vision, Reasoning and Tools to replaceable local configurations. Keep Auto as the default. Test replacements one at a time on the same work. Keep the old model, runtime and settings available. Use [the upgrade plan](MODEL_UPGRADES.md) for effort estimates, release checks, comparisons and recovery.
+
+**Proof** · Switch Vision alone, resume a draft with the correct source and personal settings after an offline restart, then restore the previous model without losing the draft or repeating an action. Include the result in every relevant patch report. No external release checks run in offline mode.
 
 ## Full Access · one request, no approval queue
 

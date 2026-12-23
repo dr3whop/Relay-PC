@@ -4,7 +4,36 @@
 
 **Design objective** · Let the user move from a question to a verifiable answer, editable work and an automatically executed action without losing the conversation. Keep Relay’s mountain mark, deep green, warm paper background and amber accents. Make a dark theme available. Show Full Access and a single Stop control. Use existing account permissions automatically.
 
-## The first complete screen
+## A personal home screen
+
+Start with **Home**. Use the existing [mountain mark](../web/logo.svg) and [ridge illustration](../web/ridge.svg) in a quiet welcome area that disappears during work. Put a single large composer directly below the greeting, then a short **Continue** list. The owner can hide the greeting or recent items. On a shared screen a privacy control replaces titles, thumbnails and names with generic labels until restored.
+
+- **Left rail** · Home, projects, pins and search. Keep personal settings and Models near the bottom. Move development plans and diagnostics out of the working area.
+- **Center** · Use a legible system sans for controls, a single serif headline, strong text contrast and tabular figures. Use 8 px spacing increments, a 16 px starting text size, visible focus outlines and generous targets. Reserve amber for an item needing attention. Use icons with words. Show GPU or model details on demand.
+- **Continue** · Restore the project, selected conversation, draft, exact source and last useful view. Identify a missing or changed source before showing the old selection. Never rerun a task by reopening it.
+- **Focus** · Collapse the rail and hide optional illustration, activity history and secondary panels. Leave the working draft, active project, Stop and capture indicators visible. Escape returns to the prior layout. Disable motion when requested.
+- **In progress** · State the current operation, such as “Reading page 3 of 5”. Show measured progress only. At completion show the answer, evidence and useful next action. Show **Retry failed step** only where safe. Recover a draft after a crash.
+- **Information design** · For spreadsheets start with the key number and a chart linked to exact cells. For a document show changes with accept, revert and saved versions. For images offer a marked crop and original. For a coding job show a diff and test status. Use a plain answer for an ordinary question.
+
+## Make it yours
+
+**Personalize** opens a live sample. Let the owner set a preferred name, assistant name, initials or local avatar, System/Paper/Midnight theme, accent, text size, spacing, scenery and a preferred starting project. Reset appearance separately from saved facts. A clean install should work immediately with no setup wizard. Keep the display identity separate from account authority.
+
+| Example project | Only this project knows | Useful one-click action |
+| --- | --- | --- |
+| Maker | Printer and material, units, local price per kilogram | Check material cost and show the calculation |
+| Study | Preferred revision style and current rubric | Keep my wording and flag missing criteria |
+| Home | Project measurements, preferred units and shopping list | Turn measurements into a cut list and flag gaps |
+
+Offer **Brief**, **Step by step** and **Detailed** answers. Apply the current request first, project defaults second, then personal defaults. Preferences cannot grant tools or provider access. An optional **Used for this answer** disclosure lists the actual saved settings with edit, forget and “ignore this time”. A correction to today's calculation need not change tomorrow's default.
+
+**Privacy and recovery** · Store appearance and response defaults separately from project memory and the model registry. A temporary chat may keep the theme but reads no saved personal or project facts, adds no history and never appears in Continue. Let the owner view, export, reset or delete selected settings locally. Preview what an import changes and keep a recoverable copy. Exclude credentials, app grants, raw chats and model files from a style export. Respect project boundaries on search, resume and backup restore.
+
+**Build order** · Start with appearance, names, answer length and a resumable draft alongside [the workspace](https://github.com/dr3whop/Relay-PC/issues/10). Follow with scoped project preferences and editable memory under [personalization #21](https://github.com/dr3whop/Relay-PC/issues/21) and [memory #6](https://github.com/dr3whop/Relay-PC/issues/6). Keep the [model manager](MODEL_UPGRADES.md) in Settings. Chat defaults to Auto. The operator can compare, change and restore one role without reconfiguring any project.
+
+**Continuity check** · Pin a sample Maker draft, select the tray cells and change the theme. Visit Study and confirm it cannot retrieve Maker details. Switch just the vision model between tasks, restart offline and resume Maker. Confirm the evidence, draft, theme and applicable defaults. Restore the previous model and repeat. Reset just the accent and verify the work is untouched.
+
+## The working screen
 
 | Project rail | Conversation | Work panel |
 | --- | --- | --- |

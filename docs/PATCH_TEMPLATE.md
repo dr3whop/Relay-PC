@@ -17,13 +17,21 @@ Copy this template to a private location. Publish only a reviewed summary.
 | Check | Before | After |
 | --- | --- | --- |
 | Offline passed / total | | |
-| Model, runtime and context | | |
+| Role changed, exact model revision and quantization | | |
+| Runtime, projector, context and GPU settings | | |
+| Test pack revision and pending cases | | |
+| Median warm seconds to first text | | |
+| Switch time and total workflow time | | |
+| Model restore and offline restart | | |
+| Draft, source, theme and project isolation | | |
 | Correct results / total | | |
 | Seconds to finish from cold | | |
 | Median seconds of three warm runs | | |
 | Peak dedicated GPU memory in GB | | |
 | Approval and cancellation | | |
 | Phone or ComfyUI if affected | | |
+
+Mark untested checks pending. Record the last working configuration ID and the scope of any shared runtime change. Keep machine-specific paths private.
 
 ## Decision
 

@@ -4,7 +4,7 @@ A personal Windows assistant that uses local AI models to answer questions, revi
 
 **Relay 1.0** · Windows · Local inference with LM Studio
 
-[Roadmap](docs/PLAN.md) · [Model downloads](docs/LOCAL_STACK.md) · [App connections](docs/APPS.md) · [Interface](docs/WORKSPACE.md) · [Tests](docs/EVALUATION.md) · [Recovery](docs/RELEASES.md)
+[Roadmap](docs/PLAN.md) · [Model downloads](docs/LOCAL_STACK.md) · [Model upgrades](docs/MODEL_UPGRADES.md) · [App connections](docs/APPS.md) · [Interface](docs/WORKSPACE.md) · [Tests](docs/EVALUATION.md) · [Recovery](docs/RELEASES.md)
 
 Start by cloning this repository in [GitHub Desktop](https://github.com/apps/desktop). Open `FIRST_SESSION.html` from the local project folder to use the interactive checklist. The original guide in `START_HERE.html` covers optional phone access.
 
