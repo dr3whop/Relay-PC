@@ -11,11 +11,16 @@
 <link rel="stylesheet" href="/voice-modes.css">
 <link rel="stylesheet" href="/desktop.css">
 <link rel="stylesheet" href="/crop.css">
+<link rel="stylesheet" href="/formatted.css">
+<link rel="stylesheet" href="/appearance.css">
 <script src="/icons.js" defer></script><script src="/voice-modes.js" defer></script>
 <script src="/dictation.js" defer></script>
 <script src="/drafts.js" defer></script>
 <script src="/connections.js" defer></script>
 <script src="/crop.js" defer></script>
+<script src="/formatted.js" defer></script>
+<script src="/appearance.js" defer></script>
+<script src="/reply-style.js" defer></script>
 <script src="/links.js" defer></script><script src="/access.js" defer></script><script src="/app.js" defer></script>
 </head>
 <body>
@@ -49,6 +54,7 @@
    <span id="title">New chat</span>
    <div class="grow"></div>
    <button id="chatAccess" type="button" hidden></button>
+   <button id="focusView" type="button" aria-pressed="false" hidden>Focus</button>
    <button class="model" id="model" data-do="settings"></button>
    <button class="icon" id="more" data-do="settings" data-icon="SlidersHorizontal" aria-label="Settings"></button>
   </header>

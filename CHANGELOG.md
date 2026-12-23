@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Appearance and replies · December 23, 2026
+
+- Change theme, accent, text size, density, background and motion in Settings. Focus hides distractions until you press Escape. Replies can show headings, lists, code and tables.
+- PC owners can choose a reply style, skip it for one request and restore the previous style. Maker, Study and Home are writing presets. Project separation comes later.
+
 ## Unreleased · Image selections and Agent reading · December 23, 2026
 
 - Choose **Crop** next to an attached image. Drag, use arrow keys or enter exact pixels. **Use crop** attaches a new PNG. Inspect its source from the message after sending. The original stays in Relay Files.

@@ -188,3 +188,13 @@
 !/web/crop.js
 !/web/crop.css
 !/test_crop.js
+!/web/appearance.js
+!/web/appearance.css
+!/test_appearance.js
+!/web/formatted.js
+!/web/formatted.css
+!/test_formatted.js
+!/preferences.py
+!/tests/test_preferences.py
+!/web/reply-style.js
+!/test_reply_style.js

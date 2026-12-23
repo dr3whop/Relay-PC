@@ -1,0 +1,114 @@
+/* These attributes are set only in the unlocked PC workspace. */
+#appearancePanel:empty{display:none}
+#appearancePanel summary{padding-block:6px}
+.appearance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px 16px}
+.appearance-grid select{margin-top:4px;min-height:42px}
+.appearance-check{display:flex;align-items:center;gap:9px;min-height:36px;cursor:pointer;font-size:14px}
+.appearance-check input{margin:0;width:18px;height:18px;flex:none}
+.appearance-save{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.appearance-save p{flex:1 1 175px}
+.appearance-sample{
+  padding:16px;border-radius:14px;border:1px solid var(--line);
+  background:linear-gradient(90deg,var(--bg) 64%,transparent),url('/ridge.svg') right center/cover;
+}
+.appearance-sample strong{display:inline-block;padding:4px 9px;border-radius:8px;color:var(--green);background:var(--soft);font-size:13px}
+.appearance-sample p{margin-top:8px;max-width:67%}
+
+html[data-relay-theme]{--chat-size:16px}
+html[data-relay-size="18"]{--chat-size:18px}
+html[data-relay-size="20"]{--chat-size:20px}
+html[data-relay-theme] :is(.appearance-sample p,.prose,.mine .bubble,textarea#prompt,#steerText){font-size:var(--chat-size)}
+html[data-relay-theme] .prose :is(pre,code){font-size:calc(var(--chat-size) - 2px)}
+html[data-relay-theme] :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid var(--green);outline-offset:2px}
+html[data-relay-theme] #box:focus-within{border-color:var(--green)}
+html[data-relay-theme] textarea#prompt:focus-visible{outline:none}
+html[data-relay-density=compact] .appearance-sample{padding:10px 14px}
+html[data-relay-density=compact] :is(.message,.mine){margin-bottom:16px}
+html[data-relay-density=compact] .mine .bubble{padding:10px 14px}
+html[data-relay-density=compact] :is(nav button,#recent button,.listrow){padding-block:8px}
+html[data-relay-density=compact] .prose{line-height:1.5}
+html[data-relay-scenery=hide] .appearance-sample{background:var(--bg)}
+html[data-relay-scenery=hide] .appearance-sample p{max-width:none}
+html[data-relay-motion=reduce] *,html[data-relay-motion=reduce] *::before,html[data-relay-motion=reduce] *::after{
+  animation:none!important;transition:none!important;scroll-behavior:auto!important
+}
+
+/* Visibility alone changes in Focus. Preserve sidebar state, task progress,
+   permission warnings, desktop capture, recording controls and the composer. */
+#focusView{flex:none;min-height:36px;gap:6px;padding:7px 11px;font-size:14px;color:var(--green)}
+#focusView[aria-pressed=true]{background:var(--soft)}
+#focusView[aria-pressed=true]::after{content:"Esc";font-size:11px;border:1px solid currentColor;padding:1px 4px;border-radius:5px}
+html[data-relay-focus] #shell :is(aside,#shade,#hamburger,.ideas,.messages .events){display:none!important}
+html:is([data-relay-scenery=hide],[data-relay-focus]) .welcome .hero{
+  background:none;height:auto;min-height:0;margin:0;padding:16px 22px 24px
+}
+html:is([data-relay-scenery=hide],[data-relay-focus]) .hero::before{display:none}
+html:is([data-relay-scenery=hide],[data-relay-focus]) .hero :is(h1,p){max-width:100%}
+@media(max-width:540px){
+  html[data-relay-theme] #model{display:none}
+  html[data-relay-theme] #more{display:inline-flex}
+  html[data-relay-theme] #focusView{padding-inline:7px}
+  html[data-relay-theme] #title{min-width:0}
+}
+@media(max-width:370px){
+  #focusView[aria-pressed=true]::after{display:none}
+}
+
+html[data-relay-accent=ocean]{--green:#17568b;--soft:#deedfc}
+html[data-relay-accent=iris]{--green:#614199;--soft:#ede6fc}
+html[data-relay-theme] :is(nav button.active,#recent button.active,.count,.model-pick,.chip:not(.desktop-allowed,.pc-reference)){
+  color:var(--green);background:var(--soft)
+}
+html[data-relay-theme] .mine .bubble{color:var(--ink);background:var(--soft)}
+html[data-relay-theme] .primary:hover{background:var(--green);filter:brightness(.93)}
+html[data-relay-theme] :is(#mic,#steerMic,.voice-picker select,.model-pick,.image-history .icon):hover{
+  color:var(--green);background:var(--soft);box-shadow:inset 0 0 0 1px currentColor
+}
+
+/* Existing controls share --green for text and solid buttons. Use a light
+   accent on dark surfaces and dark ink on the solid accent. */
+html[data-relay-theme=midnight]{
+  color-scheme:dark;
+  --bg:#101e1e;--side:#162827;--panel:#1c3130;--hover:#29403f;--line:#425956;
+  --ink:#eef6f1;--muted:#b5c8c3;--green:#8ee5c8;--soft:#23473e;--warm:#ffd098;--red:#ffb3a7
+}
+html[data-relay-theme=midnight][data-relay-accent=ocean]{--green:#9fd4ff;--soft:#203f57}
+html[data-relay-theme=midnight][data-relay-accent=iris]{--green:#d3bbff;--soft:#403459}
+html[data-relay-theme=midnight] .hero{
+  background-image:linear-gradient(90deg,#142826 4%,#142826de 44%,#14282659),url('/ridge.svg')
+}
+html[data-relay-theme=midnight] .hero::before{background:linear-gradient(90deg,#142826ba,transparent)}
+html[data-relay-theme=midnight] :is(.hero h1,.hero p,nav button,footer button,#recent button,.model,#mode,label,.label,.hint,.setup p){
+  color:var(--ink)
+}
+html[data-relay-theme=midnight] :is(nav button svg,footer svg,.side-title,#recent p,.pending,.run-event,#runTime,.model-guide,.vm-choice small,.desktop-plan){
+  color:var(--muted)
+}
+html[data-relay-theme=midnight] :is(input,textarea)::placeholder{color:var(--muted)}
+html[data-relay-theme=midnight] #box,
+html[data-relay-theme=midnight] :is(dialog,.card,.list,.model,.secondary,.idea,.voice-picker select option,input,select,textarea){
+  background-color:var(--panel);border-color:var(--line)
+}
+html[data-relay-theme=midnight] :is(.light,.empty,.setup,.run-info,.pc-auto,.desktop-entire,.model-facts span,.prose pre,pre,code){
+  background:var(--side);border-color:var(--line);color:var(--ink)
+}
+html[data-relay-theme=midnight] :is(.approval,.approval pre,.desktop-plan,.desktop-remember,.desktop-opt-in,.voice-picker select){
+  border-color:var(--line)
+}
+html[data-relay-theme=midnight] .voice-picker select{background:var(--soft)}
+html[data-relay-theme=midnight] :is(#pcAccess,#chatAccess)[data-scope=none]{background:var(--panel);color:var(--ink)}
+html[data-relay-theme=midnight] :is(#pcAccess,#chatAccess)[data-scope=active]{box-shadow:inset 0 0 0 1px var(--line)}
+html[data-relay-theme=midnight] :is(.primary,#voiceStop){color:#102120}
+html[data-relay-theme=midnight] #voiceStop{background:var(--red)}
+html[data-relay-theme=midnight] :is(.state.failed,button.danger:hover){color:var(--red);background:#4d2929}
+html[data-relay-theme=midnight] :is(button:not(.primary,.danger,.chip,.desktop-allowed,.model-pick),button.listrow):hover{
+  background-color:var(--hover)
+}
+html[data-relay-theme=midnight] #box.file-drop{background:var(--soft)}
+html[data-relay-theme=midnight] :is(.pc-auto.pc-enabled,#accessPanel .pc-full){background:#3a2f22;border-color:#816039}
+html[data-relay-theme=midnight] :is(#pcRisk,.pc-always .small,#accessPanel .pc-full summary,#accessPanel .pc-full p,.desktop-opt-in .small){
+  color:var(--warm)
+}
+html[data-relay-theme=midnight] :is(.pc-always button,.desktop-opt-in button,.desktop-allowed,.desktop-live){
+  color:var(--warm);background:#3a2f22;border-color:#816039;box-shadow:inset 0 0 0 1px #816039
+}

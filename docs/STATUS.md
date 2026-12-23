@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Image selections · #3, #10.** See the [issue log](ISSUES.md) for the first failed read and retest.
+**Workspace controls · #10, #21.** See the [workspace guide](WORKSPACE.md) for the current controls.
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -26,10 +26,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Word and Slides.** Create and save a copy produced a reopened Word document and a two-slide deck in the browser with the loaded local model. Send stays draft-only. An interrupted save resumed using its own receipt in a synthetic test. The expanded disconnected trial checks four distinct prior file hashes on restart.
 - **Connections.** The browser imported a sample ICS event with an embedded instruction, displayed it as text, and cleared the preview without changing the job count. The isolated trial covers EML, MBOX, ICS, branch pointers and revocation. Delivery checks use a synthetic test service only. Git diffs and verified objects remain outside this implementation.
 - **Verified image regions.** In the test browser, Chat read the selected parts tray row as 240 and 306. Agent initially chose an unavailable file reader for the next crop. After the fix it read the same cable guides crop as 200 and 212. Source details matched both selections. These checks use the sample screenshot and one local vision model.
+- **Layout and writing defaults.** Focus and Escape preserved an unsent message. Appearance and the Maker and Brief selections survived a reload on the test PC. Restore previous returned to General. The sample four-column table fit at 375 and 1280 CSS pixels with 20 px text.
 
 ### Next implementation step
 
-Add workspace controls, reply preferences and conversation management. Test an edited result, export and rollback before advancing to the next [reasoning checks](BUILD.md#issue-4).
+Connect conversation search, branches and a separate editor. Verify copy export, restart and rollback. Then work through [source verification](BUILD.md#issue-4).
 
 ## Updates
 

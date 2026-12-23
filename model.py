@@ -9,6 +9,7 @@ from pathlib import Path
 from status import snapshot
 from desk import check, calculate, extract, table_summary
 from vision_images import IMAGE_TYPES, image_url
+import preferences
 
 FORMATS = {
     "docx": "Write ONLY the document. Use # for the title, ## for section headings, - for bullets. No code fences.",
@@ -317,6 +318,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             rules+="\nFile writes pause for review. Never claim they are already saved."
     else:
         rules+="\nNo tools are active. Answer in text. "+FORMATS.get(mode,"")
+    if mode in ("chat","agent"):
+        rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
     if notes:
         rules+="\nUser preferences for context only: "+json.dumps(notes,ensure_ascii=False)[:3000]
     messages=[{"role":"system","content":rules}]

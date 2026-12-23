@@ -308,6 +308,19 @@ test('verified copy controls exclude paired clients and PC targets', async()=>{
   }
 });
 
+test('skip reply style applies to one prompt without changing the stored preset',async()=>{
+  const replyStyle={profile:'study',tone:'auto',length:'brief',style:'auto'};
+  const {el,click,sent,home}=await browser(new Map(),[],false,true,{home:{replyStyle}});
+  assert.match(el('chips').innerHTML,/Skip reply style once/);
+  await click('ignoreStyle');
+  el('prompt').value='First';await click('send');
+  assert.equal(sent[0].ignoreStyle,true);
+  await click('new');
+  el('prompt').value='Second';await click('send');
+  assert.ok(!sent[1].ignoreStyle);
+  assert.deepEqual(home.replyStyle,replyStyle);
+});
+
 test('verified workbook suggestion preserves drafts and a retry keeps the same request ID',async()=>{
   const {el,click,server,sent}=await browser(new Map(),[],false,true,{home:{workbookCopies:true}});
   await click('use','parts.xlsx');

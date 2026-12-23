@@ -19,6 +19,7 @@ def migrate(db, desk):
     import document_operations
     import connections
     import crop_sources
+    import preferences
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -45,6 +46,7 @@ def migrate(db, desk):
         document_operations.migrate(db)
         connections.migrate(db)
         crop_sources.migrate(db)
+        preferences.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()
