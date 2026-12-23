@@ -63,6 +63,7 @@ import recurrences
 import image_mask
 import learning
 import projects
+import profile_preflight
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
 from vision_images import IMAGE_TYPES, image_url
@@ -170,6 +171,8 @@ class LiveTask:
 
 class Relay:
     def __init__(self, folder, studio=None):
+        root=Path(folder).absolute()
+        original=profile_preflight.check_profile(root,projects.VERSION)
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.github=None
@@ -190,8 +193,23 @@ class Relay:
         self.wake=threading.Event()
         self.stopping=threading.Event()
         self.grants={}
+        check(profile_preflight.files(root)==original,profile_preflight.CHANGED)
         self.db=sqlite3.connect(self.desk.root/"relay.sqlite3", check_same_thread=False, isolation_level=None)
-        self.db.row_factory=sqlite3.Row
+        try:
+            profile_preflight.supported_version(self.db,projects.VERSION)
+            self.db.row_factory=sqlite3.Row
+            self._prepare_profile()
+        except BaseException:
+            self.db.close()
+            raise
+        self.pin=str(secrets.randbelow(10**10)).zfill(10)
+        self.ticket=None
+        self.fails={}
+        self.running=None
+        self.live=None
+        self.thread=None
+
+    def _prepare_profile(self):
         self.db.executescript("""
           PRAGMA journal_mode=WAL;
           PRAGMA foreign_keys=ON;
@@ -224,12 +242,6 @@ class Relay:
                 WHERE s.scope='desktop' AND s.expires>? AND EXISTS
                     (SELECT 1 FROM jobs j WHERE j.topic=d.topic AND j.mode='desktop')""",time.time()):
             self.desktop.restore(row["owner"],row["topic"])
-        self.pin=str(secrets.randbelow(10**10)).zfill(10)
-        self.ticket=None
-        self.fails={}
-        self.running=None
-        self.live=None
-        self.thread=None
 
     def sql(self,q,*params):
         with self.lock:

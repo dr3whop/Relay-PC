@@ -171,8 +171,8 @@ function popup(title,body,id='popup'){
   if(liveDialog==='crop')cropper?.dispose();
   if(liveDialog==='steer')voice.cancelSteer?.();
   liveDialog=id;
-  $('dialogbody').innerHTML=`<div class="split dhead"><h2>${esc(title)}</h2>${mini('close','X','Close')}</div><div class="stack">${body}<div class="err" id="msg" role="alert"></div></div>`;
-  if(!$('dialog').open)$('dialog').showModal();
+  $('dialogbody').innerHTML=`<div class="split dhead"><h2 id="dialogTitle" tabindex="-1">${esc(title)}</h2>${mini('close','X','Close')}</div><div class="stack">${body}<div class="err" id="msg" role="alert"></div></div>`;
+  if(!$('dialog').open)$('dialog').showModal();else $('dialogTitle').focus();
   $('dialog').scrollTop=0;
 }
 function closePop(){
@@ -987,6 +987,33 @@ function renderChat(){
   if(forcedBottom||bottom){page.scrollTop=page.scrollHeight;forcedBottom=false}
 }
 
+const narrowLayout=matchMedia('(max-width:900px)');
+let sidebarOverlay=false;
+function setSidebarOverlay(open){
+  if(open===sidebarOverlay)return;
+  sidebarOverlay=open;
+  $('shell').classList.toggle('opened',open);
+  $('mainView').inert=open;
+  $('hamburger').setAttribute('aria-expanded',String(open));
+  if(!$('dialog').open)$(open||!narrowLayout.matches?'sidebarClose':'hamburger').focus();
+}
+function toggleSidebar(){
+  if(narrowLayout.matches)return setSidebarOverlay(!sidebarOverlay);
+  const collapsed=$('shell').classList.toggle('compact');
+  $('hamburger').setAttribute('aria-expanded',String(!collapsed));
+  $(collapsed?'hamburger':'sidebarClose').focus();
+}
+narrowLayout.addEventListener?.('change',()=>{
+  $('shell').classList.remove('compact');
+  setSidebarOverlay(false);
+  $('hamburger').setAttribute('aria-expanded',String(!narrowLayout.matches));
+  if(narrowLayout.matches&&$('sidebar').contains(document.activeElement))$('hamburger').focus();
+});
+globalThis.window?.addEventListener?.('keydown',event=>{
+  if(!sidebarOverlay||event.key!=='Escape'||event.defaultPrevented||event.isComposing||$('dialog').open)return;
+  event.preventDefault();
+  setSidebarOverlay(false);
+},true);
 async function navigate(v,topic='',preserve=false){
   codeCheck?.cleanup();
   recurrences?.cleanup();
@@ -1006,7 +1033,7 @@ async function navigate(v,topic='',preserve=false){
   if(v!=='chat'||desktopAccess?.topic!==topic)desktopAccess=null;
   stopUpload();
   voice.cancel();voice.choices?.close();
-  closePop();$('shell').classList.remove('opened');
+  closePop();setSidebarOverlay(false);
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   if(!preserve)resetDraft();
   if(view==='chat'||view==='new')$('page').replaceChildren();
@@ -1252,7 +1279,7 @@ function settings(){
   ${named?'':gpuPanel?.placeholder()||''}
   ${data.pc?'<p class="small">Hold Ctrl+Shift+Space in your message or guidance to talk. Release to transcribe.</p>':''}
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
-  <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
+  <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" aria-label="LM Studio API token" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
   <div id="appearancePanel"></div>
   <div id="replyPanel"></div>
   ${named?'':`<details><summary>Personal greeting</summary>
@@ -1579,7 +1606,7 @@ document.addEventListener('click',async ev=>{
       'desktopPicker','desktopToggle','desktopRevoke','schedule','setTime','accessPicker','crop','cropSource',
       'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
-    if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
+    if(a==='sidebar')toggleSidebar();
     if(['tasks','new','memory','files','library','analysis','recurrences'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;

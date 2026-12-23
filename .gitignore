@@ -363,6 +363,12 @@
 !/web/github-issues.js
 !/test_github_issues.js
 !/docs/GITHUB_READER.md
+!/tools/release_rehearsal.py
+!/tests/test_release_rehearsal.py
+!/tests/test_release_accessibility.py
+!/profile_preflight.py
+!/tests/test_release_version.py
+!/docs/RELEASE_CANDIDATE.md
 !/review.py
 !/tests/test_review.py
 !/tests/test_review_learning.py

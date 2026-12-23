@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unreleased · Windows release rehearsal · December 23, 2026
+
+- Check the profile before startup writes and rehearse packaging, migration and recovery in disposable folders. Improve labels, contrast and sidebar keyboard controls. Limit actions on attached documents to the current request. See [release checks and remaining gaps](docs/RELEASE_CANDIDATE.md).
+
 ## Unreleased · Offline review and project reminders · December 23, 2026
 
 - Choose Quick, Standard or Deep under Settings → Review depth. Standard checks simple arithmetic and explicit answer formats and allows one local repair. Deep can also review plain text. Check the activity log for unresolved drafts and unverified model judgments.

@@ -8,7 +8,7 @@ button{display:inline-flex;align-items:center;justify-content:center;gap:9px;bor
 button:hover{background:#e8ebe3}
 button:disabled{opacity:.48;cursor:default}
 a{color:var(--green);text-underline-offset:3px}
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #77ab9b;outline-offset:2px}
+summary:focus-visible,button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 svg{width:19px;height:19px;flex:none;display:block}
 strong,b{font-weight:640}
 h1,h2,h3,p{margin:0}
@@ -44,7 +44,7 @@ button.danger:hover{background:#fce9e4}
 #gateHelp{color:var(--muted)}
 #gateError,.err{color:var(--red);font-size:14px}
 #shell{display:flex;height:100%;height:100dvh}
-aside{display:flex;flex-direction:column;flex:none;width:256px;padding:0 16px;background:var(--side);border-right:1px solid var(--line)}
+aside{display:flex;flex-direction:column;overflow-y:auto;flex:none;width:256px;padding:0 16px;background:var(--side);border-right:1px solid var(--line)}
 aside header{height:79px;padding:0 3px 0 7px;display:flex;flex:none;align-items:center;justify-content:space-between}
 .new{margin:4px 2px 21px;justify-content:flex-start;height:43px}
 nav,footer{display:grid;gap:4px}
@@ -53,8 +53,8 @@ nav button.active,#recent button.active{background:#e0e9df;color:var(--green);fo
 nav button svg,footer svg{color:#4d655f}
 #recent{flex:1;overflow:auto;min-height:50px;scrollbar-width:thin;padding-bottom:20px}
 #recent button{font-weight:445;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;padding:10px 13px}
-#recent p{font-size:13px;color:#7b8a82;margin:5px 13px}
-.side-title{margin:27px 13px 10px;color:#748078;font-size:12px;font-weight:620}
+#recent p{font-size:13px;color:var(--muted);margin:5px 13px}
+.side-title{margin:27px 13px 10px;color:var(--muted);font-size:12px;font-weight:620}
 .count{min-width:22px;border-radius:8px;padding:3px 6px;line-height:1.25;text-align:center;font-size:12px;margin-left:auto;color:var(--green);background:#e0ebe2}
 footer{border-top:1px solid var(--line);padding:14px 0 calc(16px + env(safe-area-inset-bottom))}
 #hamburger,.compact aside{display:none}
@@ -74,9 +74,9 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
 #compose{position:relative;z-index:1}
 .welcome #compose{margin:0 22px}
 #box{background:white;border:1px solid #d7ded4;box-shadow:0 7px 22px #2945370c,0 1px 3px #2945370b;border-radius:21px;overflow:hidden}
-#box:focus-within{border-color:#8ba99d;box-shadow:0 0 0 3px #3c6a5211,0 8px 24px #2945370d}
+#box:focus-within{border-color:var(--green);box-shadow:0 0 0 3px #3c6a5211,0 8px 24px #2945370d}
 textarea#prompt{display:block;width:100%;min-height:83px;max-height:195px;overflow:auto;line-height:1.55;padding:19px 21px 6px;outline:none;border:none;border-radius:0;resize:none;font-size:16px;background:transparent;field-sizing:content}
-textarea::placeholder,input::placeholder{color:#7b8982}
+textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 .tools{padding:9px 13px 13px;display:flex;align-items:center;gap:7px}
 #mic{color:var(--green);background:var(--soft)}
 #mic:hover{background:#cfe6d9}
@@ -161,7 +161,7 @@ button.listrow:hover{background:#f4f7f1}
 .state.review{color:#844822;background:#fce9cd}
 .state.running,.state.queued{color:#375681;background:#eaf1fa}
 .state.failed{color:var(--red);background:#fcebe4}
-#dock:not(:empty){padding:8px var(--pad) max(16px,env(safe-area-inset-bottom));margin:0 auto;width:min(100%,calc(var(--size) + 2 * var(--pad)))}
+#dock:not(:empty){max-height:60vh;overflow-y:auto;padding:8px var(--pad) max(16px,env(safe-area-inset-bottom));margin:0 auto;width:min(100%,calc(var(--size) + 2 * var(--pad)))}
 #dock textarea#prompt{min-height:62px}
 #dock .tools{padding-top:4px}
 .messages{padding:20px 0 10px}

@@ -36,8 +36,25 @@ Include **ProjectFiles** and **Files** with the same stopped database. Project u
 
 1. Finish or cancel jobs, stop Relay and copy the entire `%LOCALAPPDATA%\RelayPC` folder to a dated, protected location outside the project. Also preserve the working code, model names and settings. Confirm the backup is readable. Do this before switching app versions.
 2. If a change fails, stop Relay again. Save the current state separately. In GitHub Desktop, open **History** and use **Revert Changes in Commit** for the faulty change. Revert dependent changes newest first. Alternatively, extract the known working archive into a fresh folder. Leave the failed copy intact for comparison.
-3. If the data format is compatible, keep the existing data. If it changed, review the migration notes and the backup date first. Restoring an older database can lose new work and reintroduce paired sessions. Keep both copies and review device access before reconnecting.
+3. For a downgrade, restore the matching stopped pre-upgrade profile in a fresh folder, including Files, ProjectFiles, the database and every SQLite sidecar. With the failed profile preserved separately, put that restored copy at the configured data path before starting the matching code. Never open a migrated profile with older code. Equal SQLite version numbers alone cannot establish compatibility. Review recent work and paired sessions before reconnecting.
 4. Start one copy only. Run the offline checks, confirm chat and decline a proposed launch. Recheck phone access only after local checks pass.
+
+## Test a source package
+
+Run from a clean Git checkout with the existing Windows virtual environment. Commit reviewed changes first. Open the [candidate notes](RELEASE_CANDIDATE.md) and keep the offline kit and original backup separate.
+
+```powershell
+$revision = git rev-parse HEAD
+if ($LASTEXITCODE) { throw "Commit unavailable" }
+$python = '.\.venv\Scripts\python.exe'
+& $python -I -B tools\release_rehearsal.py --commit $revision --keep
+if ($LASTEXITCODE) { throw "Rehearsal failed" }
+& $python -I -B tools\release_rehearsal.py --commit $revision --verify
+```
+
+The first run writes one new source ZIP under local-reports. Repeat only the verify command for an existing ZIP. The check compares every file to the exact reviewed commit, installs to an empty directory, exercises a synthetic old profile, restores its uploads and checks a separate legacy copy. The pending list names checks outside this utility. Run the [disconnected test](DISCONNECTED.md), separate device tests and the full suite independently.
+
+Before writing a profile, Relay checks the SQLite version. If the database has a nonempty journal it needs temporary space within the private profile for a database and journal copy. Close competing instances and check free space before retrying. Keep all sidecars intact.
 
 ## Publish an update
 

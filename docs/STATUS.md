@@ -15,6 +15,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+**Release testing · #8.** See the [candidate guide](RELEASE_CANDIDATE.md) and [recovery checks](RELEASES.md#test-a-source-package).
+
 **Offline review · #4, #22.** See [review depth](WORKSPACE.md#review-a-draft-locally) and [reminder controls](WORKSPACE.md#what-improved).
 
 - **Offline boundary after #49.** The refreshed kit passed inventory and checksum checks. A new staged copy loaded the server and offline workload without the optional GitHub modules or dialog. A disposable offline PC session reported Standard review and no connected service. Qwen3.5 9B corrected the supplied draft, applied the reminder on a new question and returned 14 in Deep mode.
@@ -65,12 +67,16 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **First-attempt regression and retest.** One local baseline pass matched seven of eight Relay signals. An answer started a dependent job ten minutes early. A bounded scheduling solver now checks start order and worker availability independently. It matched 240 additional small schedules against a separate time-step calculation. A print-log cost route also converted 90 g to 0.09 kg and checked $1.80 at $20/kg. The repeat matched all eight Relay signals and both direct image checks. This measures Relay with its calculators, not a change in model weights.
 - **Verified region masks.** An edit in the synthetic Windows profile changed exactly 9,216 pixels of a previously saved 768 × 384 ComfyUI card. Both the immediate repeat and a recheck after restart produced the same verified copy. Independent comparison found the requested color throughout the rectangle. All other pixels and the original source bytes matched. This was a local opaque fill. GPU inpainting and live browser controls are unverified.
 - **Optional GitHub issue reader.** Verified a separate Windows helper with scripted provider responses and blocked sockets. User-bound Windows protection and recovery passed on disposable bytes. The PC handler denied paired devices and other projects. Synthetic tests covered expiry, cancellation, authorization changes, pagination and removing local state. No real GitHub App was configured and no provider sign-in was attempted. The disconnected trial verified absence of the provider on both starts. After merging the Live Desktop update, include its imported modules in staging while keeping desktop actions disabled.
+- **Windows upgrade checks.** Rejected newer versions in disposable SQLite databases before startup changes, including a version visible only in the committed journal. Preserved the original database and sidecars. Tested matching pre-upgrade data, rollback and a simulated migration failure. A stopped backup remains essential.
+- **Document access and accessibility.** Scripted Agent calls from an untrusted document were blocked before saves and launches. An explicit save still worked. Source and simulated keyboard checks covered focus, labels, contrast and navigation on narrow screens. Real keyboard, screen-reader and device checks remain open.
+
+- **First candidate rehearsal.** Before the local review merge, 1,022 Python and 317 JavaScript tests passed in a clean Windows checkout with matching dependencies. The first package reproduced 353 source files. The older profile and interrupted job checks passed, and independent verification of the saved archive matched.
 
 ### Next implementation step
 
-For [local review](BUILD.md#issue-4), expand the comparison with unseen prompts, alternate the order and grade content preservation independently. Keep calculator rule promotion disabled.
+Verify the [release package](RELEASES.md#test-a-source-package) on the exact candidate commit, including a clean staged environment and cold process restart. Keep the unfinished device checks in the [candidate guide](RELEASE_CANDIDATE.md).
 
-Prepare [release and recovery](BUILD.md#issue-8). Verify the final source ZIP, migration, offline setup and cold restart, rollback, privacy and accessibility. List unverified hardware and live-provider checks separately.
+For [local review](BUILD.md#issue-4), expand the comparison with unseen prompts, alternate the order and grade content preservation independently. Keep calculator rule promotion disabled.
 
 Continue the Live Desktop exercise on a disposable Windows desktop with a test-only application. Verify real input delivery, hardware Stop, focus changes and prevention of a second action. Compare additional document types before considering automatic OCR review.
 
