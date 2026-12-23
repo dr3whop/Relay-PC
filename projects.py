@@ -26,6 +26,7 @@ def migrate(db, desk):
     import role_registry
     import project_spaces
     import space_files
+    import library_index
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -59,6 +60,7 @@ def migrate(db, desk):
         role_registry.migrate(db)
         project_spaces.migrate(db)
         space_files.migrate(db)
+        library_index.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Project source library · December 23, 2026
+
+- Open Library on the PC and add selected project files. Search for a word or filename, then open a result to recheck its source passage. Review coverage, missing text and formula exclusions.
+- Compare two explicit dated values in matching units and reopen both source lines. Forget removes the index and keeps the file.
+
 ## Unreleased · Projects, memory and Temporary Chat · December 23, 2026
 
 - Create named Chat projects with their own uploads, drafts, conversations, reply style and editable notes. Turn memory off without losing the list. Personal keeps the existing files and PC tools.

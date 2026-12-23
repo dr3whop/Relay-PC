@@ -264,3 +264,13 @@
 !/web/project-spaces.css
 !/web/temporary-chat.js
 !/web/temporary-chat.css
+!/library_index.py
+!/source_passages.py
+!/tests/test_source_passages.py
+!/tests/test_library_index.py
+!/tests/test_library_routes.py
+!/web/library.js
+!/web/library.css
+!/test_library.js
+!/dated_comparison.py
+!/tests/test_dated_comparison.py

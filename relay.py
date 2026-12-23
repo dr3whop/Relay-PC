@@ -48,6 +48,7 @@ import text_ratios
 import project_spaces
 import space_files
 import temporary_chat
+import library_index
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -894,6 +895,9 @@ class Relay:
         if name=="spaces":
             check(pc,"Manage projects on your PC.")
             return project_spaces.dispatch(self,session,d)
+        if name=="library":
+            check(pc,"Use the local library on the PC.")
+            return library_index.dispatch(self,session,project,session.get("_version",0),d)
         if name in ("memory","edit_note","remove_note"):
             check(pc,"Change notes on your PC.")
             return project_spaces.change_note(self,session,project,session.get("_version",0),name,d)
@@ -1204,6 +1208,7 @@ STATIC["/connections.js"]="connections.js"
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
+STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})

@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Projects and memory · #6, #21.** See [the workspace guide](WORKSPACE.md#keep-projects-separate).
+**Local research · #12.** See [Search a project library](WORKSPACE.md#search-a-project-library).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -34,10 +34,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Optional review.** A separate browser profile moved from shared Chat to an explicit Reasoning selection and back through three revisions. Qwen3.5 9B gave 80% on a text-only example with 66 of 90 g. Its first review gave the correct number with a contradictory verdict. With the revised instruction three local trials and a browser rerun all flagged the error and gave approximately 73.3%. This tests one example and one model. Automatic handoff remains off. The isolated workload checks selection rollback, review delivery and preservation of the original turn.
 - **First-pass correction.** Repeating the exact failing text in a fresh Chat produced 73.3% with 66 g divided by 90 g. In the same live browser, Agent converted 0.24 kg to 240 g and gave 27.5% for the increase to 306 g. Both used direct decimal arithmetic. The preceding role and review workload passed both disconnected launches with no observed external or nonlocal DNS attempts and no lost events.
 - **Project boundaries.** Personal held 18 synthetic jobs and Workshop opened empty. The selected Workshop project, edited note and disabled memory survived restarting the test server. Switching back restored Personal’s Agent selection and its empty note list with memory on. Temporary Chat repeated a practice label across two turns and reopened empty. The database dump was unchanged. The calculator build passed both disconnected launches, including two ratios while paused. The first project exercise exposed an evidence lookup error. The focused regression verified 57.1% from the changed row with no fallback to the Personal file.
+- **Library.** The browser opened the quote 306 g on physical PDF page 41 and Blue guide rail on the second sheet at Workshop D17. It reported one uncovered page and one excluded formula. The dated comparison reopened both lines for March and April, from 24 to 21 units. The preceding project build passed both disconnected launches with zero observed external connections, nonlocal DNS attempts or lost events. Two stopped-copy migration rehearsals preserved job rows, saved access and session data.
 
 ### Next implementation step
 
-Add a project [source library](BUILD.md#issue-12) and test reopenable page, slide, cell and line citations, incomplete coverage, conflicting files and deletion. Repeat first start and restart with the expanded workload.
+Add isolated OCR to the [Library](BUILD.md#issue-12) where available, with page-specific uncertainty and text-only fallback. Prove it on an image-only page. Follow with [project learning](BUILD.md#issue-22).
 
 ## Updates
 
