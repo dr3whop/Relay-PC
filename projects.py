@@ -16,6 +16,7 @@ VERSION = 1
 
 def migrate(db, desk):
     """Keep the original local workspace PC-only, with no automatic legacy actions."""
+    import document_operations
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -39,6 +40,7 @@ def migrate(db, desk):
                 register(db, item["name"], LEGACY, None)
             operations.migrate(db)
             db.execute("PRAGMA user_version=1")
+        document_operations.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()
@@ -88,14 +90,19 @@ def read(core, name, project):
 
 class ProjectDesk:
     """Check the job's workspace again at execution, including on retry."""
-    def __init__(self,core,project):
+    def __init__(self,core,project,*,inputs=None):
         self.core=core
         self.project=project
         self.root=core.desk.root
         self.offline=core.offline
+        self.expected=None if inputs is None else {row["name"]:row["sha256"] for row in inputs}
 
     def read(self,name):
-        return read(self.core,name,self.project)
+        raw=read(self.core,name,self.project)
+        if self.expected is not None:
+            check(self.expected.get(name)==sha256(raw).hexdigest(),
+                  "An attachment changed before generation. Check the source and send a new request.")
+        return raw
 
     def listing(self,flow=False):
         if flow:

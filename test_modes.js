@@ -59,6 +59,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     if(typeof options.body==='string')calls.push({path,body:JSON.parse(options.body)});
     if (path === '/api/home' && launch.expired && options.headers.Authorization==='Bearer fake')
       return {ok:false,status:401,json:async()=>({error:'Please unlock Relay.'})};
+    if (path === '/api/home' && server.homeError)return {ok:false,json:async()=>({error:server.homeError})};
     if (path === '/api/login') body = {token:'new-login'};
     else if (path === '/api/home') body = home;
     else if (path === '/api/desktop_windows') body={windows:await server.windows||[]};
@@ -237,6 +238,74 @@ test('resume excludes a replaced source, escapes text and respects other session
   assert.equal(page.sent.length,0);
   await page.click('drafts');await page.click('discardDraft',id);
   assert.match(page.el('dialogbody').innerHTML,/No saved drafts/);
+});
+
+test('Word and Slides offer separate explicit verified copies and keep Send draft only', async()=>{
+  for(const mode of ['docx','pptx']){
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:{documentCopies:true,offline:true}});
+    await click('choose',mode);
+    assert.match(el('chips').innerHTML,/Create and save a copy/);
+    el('prompt').value='Draft a note';
+    await click('send');
+    assert.equal(sent[0].saveCopy,false);
+    await click('new');
+    el('prompt').value='Save a separate note';
+    server.submitError='No reply';
+    await click('saveDocument');
+    server.submitError='';
+    await click('saveDocument');
+    assert.equal(sent[1].saveCopy,true);
+    assert.equal(sent[1].mode,mode);
+    assert.match(sent[1].requestId,/^[a-f0-9]{32}$/);
+    assert.deepEqual(sent[2],sent[1]);
+  }
+});
+
+test('an accepted copy is consumed even if the following home refresh fails',async()=>{
+  const {el,click,sent,server}=await browser(new Map(),[],false,true,
+    {home:{documentCopies:true,draftScope:'test-session-12345'}});
+  await click('choose','docx');
+  el('prompt').value='Save one note';el('prompt').oninput();
+  server.homeError='Disconnected';
+  await click('saveDocument');
+  assert.match(el('snack').textContent,/Request accepted/);
+  assert.equal(el('prompt').value,'');
+  await click('saveDocument');
+  assert.equal(sent.length,1);
+  await click('drafts');assert.match(el('dialogbody').innerHTML,/No saved drafts/);
+});
+
+test('intermittent draft storage preserves one request ID on either side of a lost reply',async()=>{
+  for(const startDenied of [false,true]){
+    let denied=startDenied;
+    const storage=new Map();
+    storage.set=function(key,value){
+      if(denied&&key.startsWith('relay.drafts.'))throw Error('No space');
+      return Map.prototype.set.call(this,key,value);
+    };
+    const {el,click,sent,server}=await browser(storage,[],false,true,
+      {home:{documentCopies:true,draftScope:'test-session-12345'}});
+    await click('choose','pptx');
+    el('prompt').value='Prepare a deck';
+    server.submitError='No response';
+    await click('saveDocument');
+    denied=!denied;
+    await click('saveDocument');
+    assert.equal(sent.length,2);
+    assert.deepEqual(sent[0],sent[1]);
+  }
+});
+
+test('verified copy controls exclude paired clients and PC targets', async()=>{
+  for(const pc of [true,false]){
+    const {el,click,sent,targets}=await browser(new Map(),[],false,pc,{home:{documentCopies:true}});
+    if(pc)targets.push({path:'sample.txt'});
+    await click('choose','docx');
+    assert.doesNotMatch(el('chips').innerHTML,/Create and save a copy/);
+    el('prompt').value='Prepare a draft';
+    await click('saveDocument');
+    assert.equal(sent.length,0);
+  }
 });
 
 test('verified workbook suggestion preserves drafts and a retry keeps the same request ID',async()=>{

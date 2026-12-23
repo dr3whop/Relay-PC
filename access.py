@@ -56,6 +56,7 @@ class ChatAccess:
         self.roots = {}
         self.auto = False
         self.revision = secrets.token_hex(16)
+        self.auto_revision = secrets.token_hex(16)
 
     def status(self):
         with self.lock:
@@ -73,7 +74,10 @@ class ChatAccess:
                 rows = fs.browse(root["path"], d.get("path",""), d.get("offset",0), d.get("search",""))
                 return {"items": rows[:400], "more": len(rows)>400}
             if op == "auto":
-                self.auto = d.get("enabled") is True
+                enabled = d.get("enabled") is True
+                if not enabled or enabled != self.auto:
+                    self.auto_revision = secrets.token_hex(16)
+                self.auto = enabled
                 return self.status()
             if op in ("add","full"):
                 full = op == "full"
@@ -116,7 +120,7 @@ class ChatAccess:
                 path = item.get("path")
                 fs.preview(root["path"],path,limit=0)
                 selected.append(dict(root=root["id"],path=path))
-            return dict(revision=self.revision, targets=selected, auto=self.auto)
+            return dict(revision=self.revision, targets=selected, auto=self.auto, autoRevision=self.auto_revision)
 
     def apply(self, plan, *, automatic=False, revision=""):
         with self.lock:
@@ -176,7 +180,7 @@ class Work:
         with self.grant.lock:
             self.check()
             status = self.grant.status()
-            status["auto"] = status["auto"] and self.meta["auto"]
+            status["auto"] = status["auto"] and self.meta["auto"] and self.meta.get("autoRevision")==self.grant.auto_revision
             return status
 
     def read_image(self, root, path):
@@ -241,6 +245,8 @@ class Work:
             return None
         with self.grant.lock:
             self.check()
+            if self.meta.get("autoRevision") != self.grant.auto_revision:
+                return None
             saved = self.grant.apply(plan, automatic=True, revision=self.meta["revision"])
             if saved and plan["kind"]=="pc_write":
                 self.seen.pop((plan["root"],plan["path"]),None)
