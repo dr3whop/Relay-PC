@@ -1,5 +1,11 @@
 # Relay change history
 
+## Live Desktop across apps · December 23, 2026
+
+- Choose **Entire desktop** for one Live task or choose one window. Each request starts in **Guide me**. **Act for me** can switch between eligible applications. Stop or Ctrl+Shift+F8 ends control.
+- Added native focus and text checks for Rich Edit fields, including Notepad. A verified first line can become the tab title. Unrecognized title changes and duplicate actions still stop the task.
+- Tested the normal Windows app with local Qwen. Guide pointed without editing. Act entered the requested sample once and switched between Calculator and Notepad. Stop and Ctrl+Shift+F8 interrupted control. Physical mouse takeover still needs confirmation.
+
 ## Windows candidate verification · December 23, 2026
 
 - Documentation only. Recorded the [exact tested revision, source ZIP checksum and recovery instructions](docs/RELEASE_CANDIDATE.md#reproduce-this-build). The disconnected repeat passed with complete process accounting. The earlier incomplete measurement and remaining hardware checks stay visible in the [status record](docs/STATUS.md#implementation-checkpoint).

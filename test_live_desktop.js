@@ -7,7 +7,7 @@ const app=readFileSync(__dirname+'/web/app.js','utf8');
 
 function browser(overrides={}){
   const nodes={},events={},calls=[],saved={},mic=[];
-  const server={home:{liveDesktop:true,desktopEpoch:'boot',pc:true,items:[],topics:[],
+  const server={liveEntire:'all-token',home:{liveDesktop:true,desktopEpoch:'boot',pc:true,items:[],topics:[],
     files:[],workflows:[],model:'local',...overrides},
     job:{id:'job',topic:'one',mode:'desktop',desktopLive:true,desktopGuide:true,liveWindow:'Editor <1>',
       state:'running',events:[],prompt:'Sample',files:[],created:1}};
@@ -27,7 +27,7 @@ function browser(overrides={}){
       const body=JSON.parse(options.body);
       calls.push({path,body});
       let result;
-      if(path==='/api/desktop_windows')result={windows:[{name:'Editor <1>',id:'token'}]};
+      if(path==='/api/desktop_windows')result={windows:server.windows??[{name:'Editor <1>',id:'token'}],liveEntire:server.liveEntire};
       else if(path==='/api/submit'){
         if(server.reject)return {ok:false,json:async()=>({error:'Expired'})};
         result={topic:'one'};
@@ -180,10 +180,93 @@ test('Act labels the active window safely, then releases the target for a fresh 
   assert.match(el('page').innerHTML,/Stop &amp; dictate/);
   assert.doesNotMatch(el('page').innerHTML,/Editor <1>/);
   await click('cancel','job');
-  assert.equal(el('startLive').textContent,'Choose window');
+  assert.equal(el('startLive').textContent,'Choose access');
   el('prompt').value='Point to the other field';
   await click('startLive');
   assert.equal(sent().length,1);
   await el('desktopWindows').onclick({target:{closest:()=>({dataset:{window:'0'}})}});
   assert.equal(el('startLive').textContent,'Start guide');
+});
+
+test('Entire desktop Live requires a fresh token and defaults to Guide',async()=>{
+  const {el,server,click,calls,sent,saved}=browser();
+  server.windows=[];
+  server.job.liveWindow='Entire desktop';
+  await click('choose','live');
+  assert.deepEqual(calls.at(-1),{path:'/api/desktop_windows',body:{live:true}});
+  assert.match(el('dialogbody').innerHTML,/Entire desktop[\s\S]*One window/);
+  assert.doesNotMatch(el('dialogbody').innerHTML,/all-token|desktopRemember|desktopEntire/);
+  assert.equal(el('liveEntireChoice').hidden,false);
+  await el('liveEntire').onclick();
+  assert.match(el('chips').innerHTML,/all visible apps/);
+  assert.equal(el('startLive').textContent,'Start guide');
+  el('prompt').value='Find the field';
+  await click('send');
+  assert.equal(sent().length,0);
+  await click('startLive');
+  assert.deepEqual(sent(),[{mode:'desktop',window:'all-token',topic:'',prompt:'Find the field',desktopScope:'entire',
+    desktopAuto:'live',desktopEpoch:'boot',desktopLive:true,desktopGuide:true}]);
+  assert.doesNotMatch(JSON.stringify(saved),/token|live|boot/);
+  assert.match(el('page').innerHTML,/Entire desktop/);
+  // A second local session sees the scope but receives no private window label.
+  delete server.job.liveWindow;
+  server.job.desktopScope='entire';
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Entire desktop/);
+  assert.doesNotMatch(el('page').innerHTML,/Selected window/);
+  await click('cancel','job');
+  assert.equal(el('startLive').textContent,'Choose access');
+});
+
+test('Entire desktop Act is explicit and never restores control',async()=>{
+  const {el,server,click,sent}=browser();
+  await click('choose','live');
+  await el('liveEntire').onclick();
+  await click('liveKind','act');
+  assert.match(el('chips').innerHTML,/switch apps, click and type/);
+  assert.equal(el('startLive').textContent,'Start control');
+  el('prompt').value='Switch to Editor';
+  server.reject=true;
+  await click('startLive');
+  assert.deepEqual(sent(),[{mode:'desktop',window:'all-token',topic:'',prompt:'Switch to Editor',desktopScope:'entire',
+    desktopAuto:'live',desktopEpoch:'boot',desktopLive:true,desktopGuide:false}]);
+  await click('startLive');
+  assert.equal(sent().length,1);
+  await el('liveEntire').onclick();
+  assert.equal(el('startLive').textContent,'Start guide');
+  server.home.desktopEpoch='new-boot';
+  await click('startLive');
+  assert.equal(sent().length,1);
+});
+
+test('Missing Live tokens keep one-window and ordinary Desktop choices independent',async()=>{
+  for(const token of [null,'','   ',true,{}]){
+    const {el,server,pick,calls,click}=browser();
+    server.liveEntire=token;
+    await pick();
+    assert.equal(el('liveEntireChoice').hidden,true);
+    assert.equal(el('liveEntire').disabled,true);
+    assert.equal(el('liveEntire').onclick,null);
+    assert.match(el('chips').innerHTML,/Editor &lt;1&gt;/);
+    server.liveEntire='all-token';
+    await click('choose','desktop');
+    assert.deepEqual(calls.at(-1),{path:'/api/desktop_windows',body:{}});
+    assert.match(el('dialogbody').innerHTML,/desktopRemember/);
+    assert.doesNotMatch(el('dialogbody').innerHTML,/liveEntire/);
+  }
+  // Live-only history cannot authorize an immediate remembered Desktop grant.
+  const {el,server,calls,click,sent}=browser();
+  server.job.state='done';
+  server.job.desktopScope='entire';
+  await click('chat','one');
+  await click('choose','desktop');
+  assert.match(el('dialogbody').innerHTML,/Save on send/);
+  await el('desktopRemember').onclick();
+  assert.match(el('below').textContent,/will be saved/);
+  assert.equal(calls.some(c=>c.path==='/api/desktop_access'),false);
+  assert.equal(sent().length,0);
+  el('prompt').value='Open Calculator';
+  await click('send');
+  assert.deepEqual(sent(),[{mode:'desktop',topic:'one',prompt:'Open Calculator',desktopScope:'entire',
+    desktopAuto:true,desktopRemember:true}]);
 });

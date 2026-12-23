@@ -32,7 +32,55 @@ Verify the two paths using the preview regression and try starting while the
 regular port is occupied. No second service or package download should start.
 To roll back, close the preview and keep its files separate.
 
-## Scope and design
+## Entire desktop and Notepad
+
+Choose **Entire desktop** in Live Desktop for one task across apps. Guide me
+can mark a visible item without clicking or changing focus. Act for me can
+bring a named app forward, switch between eligible windows and take up to
+eight inputs. Keep private material off screen. Use **Stop** or **Ctrl+Shift+F8**
+to end the task. Moving the mouse or pressing a key also signals takeover.
+Check the last step before starting again. A stop cannot undo an input
+already sent to Windows.
+
+1. In [Desktop.offer and start](../desktop.py), issue and consume a separate
+   one-use desktop token for the signed-in Personal PC. [Relay.submit and
+   desktop_step](../relay.py) check scope, owner and epoch before dispatch
+   and input. The ordinary Desktop grants remain separate. Guide has no
+   input route. Old, missing and reused grants fail.
+2. In [live_desktop.run](../live_desktop.py) reuse the existing enumerated
+   Windows targets, [Navigator](../desktop_navigation.py), per-window target
+   checks and local GGUF model. A named window is inspected directly when
+   unambiguous. A desktop overview uses [Pillow ImageGrab](https://pillow.readthedocs.io/en/stable/reference/ImageGrab.html)
+   across monitors. A global point can only guide. Act switches to a verified
+   window and rechecks a new local frame before sending any input. One
+   [listener](LIVE_OVERLAY.md) spans every switch. Never replay an old click.
+   For a primary-screen or default taskbar request, crop the primary screen and
+   map its result back into virtual desktop coordinates. Reject changed layouts.
+   Guide retries a malformed model reply at most once on the same frame.
+3. For Windows Notepad, check focus, exact click target and emptiness on
+   [Rich Edit controls](https://learn.microsoft.com/en-us/windows/win32/controls/about-rich-edit-controls)
+   before entry and verify the value afterwards. Only accept an automatic
+   first-line title when the original identity and the edit readback agree.
+   For a focused Notepad entry, [desktop_model.propose](../desktop_model.py)
+   accepts only literal text or a stop. After a verified entry in a single
+   target, check the outcome on a fresh frame. An off-screen point stops
+   the task. Maximize the editor and check its contents before retrying.
+4. In [desktop_apps.matches](../desktop_apps.py), identify Calculator in a shared
+   Windows frame through [child windows](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumchildwindows)
+   and the [process application ID](https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-getapplicationusermodelid).
+   Reject mixed or changing owners. Ignore quoted literals when resolving app names.
+   For a blocked [foreground request](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow),
+   [window_control.activate](../window_control.py) can request
+   [UI Automation focus](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-setfocus)
+   on the same verified window once. Recheck cancellation and identity. Stop
+   if Windows does not confirm the target. Do not send a shortcut to force focus.
+5. Run the Live Desktop simulations, `tests.test_hosted_apps` and Check.cmd. On an empty Notepad tab
+   try Guide, Stop, Ctrl+Shift+F8 and one explicit short text entry. Verify
+   the document after each run. Repeat a switch across two disposable apps.
+   No new package or schema. For rollback stop Relay, restore the previous
+   matched backend, web files and manifest, and restart with the saved data.
+
+## Single window design
 
 Ask “Show me the Ready button” or “Click Ready” on a local practice window.
 Guide highlights a point without clicking. Act is a separate explicit request.
@@ -46,7 +94,7 @@ text, model ID and action summaries stay in the PC chat.
    the per-session window token, project boundaries and the GPU queue. Add
    desktopAuto=live, desktopLive, desktopGuide and a matching desktopEpoch.
    Validate all flags before any permission change. Consume the chosen window once.
-   Never widen a task to the whole desktop, remember access or resume after restart.
+   Never widen a single-window task, remember Live access or resume after restart.
    Store mode flags in job context. Check that the stored flags agree with
    the active task at every input. Reject a busy queue, a paused GPU or a
    start delayed more than five seconds. Select the window again after

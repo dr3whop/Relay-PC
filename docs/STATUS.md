@@ -15,6 +15,14 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Live Desktop across apps · #7, #13, #15
+
+Use [Entire desktop or one window](LIVE_DESKTOP.md#entire-desktop-and-notepad) for one task. Guide me is the default.
+
+- **Windows and local Qwen.** Tested through the normal PC launcher and browser. Guide highlighted the empty Notepad editor with zero characters entered. It also completed a taskbar guide and found a sample in the desktop view. Act switched to Calculator and back to Notepad. After fixing repeated clicks, Act clicked once and typed a five-character sample once. Native readback and Notepad's visible value matched. No save or Enter.
+- **Takeover.** Stop and Ctrl+Shift+F8 each interrupted a request before typing. Both also stopped separate runs with the five-character document unchanged. The shortcut was sent through Windows automation. Physical mouse takeover did not register during the dedicated guide check. Repeat with a person at the PC and check marker placement on mixed displays.
+- **Automated checks.** All 1,071 Python and 323 JavaScript simulations and dependency checks passed. Verified the normal app files, preserved job states, rehearsed recovery on a separate copy and checked the offline kit inventory. Keep broader app coverage and a fresh network trace pending.
+
 ### Verified release candidate · December 23
 
 The [Windows source candidate at 6a52d4d](https://github.com/dr3whop/Relay-PC/commit/6a52d4d8532c3120e22aaaba52fef01e486773ee) includes [review and reminders](WORKSPACE.md#review-a-draft-locally), [Live Desktop guidance](LIVE_DESKTOP.md) and [recovery checks](RELEASES.md#test-a-source-package). See [candidate scope and remaining device checks](RELEASE_CANDIDATE.md). The results below apply to that revision.
@@ -89,7 +97,7 @@ Before a stable release, complete the [remaining device and accessibility checks
 
 For [local review](BUILD.md#issue-4), expand the comparison with unseen prompts, alternate the order and grade content preservation independently. Keep calculator rule promotion disabled.
 
-Continue the Live Desktop exercise on a disposable Windows desktop with a test-only application. Verify real input delivery, hardware Stop, focus changes and prevention of a second action. Compare additional document types before considering automatic OCR review.
+Repeat the Live Desktop exercise with a physical mouse and keyboard during an app switch. Verify the following step cannot run. Compare additional document types before considering automatic OCR review.
 
 
 ## Updates

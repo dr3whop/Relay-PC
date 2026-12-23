@@ -15,6 +15,8 @@ import window_control as windows
 _UNAVAILABLE = "Live Desktop could not keep the Windows guide active. Use reviewed steps."
 _TAKEOVER = "You took control. Desktop stopped. Check the window before continuing."
 _COVERED = "Uncover the selected window before requesting a guide."
+_GAP = "The proposed point falls between displays."
+_KEEP_TARGET = object()
 _LABELS = {"click": "Clicking", "double_click": "Double-clicking", "scroll": "Scrolling",
            "key": "Pressing a key", "type": "Typing", "point": "Guide"}
 
@@ -33,7 +35,7 @@ def _cue(action=None, guide=False):
     raise ValueError("No valid Desktop point was available.")
 
 
-def _sprites(rect, cue, dpi):
+def _sprites(rect, cue, dpi, badge_rect=None):
     """Four slim edges, a compact badge and an optional ring. No screen-sized buffer."""
     x, y, width, height = rect
     label, point = cue
@@ -58,15 +60,17 @@ def _sprites(rect, cue, dpi):
                           fill="#102435", outline=accent, width=max(1, round(scale)))
     pen.ellipse((h * .38, h * .38, h * .62, h * .62), fill=accent)
     pen.text((h * .87, h // 2), text, anchor="lm", font=font, fill="white")
-    top = y + 3 * edge
+    # The center of the virtual desktop can be in a gap between monitors.
+    bx, by, bw, bh = badge_rect or rect
+    top = by + 3 * edge
     if point is not None:
         px, py = windows.point_for(dict(zip(("x", "y"), point)), width, height)
         radius = round(20 * scale)
-        if py < h + radius + 6 * edge:
-            top = y + height - h - 3 * edge
+        if y + py < by + h + radius + 6 * edge:
+            top = by + bh - h - 3 * edge
             if top <= y + py + radius:
-                top = y + height + edge
-    images.append((x + max(0, (width - w) // 2), top, pill))
+                top = by + bh + edge
+    images.append((bx + max(0, (bw - w) // 2), top, pill))
     if point is not None:
         diameter = radius * 2
         ring = Image.new("RGBA", (diameter + 1, diameter + 1))
@@ -128,6 +132,7 @@ def _arm(stack, user, activity):
 class _Windows:
     def __init__(self, target, stack):
         self.target = target
+        self.desktop_layout = None
         self.api = windows.native()
         self.user = u = C.WinDLL("user32", use_last_error=True)
         self.gdi = g = self.api._gdi32
@@ -179,7 +184,27 @@ class _Windows:
             self.user.ShowWindow(hwnd, 8)  # SW_SHOWNA
             _require(self.user.IsWindowVisible(hwnd))
 
+    def _desktop_geometry(self, cue):
+        _require(self.api.session_snapshot().interactive)
+        layout = self.api.screen_geometry()
+        # Never reinterpret an old proposal after display reconfiguration.
+        _require(self.desktop_layout is None or layout == self.desktop_layout)
+        self.desktop_layout = layout
+        bounds = layout.virtual_bounds
+        _require(-32768 <= bounds.x < bounds.right <= 32767
+                 and -32768 <= bounds.y < bounds.bottom <= 32767)
+        main = _require(next((d for d in layout.displays if d.primary), None))
+        if cue[1] is not None:
+            dx, dy = windows.point_for(dict(zip(("x", "y"), cue[1])), bounds.width, bounds.height)
+            if not any(d.bounds.contains(bounds.x + dx, bounds.y + dy) for d in layout.displays):
+                raise ValueError(_GAP)
+        badge = main.bounds
+        return ((bounds.x, bounds.y, bounds.width, bounds.height), cue, round(96 * main.scale),
+                (badge.x, badge.y, badge.width, badge.height))
+
     def _geometry(self, cue):
+        if self.target is None:
+            return self._desktop_geometry(cue)
         hwnd = W.HWND(self.target.handle)
         user = self.api._user32
         pid = W.DWORD()
@@ -238,7 +263,8 @@ def _display(target, activity):
 
 
 class _Watch:
-    def __init__(self):
+    def __init__(self, *, entire=False):
+        self.entire = entire
         self.activity = threading.Event()
         self.closing = threading.Event()
         self.failed = threading.Event()
@@ -254,8 +280,18 @@ class _Watch:
 
     def show(self, action=None, guide=False):
         self.check()
+        self._update(_cue(action, guide))
+
+    def retarget(self, target):
+        """Change the visual reference without dropping either takeover listener."""
+        self.check()
+        if not self.entire:
+            raise ValueError("A selected-window guide cannot change its target.")
+        self._update(_cue(), target)
+
+    def _update(self, cue, target=_KEEP_TARGET):
         drawn = threading.Event()
-        self.updates.put((_cue(action, guide), drawn))
+        self.updates.put((target, cue, drawn))
         while not drawn.wait(.02):
             self.check()
         self.check()
@@ -269,16 +305,18 @@ class _Watch:
                     self.check()
                     self.beat = time.monotonic()
                     try:
-                        cue, drawn = self.updates.get_nowait()
+                        new_target, cue, drawn = self.updates.get_nowait()
                     except Empty:
                         display.wait()
                         continue
+                    if new_target is not _KEEP_TARGET:
+                        display.target = new_target
                     display.draw(cue)
                     armed = True
                     drawn.set()
         except Exception as exc:
-            if isinstance(exc, ValueError) and str(exc) == _COVERED:
-                self.reason = _COVERED
+            if isinstance(exc, ValueError) and str(exc) in (_COVERED, _GAP):
+                self.reason = str(exc)
             self.failed.set()
         finally:
             if not self.closing.is_set():
@@ -289,10 +327,10 @@ class _Watch:
 
 @contextmanager
 def watch(target, stop):
-    """Arm takeover before any live step and release native handles on every exit."""
+    """Arm once for a window or, with None, an authorized entire-desktop job."""
     if sys.platform != "win32":
         raise ValueError("Live Desktop requires Windows.")
-    monitor = _Watch()
+    monitor = _Watch(entire=target is None)
     thread = threading.Thread(target=monitor.listen, args=(target, stop),
                               name="Relay live guidance", daemon=True)
     try:
