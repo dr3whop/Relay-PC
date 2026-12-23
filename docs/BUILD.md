@@ -110,6 +110,8 @@ Each entry identifies the existing code, what to create and the acceptance check
 - **Build** Build the [Windows bundle](RESOURCES.md#offline-bundle) outside Git. Add offline selection and a local manifest reader before package installation. Validate assets, then launch with no online fallback.
 - **Prove and recover** Fresh offline environment starts. A missing wheel fails locally. Record blocked traffic separately from zero attempts. Keep the previous complete installation.
 
+For a merged build, record the exact Git revision and run [the Windows trial](DISCONNECTED.md#run-it) from a clean checkout with its matching verified kit. Use the [voice option](DISCONNECTED.md#test-local-voice) when the speech model is included. In `tools/disconnected.py`, `run` calibrates the observer, stages the app and calls `_validated` for each launch. Require a successful exit and a complete `NetworkTrace.report` from `tools/offline_trace.py` for the same run. Compare the two check lists separately because restart adds `prior_outputs`. Follow [limits and recovery](DISCONNECTED.md#limits-and-recovery) for incomplete observations. Keep raw reports local.
+
 ### Issue 19
 
 **[#19](https://github.com/dr3whop/Relay-PC/issues/19) Owner execution** · After #2, #15 and the project boundary in the first build
