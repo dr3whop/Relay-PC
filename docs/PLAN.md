@@ -20,7 +20,8 @@ The [Windows build notes](WINDOWS_BUILD.md) describe the first implementation. S
 - [x] Record model IDs, files, runtime and settings privately. Keep the synthetic workbook as a [recovery example](WINDOWS_BUILD.md) for future upgrades.
 - [x] Record the original [print-log questions](EVALUATION.md#learning-drills) and checked results separately, including a fresh example. Automatic learning is still planned.
 - [x] Prove the first [owner](https://github.com/dr3whop/Relay-PC/issues/19) and [local app](https://github.com/dr3whop/Relay-PC/issues/17) workflow. Save a separate print-log workbook, verify it, open it in Excel and test stopping before save and retrying after restart.
-- [ ] Complete a disconnected cold restart and audit attempted connections from every process in the [offline setup](OFFLINE.md).
+- [x] Complete a [disconnected cold process restart](DISCONNECTED.md) and audit attempted connections for the installer, Relay and the native inference server in the Windows test job.
+- [ ] Repeat the [offline check](OFFLINE.md) with the target release browser, desktop provider and any enabled adapters.
 - [ ] After each session, record the observed outcome, what changed, what is still untested and the next action in the relevant issue. Update this plan whenever the order changes. Keep version numbers provisional until checks pass.
 
 ## The target experience

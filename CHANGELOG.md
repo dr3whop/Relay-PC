@@ -1,5 +1,11 @@
 # Relay change history
 
+## Unreleased · Disconnected Windows verification · December 23, 2026
+
+- Added a [disposable Windows test](docs/DISCONNECTED.md) for the offline installer, Relay server, HTTP client and native model engine. The calibration observed a deliberately blocked connection. No external Winsock or nonlocal DNS attempts appeared during setup, inference or restart.
+- Verified a clean install from local wheels, restart, model choices, clear and covered screenshots, calculations, Word and Excel exports and recovery without duplicate files. The trial uses a private native CPU model server. A separate desktop provider and browser need their own coverage.
+- Recorded environment, folder and listener fixes in the [build issue log](docs/ISSUES.md). The ordinary launcher and working profile remain separate from the test.
+
 ## Unreleased · Offline diagnostics · December 23, 2026
 
 - Found that the phone helper accepted the offline app and the Qwen shortcut could start LM Studio before checking the active profile. Both launchers now check the profile first. Unknown running versions require a restart. Offline Settings explains how to restore the local model.

@@ -17,6 +17,8 @@
 
 ## Dependency order
 
+For the implemented [Windows offline trial](DISCONNECTED.md), see the [issue log](ISSUES.md) and [current checkpoint](STATUS.md#implementation-checkpoint).
+
 1. **Prove 1.0.** Run the baseline. Improve reporting and comparisons, then reproduce setup without network access. See [the first build](FIRST_BUILD.md).
 2. **Prove one full task.** Bring the owner and project identity portion of #6 forward. Deliver a narrow workbook operation from #11 with #17 and #19. Full search and advanced spreadsheet work come later.
 3. **Add sight and verification.** Start the model registry, image input and workspace together. Prove one-model answers before adding model handoffs. Bring the queue from #5 forward before live switching.

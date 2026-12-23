@@ -80,7 +80,7 @@ def _regular(info):
 
 
 @contextmanager
-def _folder(root, parts=(), *, allow_drive=True, create=False):
+def _folder(root, parts=(), *, allow_drive=True, create=False, pinned_root=None):
     check(isinstance(root, (str, Path)), "Choose an existing local folder.")
     path = Path(root)
     check(path.is_absolute() and not str(root).replace("\\", "/").startswith("//"),
@@ -90,8 +90,16 @@ def _folder(root, parts=(), *, allow_drive=True, create=False):
     here = Path(path.anchor)
     if os.name == "nt":
         check(_kernel.GetDriveTypeW(str(here)) in (2, 3, 5, 6), "Choose a local drive, not a network share.")
+    # In the Windows offline trial the parent holds every handle from the
+    # drive to the disposable root. The AppContainer pins the rest, including
+    # that root itself. Normal grants always start at the drive.
+    if pinned_root is not None:
+        check(isinstance(pinned_root, Path) and pinned_root.is_absolute()
+              and path.is_relative_to(pinned_root) and pinned_root.resolve(strict=True)==pinned_root,
+              "This folder is outside the pinned test directory.")
+        here = pinned_root.parent
     with ExitStack() as handles:
-        for part in (*path.parts[1:], *parts):
+        for part in (*path.relative_to(here).parts, *parts):
             here /= part
             if create:
                 here.mkdir(exist_ok=True)
