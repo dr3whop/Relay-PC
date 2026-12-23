@@ -201,6 +201,12 @@ def exercise(core, port, phase, model_id):
 
     require(not call("gpu")["paused"],"Process startup kept a stale GPU pause.")
     require(call("gpu",dict(op="pause"))["paused"],"GPU pause failed.")
+    for mode,prompt,expected in (("chat","What percentage is 66 of 90?","73.3%"),
+                                 ("agent","What is the percentage increase from 0.24 kg to 306 g?","27.5%")):
+        direct=task(prompt,mode)
+        require(direct["answer"].startswith(expected) and not direct["model"] and not direct.get("canReview"),
+                "The text calculation used the wrong base or route.")
+    result["ratios"]=True
     waiting=call("submit",dict(prompt="This task should never reach the model."))
     deadline=time.monotonic()+12
     while call("gpu")["waiting"]!=1:

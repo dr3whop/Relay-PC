@@ -44,6 +44,7 @@ import evidence_store
 import comfy_jobs
 import role_registry
 import second_opinion
+import text_ratios
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -459,7 +460,9 @@ class Relay:
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
-            check(model or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
+                   and text_ratios.calculate(prompt) is not None)
+            check(model or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -475,6 +478,9 @@ class Relay:
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if calculation:
                 meta["printLogSha256"]=hashlib.sha256(raw).hexdigest()
+            if ratio:
+                meta["textRatio"]=True
+                model=""
             if label_version:
                 meta["labelVersion"]=label_version
             if origin=="desktop" and mode in ("chat","agent") and not d.get("ignoreStyle"):
@@ -729,7 +735,7 @@ class Relay:
                     return True
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
             vision=any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths)
-            if job["mode"]!="launch" and not job["context"].get("printLogSha256"):
+            if job["mode"]!="launch" and not any(job["context"].get(k) for k in ("printLogSha256","textRatio")):
                 kind="vision" if vision else job["mode"] if job["mode"] in ("chat","agent") else "document"
                 reservation.enter_context(self.gpu.reserve(jid,kind,cancelled=cancelled,stage=live.status))
                 if document:
@@ -739,6 +745,16 @@ class Relay:
             if paired:
                 check(self.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
                                job["actor"],time.time()),"The paired connection expired.")
+            if job["context"].get("textRatio"):
+                check(job["mode"] in ("chat","agent") and not paths and not job["context"].get("links")
+                      and not job["context"].get("branch"),"Check the calculation inputs and try again.")
+                answer=text_ratios.calculate(job["prompt"])
+                check(answer is not None,"Check the percentage and its units.")
+                with self.lock:
+                    if not cancelled():
+                        log("Calculated from the numbers in your message")
+                        self.update(jid,state="done",answer=answer)
+                return True
             desk=projects.ProjectDesk(self,job["project"] if paired else projects.OWNER,
                                       inputs=job["context"]["document"]["inputs"] if document else None)
             past=self.many("SELECT prompt,answer FROM jobs WHERE topic=? AND state='done' ORDER BY created DESC LIMIT 8",job["topic"])
