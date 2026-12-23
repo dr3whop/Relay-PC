@@ -1,0 +1,286 @@
+"""Preflight a reviewed, local Relay kit using only the Python standard library."""
+from dataclasses import dataclass, field
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import stat
+import sysconfig
+from tempfile import NamedTemporaryFile
+
+REQUIREMENTS = Path(__file__).resolve().parents[1] / "requirements.txt"
+LOCK = "requirements-win.lock"
+PLATFORM = sysconfig.get_platform().replace("-", "_")
+PYTHON = platform.python_version()
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*)==([a-zA-Z0-9.+!_-]+)((?:\s+--hash=sha256:[0-9A-Fa-f]{64})+)")
+_DIRECT = re.compile(r"([\w.-]+)>=([0-9.]+)(?:,<([0-9.]+))?")
+
+
+@dataclass
+class BundleCheck:
+    known: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    invalid: list[str] = field(default_factory=list)
+    mismatches: list[str] = field(default_factory=list)
+    pins: dict[str, str] = field(default_factory=dict)
+    models: dict[str, str] = field(default_factory=dict)
+    # Regenerate the installer input. Never give pip arbitrary lockfile options.
+    install_lines: list[str] = field(default_factory=list)
+    fingerprint: str = ""
+
+    @property
+    def ready(self):
+        return bool(self.fingerprint and not (self.missing or self.invalid or self.mismatches))
+
+    def report(self):
+        return "\n".join(label + " " + ", ".join(values) for label, values in (
+            ("Missing", self.missing), ("Invalid", self.invalid), ("Mismatched", self.mismatches)
+        ) if values)
+
+
+def _unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("Duplicate key")
+    return result
+
+
+def _name(package):
+    return re.sub(r"[-_.]+", "-", package).lower()
+
+
+def _digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _local(path):
+    """Reject shares, junctions, symlinks and non-file kit contents."""
+    path = Path(path).absolute()
+    if str(path).startswith(("\\\\", "//")):
+        raise ValueError("Network path")
+    if os.name == "nt":
+        import ctypes
+        if ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 5, 6):
+            raise ValueError("Local drive required")
+    for part in [*reversed(path.parents), path]:
+        entry = part.lstat()
+        if stat.S_ISLNK(entry.st_mode) or getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Linked file")
+    return path
+
+
+def _file(root, relative):
+    if not isinstance(relative, str) or not all(
+        re.fullmatch(r"[a-zA-Z0-9_. +()-]+", p) and not p.endswith((".", " ")) and not Path(p).is_reserved()
+        for p in relative.split("/")
+    ):
+        raise ValueError("Bad asset path")
+    path = _local(root / relative)
+    if not path.is_file() or not path.stat().st_size:
+        raise ValueError("Empty or invalid asset")
+    return path
+
+
+def _pins(raw):
+    # Accept pip-compile's hashes, line continuations and comments. Exclude
+    # directives, direct references, interpolation and nested requirements.
+    joined = re.sub(r"\\\r?\n", " ", raw.decode("utf-8-sig"))
+    pins = {}
+    for line in joined.splitlines():
+        line = line.partition("#")[0].strip()
+        if not line:
+            continue
+        pin = _PIN.fullmatch(line)
+        if not pin or _name(pin[1]) in pins:
+            raise ValueError("Expected one exact hashed pin per package")
+        pins[_name(pin[1])] = (pin[2], {item.split(":")[1].lower() for item in pin[3].split()})
+    if not pins:
+        raise ValueError("Empty lock")
+    return pins
+
+
+def _direct_dependencies(requirements, result, pins):
+    """Relay uses simple numeric >=min,<max ranges. Reject unrecognized syntax."""
+    def version(value):
+        numbers = [int(s) for s in value.split(".")]
+        while numbers and numbers[-1] == 0:
+            numbers.pop()
+        return tuple(numbers)
+
+    for line in requirements.read_text("utf-8-sig").splitlines():
+        line = line.partition("#")[0].strip()
+        if not line:
+            continue
+        dep = _DIRECT.fullmatch(line)
+        if not dep:
+            raise ValueError("Unexpected requirements.txt syntax")
+        name = _name(dep[1])
+        if name not in pins:
+            result.missing.append("pin " + name)
+            continue
+        selected = version(pins[name][0])
+        if selected < version(dep[2]) or (dep[3] and selected >= version(dep[3])):
+            result.mismatches.append("pin " + name)
+
+
+def _wheels(root, result, pins, platform_tag):
+    directory = _local(root / "wheelhouse")
+    seen = set()
+    for item in directory.iterdir():
+        # One staged wheel per pin on the selected target.
+        parts = item.name[:-4].split("-")
+        if not item.name.endswith(".whl") or len(parts) not in (5, 6):
+            result.invalid.append("unexpected wheelhouse entry")
+            continue
+        name, version = _name(parts[0]), parts[1]
+        if name not in pins or name in seen:
+            result.invalid.append("extra or duplicate wheel")
+            continue
+        seen.add(name)
+        tags = parts[-1].split(".")
+        if version != pins[name][0] or ("any" not in tags and platform_tag not in tags):
+            result.mismatches.append("wheel " + name)
+            continue
+        path = _file(directory, item.name)
+        digest = _digest(path)
+        if digest not in pins[name][1]:
+            result.invalid.append("wheel " + name)
+            continue
+        result.known.append("wheel " + name)
+        result.install_lines.append(f"{name}=={version} --hash=sha256:{digest}")
+    result.missing.extend("wheel " + name for name in sorted(pins.keys() - seen))
+
+
+def check_bundle(root, platform_tag=PLATFORM, required_roles=("chat", "vision"), *,
+                 requirements=REQUIREMENTS, python_version=PYTHON, _candidate=None):
+    """Return all detected kit problems. Do not install or start any process."""
+    result = BundleCheck()
+    label = "manifest.json"
+    try:
+        root = _local(root)
+        manifest = _candidate if _candidate is not None else json.loads(
+            _file(root, label).read_text("utf-8-sig"), object_pairs_hook=_unique)
+        if (not isinstance(manifest, dict) or manifest["schema"] != 1
+                or not isinstance(manifest["assets"], dict) or not isinstance(manifest["models"], dict)):
+            raise ValueError("Bad manifest")
+        if manifest["platform"] != platform_tag:
+            result.mismatches.append("platform (need " + platform_tag + ")")
+        if manifest["python"] != python_version:
+            result.mismatches.append("Python (need " + python_version + ")")
+        if manifest["requirements_sha256"] != _digest(requirements):
+            result.mismatches.append("requirements.txt")
+        label = LOCK
+        lock = _file(root, LOCK).read_bytes()
+        if manifest["lock_sha256"] != hashlib.sha256(lock).hexdigest():
+            raise ValueError("Wrong lock")
+        pins = _pins(lock)
+        label = "requirements.txt"
+        _direct_dependencies(requirements, result, pins)
+        result.pins = {key: version for key, (version, _) in pins.items()}
+        label = "wheelhouse"
+        _wheels(root, result, pins, platform_tag)
+        assets = manifest["assets"]
+        # A private, non-portable kit can use installed assets directly.
+        # The manifest cannot select arbitrary directories or network paths.
+        bases = {"kit":root, "models":Path.home()/".lmstudio"/"models",
+                 "backends":Path.home()/".lmstudio"/"extensions"/"backends",
+                 "speech":REQUIREMENTS.parent/"AI Model", "web":REQUIREMENTS.parent/"web"}
+        paths = set()
+        for key, asset in assets.items():
+            label = "asset record"
+            if not _ID.fullmatch(key) or not isinstance(asset, dict):
+                raise ValueError("Invalid asset")
+            label = key
+            relative = asset["path"]
+            location = asset.get("location", "kit")
+            path_id = (location, relative.casefold())
+            if path_id in paths:
+                raise ValueError("Duplicate asset path")
+            paths.add(path_id)
+            try:
+                if _digest(_file(bases[location], relative)) != asset["sha256"]:
+                    result.invalid.append(key)
+                else:
+                    result.known.append(key)
+            except FileNotFoundError:
+                result.missing.append(key)
+            except (ValueError, OSError):
+                result.invalid.append(key)
+        label = "runtime"
+        if not isinstance(manifest["runtime_version"], str) or not manifest["runtime_version"].strip():
+            result.invalid.append(label)
+        for key in ("runtime", "license"):
+            if key not in assets:
+                result.missing.append(key)
+        for role in required_roles:
+            label = role
+            if role not in manifest["models"]:
+                result.missing.append(role)
+                continue
+            model = manifest["models"][role]
+            if not isinstance(model["id"], str) or not model["id"].strip():
+                raise ValueError("Invalid model ID")
+            result.models[role] = model["id"]
+            for kind in (("weights", "projector") if role == "vision" else ("weights",)):
+                label = role + " " + kind
+                ref = model.get(kind)
+                if ref not in assets:
+                    result.missing.append(label)
+                elif assets[ref].get("model_id") != model["id"] or assets[ref].get("kind") != kind:
+                    result.mismatches.append(label)
+        result.fingerprint = hashlib.sha256(lock + f"\n{platform_tag}\n{python_version}".encode()).hexdigest()
+    except FileNotFoundError:
+        result.missing.append(label)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        result.invalid.append(label)
+    return result
+
+
+def refresh_web(root, *, requirements=REQUIREMENTS):
+    """Explicit maintenance step after reviewing a local web update. Never run on launch."""
+    root = _local(root)
+    path = _file(root, "manifest.json")
+    previous = path.read_bytes()
+    manifest = json.loads(previous.decode("utf-8-sig"), object_pairs_hook=_unique)
+    changed = []
+    for key, asset in manifest["assets"].items():
+        if asset.get("location") != "web":
+            continue
+        name = asset["path"]
+        if (key != "web-" + name or "/" in name
+                or Path(name).suffix not in {".js", ".css", ".html", ".svg", ".ico"}):
+            raise ValueError("Unexpected web manifest entry")
+        digest = _digest(_file(REQUIREMENTS.parent / "web", name))
+        if asset["sha256"] != digest:
+            asset["sha256"] = digest
+            changed.append(name)
+    check = check_bundle(root, requirements=requirements, _candidate=manifest)
+    if not check.ready:
+        raise ValueError(check.report())
+    if changed:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as target:
+            json.dump(manifest, target, indent=2)
+            target.write("\n")
+        try:
+            if path.read_bytes() != previous:
+                raise ValueError("The kit manifest changed during verification. Review it and retry.")
+            os.replace(target.name, path)
+        finally:
+            Path(target.name).unlink(missing_ok=True)
+    return changed
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--refresh-web", type=Path, required=True, metavar="KIT",
+                        help="Update declared local web hashes after reviewing source changes")
+    try:
+        names = refresh_web(parser.parse_args().refresh_web)
+        print("Updated web files", ", ".join(names) or "none")
+    except (KeyError, OSError, TypeError, ValueError, AttributeError) as exc:
+        parser.exit(1, f"Could not update web hashes. {exc}\n")

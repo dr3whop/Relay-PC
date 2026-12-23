@@ -17,6 +17,8 @@ _HELPER = "p-e-w_qwen3-4b-instruct-2507-heretic"
 
 
 def editor_model(client, default):
+    if getattr(client, "offline", False) is True:
+        return default
     if sys.platform != "win32" or client.port != 1234:
         return default
     rows = _records(client, "/api/v1/models", "models")

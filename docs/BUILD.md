@@ -2,7 +2,7 @@
 
 [Status](STATUS.md) · [Roadmap](PLAN.md) · [First build](FIRST_BUILD.md) · [Tools and downloads](RESOURCES.md) · [Contributing](../CONTRIBUTING.md)
 
-**Execution plan · December 23, 2026.** The source references below were checked against [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9). Every issue here was open at that audit. Implementation steps below are proposals. Follow the issue for its latest state.
+**Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
 ## Code map
 

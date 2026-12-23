@@ -2,8 +2,23 @@
 setlocal
 title Relay - Qwen and local assistant
 cd /d "%~dp0"
+if /I "%~1"=="--offline" goto offline
+if /I "%~1"=="--check-offline" goto offline
+if "%RELAY_OFFLINE%"=="1" goto offline
+if defined RELAY_OFFLINE if not "%RELAY_OFFLINE%"=="0" goto offline
 set "LMS=%USERPROFILE%\.lmstudio\bin\lms.exe"
 set "MODEL=qwen4-35b-a3b-uncensored-heretic-v3"
+set "CONTEXT=32768"
+set "GPU=0.28"
+rem Only the exit code is read here. Never pass a profile string to cmd.
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -E -s -B -c "import bootstrap,sys;sys.exit(0 if bootstrap.prefers_compact() else 1)"
+    if not errorlevel 1 (
+        set "MODEL=qwen3.5-9b"
+        set "CONTEXT=8192"
+        set "GPU=max"
+    )
+)
 set "RELAY_LM_PORT=1234"
 if not exist "%LMS%" goto unavailable
 
@@ -13,8 +28,8 @@ if errorlevel 1 goto unavailable
 "%LMS%" ps --json | "%SystemRoot%\System32\findstr.exe" /i /l /c:"%MODEL%" >nul
 if not errorlevel 1 goto ready
 
-echo Loading Qwen with 32,768 tokens and 28 percent GPU offload...
-"%LMS%" load "%MODEL%" --context-length 32768 --gpu 0.28 --parallel 1 --yes
+echo Loading %MODEL% with %CONTEXT% tokens...
+"%LMS%" load "%MODEL%" --context-length %CONTEXT% --gpu %GPU% --parallel 1 --yes
 if errorlevel 1 goto unavailable
 
 :ready
@@ -27,6 +42,14 @@ if exist ".venv\Scripts\python.exe" (
     )
 )
 call "%~dp0Start.cmd"
+exit /b
+
+:offline
+if /I "%~1"=="--check-offline" (
+    call "%~dp0Start.cmd" --check-offline
+) else (
+    call "%~dp0Start.cmd" --offline
+)
 exit /b
 
 :unavailable

@@ -29,6 +29,8 @@ from voice_service import VoiceService
 from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
 from desktop_stop import emergency_stop
 import window_control
+import operations
+import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
 from vision_images import IMAGE_TYPES, image_url
@@ -39,6 +41,8 @@ PORT=8765
 LOCAL="http://127.0.0.1:"+str(PORT)
 HOSTS=re.compile(r"https://[a-z0-9-]+(?:[.][a-z0-9-]+)+[.]ts[.]net")
 PENDING=("queued","running","review","applying")
+OFFLINE_MODES=("chat","agent","docx","xlsx","pptx")
+OFFLINE_LIMIT="Unavailable in offline mode. Use local chat, attached files or document export."
 WEEK=7*24*3600
 
 def key():
@@ -124,7 +128,8 @@ class LiveTask:
 class Relay:
     def __init__(self, folder, studio=None):
         self.desk=Desk(folder)
-        self.studio=studio or Studio(int(os.getenv("RELAY_LM_PORT","1234")))
+        self.offline=self.desk.offline
+        self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
         self.voice=VoiceService()
         self.desktop=Desktop(self.forget_desktop)
         self.desktop_epoch=key()
@@ -154,6 +159,7 @@ class Relay:
         """)
         if "context" not in {r["name"] for r in self.many("PRAGMA table_info(jobs)")}:
             self.sql("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
+        projects.migrate(self.db,self.desk)
         self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
                     WHERE mode='desktop' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the window before sending a new Desktop task.",time.time())
@@ -185,18 +191,24 @@ class Relay:
             r=self.db.execute(q,params).fetchone()
             return dict(r) if r else {}
 
+    def pref_key(self,k):
+        if self.offline and k in ("model","agent_model","vision_model","response_speed"):
+            return "offline."+k
+        return k
+
     def pref(self,k):
-        return self.one("SELECT v FROM prefs WHERE k=?",k).get("v","")
+        return self.one("SELECT v FROM prefs WHERE k=?",self.pref_key(k)).get("v","")
 
     def persist(self,k,v):
-        self.sql("INSERT OR REPLACE INTO prefs VALUES(?,?)",k,v)
+        self.sql("INSERT OR REPLACE INTO prefs VALUES(?,?)",self.pref_key(k),v)
 
     def auth(self,scope,token):
-        if not token or len(token)>128:
+        if not token or len(token)>128 or (self.offline and scope!="desktop"):
             return {}
         return self.one("SELECT id,expires FROM sessions WHERE hash=? AND scope=? AND expires>?",digest(token),scope,time.time())
 
     def login(self,scope,code):
+        check(not self.offline or scope=="desktop",OFFLINE_LIMIT)
         with self.lock:
             now=time.time()
             bucket=self.fails.setdefault("pc" if scope=="desktop" else "mobile",deque())
@@ -239,6 +251,10 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            for internal in ("actor","project","request_id","request_hash","origin"):
+                r.pop(internal,None)
+            if meta.get("workbook"):
+                r["workbook"]=True
             if r["mode"]=="desktop" and r["state"]=="review":
                 task=self.desktop.tasks.get(r["id"])
                 if task and session and meta.get("owner")==session["id"] and task.review:
@@ -303,25 +319,51 @@ class Relay:
         authorize()
         return Work(grant,meta,authorize)
 
-    def notes(self):
-        return self.many("SELECT * FROM notes ORDER BY rowid DESC")
+    def register_artifact(self,name,project,sha256):
+        with self.lock:
+            projects.register(self.db,name,project,sha256)
 
-    def home(self,is_pc):
-        visible="" if is_pc else " WHERE topic NOT IN (SELECT topic FROM pc_topics) "
+    def upload(self,name,content,project):
+        with self.lock:
+            saved=self.desk.store(name,content,True)
+            self.register_artifact(saved,project,hashlib.sha256(content).hexdigest())
+            return saved
+
+    def notes(self,project=projects.OWNER):
+        return self.many("""SELECT id,value FROM notes WHERE project=? OR (?='owner' AND project='legacy')
+                          ORDER BY rowid DESC""",project,project)
+
+    def topic_allowed(self,topic,project):
+        record=self.one("SELECT project FROM jobs WHERE topic=? ORDER BY created LIMIT 1",topic)
+        return bool(record and projects.allowed(project,record["project"]))
+
+    def home(self,is_pc,session=None):
+        project=projects.workspace(is_pc,session or {"id":"anonymous"})
+        visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
+        if not is_pc:
+            visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
         items=self.many("""SELECT id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified FROM jobs
-             """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350")
+             """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",project,project)
         threads=self.many("""SELECT t.topic,substr((SELECT prompt FROM jobs WHERE topic=t.topic ORDER BY created LIMIT 1),1,85) title,
-            max(t.created) AS ts FROM jobs t """+visible+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100")
-        return dict(pc=is_pc,desktopEpoch=self.desktop_epoch if is_pc else None,
-                    items=items,topics=threads,notes=self.notes(),model=self.pref("model"),
+            max(t.created) AS ts FROM jobs t """+visible+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",project,project)
+        files=[f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
+        copies=is_pc and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
+        return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if is_pc else None,
+                    displayName=self.pref("display_name") if is_pc else "",
+                    items=items,topics=threads,notes=self.notes(project),model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
-                    files=self.desk.listing(),workflows=self.desk.listing(True),
+                    files=files,workflows=self.desk.listing(True) if is_pc else [],
                     folder=str(self.desk.files) if is_pc else "",origin=self.pref("origin") if is_pc else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if is_pc else [])
 
-    def submit(self,d,session=None):
+    def submit(self,d,session=None,*,paired=None):
+        project=projects.workspace(paired is None,paired)
+        actor=(paired or session or {}).get("id")
+        origin="paired" if paired else "desktop" if session else "legacy"
         mode=d.get("mode","chat")
+        check(not paired or mode not in ("desktop","comfy"),"Use this feature on the PC.")
+        check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
         check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
         remember=d.get("desktopRemember",False)
         check(remember is False or (remember is True and mode=="desktop" and
@@ -340,9 +382,15 @@ class Relay:
         files=d.get("files",[])
         check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
               "Use up to four attached files.")
-        for name in files:
-            self.desk.read(name)
         prompt=text(d.get("prompt"),12000)
+        want_open=projects.workbook_request(d,prompt,files)
+        request_id,request_hash=projects.request_key(d)
+        check(not request_id or actor,"A signed-in session is required.")
+        if want_open is not None:
+            check(session and project==projects.OWNER and self.desktop_session(actor),
+                  "Run verified workbook copies from your signed-in PC.")
+            check(not want_open or not self.offline,
+                  "Offline mode can save the copy. Remove the request to open it.")
         now=time.time()
         due=float(d.get("due") or now)
         check(now-120<=due<=now+366*86400,"Choose a time within the next year.")
@@ -355,22 +403,41 @@ class Relay:
               "Choose up to three other chats.")
         check(isinstance(targets,list) and len(targets)+len(files)<=4,"Use up to four files in total.")
         with self.lock:
+            if request_id:
+                previous=self.one("SELECT id,topic,request_hash FROM jobs WHERE actor=? AND request_id=?",actor,request_id)
+                if previous:
+                    check(previous.pop("request_hash")==request_hash,"This request ID belongs to a different task.")
+                    return previous
+            for name in files:
+                raw=projects.read(self,name,project)
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
-            check(model or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
-                check(self.one("SELECT 1 FROM jobs WHERE topic=?",topic),"Chat not found.")
+                check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
                       "Finish the previous task in this chat first, or start a new chat.")
-            check(self.one("SELECT count(*) n FROM jobs WHERE state IN ('running','queued','review')")["n"]<60,
+            check(self.one("""SELECT count(*) n FROM jobs WHERE state IN ('running','queued','review','applying')
+                              AND (project=? OR (?='owner' AND project='legacy'))""",project,project)["n"]<60,
                   "Finish or cancel older work first (60 active tasks).")
             for linked in links:
-                check(self.one("SELECT 1 FROM jobs WHERE topic=? AND state='done'",linked),
+                check(self.topic_allowed(linked,project) and self.one("SELECT 1 FROM jobs WHERE topic=? AND state='done'",linked),
                       "A linked chat has no completed messages. Unlink it and try again.")
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if self.offline:
+                meta["offline"]=True
             access=None
-            if mode=="desktop":
+            if want_open is not None:
+                grant=self.one("SELECT * FROM workbook_grant WHERE project=?",project)
+                check(grant.get("enabled"),"Enable verified workbook copies in Local settings.")
+                fingerprint=hashlib.sha256(raw).hexdigest()
+                self.register_artifact(files[0],project,fingerprint)
+                artifact=self.one("SELECT id,revision FROM artifacts WHERE normalized=?",files[0].casefold())
+                meta.update(owner=actor,workbook=dict(source=files[0],sha256=fingerprint,open=want_open,
+                    project=project,actor=actor,revision=grant["revision"],artifact=artifact))
+                private=True
+            elif mode=="desktop":
                 check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
                 self.desktop.start(session["id"],d.get("window"),topic,jid,
                                    d.get("desktopAuto",False),d.get("desktopScope","window"))
@@ -389,12 +456,13 @@ class Relay:
             # Save an opt-in with its new chat, never independently of a failed submission.
             try:
                 with self.db:
-                    if remember:
-                        self.sql("BEGIN")
+                    self.sql("BEGIN")
                     if private:
                         self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",topic)
-                    self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta))
+                    self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context,
+                        project,origin,actor,request_id,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta),
+                        project,origin,actor,request_id,request_hash)
                     if remember:
                         self.remember_desktop(session["id"],topic)
             except Exception:
@@ -488,6 +556,19 @@ class Relay:
                 self.update(jid,answer=result,state="review" if task.review else "done",
                             plan=json.dumps({"kind":"desktop"}) if task.review else None)
 
+    def check_workbook(self,job):
+        spec=job["context"]["workbook"]
+        check(job["origin"]=="desktop" and job["project"]==spec["project"]=="owner"
+              and job["actor"]==spec["actor"] and self.desktop_session(job["actor"]),
+              "The original PC sign-in expired. Check the output before sending a new request.")
+        check(not self.offline or not spec["open"],OFFLINE_LIMIT)
+        grant=self.one("SELECT enabled,revision FROM workbook_grant WHERE project='owner'")
+        check(grant.get("enabled") and grant["revision"]==spec["revision"],
+              "Workbook access changed. Check Local settings and send a new request.")
+        row=self.one("SELECT id,revision FROM artifacts WHERE normalized=? AND project='owner' AND sha256=?",
+                     spec["source"].casefold(),spec["sha256"])
+        check(row==spec["artifact"],"The source changed. Attach it again.")
+
     def worker(self):
         while not self.stopping.is_set():
             self.wake.clear()
@@ -497,7 +578,11 @@ class Relay:
     def process_one(self):
         self.expire_desktop()
         with self.lock:
-            row=self.one("SELECT id FROM jobs WHERE state='queued' AND due<=? ORDER BY due,created LIMIT 1",time.time())
+            # Keep pending work in its original profile. A missing flag denotes
+            # a normal installation, including all jobs that predate this flag.
+            row=self.one("""SELECT id FROM jobs WHERE state='queued' AND due<=?
+                         AND coalesce(json_extract(context,'$.offline'),0)=?
+                         ORDER BY due,created LIMIT 1""",time.time(),int(self.offline))
             if not row:
                 return False
             jid=row["id"]
@@ -527,9 +612,26 @@ class Relay:
                         fields["output"]=job["last_output"]
                     self.update(jid,**fields)
         try:
+            check(not self.offline or job["mode"] in OFFLINE_MODES,OFFLINE_LIMIT)
+            if "workbook" in job["context"]:
+                def verify_workbook_access():
+                    with self.lock:
+                        if cancelled():
+                            raise Stopped()
+                        self.check_workbook(job)
+                result,output=operations.execute(self,job,verify_workbook_access,log,live.status)
+                with self.lock:
+                    verify_workbook_access()
+                    self.update(jid,answer=result,output=output,state="done")
+                return True
             if job["mode"]=="desktop":
                 self.desktop_step(job,live,log,cancelled)
                 return True
+            paired=job["origin"]=="paired"
+            if paired:
+                check(self.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+                               job["actor"],time.time()),"The paired connection expired.")
+            desk=projects.ProjectDesk(self,job["project"] if paired else projects.OWNER)
             past=self.many("SELECT prompt,answer FROM jobs WHERE topic=? AND state='done' ORDER BY created DESC LIMIT 8",job["topic"])
             hist=history_window(past)
             work=self.work_for(job,cancelled)
@@ -544,7 +646,7 @@ class Relay:
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
-            result,plan=run_job(self.studio,self.desk,job,hist,[x["value"] for x in self.notes()],on_progress,log,cancelled,work,linked,live)
+            result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in self.notes(job["project"])],on_progress,log,cancelled,work,linked,live)
             with self.lock:
                 if not cancelled():
                     if plan and plan["kind"]=="write_file" and work:
@@ -585,8 +687,9 @@ class Relay:
         jid=text(d.get("id"),64)
         with self.lock:
             row=self.one("""SELECT id,topic,state,answer,events,modified,model,
-                json_extract(context,'$.owner') AS owner FROM jobs WHERE id=?""",jid)
+                json_extract(context,'$.owner') AS owner,project FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
+            check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
             owner=row.pop("owner")
             live=self.live if self.running==jid and row["state"]=="running" else None
             allowed=bool(live and live.accepting and live.revisions<6 and
@@ -609,7 +712,28 @@ class Relay:
 
     def dispatch(self,name,d,scope,session):
         pc=scope=="desktop"
-        if name in ("models","configure","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
+        project=projects.workspace(pc,session)
+        if name=="display_name":
+            value=d.get("value")
+            check(pc and self.desktop_session(session.get("id")), "Change the greeting on your PC.")
+            check(isinstance(value,str) and len(value)<=40 and value.isprintable(),
+                  "Choose a name up to 40 characters.")
+            self.persist("display_name",value.strip())
+            return {"displayName":value.strip()}
+        if name=="workbook_access":
+            check(pc and self.desktop_session(session.get("id")) and type(d.get("enabled")) is bool,
+                  "Change workbook access from your signed-in PC.")
+            with self.lock:
+                self.sql("""UPDATE workbook_grant SET enabled=?,revision=revision+1
+                            WHERE project='owner' AND enabled<>?""",int(d["enabled"]),int(d["enabled"]))
+            return {"enabled":d["enabled"]}
+        if name in ("thread","remove_topic","desktop_access","access") and d.get("topic"):
+            check(self.topic_allowed(text(d["topic"],64),project),"Chat not found.")
+        if self.offline:
+            check(pc and name not in ("pair","desktop_windows"),OFFLINE_LIMIT)
+            check(name!="desktop_access" or d.get("op")=="revoke",OFFLINE_LIMIT)
+            check(name!="access" or d.get("op")!="pick",OFFLINE_LIMIT)
+        if name in ("models","configure","restore_model","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
             check(pc, "Changes to this setting require the PC.")
         if name=="desktop_access":
             topic=text(d.get("topic"),64)
@@ -648,7 +772,7 @@ class Relay:
             return self.progress(name,d,pc,session)
         if name=="thumbnail":
             filename=text(d.get("name"),110)
-            return {"src":image_url(self.desk.read(filename),Path(filename).suffix.lower(),thumbnail=True)}
+            return {"src":image_url(projects.read(self,filename,project),Path(filename).suffix.lower(),thumbnail=True)}
         if name=="link_candidates":
             search=d.get("search","")
             check(isinstance(search,str) and len(search)<=100,"Search using up to 100 characters.")
@@ -657,11 +781,12 @@ class Relay:
                AND (instr(lower(t.prompt),lower(?)) OR instr(lower(t.answer),lower(?)))"""
             if not pc:
                 query+=" AND t.topic NOT IN (SELECT topic FROM pc_topics)"
-            return {"topics":self.many(query+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",d.get("topic",""),search,search)}
+            query+=" AND (t.project=? OR (?='owner' AND t.project='legacy'))"
+            return {"topics":self.many(query+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",d.get("topic",""),search,search,project,project)}
         if name=="pc_status":
             return snapshot(self.desk.root)
         if name=="home":
-            return self.home(pc)
+            return self.home(pc,session)
         if name=="thread":
             tid=text(d.get("topic"),64)
             with self.lock:
@@ -680,31 +805,23 @@ class Relay:
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
-        if name=="models":
+        if name in ("models","configure","restore_model"):
+            import model_choices
+            if name=="configure":
+                return model_choices.configure(self,d)
+            if name=="restore_model":
+                check(self.desktop_session(session.get("id")), "Restore a model from your signed-in PC.")
+                return model_choices.restore(self,d.get("role"))
             if "token" in d and d["token"]:
                 self.studio.token=text(d["token"],1024)
                 check("\n" not in self.studio.token and "\r" not in self.studio.token,"Enter a valid token.")
             result={"models":self.studio.models()}
             if d.get("details") is True:
                 result.update(model_guide(self.studio,result["models"]))
+                result["previous"]=model_choices.previous(self)
+                import model_results
+                result["comparisons"]=model_results.recent(ROOT/"local-reports",result["models"])
             return result
-        if name=="configure":
-            # Accept only IDs actually present on this machine.
-            models=self.studio.models()
-            m=d.get("model")
-            agent=d.get("agent_model","")
-            check(m in models and (not agent or agent in models),"Select an available model and try again.")
-            vision=d.get("vision_model","")
-            check(vision=="" or vision in vision_models(self.studio),"Choose an available vision model or Automatic.")
-            check(isinstance(d.get("fast",True),bool),"Choose a response speed.")
-            with self.lock:
-                self.persist("model",m)
-                self.persist("agent_model",agent)
-                if "vision_model" in d:
-                    self.persist("vision_model",vision)
-                if "fast" in d:
-                    self.persist("response_speed","quick" if d["fast"] else "default")
-            return {}
         if name=="pair":
             origin=text(d.get("origin"),250).rstrip("/").lower()
             check(HOSTS.fullmatch(origin),"Paste the https://…ts.net address printed by Tailscale Serve, without a path.")
@@ -727,13 +844,14 @@ class Relay:
             v=text(d.get("value"),350)
             with self.lock:
                 check(sum(len(n["value"]) for n in self.notes())+len(v)<=2600,"Remove an old memory first (2,600 character limit).")
-                self.sql("INSERT INTO notes VALUES(?,?)",key(),v)
+                self.sql("INSERT INTO notes(id,value,project) VALUES(?,?,?)",key(),v,project)
             return {}
         if name=="remove_note":
-            self.sql("DELETE FROM notes WHERE id=?",text(d.get("id"),64))
+            self.sql("DELETE FROM notes WHERE id=? AND (project=? OR (?='owner' AND project='legacy'))",
+                     text(d.get("id"),64),project,project)
             return {}
         if name=="submit":
-            return self.submit(d,session if pc else None)
+            return self.submit(d,session if pc else None,paired=None if pc else session)
         if name=="remove_topic":
             tid=text(d.get("topic"),64)
             with self.lock:
@@ -750,12 +868,16 @@ class Relay:
             jid=text(d.get("id"),64)
             with self.lock:
                 job=self.job(jid)
+                check(projects.allowed(project,job["project"]),"Task unavailable.")
                 check(pc or not self.pc_only(job["topic"]),"Manage this task on your PC.")
                 state=job["state"]
                 if op=="cancel" or op=="decline":
                     check(state in ("queued","running","review"),"Task has already finished.")
                     self.cancel_task(jid)
                     return {}
+                check(bool(job["context"].get("offline"))==self.offline,
+                      "Switch to the original Relay profile to continue this task.")
+                check(not self.offline or job["mode"] in OFFLINE_MODES,OFFLINE_LIMIT)
                 if job["mode"]=="desktop":
                     check(op=="approve" and state=="review","Review the latest Desktop step first.")
                     task=self.desktop.tasks.get(jid)
@@ -770,11 +892,19 @@ class Relay:
                     return {}
                 if op=="retry":
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
+                    if "workbook" in job["context"]:
+                        check(pc and session["id"]==job["actor"],"Use the original PC session.")
+                        self.check_workbook(job)
+                        check(self.running!=jid,"Wait for the previous task to stop.")
+                        self.update(jid,state="queued",due=time.time(),error="",plan=None)
+                        self.wake.set()
+                        return {"id":jid,"topic":job["topic"]}
                     check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
                     return self.submit(dict(links=job["context"].get("links",[]),
-                        **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None)
+                        **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,paired=None if pc else session)
                 check(state=="review" and op=="approve" and job["plan"],"This request is no longer waiting for approval.")
                 kind=job["plan"]["kind"]
+                check(not self.offline or kind in ("write_file","pc_write"),OFFLINE_LIMIT)
                 grant=self.grants.get((session["id"],job["topic"])) if pc else None
                 if kind=="pc_write":
                     check(pc and grant and job["context"].get("owner")==session["id"],
@@ -790,7 +920,10 @@ class Relay:
                         check(self.grants.get((session["id"],job["topic"])) is grant,"Access expired.")
                         status,filename=grant.apply(job["plan"])
                 else:
-                    status,filename=self.desk.perform(job["plan"])
+                    with self.lock:
+                        status,filename=self.desk.perform(job["plan"])
+                        if filename:
+                            self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())
                 if d.get("allowChat") is True:
                     with self.lock:
                         live=self.grants.get((session["id"],job["topic"]))
@@ -846,6 +979,8 @@ def make_app(core):
     async def respond(r:Request):
         try:
             path=r.url.path
+            if core.offline:
+                check(secure_scope(r)=="desktop",OFFLINE_LIMIT)
             if path in STATIC and r.method=="GET":
                 # Only static content can be seen before login. No database or paths here.
                 filename=ROOT/"web"/STATIC[path]
@@ -857,27 +992,35 @@ def make_app(core):
             name=path[5:]
             token=r.headers.get("authorization","")
             session=core.auth(scope,token[7:]) if token.startswith("Bearer ") else {}
+            def expired():
+                return not session or core.auth(scope,token[7:]).get("id")!=session["id"]
             if not session and name!="login":
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if name=="transcribe":
                 check(r.headers.get("content-type")=="application/octet-stream","Expected recorded audio.")
                 samples=await bounded(r,MAX_AUDIO_BYTES)
+                if expired():
+                    return JSONResponse({"error":"Please unlock Relay."},401)
                 return JSONResponse({"text":await run_in_threadpool(transcribe,samples)})
             if name=="upload":
                 filename=r.query_params.get("name","")
                 content=await bounded(r,SIZES)
-                saved=await run_in_threadpool(core.desk.store,filename,content,True)
+                if expired():
+                    return JSONResponse({"error":"Please unlock Relay."},401)
+                saved=await run_in_threadpool(core.upload,filename,content,projects.workspace(scope=="desktop",session))
                 return JSONResponse({"name":saved})
             check(r.headers.get("content-type","").split(";")[0]=="application/json","Expected JSON.")
             d=json.loads(await bounded(r,96000))
             check(isinstance(d,dict),"Expected a JSON object.")
             if name=="login":
                 return JSONResponse(core.login(scope,d.get("code")))
+            if expired():
+                return JSONResponse({"error":"Please unlock Relay."},401)
             if name=="format_dictation":
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
             if name=="download":
                 filename=text(d.get("name"),110)
-                b=await run_in_threadpool(core.desk.read,filename)
+                b=await run_in_threadpool(projects.read,core,filename,projects.workspace(scope=="desktop",session))
                 return Response(b,media_type="application/octet-stream",
                                 headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(filename,safe="")})
             return JSONResponse(await run_in_threadpool(core.dispatch,name,d,scope,session))
@@ -905,7 +1048,7 @@ if __name__=="__main__":
     core.start()
     print("\n    RELAY    |    Local assistant\n\nOpen "+LOCAL+"\nPC unlock code: "+core.pin+
           "\nKeep this window open. Ctrl+C stops Relay.\nLocal files: "+str(core.desk.files)+"\n")
-    if not os.getenv("RELAY_NO_BROWSER"):
+    if not core.offline and not os.getenv("RELAY_NO_BROWSER"):
         threading.Timer(1,lambda:webbrowser.open(LOCAL+"/#join="+core.pin)).start()
     try:
         server=uvicorn.Server(uvicorn.Config(make_app(core),host="127.0.0.1",port=PORT,workers=1,

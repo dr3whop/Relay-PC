@@ -2,9 +2,9 @@
 
 [Roadmap](PLAN.md) · [Initial downloads](LOCAL_STACK.md) · [Tests](EVALUATION.md) · [Model manager #20](https://github.com/dr3whop/Relay-PC/issues/20) · [Personalization #21](https://github.com/dr3whop/Relay-PC/issues/21)
 
-**Planned for Relay.** Version 1.0 lets the owner select Chat and Agent models advertised by LM Studio. It captures one model per job. Comparison, automatic routing, discovery of releases and restore controls still need to be built.
+**Available on Windows.** In Settings, choose **Chat & documents**, **Agent** and **Vision**. After a change, use **Restore** for that role while the previous choice is still available. Queued jobs retain their selections. The [offline profile](OFFLINE.md) keeps separate choices. Run [the local comparison](MEASURE.md) to populate **Results on this PC** from complete reports. **Top pick** estimates model suitability from metadata. See [Windows build notes](WINDOWS_BUILD.md) for details.
 
-## What the owner sees
+## Planned model manager
 
 Keep **Auto** next to the composer. A small activity entry explains a choice in ordinary language, for example “Read the screenshot with Vision, then checked the total with the calculator.” Put maintenance under **Settings → Models**. Only show a different model name when the owner expands the details.
 

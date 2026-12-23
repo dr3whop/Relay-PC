@@ -2,7 +2,7 @@
 
 [Roadmap](PLAN.md) · [Models](LOCAL_STACK.md) · [Quality issue](https://github.com/dr3whop/Relay-PC/issues/15)
 
-These are **proposed acceptance tests**, separate from the existing 11 simulated application checks. There are no live GPU results yet. All example values below are synthetic. Do not paste the answer key into the model prompt.
+These are **acceptance targets**. Run [the local comparison](MEASURE.md) for cases 01–08, then review the first answers yourself. Keep live model results separate from the automated application tests in `Check.cmd`. See [Windows build notes](WINDOWS_BUILD.md) for coverage and [offline setup](OFFLINE.md) for the network checks still required. All example values below are synthetic. Keep the answer key out of model prompts.
 
 ## First evening
 

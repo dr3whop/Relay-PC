@@ -1,0 +1,142 @@
+"""Database-backed workspace boundaries and explicit workbook requests."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import secrets
+
+from desk import check
+import operations
+
+
+OWNER = "owner"
+LEGACY = "legacy"
+VERSION = 1
+
+
+def migrate(db, desk):
+    """Keep the original local workspace PC-only, with no automatic legacy actions."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        check(version <= VERSION, "This profile requires a newer Relay version.")
+        if version < 1:
+            for table in ("jobs", "notes"):
+                db.execute(f"ALTER TABLE {table} ADD COLUMN project TEXT NOT NULL DEFAULT 'legacy'")
+            db.execute("ALTER TABLE jobs ADD COLUMN origin TEXT NOT NULL DEFAULT 'legacy'")
+            db.execute("ALTER TABLE jobs ADD COLUMN actor TEXT")
+            db.execute("ALTER TABLE jobs ADD COLUMN request_id TEXT")
+            db.execute("ALTER TABLE jobs ADD COLUMN request_hash TEXT")
+            db.execute("CREATE UNIQUE INDEX request_once ON jobs(actor,request_id) WHERE request_id IS NOT NULL")
+            db.execute("CREATE INDEX by_project ON jobs(project,topic,created)")
+            db.execute("""CREATE TABLE artifacts (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, normalized TEXT UNIQUE NOT NULL,
+                project TEXT NOT NULL, sha256 TEXT, revision INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE workbook_grant (
+                project TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision INTEGER NOT NULL)""")
+            db.execute("INSERT INTO workbook_grant VALUES('owner',1,1)")
+            for item in desk.listing():
+                register(db, item["name"], LEGACY, None)
+            operations.migrate(db)
+            db.execute("PRAGMA user_version=1")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def workspace(pc, session):
+    # Only server-derived identity is used. A new phone pairing starts empty.
+    if pc:
+        return OWNER
+    check(session and session.get("id"), "Unlock this device first.")
+    return "paired-" + session["id"]
+
+
+def allowed(project, stored):
+    return project == stored or (project == OWNER and stored == LEGACY)
+
+
+def register(db, name, project, digest):
+    normalized = name.casefold()
+    db.execute("""INSERT INTO artifacts(id,name,normalized,project,sha256,revision)
+                  VALUES(?,?,?,?,?,1) ON CONFLICT(normalized) DO UPDATE SET
+                  name=excluded.name, project=excluded.project, sha256=excluded.sha256,
+                  revision=artifacts.revision+1
+                  WHERE artifacts.sha256 IS NOT excluded.sha256 OR artifacts.project<>excluded.project""",
+               (secrets.token_hex(12), name, normalized, project, digest))
+
+
+def can_read(core, name, project):
+    check(isinstance(name, str), "Choose a file from this workspace.")
+    row = core.one("SELECT project,name FROM artifacts WHERE normalized=?",name.casefold())
+    # Previously unknown files manually placed in Files are local to this PC.
+    if not row:
+        return project == OWNER
+    return allowed(project,row["project"]) and (project == OWNER or row["name"] == name)
+
+
+def read(core, name, project):
+    with core.lock:
+        check(can_read(core,name,project), "Choose a file from this workspace.")
+        raw = core.desk.read(name)
+        if project != OWNER:
+            row = core.one("SELECT sha256 FROM artifacts WHERE normalized=?",name.casefold())
+            check(row.get("sha256") == sha256(raw).hexdigest(), "This file changed on the PC. Upload it again.")
+        return raw
+
+
+class ProjectDesk:
+    """Check the job's workspace again at execution, including on retry."""
+    def __init__(self,core,project):
+        self.core=core
+        self.project=project
+        self.root=core.desk.root
+        self.offline=core.offline
+
+    def read(self,name):
+        return read(self.core,name,self.project)
+
+    def listing(self,flow=False):
+        if flow:
+            return self.core.desk.listing(True) if self.project == OWNER and not self.offline else []
+        return [f for f in self.core.desk.listing() if can_read(self.core,f["name"],self.project)]
+
+    def proposal(self,kind,args):
+        check(self.project == OWNER or kind in ("write_file","open_app"),"Use this action on the PC.")
+        return self.core.desk.proposal(kind,args)
+
+
+# Match a complete owner instruction. A document or model response can never
+# supply an operation, a destination or a program. Other requests use normal review.
+_COPY = re.compile(
+    r"(?:please )?(?:(?:read|check|analyze) (?:the |my |this )?(?:attached |sample )?"
+    r"(?:print[ -]log|workbook|spreadsheet|file)(?:,? (?:and |then )?))?"
+    r"(?:add|calculate|compute) (?:the )?(?:difference(?:s)?|extra grams|extra_g)"
+    r"(?: (?:for|on) (?:each|every) (?:part|row)| per (?:part|row))?"
+    r"(?:,? (?:and |then )?)(?:save|make|create|export) (?:it as )?(?:a |the )?"
+    r"(?:(?:separate|new|verified|excel|xlsx) )*(?:workbook|copy|spreadsheet|file)"
+    r"(?P<open>,? (?:and |then )?open (?:it|the (?:verified |new )?(?:copy|workbook|file|result)))?[.!]?",
+    re.I)
+
+
+def workbook_request(data, prompt, files):
+    if data.get("mode","chat") not in ("chat","agent","xlsx"):
+        return None
+    match = _COPY.fullmatch(" ".join(prompt.split()))
+    if not match:
+        return None
+    check(len(files)==1 and Path(files[0]).suffix.lower() in (".csv",".xlsx")
+          and not any(data.get(k) for k in ("links","targets","due","option")),
+          "Attach one CSV or XLSX print log without linked chats or a schedule.")
+    return bool(match["open"])
+
+
+def request_key(data):
+    request_id = data.get("requestId")
+    if request_id is None:
+        return None, None
+    check(isinstance(request_id,str) and re.fullmatch("[a-f0-9]{32}", request_id),
+          "Invalid request identifier.")
+    digest = sha256(json.dumps(data,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    return request_id,digest

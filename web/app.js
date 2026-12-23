@@ -13,7 +13,13 @@ const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Rev
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
 const authKey="relay.device";
-const modeChoices=()=>['chat','agent',...(data?.pc?['desktop']:[]),'docx','xlsx','pptx','comfy'];
+const modeChoices=()=>['chat','agent',...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[])];
+let workbookSubmission=null;
+const printLogPrompt=()=> 'Read the attached print log, add the difference for each part, save a new workbook'+(data.offline?'.':', and open it.');
+function offerWorkbook(){
+  return data?.pc&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
+    &&files.length===1&&/\.(xlsx|csv)$/i.test(files[0])&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
+}
 let desktopWindow=null,desktopReview=null,desktopAccess=null;
 const desktopLifetime=10*60*1000;
 const desktopWarning='Window access lets Relay click and type in this window without asking. Mistakes can change files or submit forms.';
@@ -98,11 +104,12 @@ function renderSidebar(){
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${t.topic}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
-  $('foot').innerHTML=(data.pc?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
+  $('foot').innerHTML=(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu','')+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||mode==='desktop')&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=mode==='desktop'?shortModel():data.model||'Connect to LM Studio';
 }
 function resetDraft(){
+  workbookSubmission=null;
   voice.clearReview?.('voice');
   files=[];due=0;$('prompt').value='';
 }
@@ -288,6 +295,9 @@ function renderComposer(){
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips());
+  if(offerWorkbook()){
+    $('chips').insertAdjacentHTML('beforeend',btn('printLog','Calculate print log differences','FileSpreadsheet','chip'));
+  }
   if(desktop){
     if(desktopWindow&&desktopWindow.expires<=Date.now())desktopWindow=null;
     $('chips').insertAdjacentHTML('beforeend',`<button class="chip desktop-chip" type="button" data-do="desktopPicker" aria-haspopup="dialog">
@@ -303,6 +313,7 @@ function renderComposer(){
   showPreviews();
   $('below').textContent=mode==='comfy'?'Review the prompt before it runs.':pcFiles.auto?'Files save automatically in this chat.':mode==='agent'?'Review changes before they run.':(['docx','xlsx','pptx'].includes(mode)?'Review your draft before saving.':'');
   $('send').disabled=busy||isUploading;
+  if(offerWorkbook())$('below').textContent='Print logs with Part, Planned_g and Used_g can be saved as a verified copy.';
   $('clock').classList.toggle('activebtn',!!due);
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
   if(desktop){
@@ -317,12 +328,15 @@ function renderComposer(){
   }
   renderSidebar()
 }
-function hero(){
+function greetingText(){
   let hour=new Date().getHours(),greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';
+  return greeting+(data.pc&&data.displayName?', '+data.displayName:'')+'.';
+}
+function hero(){
   $('title').textContent='New chat';
-  $('page').innerHTML=`<section class="welcome wrapbox"><div class="hero"><h1>${greeting}, Drew.</h1><p>What would you like to work on?</p></div><div id="slot"></div>
+  $('page').innerHTML=`<section class="welcome wrapbox"><div class="hero"><h1 id="greeting">${esc(greetingText())}</h1><p>What would you like to work on?</p></div><div id="slot"></div>
     <div id="setup"></div>
-    <div class="ideas">${[['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3','Use ComfyUI','violet']].map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
+    <div class="ideas">${[['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3','Use ComfyUI','violet']].filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
     </section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }
@@ -583,7 +597,7 @@ function renderChat(){
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
-     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry','Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
+     <div class="actions">${j.output?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}</div>`}</div>`
   }).join('')}${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
   ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}</section>`;
   $('compose').hidden=last&&active(last.state);
@@ -708,7 +722,20 @@ function tick(delay){
 function opts(ids,selected){
   return ids.map(k=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(k)}</option>`).join('')
 }
-function modelPicker(panel,{models,vision_models=[],guide={},recommended={}}){
+function modelComparison(results){
+  if(!results.length)return '';
+  const rows=results.map(({text,vision,matched,medians,date,peak})=>{
+    const speed=key=>Number(medians[key]).toFixed(2)+' s';
+    return `<div class="card"><b>${esc(text)}</b>${vision!==text?`<p class="small">Vision · ${esc(vision)}</p>`:''}
+      <p class="small">${esc(date)} · ${esc(matched)}/8 sample answers matched</p>
+      <p>Parts cost · ${speed('01')}<br>Screenshot · ${speed('04')}<br>CSV calculation · ${speed('07')}</p>
+      <p class="small">Peak GPU memory · ${peak==null?'Unavailable':(peak/1024).toFixed(1)+' GiB'}</p></div>`;
+  }).join('');
+  return `<details><summary>Results on this PC</summary><div class="stack">
+    <p class="small">Each time is the median of three runs with the model loaded. Memory includes other GPU activity. These sample checks are automated and settings may differ.</p>
+    ${rows}</div></details>`;
+}
+function modelPicker(panel,{models,vision_models=[],guide={},recommended={},previous={},comparisons=[]}){
   const preferred=data.model||recommended.model||models.find(x=>/qwen4/i.test(x));
   const fields=[
     {id:'choice',label:'Chat & documents',models,value:preferred,pick:recommended.model},
@@ -716,6 +743,9 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={}}){
     {id:'visionchoice',label:'Vision',models:vision_models,value:data.vision_model,pick:recommended.vision_model,inherit:'Automatic'}
   ];
   function field({id,label,models,value,pick,inherit}){
+    const role={choice:'model',agentchoice:'agent_model',visionchoice:'vision_model'}[id];
+    const restore=typeof previous[role]==='string'
+      ?btn('restoreModel','Restore '+(previous[role]||inherit||'previous model'),'RefreshCw','secondary mini cut',role):'';
     const use=esc('Use '+pick+' for '+label);
     return `<div class="model-field">
       <div class="model-heading">
@@ -724,7 +754,7 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={}}){
           <strong>Top pick</strong><span class="cut">${esc(pick)}</span></button>`:''}
       </div>
       <select id="${id}" aria-describedby="${id}Guide">${inherit?`<option value="">${inherit}</option>`:''}${opts(models,value)}</select>
-      <div id="${id}Guide" class="model-guide" aria-live="polite"></div>
+      <div id="${id}Guide" class="model-guide" aria-live="polite"></div>${restore}
     </div>`;
   }
   function update(){
@@ -739,7 +769,8 @@ function modelPicker(panel,{models,vision_models=[],guide={},recommended={}}){
     }
   }
   panel.innerHTML=`${fields.map(field).join('')}
-    <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Relay hasn’t benchmarked them.</p>
+    <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Saved changes apply to future requests.</p>
+    ${modelComparison(comparisons)}
     <div class="speed-field">
       <label for="responseSpeed">Response speed</label>
       <select id="responseSpeed" aria-describedby="quickHint">
@@ -783,16 +814,24 @@ async function loadModels(reconnecting=false){
 }
 function settings(){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read chats and files, queue tasks, and review actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
-  popup('Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
+  popup(data.offline?'Local settings · Offline':'Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
   <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
-  <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>Paired phones can see this shared workspace. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
-  <div class="split">${btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');loadModels()
+  <details><summary>Personal greeting</summary>
+    <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
+    ${btn('saveGreeting','Save greeting','Check','secondary mini')}
+  </details>
+  <details><summary>Verified workbook copies</summary>
+    <p class="small">Attach a parts log in CSV or XLSX format. When you ask for differences, Relay can save and verify a new workbook without another prompt. It opens the copy only if requested.</p>
+    <div class="split"><strong>${data.workbookCopies?'Enabled':'Disabled'}</strong>${btn('workbookAccess',data.workbookCopies?'Turn off':'Enable','FileSpreadsheet','secondary mini')}</div>
+  </details>
+  <details><summary>Storage and privacy</summary><div class="stack"><p>Chat history, approval requests and notes are in a local SQLite database. Uploaded files stay in Relay Files. Data is not separately encrypted on the PC.</p><p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p></div></details>
+  <div class="split">${data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');loadModels()
 }
 function phones(){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
@@ -804,7 +843,7 @@ function phones(){
   <label>Private Tailscale address<input type="url" id="origin" placeholder="https://your-pc.your-network.ts.net" value="${esc(data.origin)}"></label>
   ${btn('pair','Create pairing code','Smartphone','primary')}
   <div id="qr"></div>
-  <p class="hint">Only pair a phone you trust. It can see all chats, files and memory, and approve PC actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
+  <p class="hint">Only pair a phone you trust. Each pairing has its own chats and files. It can review its own actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
   <h3>Paired browsers</h3>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
 }
 async function makeQR(){
@@ -818,7 +857,7 @@ function modesDialog(title,ids){
   popup(title,'<div>'+ids.map(k=>pickMode(k)).join('')+'</div>')
 }
 function pcTask(){
-  popup('Run a PC task',`<div>${pickMode('agent','taskmode')}${data.pc?pickMode('desktop','taskmode'):''}${pickMode('comfy','taskmode')}</div>
+  popup('Run a PC task',`<div>${pickMode('agent','taskmode')}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}</div>
   <h3>Try a Windows action</h3><p class="sub">These work without a model. Relay will ask for approval first.</p>
   <div class="row wrap">${btn('launch','Calculator','Calculator','secondary','Calculator')}${btn('launch','Notepad','FileText','secondary','Notepad')}${btn('launch','Files folder','FolderOpen','secondary','Files folder')}</div>`)
 }
@@ -854,7 +893,7 @@ async function submit(options={}){
     if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
   }
   if(!p){$('prompt').focus();return}
-  if(!data.model&&!['launch','desktop'].includes(kind)){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  if(!data.model&&!['launch','desktop'].includes(kind)&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
   if(kind==='desktop'){
@@ -869,11 +908,20 @@ async function submit(options={}){
   const desktopAuto=windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
   busy=true;renderComposer();
   try{
-    const res=await api('submit',windowChoice
+    const body=windowChoice
       ?{prompt:p,mode:kind,topic:current,window:windowChoice.id,desktopAuto,
         ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
-      :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options});
+      :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
+    // If the acknowledgment was lost, the unchanged draft identifies the same request.
+    if(offerWorkbook()&&!windowChoice){
+      const content=JSON.stringify(body);
+      if(workbookSubmission?.content!==content){
+        workbookSubmission={content,id:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
+      }
+      body.requestId=workbookSubmission.id;
+    }
+    const res=await api('submit',body);
     if(windowChoice&&windowChoice===desktopWindow){
       if(entireDesktop(windowChoice))desktopWindow=null; // Only the server may restore this grant.
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
@@ -1019,6 +1067,18 @@ document.addEventListener('click',async ev=>{
     if(['tasks','new','memory','files'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a==='settings')settings();
+    if(a==='workbookAccess'){
+      const result=await api('workbook_access',{enabled:!data.workbookCopies});
+      data.workbookCopies=result.enabled;
+      settings();renderComposer();
+      $('dialogbody').querySelector('button[data-do="workbookAccess"]')?.closest('details')?.setAttribute('open','');
+    }
+    if(a==='printLog'&&offerWorkbook()){
+      if($('prompt').value.trim())return notify('Your draft is still here. Clear it to use the print log suggestion.');
+      $('prompt').value=printLogPrompt();
+      $('prompt').dispatchEvent(new Event('input'));
+      $('prompt').focus();
+    }
     if(a==='voiceModes')voice.choices.manage();
     if(a==='diagnose'){
       popup('PC status','<p class="small">Checking memory and storage…</p>','diagnose');
@@ -1026,7 +1086,7 @@ document.addEventListener('click',async ev=>{
       if(liveDialog==='diagnose')popup('PC status',Object.entries(pc).map(([k,v])=>'<div class="card"><b>'+esc(k)+'</b><p class="prose">'+esc(v)+'</p></div>').join('')+btn('diagnose','Refresh','RefreshCw'),'diagnose');
     }
     if(a==='close')closePop();
-    if(a==='phone')phones();
+    if(a==='phone'&&!data.offline)phones();
     if(a==='pair')await makeQR();
     if(a==='endPair'||a==='revoke'||a==='refreshPhone'){
       if(a!=='refreshPhone')await api(a==='endPair'?'end_pair':'revoke',{id});
@@ -1036,6 +1096,17 @@ document.addEventListener('click',async ev=>{
       await api('logout');lock();location.reload()
     }
     if(a==='scan')await loadModels();
+    if(a==='restoreModel'){
+      await api('restore_model',{role:id});
+      await refresh(true);
+      if(liveDialog==='settings')await loadModels();
+    }
+    if(a==='saveGreeting'){
+      const result=await api('display_name',{value:$('displayName').value});
+      data.displayName=result.displayName;
+      closePop();if(view==='new')$('greeting').textContent=greetingText();
+      notify('Greeting saved.')
+    }
     if(a==='saveSettings'){
       await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value,
         vision_model:$('visionchoice').value,fast:$('responseSpeed').value==='quick'});
@@ -1054,7 +1125,7 @@ document.addEventListener('click',async ev=>{
     if(a==='steer')steerJob(id);
     if(a==='dictateSteer'&&liveDialog==='steer')await voice.start($('steerText'),$('steerTools'));
     if(a==='sendSteer'){el.disabled=true;await sendGuidance(id)}
-    if(a==='pc')pcTask();
+    if(a==='pc')data.offline?modesDialog('Local tasks',['agent','xlsx','docx']):pcTask();
     if(a==='launch')await submit({prompt:'Open '+id+' on my PC.',mode:'launch',option:id,topic:'',files:[],links:[],targets:[],draft:'',due:0});
     if(mode==='desktop'&&['attach','analyze','use','accessPicker','schedule','setTime'].includes(a))
       throw Error('Switch to Chat or Agent to use files or schedule a task.');

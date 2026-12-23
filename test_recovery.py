@@ -131,6 +131,14 @@ class RecoveryTests(Base):
             self.r.process_one()
             self.assertNotIn("reasoning_effort",service.records[-1])
 
+    def test_compact_qwen_quick_mode_only(self):
+        with simulated_model() as service:
+            client=Studio(service.server_port)
+            for quick in (True,False):
+                client.fast=quick
+                client.generate("qwen3.5-9b",[dict(role="user",content="Hello")],[],lambda *_:None,lambda:False)
+                self.assertEqual(service.records[-1].get("reasoning_effort"),"none" if quick else None)
+
     def test_model_recommendations_match_capabilities_and_actual_context(self):
         rows=[dict(key="big",type="llm",size_bytes=30_000_000_000,
                    capabilities=dict(vision=False),max_context_length=120000,

@@ -1,5 +1,13 @@
 # Relay change history
 
+## Unreleased · First Windows implementation · December 23, 2026
+
+- Preserved the working Windows client with voice, linked chats, vision, file permissions and desktop control in [PR 23](https://github.com/dr3whop/Relay-PC/pull/23).
+- Added required Python and JavaScript checks, a [live evaluation runner](docs/MEASURE.md), local model comparisons, one-step role restore and a Qwen3.5 startup preset.
+- Added a separate [offline installer](docs/OFFLINE.md) and runtime limits. System-wide disconnected testing is still open.
+- Migrated existing jobs and files to a PC-only workspace. Paired sessions have separate chats, files and queue limits. The optional PC greeting now stays in local preferences.
+- Added [verified print-log copies](docs/WINDOWS_BUILD.md), restart receipts and source-based percentage calculations. Tested an actual Excel launch and cancellation. Back up the stopped profile before updating. Earlier clients do not understand the workspace boundaries.
+
 ## Unreleased · Start and resume instructions · December 23, 2026
 
 - Added a [development checkpoint](docs/STATUS.md#implementation-checkpoint) and project instructions for starting from the latest verified result. No login trigger, background process or runtime change.
