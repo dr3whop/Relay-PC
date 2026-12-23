@@ -200,8 +200,11 @@ class Studio:
             check(model in names or model in names.values(),
                   "Load the chosen offline kit model in LM Studio and select it in Settings.")
             model=names.get(model,model)
+        visual=any(isinstance(m.get("content"), list) and any(
+            isinstance(p,dict) and p.get("type")=="image_url" for p in m["content"])
+            for m in messages if m.get("role")=="user")
         payload={"model":model,"messages":messages,"stream":True,"max_tokens":self.budget,
-                 "temperature":0.35 if self.fast else 0.65}
+                 "temperature":0 if visual else (0.35 if self.fast else 0.65)}
         if self.fast and re.search(r"(?:qwen[-_]?(?:4|3[.]5)|gemma[-_]?4)",model,re.I):
             payload["reasoning_effort"]="none"
         if tools:

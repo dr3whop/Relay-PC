@@ -12,6 +12,7 @@ from zlib import error as CompressionError
 from desk import check, safe_name
 import project_spaces
 import projects
+import library_ocr
 import source_passages
 import space_files
 
@@ -33,6 +34,7 @@ def migrate(db):
         parser INTEGER NOT NULL, bytes INTEGER NOT NULL, chars INTEGER NOT NULL,
         count INTEGER NOT NULL, coverage TEXT NOT NULL, indexedAt REAL NOT NULL,
         UNIQUE(project, normalized))""")
+    library_ocr.migrate(db)
 
 
 def _table(project):
@@ -170,7 +172,14 @@ def reopen(core, session, project, version, source_id, passage):
         check(type(passage) is int and 1 <= passage <= row["count"], _STALE)
         raw = _verified(core, row)
         check(raw is not None, _STALE)
-    item = source_passages.reopen(row["name"], raw, row["sha256"], passage, row["parser"])
+    if json.loads(row["coverage"]).get("ocrPages"):
+        items = source_passages.extract(row["name"], raw)["passages"]
+        with core.lock:
+            library_ocr.extend(core, row, items)
+            check(passage <= len(items), _STALE)
+            item = items[passage - 1]
+    else:
+        item = source_passages.reopen(row["name"], raw, row["sha256"], passage, row["parser"])
     with core.lock:
         project_spaces.require_current(core, session, project, version)
         check(_verified(core, _lookup(core, project, source_id)) == raw, _STALE)
@@ -209,8 +218,10 @@ def search(core, session, project, version, q, limit=6):
             if raw is not None:
                 try:
                     items = source_passages.extract(row["name"], raw)["passages"]
+                    with core.lock:
+                        library_ocr.extend(core, row, items)
                 except ValueError:
-                    pass  # An unreadable original can never supply a hit.
+                    items = []  # An unreadable original can never supply a hit.
             parsed[sid] = row, items
         row, items = parsed[sid]
         n = match["passage"]

@@ -135,3 +135,9 @@ Use familiar patterns from [interactive responses](https://help.openai.com/en/ar
 4. Select **Forget** to remove one index. The original stays in Files. Removing a named project upload removes its index too. If an original changes on disk, refresh and reindex the file. Old citations cannot silently switch versions.
 
 Search is local to the active project on the PC. It quotes text without sending it to a model or following instructions inside it. The local database contains indexed text. Forget is a logical removal and does not erase prior backups. Each project can index up to 24 files, 32 MiB of inputs, two million text characters and 12,000 passages in total. A search shows up to six matches. Missing coverage can hide other answers.
+
+## Read a scanned page
+
+Add an image-only PDF to Library on the PC. Select a page without text and **Read page with OCR**. Search for a word in the picture. Open the result and check the page number and text against the PDF. The label **OCR estimate** stays visible because recognition can misread letters or digits. Estimates do not enter dated comparisons.
+
+The English (US) reader needs 64-bit Windows, the installed OCR language, .NET Framework compiler and Windows Runtime contracts. Each attempt handles one page in a PDF of up to 160 pages and 8 MiB, with up to 8,192 recognized characters. It has a 15-second deadline. **Stop OCR** cancels unfinished work. Refresh after stopping to see whether a page was already saved. Searchable estimates stay in this project until the index is forgotten or its source replaced. No recognition runs just because you open or search the Library.

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Local OCR for scanned PDF pages · December 23, 2026
+
+- In Library, pick an uncovered PDF page and try **Read page with OCR**. Search the result as an estimate. Stop a scan or keep using the text index when English Windows OCR is unavailable.
+- Image inputs request zero sampling temperature for more consistent readings. Text-only settings are unchanged.
+
 ## Unreleased · Project source library · December 23, 2026
 
 - Open Library on the PC and add selected project files. Search for a word or filename, then open a result to recheck its source passage. Review coverage, missing text and formula exclusions.

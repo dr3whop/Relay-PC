@@ -53,8 +53,9 @@ function setupLibrary(){
     const reasons=(c.reasons||[]).map(reason=>'<p class="library-warning">'+esc(reason)+'</p>').join('');
     const lines=[
       c.scope,
+      c.ocrPages?.length?'OCR estimates on pages '+c.ocrPages.join(', '):'',
       number(c.visited)+' '+c.unit+' inspected'+(c.total==null?' · Total unknown':' of '+number(c.total)),
-      c.noText?.length?'No text found on '+c.noText.join(', '):'',
+      c.noText?.length?(c.ocrPages?.length?'No text layer on ':'No text found on ')+c.noText.join(', '):'',
       c.skipped?.length?'Skipped '+c.skipped.join(', '):'',
       c.formulas?number(c.formulas)+' formulas excluded · '+number(c.uncached)+' without cached results':'',
       c.escaped?number(c.escaped)+' fields escaped as text':'',
@@ -64,6 +65,18 @@ function setupLibrary(){
       '<span>'+summary+'</span><span>'+count(row.count,'passage')+'</span></div>'+
       reasons+'<details><summary>Coverage details</summary>'+lines.map(line=>'<p>'+esc(line)+'</p>').join('')+'</details>';
   }
+  function ocrControl(row,i){
+    const c=row.coverage;
+    if(!row.current||!c||!row.name.toLowerCase().endsWith('.pdf')||!c.noText?.length)return '';
+    if(c.total>160)return '<p>Windows OCR supports PDFs of up to 160 pages.</p>';
+    const pages=c.noText.map(label=>Number(label.replace(/^Page /,''))).filter(n=>
+      Number.isSafeInteger(n)&&n>0&&n<=160&&!c.ocrPages?.includes(n));
+    if(!pages.length)return '<p>All pages without text have OCR estimates.</p>';
+    return '<div class="library-actions"><label>Page without text <select id="ocrChoice'+i+'">'+
+      pages.map(n=>'<option value="'+n+'">Page '+n+'</option>').join('')+'</select></label>'+
+      '<button type="button" class="mini secondary" data-library="ocr" data-item="'+i+
+      '" aria-label="Read page with OCR in '+esc(row.name)+'">Read page with OCR</button></div>';
+  }
   function renderSources(s){
     $('librarySources').innerHTML=s.sources.length?s.sources.map((row,i)=>
       '<article class="card library-source"><div class="library-source-head"><div><h3><bdi>'+esc(row.name)+'</bdi></h3>'+
@@ -71,7 +84,7 @@ function setupLibrary(){
       (s.names.includes(row.name)?'<button type="button" class="secondary mini" data-library="reindex" data-item="'+i+
         '" aria-label="Reindex '+esc(row.name)+'">Reindex</button>':'')+
       '<button type="button" class="secondary mini" data-library="forget" data-item="'+i+
-      '" aria-label="Forget '+esc(row.name)+'">Forget</button></div></div>'+coverage(row)+'</article>'
+      '" aria-label="Forget '+esc(row.name)+'">Forget</button></div></div>'+coverage(row)+ocrControl(row,i)+'</article>'
     ).join(''):'<p class="hint">No indexed sources yet. Choose one file above to make its text searchable here.</p>';
     $('libraryCount').textContent=count(s.sources.length,'source');
     updateControls(s);
@@ -106,7 +119,8 @@ function setupLibrary(){
     const source=s.sources.find(row=>row.id===hit.id);
     popup('Source passage','<div class="library-passage"><h3><bdi>'+esc(hit.name)+'</bdi></h3>'+
       '<p class="library-cite">'+esc(hit.locator.label)+'</p><blockquote dir="auto">'+esc(hit.quote)+'</blockquote>'+
-      '<p class="small">Checked against the file indexed '+esc(dated(source))+'.</p></div>','libraryCitation');
+      (hit.locator.ocr?'<p class="library-warning">Windows OCR estimate. Check spelling and numbers on the original page. The source file still matches.</p>':
+      '<p class="small">Checked against the file indexed '+esc(dated(source))+'.</p>')+'</div>','libraryCitation');
   }
   function confirmForget(s,row){
     popup('Forget this source?','<p>Remove <bdi>'+esc(row.name)+'</bdi> and its indexed text from this project’s library. '+
@@ -126,11 +140,14 @@ function setupLibrary(){
     let citation=null;
     s.busy=true;
     s.cancel=new AbortController();
+    const stop=$('libraryStop');
+    stop.hidden=op!=='ocr';
+    stop.onclick=()=>{ if(active(s)&&op==='ocr')s.cancel?.abort() };
     if(op!=='reopen')clearHits(s);
     $('libraryControls').disabled=true;
     $('libraryControls').setAttribute('aria-busy','true');
     status({list:'Checking sources…',search:'Searching indexed text…',reopen:'Verifying the original…',
-      index:'Indexing this file…',forget:'Forgetting this source…'}[op]);
+      ocr:'Reading one page with Windows OCR…',index:'Indexing this file…',forget:'Forgetting this source…'}[op]);
     try{
       const result=await api('library',body,null,s.cancel.signal);
       if(!active(s))return;
@@ -138,11 +155,13 @@ function setupLibrary(){
         s.sources=result.sources;
         renderSources(s);
         status(s.sources.some(row=>!row.current)?'Some sources changed. Review the list below.':'');
-      }else if(op==='index'){
-        if(!result?.current||result.name!==body.name)throw Error('Check the selected source and refresh the library.');
+      }else if(op==='index'||op==='ocr'){
+        if(!result?.current||(op==='ocr'?result.id!==body.id:result.name!==body.name))
+          throw Error('Check the selected source and refresh the library.');
         s.sources=[result,...s.sources.filter(row=>row.name!==result.name&&row.id!==result.id)];
         renderSources(s);
-        status(result.name+' · '+count(result.count,'passage')+' indexed.'+
+        status(op==='ocr'?'Page '+body.page+' indexed as an OCR estimate. Check numbers against the original.':
+          result.name+' · '+count(result.count,'passage')+' indexed.'+
           (result.coverage?.complete?'':' Review the coverage below.'));
       }else if(op==='forget'){
         if(!result?.removed)throw Error('Refresh to check whether the source was removed.');
@@ -176,8 +195,11 @@ function setupLibrary(){
           {...row,current:false,coverage:null}:row);
         renderSources(s);
       }
-      status('',error.message||'Could not check these sources. Refresh the library.');
+      if(op==='ocr'&&s.cancel.signal.aborted)status('Stopped waiting for OCR. Refresh to check whether the page finished.');
+      else status('',error.message||'Could not check these sources. Refresh the library.');
     }finally{
+      stop.hidden=true;
+      stop.onclick=null;
       s.busy=false;
       s.cancel=null;
       if(active(s)){
@@ -199,12 +221,13 @@ function setupLibrary(){
       btn('files','Go to Files','FolderClosed'),
       '<div id="libraryPanel"><p id="libraryStatus" role="status" aria-live="polite"></p>'+
       '<p class="err" id="libraryError" role="alert"></p>'+
+      '<button type="button" id="libraryStop" class="secondary" hidden>Stop OCR</button>'+
       '<fieldset class="stack" id="libraryControls" aria-label="Project library">'+
       '<form id="librarySearch" class="library-bar" role="search">'+
       '<label>Search the library<input id="libraryQuery" type="search" maxlength="160" required autocomplete="off" '+
       'placeholder="Up to ten words or a filename" aria-describedby="libraryHelp"></label>'+
       '<button id="libraryFind" class="primary" type="submit">'+I('Search')+'Search</button></form>'+
-      '<p class="small" id="libraryHelp">Search matches all words within one passage or its filename. Scanned images need OCR, which is unavailable here.</p>'+
+      '<p class="small" id="libraryHelp">Search matches all words within one passage or its filename. Read scanned PDF pages individually with local Windows OCR (English US). Estimates can contain mistakes.</p>'+
       '<div id="libraryMatches" class="stack"></div>'+
       '<div class="library-source-head"><h2>Sources <span class="small" id="libraryCount"></span></h2>'+
       '<button class="secondary mini" type="button" data-library="refresh">'+I('RefreshCw')+'Refresh</button></div>'+
@@ -240,6 +263,11 @@ function setupLibrary(){
       if(action==='refresh')return request(s,{op:'list'});
       if(!/^\d+$/.test(item))return;
       const row=s.sources[item],hit=s.hits[item];
+      if(action==='ocr'&&row&&row.current){
+        const page=Number($('ocrChoice'+item)?.value);
+        if(Number.isSafeInteger(page)&&row.coverage?.noText?.includes('Page '+page))
+          return request(s,{op:'ocr',id:row.id,page});
+      }
       if(action==='reopen'&&hit)return request(s,{op:'reopen',id:hit.id,passage:hit.passage},hit);
       if(action==='reindex'&&row&&s.names.includes(row.name))return request(s,{op:'index',name:row.name});
       if(action==='forget'&&row)confirmForget(s,row);
