@@ -280,3 +280,9 @@
 !/tests/test_library_ocr.py
 !/library_ocr.py
 !/tools/worker_trace.py
+!/learning.py
+!/web/learning.js
+!/web/learning.css
+!/test_learning.js
+!/tests/test_learning.py
+!/tests/test_learning_jobs.py

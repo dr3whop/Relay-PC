@@ -54,6 +54,7 @@ const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
 const library=typeof setupLibrary==='function'?setupLibrary():null;
+const learning=typeof setupLearning==='function'?setupLearning():null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
@@ -171,6 +172,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();
@@ -615,7 +617,10 @@ async function removeProjectFile(id,confirm){
   await refresh(true);
 }
 function memory(){
-  if(projectSpaces?.memory())return;
+  if(projectSpaces?.memory()){
+    learning?.mount();
+    return;
+  }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
   screen('Memory','These notes go to the local model with every request.',data.pc?btn('remember','Add note','Plus','primary'):'',
     `<div class="stack">${rows?'<div class="list">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”')}<div class="hint">Only you can add notes on the PC. Keep passwords and sensitive details out of memory.</div></div>`)
@@ -872,6 +877,7 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
   opinions?.cleanup();

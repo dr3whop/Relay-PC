@@ -92,6 +92,7 @@ _OTHER = (
     ("overall", r"(?:calculate (?:the )?(?:overall|total) percent(?:age)? over plan|what (?:is|was) the (?:total )?overrun as a percentage of plan)"),
     ("totals", rf"(?:{_TOTALS}|what (?:is|was) the total (?:difference|extra weight|overrun) in grams)"),
     ("share", r"which part accounts? for the largest share of the (?:total )?extra (?:grams|material|filament)"),
+    ("share", rf"what fraction of the (?:total )?extra (?:grams|material|filament) (?:came|comes) from {_PART},? as a percentage"),
     ("difference", r"which (?:part|row) (?:used the most extra filament|(?:is|was) most over plan)(?:,? and by how many grams|\? by how much)?"),
     ("difference", rf"what (?:is|was) the difference (?:in grams )?for {_PART}"),
     ("difference", rf"how many extra grams did {_PART} use"),

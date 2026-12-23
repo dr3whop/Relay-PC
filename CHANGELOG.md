@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Project practice and a checked percentage fix · December 23, 2026
+
+- Open Memory → What improved to see project practice, pause it, forget a case or reset the project’s practice records. Temporary chats and memory-off work are excluded. Live rule adoption is disabled.
+- The spreadsheet calculator now handles a fraction of total extra grams expressed as a percentage. It shows the part’s excess and the full job’s overrun.
+
 ## Unreleased · Local OCR for scanned PDF pages · December 23, 2026
 
 - In Library, pick an uncovered PDF page and try **Read page with OCR**. Search the result as an estimate. Stop a scan or keep using the text index when English Windows OCR is unavailable.

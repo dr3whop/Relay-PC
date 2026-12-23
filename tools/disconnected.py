@@ -19,7 +19,7 @@ from tools.offline_trace import NetworkTrace
 
 REQUIRED = frozenset({"local_assets","access","chat","covered","clear","document","workbook","owner_documents",
                       "local_connections","crop","conversation","edited_copies","evidence","queue","roles","review","ratios",
-                      "project","temporary","library"})
+                      "project","temporary","library","learning"})
 
 
 def _validated(phase, result):
@@ -107,7 +107,7 @@ def _stage(source, root):
     modules = ("access bootstrap comfy_jobs comfy_receipts connections crop_sources git_connection gpu_queue snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
                "conversations document_operations edited_exports edits evidence evidence_store model model_choices model_results operations preferences projects relay role_registry second_opinion speech status text_ratios "
-               "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison vision_images vision_models voice_service window_capture_fallback window_control "
+               "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison learning vision_images vision_models voice_service window_capture_fallback window_control "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
     for name in [*(x+".py" for x in modules.split()), "requirements.txt",
