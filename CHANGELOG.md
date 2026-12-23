@@ -1,5 +1,11 @@
 # Relay change history
 
+## Unreleased · Resume a draft · December 23, 2026
+
+- Open **Drafts** on the signed-in PC to resume a question with its text selection, attachments and linked chats. Relay checks file names, sizes and modification times. Review the sources before sending. A draft does not grant access, schedule a task or send anything.
+- Up to eight drafts are stored locally in that browser. Relay drops entries older than 14 days when it next reads the list. Sign out to clear the active session’s drafts. Use the browser’s site-data controls to remove all older sessions. Avoid entering secrets.
+- Added a [dry run and explicit file additions](docs/OFFLINE.md) for offline interface updates.
+
 ## Unreleased · Disconnected Windows verification · December 23, 2026
 
 - Added a [disposable Windows test](docs/DISCONNECTED.md) for the offline installer, Relay server, HTTP client and native model engine. The calibration observed a deliberately blocked connection. No external Winsock or nonlocal DNS attempts appeared during setup, inference or restart.

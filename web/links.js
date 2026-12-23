@@ -1,7 +1,7 @@
 "use strict";
 
 // Selection belongs to this draft. Only a submitted message updates the saved links.
-function setupLinks(){
+function setupLinks(onEdit=()=>{}){
   const limit=3, selected=new Map(), opener=$('linkChats');
   function reset(){
     selected.clear();
@@ -41,7 +41,7 @@ function setupLinks(){
   function unlink(event){
     const button=event.target.closest('button[data-unlink]');
     if(button&&selected.delete(button.dataset.unlink)){
-      changed();
+      changed();onEdit();
       (liveDialog==='links'?$('linkSearch'):opener).focus();
     }
   }
@@ -59,7 +59,7 @@ function setupLinks(){
       const box=event.target;
       if(!box.checked)selected.delete(box.value);
       else if(choices.has(box.value)&&selected.size<limit)selected.set(box.value,choices.get(box.value));
-      changed();
+      changed();onEdit();
     });
     function search(delay){
       clearTimeout(timer);

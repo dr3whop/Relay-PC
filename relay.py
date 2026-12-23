@@ -349,6 +349,7 @@ class Relay:
         files=[f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         copies=is_pc and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if is_pc else None,
+                    draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
                     items=items,topics=threads,notes=self.notes(project),model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
@@ -950,7 +951,7 @@ class Relay:
 
 
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
-STATIC.update({"/"+name:name for name in ("links.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
+STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):

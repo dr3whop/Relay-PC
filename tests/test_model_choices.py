@@ -20,6 +20,20 @@ class ModelChoiceTests(Base):
     def previous(self):
         return self.pc("models", details=True)["previous"]
 
+    def test_private_draft_key_survives_role_switch_and_offline_mode(self):
+        original = self.pc("home")["draftScope"]
+        self.assertRegex(original, "^[a-f0-9]{64}$")
+        self.assertNotIn(self.owner["id"], original)
+        self.pc("configure", model="alpha", vision_model="eye-a")
+        self.pc("configure", model="alpha", vision_model="eye-b")
+        self.assertEqual(self.pc("home")["draftScope"], original)
+        self.assertEqual(self.r.home(False, self.owner)["draftScope"], "")
+        self.assertEqual(self.r.home(True)["draftScope"], "")
+        other = self.r.auth("desktop", self.r.login("desktop", self.r.pin)["token"])
+        self.assertNotEqual(self.r.home(True, other)["draftScope"], original)
+        with patch.object(self.r, "offline", True):
+            self.assertEqual(self.pc("home")["draftScope"], original)
+
     def test_one_level_per_role_and_noop_save(self):
         self.pc("configure", model="alpha", agent_model="beta", vision_model="eye-a")
         self.assertEqual(self.previous(), {"agent_model":"", "vision_model":""})

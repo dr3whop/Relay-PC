@@ -269,5 +269,5 @@ function setupAccess(){
     </div>`;
   }
 
-  return {reset,restore,request,chips,review,open,get auto(){return auto}};
+  return {reset,restore,request,chips,review,open,get auto(){return auto},get hasGrant(){return auto||roots.length>0}};
 }
