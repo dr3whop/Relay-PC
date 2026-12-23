@@ -157,7 +157,7 @@ def exercise(core, port, phase, model_id):
         saved=json.loads(previous.read_text("utf-8"))
         for name,digest in saved.items():
             require(sha256(call("download",{"name":name})).hexdigest()==digest,"Prior output changed.")
-        require(len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx",".pptx"))])==6,
+        require(len(saved)==8 and len([f for f in home["files"] if f["name"].endswith((".xlsx",".docx",".pptx",".pdf"))])==8,
                 "Lost or repeated export.")
         prior=call("conversations",dict(op="search",search="Time check first"))["topics"]
         require(len(prior)==1 and prior[0]["pinned"],"Pinned conversation changed across restart.")
@@ -309,6 +309,32 @@ def exercise(core, port, phase, model_id):
         hashes[job["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==6,"Edited copy replaced an existing file.")
     result["edited_copies"]=True
+    import pdf_copy
+    import table_analysis
+    paragraph="Calibration report\nVerified excess 90 g."
+    fields=dict(source=fork["id"],format="pdf",content=paragraph,requestId=secrets.token_hex(16))
+    pdf_job=call("edited_export",fields)
+    require(call("edited_export",fields)==pdf_job,"PDF duplicate.")
+    pdf_name=wait_for(pdf_job,"pdf")["output"]
+    content=call("download",dict(name=pdf_name))
+    require(pdf_copy.verify(content,paragraph)==1,"PDF text mismatch.")
+    hashes[pdf_name]=sha256(content).hexdigest()
+    result["pdf"]=True
+    meta=call("analysis",dict(op="catalog",name=source))
+    selection=dict(name=source,sha256=meta["sha256"],selections=[dict(sheet="CSV",range="A1:C4")])
+    checked=call("analysis",dict(op="analyze",**selection))
+    require([cell["difference"] for cell in checked["rows"]]==["12","66","12"] and
+            checked["totals"]["difference"]=="90","Incorrect selected differences.")
+    action=dict(op="export",requestId=secrets.token_hex(16),**selection)
+    saved=call("analysis",action)
+    require(call("analysis",action)==saved==call("analysis",dict(op="recheck",id=saved["id"])),
+            "Analysis copy or replay failed verification.")
+    sheet=call("download",dict(name=saved["output"]))
+    require(table_analysis.verify(source,data,sheet,saved["receipt"])==checked and
+            call("download",dict(name=source))==data,"The exported chart or source changed.")
+    hashes[saved["output"]]=sha256(sheet).hexdigest()
+    require(len(hashes)==8,"An export name was reused.")
+    result["analysis"]=True
     practice=lambda op="status",**fields:call("learning",dict(op=op,**fields))
     practice("reset")
     query="What fraction of the total extra grams came from the parts tray, as a percentage?"

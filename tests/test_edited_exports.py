@@ -76,6 +76,27 @@ class EditedExportTests(TestCase):
         self.assertEqual(len(self.core.desk.listing()), 2)
         self.assertEqual(self.studio.requests, [])
 
+    def test_pdf_is_an_edited_copy_only_and_reopens_without_model_or_renaming(self):
+        import pdf_copy
+        from desk import OUT_TYPES
+        self.assertNotIn(".pdf", OUT_TYPES)
+        with self.assertRaises(ValueError):
+            self.core.submit(dict(mode="pdf", prompt="Direct unverified copy", saveCopy=True), self.pc)
+        with self.assertRaises(ValueError):
+            self.submit(format="pdf", content=chr(0x1f31d))
+        text = self.data["content"]+"\n"*63+"Last page."
+        ticket = self.submit(format="pdf", content=text)
+        self.assertEqual(self.submit(format="pdf", content=text), ticket)
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row.get("error"))
+        self.assertTrue(row["output"].endswith(".pdf"))
+        raw = self.core.desk.read(row["output"])
+        self.assertGreater(pdf_copy.verify(raw, text), 1)
+        self.assertEqual(self.core.job(self.source)["answer"], "Original answer")
+        self.assertEqual(len(self.core.desk.listing()), 1)
+        self.assertEqual(self.studio.requests, [])
+
     def test_duplicate_requests_and_repeated_publication_after_restart(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             tickets = list(pool.map(lambda _: self.submit(), range(10)))
@@ -210,6 +231,20 @@ class EditedExportTests(TestCase):
                           key(), key(), "owner" if i % 2 else "legacy")
         with self.assertRaisesRegex(ValueError, "60 active"):
             self.submit(requestId="b"*32)
+
+    def test_offline_worker_only_accepts_pdf_from_current_editor_across_restart(self):
+        with mock.patch.dict(os.environ, {"RELAY_OFFLINE":"1"}):
+            self.restart()
+            self.core.update(self.source, context=json.dumps({"offline":True}))
+            with self.assertRaises(ValueError):
+                self.core.submit(dict(mode="pdf",prompt="Unverified"),self.pc)
+            ticket = self.submit(format="pdf")
+            self.restart()
+            self.assertTrue(self.core.process_one())
+            job = self.core.job(ticket["id"])
+            self.assertEqual(job["state"],"done",job.get("error"))
+            self.assertIn("Edited caf",extract(self.core.desk.read(job["output"]),".pdf"))
+            self.assertFalse(self.studio.requests)
 
     def test_offline_profile_stays_separate_and_needs_no_model(self):
         with mock.patch.dict(os.environ, {"RELAY_OFFLINE":"1"}):

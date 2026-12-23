@@ -7,7 +7,7 @@ const btn=(name,msg,icon='',cls='secondary',id='')=>`<button type="button" class
 const mini=(action,icon,label,id='')=>`<button type="button" class="icon" data-do="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${I(icon)}</button>`;
 const when=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${title}</h3><p>${msg}</p>${action}</div>`;
-const modes={chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
+const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
 modes.desktop=['Desktop','Monitor','Work across apps with full access or choose one window.'];
 const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Review',applying:'Applying',failed:'Failed',cancelled:'Stopped'};
 const active=s=>['queued','running','review','applying'].includes(s);
@@ -55,6 +55,8 @@ const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
 const library=typeof setupLibrary==='function'?setupLibrary():null;
 const learning=typeof setupLearning==='function'?setupLearning():null;
+const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
+const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
 const temporaryChat=typeof setupTemporaryChat==='function'?setupTemporaryChat():null;
 const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
   onChange(value){if(data?.pc){data.replyStyle=value;renderComposer()}}
@@ -147,6 +149,7 @@ function notify(m){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 function popup(title,body,id='popup'){
+  if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
   removal=null;
   if(liveDialog==='crop')cropper?.dispose();
@@ -157,6 +160,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  if(liveDialog==='codeCheck')codeCheck?.cleanup();
   temporaryChat?.cleanup();
   removal=null;
   gpuPanel?.dispose();
@@ -167,11 +171,14 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  if(liveDialog==='codeCheck')codeCheck?.cleanup();
   if(liveDialog==='steer')voice.cancelSteer?.();
   $('dialogbody').replaceChildren();liveDialog=''
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  codeCheck?.cleanup();
+  analysis?.cleanup();
   learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
@@ -269,6 +276,7 @@ function renderSidebar(){
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
+  if(analysis&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''));
   if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
   if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
@@ -877,6 +885,8 @@ function renderChat(){
 }
 
 async function navigate(v,topic='',preserve=false){
+  codeCheck?.cleanup();
+  analysis?.cleanup();
   learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
@@ -903,6 +913,7 @@ async function navigate(v,topic='',preserve=false){
   if(v==='files')filePage();
   if(v==='memory')memory();
   if(v==='library')await library?.mount();
+  if(v==='analysis')await analysis?.mount();
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
     await updateChat(true);
@@ -943,6 +954,7 @@ async function refresh(force=false,skipThread=false){
     if(view==='tasks')tasks();
     if(view==='memory')memory();
     if(view==='library')library?.sync();
+    if(view==='analysis')analysis?.sync();
     if(view==='files')filePage();
     if(view==='chat'&&!skipThread)await updateChat(force);
   }
@@ -1123,8 +1135,8 @@ function settings(){
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
   ${connections?btn('connections','Connections','Link','secondary'):''}
-  <details><summary>Word and Slides copies</summary>
-    <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Copies can use attached Relay files.</p>
+  <details><summary>Word, PDF and Slides copies</summary>
+    <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Use Edit draft to export a PDF of your text. Copies can use attached Relay files.</p>
     <div class="split"><strong>${data.documentCopies?'Enabled':'Disabled'}</strong>${btn('documentAccess',data.documentCopies?'Turn off':'Enable','FileText','secondary mini')}</div>
   </details>
   <details><summary>Verified workbook copies</summary>
@@ -1427,7 +1439,7 @@ document.addEventListener('click',async ev=>{
       'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')$('shell').classList.toggle(matchMedia('(max-width:900px)').matches?'opened':'compact');
-    if(['tasks','new','memory','files','library'].includes(a)){filter='All';await navigate(a)}
+    if(['tasks','new','memory','files','library','analysis'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));

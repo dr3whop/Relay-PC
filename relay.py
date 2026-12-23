@@ -50,6 +50,7 @@ import space_files
 import temporary_chat
 import library_index
 import library_ocr
+import table_service
 import learning
 import projects
 from access import ChatAccess, Work
@@ -64,6 +65,17 @@ HOSTS=re.compile(r"https://[a-z0-9-]+(?:[.][a-z0-9-]+)+[.]ts[.]net")
 PENDING=("queued","running","review","applying")
 OFFLINE_MODES=("chat","agent","docx","xlsx","pptx")
 OFFLINE_LIMIT="Unavailable in offline mode. Use local chat, attached files or document export."
+
+
+def offline_job_allowed(job):
+    # Only the dedicated authenticated editor can create a PDF operation.
+    # The worker still revalidates the draft, request and grant before writing.
+    if job["mode"] in OFFLINE_MODES:
+        return True
+    spec = job.get("context", {}).get("document")
+    return (job["mode"]=="pdf" and job.get("origin")=="desktop" and job.get("project")==projects.OWNER
+            and isinstance(spec,dict) and spec.get("mode")=="pdf" and isinstance(spec.get("edited"),dict))
+
 WEEK=7*24*3600
 
 def key():
@@ -726,7 +738,7 @@ class Relay:
                         fields["output"]=job["last_output"]
                     self.update(jid,**fields)
         try:
-            check(not self.offline or job["mode"] in OFFLINE_MODES,OFFLINE_LIMIT)
+            check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             if job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid):
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
                     answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
@@ -1130,7 +1142,7 @@ class Relay:
                     return {}
                 check(bool(job["context"].get("offline"))==self.offline,
                       "Switch to the original Relay profile to continue this task.")
-                check(not self.offline or job["mode"] in OFFLINE_MODES,OFFLINE_LIMIT)
+                check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
                 if job["mode"]=="desktop":
                     check(op=="approve" and state=="review","Review the latest Desktop step first.")
                     task=self.desktop.tasks.get(jid)
@@ -1227,6 +1239,7 @@ STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","se
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
+STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-check.js")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
@@ -1324,6 +1337,9 @@ def make_app(core):
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="analysis":
+                check(scope=="desktop","Use table analysis on the PC.")
+                return JSONResponse(await table_service.respond(core,session,r,d))
             if name=="library" and d.get("op")=="ocr":
                 check(scope=="desktop","Use the local library on the PC.")
                 return JSONResponse(await library_ocr.respond(core,session,r,d))

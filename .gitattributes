@@ -1,0 +1,8 @@
+# Offline manifests and installed dependency markers compare exact bytes.
+requirements.txt text eol=lf
+web/*.js text eol=lf
+web/*.css text eol=lf
+web/*.html text eol=lf
+web/*.svg text eol=lf
+docs/samples/*.json text eol=lf
+docs/samples/*.csv text eol=lf

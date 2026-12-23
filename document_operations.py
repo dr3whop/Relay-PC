@@ -21,6 +21,7 @@ import workspace_files as files
 
 
 FORMATS = ("docx", "pptx")
+EDIT_FORMATS = (*FORMATS, "pdf")
 
 
 def migrate(db):
@@ -59,7 +60,7 @@ def _inputs(core, names):
             for name in names]
 
 
-def prepare(core, data, actor, project, origin):
+def prepare(core, data, actor, project, origin, *, edited=False):
     """Only the authenticated composer's explicit save option can select this path."""
     selection = data.get("saveCopy", False)
     check(type(selection) is bool, "Choose Draft or Save a copy.")
@@ -69,7 +70,7 @@ def prepare(core, data, actor, project, origin):
         check(origin == "desktop" and project == projects.OWNER and core.desktop_session(actor),
               "Save a document copy from the signed-in PC.")
         mode = data.get("mode")
-        check(mode in FORMATS and not any(data.get(k) for k in (
+        check(mode in (EDIT_FORMATS if edited else FORMATS) and not any(data.get(k) for k in (
             "links","targets","due","option","window","desktopScope","desktopAuto","path","name","open")),
             "Use Word or Slides with Relay attachments only. Remove links, schedules and PC targets.")
         names = data.get("files", [])
@@ -90,7 +91,7 @@ def validate(core, job):
         check(job["origin"] == "desktop" and job["project"] == spec["project"] == projects.OWNER
               and job["actor"] == spec["actor"] == meta.get("owner") and core.desktop_session(job["actor"]),
               "Use the original PC sign-in for this document.")
-        check(job["mode"] == spec["mode"] and job["mode"] in FORMATS
+        check(job["mode"] == spec["mode"] and job["mode"] in (EDIT_FORMATS if "edited" in spec else FORMATS)
               and job["request_id"] == spec["request"] and job["request_hash"] == spec["digest"]
               and bool(meta.get("offline")) == core.offline and not meta.get("targets") and not meta.get("links")
               and "workbook" not in meta and "revision" not in meta and not meta.get("auto"),
@@ -121,7 +122,7 @@ def _reserve(core, job, plan):
         check(isinstance(plan,dict) and set(plan) == {"kind","name","content"}
               and plan["kind"] == "write_file" and plan["name"] == f"Relay-{jid[:8]}.{mode}"
               and isinstance(plan["content"],str) and 0 < len(plan["content"].strip()) <= 50000,
-              "Only a complete Word or Slides draft can be saved as a new copy.")
+              "Only a complete Word, PDF or Slides draft can be saved as a new copy.")
         # Store the first complete draft before staging. A failed save never
         # needs another generation, which could produce different text.
         core.sql("""INSERT INTO document_operations
@@ -137,6 +138,10 @@ def _reserve(core, job, plan):
 
 def _verify(raw, mode, content):
     """Compare the reopened paragraphs or slide text with the complete source draft."""
+    if mode == "pdf":
+        import pdf_copy
+        pdf_copy.verify(raw, content)
+        return
     verify_zip(raw)
     body = clean(content.strip())
     if mode == "docx":
@@ -159,7 +164,11 @@ def _verify(raw, mode, content):
 
 
 def _publish(core, job, folder, op, guard):
-    data = make_file(op["output"], op["content"])
+    if job["mode"] == "pdf":
+        import pdf_copy
+        data = pdf_copy.build(op["content"])
+    else:
+        data = make_file(op["output"], op["content"])
     dest = folder / op["output"]
     with core.lock:
         guard()

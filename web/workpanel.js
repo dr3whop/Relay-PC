@@ -12,10 +12,10 @@ function setupWorkPanel({exportCopy}={}){
   const blocked=()=>voice.active||topicData.some(j=>['queued','running','applying','review'].includes(j.state)
     &&!(opened?.pending&&j.editedFrom===opened.id));
   function original(job){
-    if(job?.state!=='done'||!['chat','agent','docx','pptx','xlsx'].includes(job.mode)
+    if(job?.state!=='done'||!['chat','agent','docx','pptx','xlsx','pdf'].includes(job.mode)
       ||typeof job.answer!=='string'||typeof job.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(job.id))return '';
     let text=job.answer;
-    if(job.output&&['docx','pptx','xlsx'].includes(job.mode)){
+    if(job.output&&['docx','pptx','xlsx','pdf'].includes(job.mode)){
       const receipt='\n\n'+(job.documentCopy?'Saved and verified ':'Created ')+job.output+' in Relay Files.';
       if(text.endsWith(receipt))text=text.slice(0,-receipt.length);
     }
@@ -117,7 +117,7 @@ function setupWorkPanel({exportCopy}={}){
   async function save(){
     if(!valid()||!canSave()||opened.pending)return;
     const draft=opened,v=revision(),format=draft.format;
-    if(!['docx','pptx'].includes(format)||!v.text.trim()||v.text.length>limit||v.copies[format]?.output)return;
+    if(!['docx','pptx','pdf'].includes(format)||!v.text.trim()||v.text.length>limit||v.copies[format]?.output)return;
     draft.lastEdit=0;
     const receipt=v.copies[format]??={requestId:Array.from(crypto.getRandomValues(new Uint8Array(16)),
       byte=>byte.toString(16).padStart(2,'0')).join('')};
@@ -171,7 +171,7 @@ function setupWorkPanel({exportCopy}={}){
         </div>
         <div class="work-row"><small id="workCount"></small><button id="workCopy" type="button" class="secondary">Copy text</button></div>
         <div id="workSaveRow" class="work-row" hidden>
-          <select id="workFormat" aria-label="New copy format"><option value="docx">Word</option><option value="pptx">Slides</option></select>
+          <select id="workFormat" aria-label="New copy format"><option value="docx">Word</option><option value="pptx">Slides</option><option value="pdf">PDF</option></select>
           <button id="workSave" type="button" class="primary">Save a new copy</button></div>
         <p class="small" id="workStatus" role="status"></p>
       </div>`;
@@ -189,7 +189,7 @@ function setupWorkPanel({exportCopy}={}){
     $('workCopy').onclick=copy;$('workSave').onclick=save;
     $('workFormat').onchange=()=>{
       const format=$('workFormat').value;
-      if(valid()&&['docx','pptx'].includes(format)){opened.format=format;showRevision()}
+      if(valid()&&['docx','pptx','pdf'].includes(format)){opened.format=format;showRevision()}
     };
     // A paste in this pane must not reach the chat's image upload handler.
     panel.onpaste=event=>event.stopPropagation();
@@ -229,7 +229,7 @@ function setupWorkPanel({exportCopy}={}){
     const prior=drafts.get(row.id);
     opened=prior?.topic===current&&prior.versions[0].text===text?prior:{
       id:row.id,topic:current,versions:[{n:0,text,copies:{}}],at:0,sequence:0,
-      format:row.mode==='pptx'?'pptx':'docx'
+      format:['pdf','pptx'].includes(row.mode)?row.mode:'docx'
     };
     opened.lastEdit=0;
     drafts.delete(row.id);drafts.set(row.id,opened);

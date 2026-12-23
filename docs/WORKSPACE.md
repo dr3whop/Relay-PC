@@ -149,3 +149,19 @@ On the PC, use a fresh Chat with the example print log. Ask “What fraction of 
 For a separate practice example, ask “What fraction of the combined overrun came from the parts tray, as a percentage?” with the same attachment in a new Chat. The model answers normally. Open **Memory → What improved**. Refresh after the queue becomes idle. The practice score compares a narrow calculator wording change against synthetic logs and controls. A model can already have answered correctly. The trial leaves that original answer intact and cannot promote itself.
 
 **Pause learning** stops collection and trials. **Forget case** removes the current practice record. **Reset learned changes** removes this project’s records across model settings. A regression block survives a reset. Undo is reserved for an enabled rule. Project memory off, Temporary Chat, paired clients and action jobs do not contribute. New results depend on the source and project still being available. Outcomes store references, hashes, settings revisions and counts, with a 90-day eligibility limit and up to 64 cases per project. A status check or newer collection clears stale cases. The original conversation and attachment retain their normal lifecycle.
+
+## Analyze tables
+
+1. In Personal on the PC, upload the example [print log](samples/print-log.csv). Open **Analyze tables**, select the CSV and choose **Read file**. Check the header, range A1:C4 and item, planned and used columns A, B and C.
+2. Select **Analyze**. The differences should read 12, 66 and 12 g. The total is 690 g used minus 600 g planned, or 90 g. **Save verified copy** creates a separate editable workbook with a linked chart. Use **Recheck saved copy** to compare the exact saved version and original. Editing or resaving the workbook can invalidate its receipt.
+3. For an Excel workbook select a visible sheet and choose **Add range** for another table. Up to eight non-overlapping ranges and 2,000 data rows can use one common unit. Recognized headers include Planned_g and Used_g. If both omit units, choose one explicitly. Relay does not convert between units here.
+4. Include a trailing Total row only when its checkbox is selected. In each quantity column a literal total or SUM over precisely the selected detail cells is checked against those cells. Missing formula caches are flagged. A conflicting cache or unsupported formula stops that analysis. Use literal values in a separate copy if needed.
+5. For whole-number differences select **Check differences with code**. Review `print(sum(differences))`, then **Run checks**. The sample should return 90 and the empty list should return 0. A passing pair says nothing about inputs outside these two examples.
+
+**Stop** before publication prevents saving. If you stopped late or lost a response, check Files and use **Retry same export** where available. It uses the previous request ID. Starting a separate request and saving can create another workbook. The browser keeps limited request fingerprints and IDs in tab storage. A later tab may lack that recovery information.
+
+## Save a PDF
+
+Open a completed PC reply in Personal and select **Edit draft**. Review your text, choose **PDF** under **New copy format** and select **Save a new copy**. The verified file appears in Relay Files. Add the PDF to Library to search it. The original answer stays in the chat.
+
+This is a plain-text US Letter export, including literal Markdown symbols. Tabs expand to four-column stops and line endings are normalized. The limit is 50,000 characters and 40 pages. The bundled font supports a limited character set. Use Word for unsupported characters. The PDF writer is available only for explicit edits. Model file tools cannot select it.
