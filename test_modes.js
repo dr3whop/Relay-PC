@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
-const app = ['drafts.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
+const app = ['drafts.js','project-spaces.js','temporary-chat.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
 const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
 const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -36,7 +36,7 @@ function fakeAudio(server) {
 async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
   const elements = {}, events = {}, sent = [], pending = [];
   const uploads = [], targets = [], thumbs = [], voice = { cancel(){}, active:false };
-  const timers = new Map(), calls = [], server = {};
+  const timers = new Map(), calls = [], server = {traffic:[],reloads:0,urls:[],revoked:[]};
   function el(id) {
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
@@ -56,12 +56,25 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     workflows: workflows.map(name => ({ name })) };
   async function fetch(path, options) {
     let body;
+    server.traffic.push({path,headers:{...options.headers},signal:options.signal});
     if(typeof options.body==='string')calls.push({path,body:JSON.parse(options.body)});
     if (path === '/api/home' && launch.expired && options.headers.Authorization==='Bearer fake')
       return {ok:false,status:401,json:async()=>({error:'Please unlock Relay.'})};
     if (path === '/api/home' && server.homeError)return {ok:false,json:async()=>({error:server.homeError})};
     if (path === '/api/login') body = {token:'new-login'};
     else if (path === '/api/home') body = home;
+    else if (path === '/api/logout') body={};
+    else if (path === '/api/spaces') body=home.workspace=server.nextWorkspace;
+    else if (path === '/api/temporary_chat') {
+      const {project,version}=JSON.parse(options.body);
+      body={project,version,answer:await server.temporaryReply,model:'test',elapsedMs:200};
+    }
+    else if (path === '/api/remove_file') {
+      const {name,id}=JSON.parse(options.body);
+      home.files=home.files.filter(f=>f.name!==name||f.id!==id);
+      body={};
+    }
+    else if (path === '/api/download') return {ok:true,blob:async()=>({})};
     else if (path === '/api/desktop_windows') body={windows:await server.windows||[]};
     else if (path === '/api/desktop_access') {
       server.desktopAccess=JSON.parse(options.body).op==='remember'?{...entirePermit,remembered:true}:null;
@@ -123,15 +136,20 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   vm.runInNewContext(withDictation?[voiceModes,dictation,app].join('\n'):app, {
     document: {
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
-      createElement: () => ({addEventListener(){}}),
+      createElement: () => ({addEventListener(){},click(){},remove(){}}),
+      body:{append(){}},
       querySelectorAll(selector) {
         if(selector!=='[data-preview]')return [];
         return Array.from(el('chips').innerHTML.matchAll(/data-preview="([^"]+)"/g),
           ([,preview])=>({isConnected:true,dataset:{preview}}));
       }
     },
-    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
-    location: { hash:launch.hash||'', hostname:'127.0.0.1' }, history:{replaceState(){}}, matchMedia: () => ({ matches: true }),
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k),
+      get length(){return storage.size},key:i=>[...storage.keys()][i]??null },
+    location: { hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia: () => ({ matches: true }),
+    window:{addEventListener(){}},
+    URL:{createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url},
+      revokeObjectURL(url){server.revoked.push(url)}},
     fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
@@ -164,6 +182,148 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   }
   return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll };
 }
+
+const projectId='space-'+'a'.repeat(24);
+function projectHome(project=projectId,version=1){
+  return {draftSession:'s'.repeat(64),draftScope:(project==='owner'?'p':'a').repeat(64),
+    workspace:{project,version,memory:true,memoryRevision:0,spaces:[
+      {id:'owner',name:'Personal'},{id:projectId,name:'Workshop'}]},
+    files:[{name:'shared.txt',id:'f'.repeat(24),ts:30,size:44}]};
+}
+
+test('named projects limit the composer to Chat and scope JSON, binary upload and download requests',async()=>{
+  const storage=new Map([['relay.mode','desktop']]);
+  const {el,click,paste,server,sent}=await browser(storage,[],false,true,
+    {home:{...projectHome(),workbookCopies:true,documentCopies:true,folder:'private-folder'}});
+  assert.match(el('nav').innerHTML,/Workshop/);
+  assert.match(el('nav').innerHTML,/Temporary chat/);
+  assert.doesNotMatch(el('foot').innerHTML,/Pair phone/);
+  assert.doesNotMatch(el('page').innerHTML,/Create a document|Run a PC task|ComfyUI/);
+  for(const field of ['clock','mode','chatAccess','pcAccess'])assert.equal(el(field).hidden,true);
+  await click('settings');
+  const settings=el('dialogbody').innerHTML;
+  for(const field of ['modelList','appearancePanel','replyPanel'])assert.ok(settings.includes(field));
+  assert.doesNotMatch(settings,/Connections|Pair phone|copies|private-folder/i);
+  await click('close');
+  await click('attach');
+  assert.doesNotMatch(el('dialogbody').innerHTML,/Browse PC files|removeFile/);
+  await click('close');
+  for(const action of ['pc','create','launch','choose','desktopPicker','schedule','phone','pair','crop','accessPicker'])
+    await click(action,'desktop');
+  assert.equal(el('dialog').open,false);
+  await click('download','shared.txt');
+  await paste({files:[{name:'example.png',size:21}]});
+  el('prompt').value='Examine this';
+  await click('send');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].mode,'chat');
+  assert.equal(storage.get('relay.mode'),'desktop');
+  for(const key of ['due','draft','targets','option','desktopScope'])assert.ok(!(key in sent[0]));
+  assert.deepEqual(sent[0].files,['example.png']);
+  assert.equal(server.traffic[0].headers['X-Relay-Project'],undefined);
+  for(const {headers} of server.traffic.slice(1)){
+    assert.equal(headers['X-Relay-Project'],projectId);
+    assert.equal(headers['X-Relay-Version'],'1');
+  }
+  for(const route of ['download','upload?name=example.png','thumbnail','submit','thread'])
+    assert.ok(server.traffic.some(c=>c.path==='/api/'+route),route);
+});
+
+test('project file removal requires explicit confirmation of the original ID and label',async()=>{
+  const {el,click,calls,home}=await browser(new Map(),[],false,true,{home:projectHome()});
+  const {id,name}=home.files[0];
+  const removals=()=>calls.filter(c=>c.path==='/api/remove_file');
+  await click('files');
+  assert.match(el('page').innerHTML,/data-do="removeFile"/);
+  await click('confirmRemoveFile',id);
+  assert.equal(removals().length,0);
+  await click('removeFile',id);
+  assert.match(el('dialogbody').innerHTML,/shared.txt/);
+  await click('close');
+  await click('confirmRemoveFile',id);
+  assert.equal(removals().length,0);
+  await click('removeFile',id);
+  await click('confirmRemoveFile',id);
+  assert.deepEqual(removals(),[{path:'/api/remove_file',body:{name,id}}]);
+  assert.doesNotMatch(el('page').innerHTML,/shared.txt/);
+  const owner=await browser(new Map(),[],false,true,{home:projectHome('owner',0)});
+  await owner.click('files');
+  assert.doesNotMatch(owner.el('page').innerHTML,/data-do="removeFile"/);
+});
+
+test('explicit project switch reloads with authentication intact, aborts uploads and revokes old downloads',async()=>{
+  const store=new Map();
+  const {click,el,server,calls,uploads,paste,sent}=await browser(store,[],false,true,{home:projectHome('owner',0)});
+  await click('download','shared.txt');
+  let finish;
+  const waiting=paste({files:[{name:'late.png',size:32,pending:new Promise(resolve=>{finish=resolve})}]});
+  await settle();
+  await click('spacePicker');
+  el('spaceChoice').value=projectId;
+  server.nextWorkspace=projectHome().workspace;
+  await click('spaceSelect');
+  assert.deepEqual(calls.find(c=>c.path==='/api/spaces').body,{op:'select',project:projectId,version:0});
+  assert.equal(server.reloads,1);
+  assert.equal(store.get('relay.device'),'fake');
+  assert.equal(uploads[0].signal.aborted,true);
+  assert.deepEqual(server.revoked,server.urls);
+  assert.equal(el('shell').hidden,true);
+  finish();
+  await waiting;
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.doesNotMatch(el('chips').innerHTML,/late.png/);
+});
+
+test('another tab changing the selection expires Temporary chat and ignores the late answer',async()=>{
+  const store=new Map();
+  const {click,el,server,home,poll}=await browser(store,[],false,true,{home:projectHome()});
+  await click('temporary');
+  let finish;
+  server.temporaryReply=new Promise(resolve=>{finish=resolve});
+  el('temporaryMessage').value='Ephemeral question';
+  const pending=el('temporarySend').onclick();
+  const request=server.traffic.find(c=>c.path==='/api/temporary_chat');
+  assert.ok(request);
+  home.workspace.version+=2;
+  await poll().run();
+  assert.equal(server.reloads,1);
+  assert.equal(request.signal.aborted,true);
+  assert.equal(el('temporaryMessage').value,'');
+  finish('Ephemeral answer');
+  await pending;
+  assert.equal(el('temporaryLog').innerHTML,'');
+  assert.doesNotMatch(JSON.stringify([...store]),/Ephemeral/);
+});
+
+test('drafts follow the selected project and signing out clears only this session across project reloads',async()=>{
+  const store=new Map(),owner=projectHome('owner',0),named=projectHome();
+  const launch=home=>browser(store,[],false,true,{home});
+  const seed=async(home,text)=>{
+    const app=await launch(home);
+    app.el('prompt').value=text;
+    app.el('prompt').oninput();
+    return app;
+  };
+  await seed({...owner,draftSession:'z'.repeat(64),draftScope:'b'.repeat(64)},'Unrelated note');
+  const first=await seed(owner,'Personal draft');
+  await first.click('spacePicker');
+  first.el('spaceChoice').value=projectId;
+  first.server.nextWorkspace=named.workspace;
+  await first.click('spaceSelect');
+  const second=await seed(named,'Workshop draft');
+  await second.click('drafts');
+  assert.match(second.el('dialogbody').innerHTML,/Workshop draft/);
+  assert.doesNotMatch(second.el('dialogbody').innerHTML,/Personal draft/);
+  const back=await launch(projectHome('owner',2));
+  await back.click('drafts');
+  assert.match(back.el('dialogbody').innerHTML,/Personal draft/);
+  assert.doesNotMatch(back.el('dialogbody').innerHTML,/Workshop draft/);
+  await back.click('logout');
+  assert.equal(store.has('relay.device'),false);
+  assert.doesNotMatch(JSON.stringify([...store]),/Personal draft|Workshop draft/);
+  assert.match(JSON.stringify([...store]),/Unrelated note/);
+});
 
 test('PC draft survives a Vision change, offline reload, role restore and lost acknowledgement',async()=>{
   const store=new Map();

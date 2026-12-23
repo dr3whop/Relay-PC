@@ -25,7 +25,8 @@ function setupWorkPanel({exportCopy}={}){
     return original(job)?btn('workPanel','Edit draft','Pencil','secondary mini',job.id):'';
   }
   const revision=()=>opened.versions[opened.at];
-  const canSave=()=>data?.pc===true&&data.documentCopies===true&&typeof exportCopy==='function'
+  const canSave=()=>data?.pc===true&&(!data.workspace||data.workspace.project==='owner')
+    &&data.documentCopies===true&&typeof exportCopy==='function'
     &&currentJob(opened?.id)?.canExport!==false;
   function close(restoreFocus=true){
     if(!opened)return;

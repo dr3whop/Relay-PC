@@ -118,7 +118,8 @@ def exercise(core, port, phase, model_id):
     result={}
     headers={"Host":LOCAL.split("://")[1],"Origin":LOCAL,"X-Relay":"1","Content-Type":"application/json"}
     def call(route,data=None,expected=200):
-        with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=55 if route=="second_opinion" else 20)) as conn:
+        wait={"second_opinion":55,"temporary_chat":100}.get(route,20)
+        with closing(http.client.HTTPConnection("127.0.0.1",port,timeout=wait)) as conn:
             if route.startswith("/"):
                 conn.request("GET",route,headers=headers)
             else:
@@ -306,6 +307,42 @@ def exercise(core, port, phase, model_id):
         hashes[job["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==6,"Edited copy replaced an existing file.")
     result["edited_copies"]=True
+    # A new sign-in starts in Personal, even if an earlier session switched projects.
+    require(home["workspace"]["project"]=="owner","Inherited another PC session's project.")
+    if phase=="first":
+        w=call("spaces",dict(op="create",version=0,name="Workshop"))
+    else:
+        workshop,=[s for s in home["workspace"]["spaces"] if s["name"]=="Workshop"]
+        w=call("spaces",dict(op="select",version=0,project=workshop["id"]))
+    call("download",dict(name="log.csv"),400)
+    headers.update({"X-Relay-Project":w["project"],"X-Relay-Version":str(w["version"])})
+    call("thread",dict(topic=original["topic"]),400)
+    call("submit",dict(mode="agent",prompt="Do not run"),400)
+    changed=data.replace(b"306",b"272")
+    if phase=="first":
+        require(not any(call("home")[k] for k in ("files","notes","items")),"Project started with Personal data.")
+        call("memory",dict(value="Use metric units."))
+        call("spaces",dict(op="memory",version=w["version"],enabled=False,memoryRevision=0))
+        require(call("upload?name=log.csv",changed)["name"]=="log.csv","Project filename was not independent.")
+    home2=call("home")
+    require(not home2["workspace"]["memory"] and len(home2["notes"])==1 and
+            call("download",dict(name="log.csv"))==changed,"Lost project files or memory state.")
+    named=task("What share of the total extra grams came from the parts tray?",files=["log.csv"])
+    proof=call("evidence_cells",dict(id=named["id"],row=3))
+    require("57.1%" in named["answer"] and proof["cells"][-1]["value"]=="272","Wrong project source.")
+    result["project"]=True
+    count=core.db.total_changes
+    answer=call("temporary_chat",dict(project=w["project"],version=w["version"],turns=[],
+                                     prompt="How many minutes are in an hour? Reply with the number only."))
+    require("60" in answer["answer"] and core.db.total_changes==count,"Temporary Chat mismatch or unexpected write.")
+    result["temporary"]=True
+    if phase=="restart":
+        file,=home2["files"]
+        call("remove_file",dict(id=file["id"],name=file["name"]))
+        call("download",dict(name="log.csv"),400)
+    owner=call("spaces",dict(op="select",project="owner",version=w["version"]))
+    headers.update({"X-Relay-Project":"owner","X-Relay-Version":str(owner["version"])})
+    require(call("download",dict(name=source))==data and not call("home")["notes"],"Personal source or notes changed.")
     state=call("gpu",dict(op="pause"))
     require(state["paused"] and not state["busy"] and not state["waiting"],"GPU slot was not released.")
     result["queue"]=True
@@ -317,8 +354,19 @@ def exercise(core, port, phase, model_id):
 def workload(phase):
     from functools import partial
     import workspace_files
+    import relay
     from relay import Relay
     from tools.offline_engine import local_engine
+    # Only in this disposable synthetic process. Keep stack locations local
+    # and never include request contents in either UI or published reports.
+    normal_error=relay.readable
+    def error_with_site(error):
+        if isinstance(error,PermissionError):
+            locations=traceback.extract_tb(error.__traceback__)[-6:]
+            sites=" > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in locations)
+            return f"Windows file or socket access denied ({getattr(error,'winerror',None)}) at {sites}"
+        return normal_error(error)
+    relay.readable=error_with_site
     # The supervisor pins the otherwise unreadable ancestors for the whole
     # run. All descendant directory and file checks run inside the container.
     workspace_files._folder = partial(workspace_files._folder,pinned_root=Path.cwd())

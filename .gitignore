@@ -251,3 +251,16 @@
 !/text_ratios.py
 !/tests/test_text_ratios.py
 !/tests/test_ratio_routes.py
+!/project_spaces.py
+!/space_files.py
+!/temporary_chat.py
+!/tests/test_project_spaces.py
+!/tests/test_space_files.py
+!/tests/test_space_routes.py
+!/tests/test_temporary_chat.py
+!/test_project_spaces.js
+!/test_temporary_chat.js
+!/web/project-spaces.js
+!/web/project-spaces.css
+!/web/temporary-chat.js
+!/web/temporary-chat.css

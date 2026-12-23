@@ -45,6 +45,9 @@ import comfy_jobs
 import role_registry
 import second_opinion
 import text_ratios
+import project_spaces
+import space_files
+import temporary_chat
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -150,6 +153,7 @@ class Relay:
         self.desktop=Desktop(self.forget_desktop)
         self.desktop_epoch=key()
         self.lock=threading.RLock()
+        self.project_requests={}
         self.wake=threading.Event()
         self.stopping=threading.Event()
         self.grants={}
@@ -260,8 +264,9 @@ class Relay:
                 r[k]=json.loads(r[k])
         return r
 
-    def thread_data(self,tid,session=None):
-        rows=self.many("SELECT * FROM jobs WHERE topic=? ORDER BY created",tid)
+    def thread_data(self,tid,session=None,project=projects.OWNER):
+        rows=self.many("""SELECT * FROM jobs WHERE topic=? AND (project=? OR (?='owner' AND project='legacy'))
+                          ORDER BY created""",tid,project,project)
         for r in rows:
             for k in ("events","files","plan"):
                 if r[k]!=None:
@@ -297,7 +302,7 @@ class Relay:
                 task=self.desktop.tasks.get(r["id"])
                 if task and session and meta.get("owner")==session["id"] and task.review:
                     r["plan"]=dict(task.review)
-            r["links"]=self.link_titles(meta.get("links",[]))
+            r["links"]=self.link_titles(meta.get("links",[]),project)
             r["targets"]=meta.get("targets",[])
             if r.get("plan"):
                 r["plan"].pop("revision",None)
@@ -306,22 +311,25 @@ class Relay:
     def pc_only(self,topic):
         return bool(self.one("SELECT 1 FROM pc_topics WHERE topic=?",topic))
 
-    def link_titles(self,ids):
+    def link_titles(self,ids,project):
         result=[]
         for tid in ids:
-            item=self.one("SELECT topic,substr(prompt,1,85) AS title FROM jobs WHERE topic=? ORDER BY created LIMIT 1",tid)
+            item=self.one("""SELECT topic,substr(prompt,1,85) AS title FROM jobs WHERE topic=?
+                AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created LIMIT 1""",tid,project,project)
             if item:
                 result.append(item)
         return result
 
     def linked_context(self,job):
         excerpts=[]
-        for link in self.link_titles(job["context"].get("links",[])):
+        project=job["project"]
+        for link in self.link_titles(job["context"].get("links",[]),project):
             if self.pc_only(link["topic"]) and not self.pc_only(job["topic"]):
                 continue
             turns=self.many("""SELECT substr(prompt,1,350) AS question,substr(answer,1,900) AS answer
-                FROM jobs WHERE topic=? AND state='done' AND modified<=? ORDER BY created DESC LIMIT 4""",
-                link["topic"],job["created"])
+                FROM jobs WHERE topic=? AND state='done' AND modified<=?
+                AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created DESC LIMIT 4""",
+                link["topic"],job["created"],project,project)
             if turns:
                 excerpts.append({"title":link["title"],"turns":turns[::-1]})
         return excerpts
@@ -376,32 +384,42 @@ class Relay:
         return bool(record and projects.allowed(project,record["project"]))
 
     def home(self,is_pc,session=None):
-        project=projects.workspace(is_pc,session or {"id":"anonymous"})
+        workspace=project_spaces.view(self,session) if is_pc and session and self.desktop_session(session.get("id")) else None
+        project=workspace["project"] if workspace else projects.workspace(is_pc,session or {"id":"anonymous"})
+        named=space_files.is_named(project)
+        personal=is_pc and not named
         visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
         if not is_pc:
             visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
         items=self.many("""SELECT id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified FROM jobs
              """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",project,project)
         threads=conversations.recent(self,project)
-        files=[f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
-        copies=is_pc and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
-        return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if is_pc else None,
+        files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
+        copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
+        return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
+                    workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
-                    documentCopies=is_pc and documents.enabled(self),
+                    documentCopies=personal and documents.enabled(self),
                     replyStyle=preferences.get(self,project) if is_pc else None,
-                    items=items,topics=threads,notes=self.notes(project),model=self.pref("model"),workbookCopies=copies,
+                    items=items,topics=threads,notes=project_spaces.notes(self,project) if workspace else self.notes(project),
+                    model=self.pref("model"),workbookCopies=copies,
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
-                    files=files,workflows=self.desk.listing(True) if is_pc else [],
-                    folder=str(self.desk.files) if is_pc else "",origin=self.pref("origin") if is_pc else "",
-                    devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if is_pc else [])
+                    files=files,workflows=self.desk.listing(True) if personal else [],
+                    folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
+                    devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
 
     def submit(self,d,session=None,*,paired=None,retrying=False):
-        project=projects.workspace(paired is None,paired)
+        project=projects.workspace(paired is None,paired or session)
+        named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
         origin="paired" if paired else "desktop" if session else "legacy"
         mode=d.get("mode","chat")
+        if named:
+            check(session and mode=="chat" and not any(d.get(k) for k in
+                  ("draft","option","targets","due","window","desktopScope","desktopAuto","saveCopy")),
+                  "Use Chat with project attachments, or switch to Personal for PC tools.")
         check(not paired or mode not in ("desktop","comfy"),"Use this feature on the PC.")
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
         check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
@@ -449,14 +467,18 @@ class Relay:
         check(isinstance(targets,list) and len(targets)+len(files)<=4,"Use up to four files in total.")
         with self.lock:
             if request_id:
-                previous=self.one("SELECT id,topic,request_hash FROM jobs WHERE actor=? AND request_id=?",actor,request_id)
+                previous=self.one("SELECT id,topic,request_hash,project FROM jobs WHERE actor=? AND request_id=?",actor,request_id)
                 if previous:
+                    check(previous.pop("project")==project,"This request belongs to another project.")
                     check(previous.pop("request_hash")==request_hash,"This request ID belongs to a different task.")
                     return previous
             branch=conversations.prepare_branch(self,d,project)
             document=documents.prepare(self,d,actor,project,origin)
-            for name in files:
-                raw=projects.read(self,name,project)
+            if named:
+                inputs=space_files.snapshot(self,session,project,session["_version"],files)
+            else:
+                for name in files:
+                    raw=projects.read(self,name,project)
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
@@ -476,8 +498,12 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if named:
+                meta["spaceFiles"]=inputs
+            if not project_spaces.memory_enabled(self,project):
+                meta["memoryOff"]=True
             if calculation:
-                meta["printLogSha256"]=hashlib.sha256(raw).hexdigest()
+                meta["printLogSha256"]=inputs[0]["sha256"] if named else hashlib.sha256(raw).hexdigest()
             if ratio:
                 meta["textRatio"]=True
                 model=""
@@ -512,7 +538,7 @@ class Relay:
                 meta["desktop_planner"]=self.pref("agent_model") or self.pref("model")
                 private=True
                 model=meta["vision_model"]
-            elif session and mode!="launch":
+            elif session and not named and mode!="launch":
                 owner=session["id"]
                 source=topic if topic!=jid else "draft-"+str(d.get("draft",""))
                 access=self.grants.get((owner,source))
@@ -755,9 +781,15 @@ class Relay:
                         log("Calculated from the numbers in your message")
                         self.update(jid,state="done",answer=answer)
                 return True
-            desk=projects.ProjectDesk(self,job["project"] if paired else projects.OWNER,
-                                      inputs=job["context"]["document"]["inputs"] if document else None)
-            past=self.many("SELECT prompt,answer FROM jobs WHERE topic=? AND state='done' ORDER BY created DESC LIMIT 8",job["topic"])
+            project=job["project"]
+            if space_files.is_named(project):
+                desk=space_files.SpaceDesk(self,job)
+            else:
+                desk=projects.ProjectDesk(self,project if paired else projects.OWNER,
+                                          inputs=job["context"]["document"]["inputs"] if document else None)
+            past=self.many("""SELECT prompt,answer FROM jobs WHERE topic=? AND state='done'
+                AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created DESC LIMIT 8""",
+                job["topic"],project,project)
             hist=history_window(past)
             work=self.work_for(job,cancelled)
             linked=self.linked_context(job)
@@ -773,7 +805,8 @@ class Relay:
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
-            result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in self.notes(job["project"])],on_progress,log,cancelled,work,linked,live)
+            notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
+            result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
             if document:
                 finish_document(plan)
                 return True
@@ -857,6 +890,16 @@ class Relay:
     def dispatch(self,name,d,scope,session):
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
+        named=space_files.is_named(project)
+        if name=="spaces":
+            check(pc,"Manage projects on your PC.")
+            return project_spaces.dispatch(self,session,d)
+        if name in ("memory","edit_note","remove_note"):
+            check(pc,"Change notes on your PC.")
+            return project_spaces.change_note(self,session,project,session.get("_version",0),name,d)
+        if name=="remove_file":
+            check(pc and named,"Remove a file from a named project.")
+            return space_files.remove(self,session,project,session["_version"],d.get("name"),d.get("id"))
         if name=="display_name":
             value=d.get("value")
             check(pc and self.desktop_session(session.get("id")), "Change the greeting on your PC.")
@@ -967,11 +1010,13 @@ class Relay:
             return self.progress(name,d,pc,session)
         if name=="thumbnail":
             filename=text(d.get("name"),110)
-            return {"src":image_url(projects.read(self,filename,project),Path(filename).suffix.lower(),thumbnail=True)}
+            raw=space_files.download(self,session,project,session["_version"],filename) if named else projects.read(self,filename,project)
+            return {"src":image_url(raw,Path(filename).suffix.lower(),thumbnail=True)}
         if name=="link_candidates":
             search=d.get("search","")
             check(isinstance(search,str) and len(search)<=100,"Search using up to 100 characters.")
-            query="""SELECT t.topic,(SELECT substr(prompt,1,85) FROM jobs WHERE topic=t.topic ORDER BY created LIMIT 1) title,
+            query="""SELECT t.topic,(SELECT substr(prompt,1,85) FROM jobs WHERE topic=t.topic AND
+               (project=t.project OR (t.project='owner' AND project='legacy')) ORDER BY created LIMIT 1) title,
                max(t.created) AS ts FROM jobs t WHERE t.state='done' AND t.topic<>?
                AND (instr(lower(t.prompt),lower(?)) OR instr(lower(t.answer),lower(?)))"""
             if not pc:
@@ -986,13 +1031,13 @@ class Relay:
             tid=text(d.get("topic"),64)
             with self.lock:
                 check(pc or not self.pc_only(tid),"Open this chat on your PC.")
-                rows=self.thread_data(tid,session)
+                rows=self.thread_data(tid,session,project)
                 if not pc:
                     for row in rows:
                         row["links"]=[l for l in row["links"] if not self.pc_only(l["topic"])]
-                grant=self.grants.get((session["id"],tid)) if pc else None
+                grant=self.grants.get((session["id"],tid)) if pc and not named else None
                 return {"messages":rows,"links":rows[-1]["links"] if rows else [],
-                        "desktopAccess":self.desktop.status(session["id"],tid) if pc else None,
+                        "desktopAccess":self.desktop.status(session["id"],tid) if pc and not named else None,
                         "access":grant.status() if grant else {"auto":False,"roots":[]}}
         if name=="logout":
             with self.lock:
@@ -1037,16 +1082,6 @@ class Relay:
                 self.ticket=None
                 self.sql("DELETE FROM sessions WHERE id=? AND scope!='desktop'",text(d.get("id"),64))
             return {}
-        if name=="memory":
-            v=text(d.get("value"),350)
-            with self.lock:
-                check(sum(len(n["value"]) for n in self.notes())+len(v)<=2600,"Remove an old memory first (2,600 character limit).")
-                self.sql("INSERT INTO notes(id,value,project) VALUES(?,?,?)",key(),v,project)
-            return {}
-        if name=="remove_note":
-            self.sql("DELETE FROM notes WHERE id=? AND (project=? OR (?='owner' AND project='legacy'))",
-                     text(d.get("id"),64),project,project)
-            return {}
         if name=="submit":
             return self.submit(d,session if pc else None,paired=None if pc else session)
         if name=="remove_topic":
@@ -1054,7 +1089,7 @@ class Relay:
             with self.lock:
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",tid),
                       "Cancel unfinished work before deleting the chat.")
-                self.sql("DELETE FROM jobs WHERE topic=?",tid)
+                self.sql("DELETE FROM jobs WHERE topic=? AND (project=? OR (?='owner' AND project='legacy'))",tid,project,project)
                 self.sql("DELETE FROM pc_topics WHERE topic=?",tid)
                 self.desktop.grants={k:v for k,v in self.desktop.grants.items() if k[1]!=tid}
                 self.desktop.choices={k:c for k,c in self.desktop.choices.items() if c.topic!=tid}
@@ -1168,6 +1203,7 @@ STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","ac
 STATIC["/connections.js"]="connections.js"
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
+STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
@@ -1202,6 +1238,7 @@ def make_app(core):
     # A working PC can keep using its current client during a source upgrade.
     assets={url:(TYPES[Path(name).suffix],(ROOT/"web"/name).read_bytes()) for url,name in STATIC.items()}
     async def respond(r:Request):
+        bound=None
         try:
             path=r.url.path
             if core.offline:
@@ -1230,6 +1267,8 @@ def make_app(core):
                 samples=await bounded(r,MAX_AUDIO_BYTES)
                 if expired():
                     return JSONResponse({"error":"Please unlock Relay."},401)
+                if scope=="desktop":
+                    bound=project_spaces.begin_request(core,session,r.headers,name)
                 return JSONResponse({"text":await run_in_threadpool(transcribe,samples)})
             if name=="import_snapshot":
                 check(scope=="desktop" and core.desktop_session(session["id"]),"Use Connections on the PC.")
@@ -1238,13 +1277,20 @@ def make_app(core):
                 content=await bounded(r,snapshots.MAX_BYTES)
                 if expired():
                     return JSONResponse({"error":"Please unlock Relay."},401)
+                bound=project_spaces.begin_request(core,session,r.headers,name)
                 return JSONResponse(await run_in_threadpool(connections.import_snapshot,core,session,filename,content))
             if name=="upload":
                 filename=r.query_params.get("name","")
                 content=await bounded(r,SIZES)
                 if expired():
                     return JSONResponse({"error":"Please unlock Relay."},401)
-                saved=await run_in_threadpool(core.upload,filename,content,projects.workspace(scope=="desktop",session))
+                if scope=="desktop":
+                    bound=project_spaces.begin_request(core,session,r.headers,name)
+                project=projects.workspace(scope=="desktop",session)
+                if space_files.is_named(project):
+                    saved=await run_in_threadpool(space_files.upload,core,session,project,session["_version"],filename,content)
+                else:
+                    saved=await run_in_threadpool(core.upload,filename,content,project)
                 return JSONResponse({"name":saved})
             check(r.headers.get("content-type","").split(";")[0]=="application/json","Expected JSON.")
             d=json.loads(await bounded(r,320000 if name=="edited_export" else 96000))
@@ -1253,6 +1299,11 @@ def make_app(core):
                 return JSONResponse(core.login(scope,d.get("code")))
             if expired():
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if scope=="desktop":
+                bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="temporary_chat":
+                check(scope=="desktop","Use temporary chat on your PC.")
+                return JSONResponse(await temporary_chat.respond(core,session,r,d))
             if name=="format_dictation":
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
             if name=="second_opinion":
@@ -1260,12 +1311,19 @@ def make_app(core):
                 return JSONResponse(await second_opinion.review(core,session,r,d))
             if name=="download":
                 filename=text(d.get("name"),110)
-                b=await run_in_threadpool(projects.read,core,filename,projects.workspace(scope=="desktop",session))
+                project=projects.workspace(scope=="desktop",session)
+                if space_files.is_named(project):
+                    b=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
+                else:
+                    b=await run_in_threadpool(projects.read,core,filename,project)
                 return Response(b,media_type="application/octet-stream",
                                 headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(filename,safe="")})
             return JSONResponse(await run_in_threadpool(core.dispatch,name,d,scope,session))
         except Exception as exc:
             return JSONResponse({"error":readable(exc)},400)
+        finally:
+            if bound:
+                project_spaces.end_request(core,bound)
     async def safe_response(r):
         response=await respond(r)
         response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",

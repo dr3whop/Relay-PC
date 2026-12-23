@@ -1,0 +1,35 @@
+nav:has(.space-picker) {grid-template-columns: minmax(0, 1fr)}
+nav button.space-picker {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding-block: 9px;
+  min-width: 0;
+  gap: 8px;
+}
+nav button.space-picker:hover {background: var(--soft)}
+.space-picker span {font-size: 12px; color: var(--muted)}
+.space-picker bdi {font-weight: 620}
+.space-picker svg {margin-inline-start: auto; width: 16px}
+.space-actions, .space-note [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.space-memory .card .small {margin-top: 5px}
+button.space-toggle {min-width: 64px; min-height: 40px; font-weight: 600}
+button.space-toggle[aria-checked="true"] {background: var(--soft); color: var(--green)}
+.space-note p, .space-note-text {white-space: pre-wrap; overflow-wrap: anywhere}
+#spaceNote {resize: vertical}
+@media (max-width: 620px) {
+  .space-note {flex-wrap: wrap}
+  .listrow.space-note p {flex: 1 1 100%}
+  .space-note button, button.space-toggle, nav button.space-picker {min-height: 44px}
+}
+@media (max-height: 840px) {
+  aside:has(.space-picker) {overflow-y: auto; scrollbar-width: thin}
+  aside:has(.space-picker) header {height: 58px}
+  aside:has(.space-picker) .new {flex-shrink: 0; margin-bottom: 8px}
+  aside:has(.space-picker) .side-title {margin-top: 10px}
+  nav:has(.space-picker) button {padding-block: 8px}
+}

@@ -3,7 +3,7 @@
 function setupAccess(){
   const header=$('chatAccess'), footer=$('pcAccess');
   let draft='', roots=[], targets=[], auto=false, generation=0;
-  const visible=()=>data?.pc&&(view==='new'||view==='chat');
+  const visible=()=>data?.pc&&(!data.workspace||data.workspace.project==='owner')&&(view==='new'||view==='chat');
   const call=(op,args={})=>api('access',{topic:current,draft,op,...args});
   const pathOf=(root,path)=>[root.path.replace(/[\\/]+$/,''),path.replaceAll('/','\\')].join('\\');
   const writeWarning='Untrusted files or instructions could cause unwanted changes.';

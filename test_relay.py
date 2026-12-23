@@ -272,7 +272,10 @@ class ActionTests(Base):
         with tempfile.TemporaryDirectory() as temp:
             r=Relay(temp)
             r.persist("model","Qwen-test")
-            r.dispatch("memory",{"value":"Metric units"},"desktop",{})
+            with self.assertRaises(ValueError):
+                r.dispatch("memory",{"value":"Metric units"},"desktop",{})
+            owner=r.auth("desktop",r.login("desktop",r.pin)["token"])
+            r.dispatch("memory",{"value":"Metric units"},"desktop",owner)
             j1=r.submit(dict(prompt="Test A"))
             j2=r.submit(dict(prompt="Test B"))
             r.update(j2['id'],state="applying")

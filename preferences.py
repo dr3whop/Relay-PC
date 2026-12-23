@@ -66,7 +66,7 @@ def _read(core, project):
 
 def get(core, project):
     """For server-derived home data or a submitted job snapshot, never request JSON."""
-    if project != projects.OWNER:
+    if not isinstance(project, str) or not core.one("SELECT 1 FROM project_spaces WHERE id=?",project):
         return None
     return _read(core, project)[0]
 
@@ -76,7 +76,8 @@ def dispatch(core, session, project, data):
     actor = session.get("id") if isinstance(session, dict) else None
     with core.lock, core.db:
         core.sql("BEGIN IMMEDIATE")
-        check(project == projects.OWNER and isinstance(actor, str) and core.desktop_session(actor),
+        check(isinstance(actor, str) and core.desktop_session(actor) and project == projects.workspace(True,session)
+              and get(core,project) is not None,
               "Change reply settings from a signed-in PC.")
         check(type(data) is dict, _INVALID)
         current, previous = _read(core, project)
