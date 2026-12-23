@@ -31,73 +31,73 @@ Keep the simpler route when accuracy ties and it finishes sooner. Compare model 
 
 ## Development milestones
 
-Work through the releases in order. Versions are targets until tested. Keep private measurements in the local report.
+Use the linked [GitHub issues](https://github.com/dr3whop/Relay-PC/issues) to track completion. The checks below describe the intended behavior for each version. Keep private measurements in the local report.
 
-### 1.0 baseline · Verify Windows startup and the first local model
+### 1.0 baseline · [Verify Windows startup and the first local model (#1)](https://github.com/dr3whop/Relay-PC/issues/1)
 
 Preserve the working installation before testing the new project folder.
 
-- [ ] Back up the stopped app and private data directory outside Git.
-- [ ] Run the offline checks on Windows and record the pass count.
-- [ ] Confirm local chat works and declining a Calculator launch leaves it closed.
-- [ ] In LM Studio, score a screenshot against known values and record cold time, warm time and peak dedicated GPU memory privately.
+- Back up the stopped app and private data directory outside Git.
+- Run the offline checks on Windows and record the pass count.
+- Confirm local chat works and declining a Calculator launch leaves it closed.
+- In LM Studio, score a screenshot against known values and record cold time, warm time and peak dedicated GPU memory privately.
 
-### 1.0.1 · Improve diagnostics and patch reporting
+### 1.0.1 · [Improve diagnostics and patch reporting (#2)](https://github.com/dr3whop/Relay-PC/issues/2)
 
 Make it easy to spot regressions without sharing private information.
 
-- [ ] Record the app revision and check dependency readiness without exposing paths, prompts or tokens.
-- [ ] Show a clear failure or partial result if a dependency or a test is missing.
-- [ ] Verify the report on Windows and summarize only the reviewed outcome in the changelog.
+- Record the app revision and check dependency readiness without exposing paths, prompts or tokens.
+- Show a clear failure or partial result if a dependency or a test is missing.
+- Verify the report on Windows and summarize only the reviewed outcome in the changelog.
 
-### 1.1 · Add a screenshot to a Relay conversation
+### 1.1 · [Add a screenshot to a Relay conversation (#3)](https://github.com/dr3whop/Relay-PC/issues/3)
 
 Send the image and the question to one local vision model.
 
-- [ ] Add paste, upload, preview and removal for a supported image.
-- [ ] Validate size, type, dimensions and vision support before sending the image.
-- [ ] Test a known screenshot and an unreadable label. Treat text in the image as data.
-- [ ] Confirm cancellation works and no image can trigger a PC action by itself.
+- Add paste, upload, preview and removal for a supported image.
+- Validate size, type, dimensions and vision support before sending the image.
+- Test a known screenshot and an unreadable label. Treat text in the image as data.
+- Confirm cancellation works and no image can trigger a PC action by itself.
 
-### 1.2 · Route difficult image questions to a reasoning model
+### 1.2 · [Route difficult image questions to a reasoning model (#4)](https://github.com/dr3whop/Relay-PC/issues/4)
 
 Keep the one-model path for simple requests. Pass a concise report for harder ones.
 
-- [ ] Choose the vision and reasoning models separately and keep only one active on the GPU during the first tests.
-- [ ] Pass exact text, values, units, locations and uncertainty. Permit one targeted recheck.
-- [ ] Compare the direct answer with the handoff on the same files. Count model loading and all retries.
-- [ ] Display the final result and models used. Keep action approval separate.
+- Choose the vision and reasoning models separately and keep only one active on the GPU during the first tests.
+- Pass exact text, values, units, locations and uncertainty. Permit one targeted recheck.
+- Compare the direct answer with the handoff on the same files. Count model loading and all retries.
+- Display the final result and models used. Keep action approval separate.
 
-### 1.3 · Coordinate GPU use with ComfyUI
+### 1.3 · [Coordinate GPU use with ComfyUI (#5)](https://github.com/dr3whop/Relay-PC/issues/5)
 
 Prevent competing jobs from filling GPU memory.
 
-- [ ] Queue model work and rendering, and release models owned by Relay when needed.
-- [ ] Distinguish submission, success, failure and cancellation.
-- [ ] Verify an interrupted render cannot cause a duplicate submission.
-- [ ] Measure peak dedicated memory and total time for two jobs in succession.
+- Queue model work and rendering, and release models owned by Relay when needed.
+- Distinguish submission, success, failure and cancellation.
+- Verify an interrupted render cannot cause a duplicate submission.
+- Measure peak dedicated memory and total time for two jobs in succession.
 
-### 1.4 · Make saved notes and documents searchable
+### 1.4 · [Make saved notes and documents searchable (#6)](https://github.com/dr3whop/Relay-PC/issues/6)
 
 Retrieve only relevant information from user-selected material.
 
-- [ ] Index approved files and notes locally and identify the source of each result.
-- [ ] Check that removing an item also removes its searchable content.
-- [ ] Verify searches with empty, unrelated and ambiguous queries.
+- Index approved files and notes locally and identify the source of each result.
+- Check that removing an item also removes its searchable content.
+- Verify searches with empty, unrelated and ambiguous queries.
 
-### 1.5 · Add browser tasks with an approval step
+### 1.5 · [Add browser tasks with an approval step (#7)](https://github.com/dr3whop/Relay-PC/issues/7)
 
 Start with a separate browser session and a narrow set of user-requested actions.
 
-- [ ] Keep web content separate from trusted instructions and show proposed actions before execution.
-- [ ] Confirm cancellation stops the pending action and repeated submissions are prevented.
-- [ ] Use a local test page to exercise reading, filling a draft, approving and declining.
+- Keep web content separate from trusted instructions and show proposed actions before execution.
+- Confirm cancellation stops the pending action and repeated submissions are prevented.
+- Use a local test page to exercise reading, filling a draft, approving and declining.
 
-### 2.0 · Verify the integrated desktop and phone release
+### 2.0 · [Verify the integrated desktop and phone release (#8)](https://github.com/dr3whop/Relay-PC/issues/8)
 
 Release after reproducible checks on the supported devices.
 
-- [ ] Recheck desktop and phone chat, image handling, model switching and action review.
-- [ ] Confirm an unpaired device loses access and the model server remains local.
-- [ ] Rehearse recovery using a separate backup and record outstanding limitations.
-- [ ] Review the release notes, privacy checks and rollback plan before tagging a release.
+- Recheck desktop and phone chat, image handling, model switching and action review.
+- Confirm an unpaired device loses access and the model server remains local.
+- Rehearse recovery using a separate backup and record outstanding limitations.
+- Review the release notes, privacy checks and rollback plan before tagging a release.

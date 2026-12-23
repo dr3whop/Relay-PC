@@ -8,7 +8,7 @@ A personal Windows assistant that uses local AI models to answer questions, revi
 
 Start by cloning this repository in [GitHub Desktop](https://github.com/apps/desktop). Open `FIRST_SESSION.html` from the local project folder to use the interactive checklist. The original guide in `START_HERE.html` covers optional phone access.
 
-**First goal** · Verify the existing app and test one screenshot directly in LM Studio. The next feature will bring image input into Relay.
+**[Start with issue #1](https://github.com/dr3whop/Relay-PC/issues/1)** · Verify the existing app and test one screenshot directly in LM Studio. [Image input in Relay](https://github.com/dr3whop/Relay-PC/issues/3) is planned for 1.1.
 
 ## What works today
 
@@ -46,6 +46,7 @@ The browser talks to Relay on port 8765. Relay sends one selected model a reques
 
 ## Project management
 
+- [Live issue tracker](https://github.com/dr3whop/Relay-PC/issues) · Open each task to record progress and review the checks.
 - [Development plan and model downloads](docs/PLAN.md)
 - [Cloning, backups and recovery](docs/RELEASES.md)
 - [Change history](CHANGELOG.md) and [patch report template](docs/PATCH_TEMPLATE.md)
