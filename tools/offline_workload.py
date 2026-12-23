@@ -309,6 +309,26 @@ def exercise(core, port, phase, model_id):
         hashes[job["output"]]=sha256(contents).hexdigest()
     require(len(hashes)==6,"Edited copy replaced an existing file.")
     result["edited_copies"]=True
+    practice=lambda op="status",**fields:call("learning",dict(op=op,**fields))
+    practice("reset")
+    query="What fraction of the total extra grams came from the parts tray, as a percentage?"
+    corrected=task(query,files=[source])
+    require("73.3%" in corrected["answer"] and corrected["evidence"]["status"]=="checked",
+            "Fraction phrasing did not reach the checked calculator.")
+    alternative=query.replace("total extra grams", "combined overrun")
+    original_turn=task(alternative,files=[source])
+    deadline=time.monotonic()+12
+    while True:
+        trial=practice()
+        require(not trial["unavailable"] and time.monotonic()<deadline,"Calculator practice unavailable.")
+        if trial["rule"] and trial["rule"]["state"]=="tested":
+            break
+        time.sleep(.25)
+    rule=trial["rule"]
+    require(rule["passed"]==rule["total"]==11 and original_turn["answer"]==core.job(original_turn["id"])["answer"],
+            "Unexpected practice score or original answer change.")
+    require(practice("pause")["paused"] and not practice("resume")["paused"],"Practice pause failed.")
+    result["learning"]=True
     # A new sign-in starts in Personal, even if an earlier session switched projects.
     require(home["workspace"]["project"]=="owner","Inherited another PC session's project.")
     if phase=="first":
@@ -333,6 +353,7 @@ def exercise(core, port, phase, model_id):
     proof=call("evidence_cells",dict(id=named["id"],row=3))
     require("57.1%" in named["answer"] and proof["cells"][-1]["value"]=="272","Wrong project source.")
     result["project"]=True
+    require(not practice()["rule"] and not practice()["memory"],"Inherited a Personal rule or memory.")
     library=lambda op,**opts:call("library",dict(op=op,**opts))
     if phase=="first":
         from io import BytesIO
@@ -375,6 +396,8 @@ def exercise(core, port, phase, model_id):
     headers.update({"X-Relay-Project":"owner","X-Relay-Version":str(owner["version"])})
     require(call("download",dict(name=source))==data and not call("home")["notes"],"Personal source or notes changed.")
     require(not library("list")["sources"],"Another project's library crossed into Personal.")
+    require(practice()["rule"]==rule and not practice("forget",id=rule["id"])["rule"],
+            "Lost the candidate or failed to forget it.")
     state=call("gpu",dict(op="pause"))
     require(state["paused"] and not state["busy"] and not state["waiting"],"GPU slot was not released.")
     result["queue"]=True

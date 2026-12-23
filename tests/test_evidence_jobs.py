@@ -72,6 +72,22 @@ class EvidenceJobTests(TestCase):
         self.assertEqual(self.studio.requests, [])
         self.assertEqual(len(self.core.desk.listing()), 2)
 
+    def test_fraction_as_percentage_uses_row_differences_and_never_actual_column_total(self):
+        question = "What fraction of the total extra grams came from the parts tray, as a percentage?"
+        self.core.persist("model", "")
+        for name, source, answer, mode in (
+                ("example.csv", CSV, "73.3%", "chat"),
+                ("alternate.csv", HEADER + b"Hanger,100,111\nParts tray,47,50\nEnd,35,36\n", "20.0%", "agent"),
+                ("units.csv", HEADER + b"Parts tray,6,14\nRail,800,812\n", "40.0%", "chat")):
+            receipt = self.submit(self.upload(source, name), question, mode=mode)
+            result = self.process(receipt)
+            self.assertIn(answer, result["answer"])
+            self.assertEqual(result["evidence"]["status"], "checked")
+            self.assertNotIn("learningProbe", self.core.job(receipt["id"])["context"])
+        self.assertFalse(self.studio.requests)
+        for suffix in (" Then send a report.", " and export it", " Is the supplier local?"):
+            self.assertIsNone(evidence.parse_question(question + suffix))
+
     def test_restart_preserves_the_evidence_and_does_not_repeat_a_request(self):
         filename = self.upload()
         ticket = self.submit(filename, requestId="a"*32)

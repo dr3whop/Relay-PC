@@ -1,0 +1,37 @@
+#learningPanel:not(:empty) {margin-top: 18px}
+.learning-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  overflow-wrap: anywhere;
+}
+.learning-card .split, .learning-actions, .learning-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.learning-card h2 {font-size: 20px}
+.learning-card button {min-height: 38px}
+.learning-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--green);
+  background: var(--soft);
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+.learning-score {font-variant-numeric: tabular-nums}
+.learning-actions {padding-block-start: 4px}
+.learning-confirm {
+  display: grid;
+  gap: 7px;
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--side);
+}
+.learning-feedback:empty {display: none}
+@media (max-width: 620px) {
+  .learning-card button {min-height: 44px}
+  .learning-actions button {flex: 1 1 130px; text-align: center}
+}

@@ -50,6 +50,7 @@ import space_files
 import temporary_chat
 import library_index
 import library_ocr
+import learning
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -156,6 +157,8 @@ class Relay:
         self.desktop_epoch=key()
         self.lock=threading.RLock()
         self.project_requests={}
+        self.practice_pending={}
+        self.practice_errors=set()
         self.wake=threading.Event()
         self.stopping=threading.Event()
         self.grants={}
@@ -549,6 +552,13 @@ class Relay:
                     private=True
             if mode in documents.FORMATS and d.get("saveCopy") is False:
                 meta["draftOnly"]=True
+            if (origin=="desktop" and mode=="chat" and len(files)==1 and not retrying and not d.get("due")
+                    and not (calculation or links or targets or branch or document or "revision" in meta)
+                    and want_open is None and not meta.get("memoryOff") and self.desktop_session(actor)):
+                fingerprint=inputs[0]["sha256"] if named else hashlib.sha256(raw).hexdigest()
+                probe=learning.prepare(self,session,project,session.get("_version",0),prompt,files[0],fingerprint)
+                if probe:
+                    meta["learningProbe"]=probe
             check(not targets or "revision" in meta,"Choose the files again under File access.")
             # Save an opt-in with its new chat, never independently of a failed submission.
             try:
@@ -675,6 +685,7 @@ class Relay:
         while not self.stopping.is_set():
             self.wake.clear()
             if not self.process_one():
+                learning.idle(self)
                 self.wake.wait(1.5)
 
     def process_one(self):
@@ -851,6 +862,8 @@ class Relay:
                     self.desktop.tasks.pop(jid,None)
                 self.running=None
                 self.live=None
+        if job["context"].get("learningProbe"):
+            learning.completed(self,job)
         return True
 
     def interrupt(self):
@@ -899,6 +912,9 @@ class Relay:
         if name=="library":
             check(pc,"Use the local library on the PC.")
             return library_index.dispatch(self,session,project,session.get("_version",0),d)
+        if name=="learning":
+            check(pc,"Use project learning on the PC.")
+            return learning.dispatch(self,session,project,session.get("_version",0),d)
         if name in ("memory","edit_note","remove_note"):
             check(pc,"Change notes on your PC.")
             return project_spaces.change_note(self,session,project,session.get("_version",0),name,d)
@@ -1210,6 +1226,7 @@ STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"r
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
+STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})

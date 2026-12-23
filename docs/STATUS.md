@@ -15,7 +15,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-**Scanned PDF pages · #12.** See [the OCR exercise](WORKSPACE.md#read-a-scanned-page).
+**Project practice · #22, #4.** See [What improved](WORKSPACE.md#what-improved).
 
 - **Baseline and checks · #1, #2, #15.** The original 11 simulations passed on Windows. The preserved Windows client passed 286. The expanded suite passed 334 Python and 56 JavaScript checks. The dependency check passed. Live evidence is kept separately.
 - **Local models · #20.** One Qwen3.5 9B instance handled Chat, Agent and images. The tested setup matched all eight sample signals and both direct vision checks. It kept the covered digit unknown. Cold and warm runs of three representative tasks are recorded privately. Role restore worked on a separate profile copy.
@@ -36,10 +36,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Project boundaries.** Personal held 18 synthetic jobs and Workshop opened empty. The selected Workshop project, edited note and disabled memory survived restarting the test server. Switching back restored Personal’s Agent selection and its empty note list with memory on. Temporary Chat repeated a practice label across two turns and reopened empty. The database dump was unchanged. The calculator build passed both disconnected launches, including two ratios while paused. The first project exercise exposed an evidence lookup error. The focused regression verified 57.1% from the changed row with no fallback to the Personal file.
 - **Library.** The browser opened the quote 306 g on physical PDF page 41 and Blue guide rail on the second sheet at Workshop D17. It reported one uncovered page and one excluded formula. The dated comparison reopened both lines for March and April, from 24 to 21 units. The preceding project build passed both disconnected launches with zero observed external connections, nonlocal DNS attempts or lost events. Two stopped-copy migration rehearsals preserved job rows, saved access and session data.
 - **Scanned pages.** The Library build passed both isolated launches including C3 and source removal. In a separate test browser, the 2-page image-only PDF initially had no search results. Local Windows OCR read RELAY SAMPLE 732 on page 2. Its result reopened with an estimate warning. Stopping page 1 left just one passage after refresh. The separately traced OCR probe read both labels and rejected page 3. The only observed socket attempt was the driver’s loopback control. Ordinary Windows services and the browser are outside this trace.
+- **First pass and correction.** In a synthetic PC Chat the local model used the first part’s entire 172 g as its overrun, giving 66/250 and 26.4%. An explicit calculator fix to the same fraction question returned 66/90 and 73.3%. B3 and C3 reopened as 240 and 306 g. Two changed files gave 20% and 40%. In a fresh Chat the combined-overrun wording returned 73.3% before any trial. The separate practice method passed 11 synthetic checks. The browser paused and resumed practice and forgot a case. This measures parser coverage only. No learned rule is enabled. The preceding vision adjustment passed both disconnected launches.
 
 ### Next implementation step
 
-Proceed with [project learning](BUILD.md#issue-22). Test one reversible calculation method, background interruption, scope, deletion and regression rollback. Leave promotion disabled without independent evidence.
+Continue with [data, exports and code](BUILD.md#issue-11). Reopen a separate PDF, reconcile multi-sheet totals and chart data, and check a limited calculation in a disposable worker. Keep automated rule promotion off while the [release evidence](EVALUATION.md) is incomplete.
 
 ## Updates
 

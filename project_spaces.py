@@ -147,7 +147,7 @@ def begin_request(core, session, headers, name):
             check(name in {"submit","thread","conversations","link_candidates","progress","steer","action",
                            "remove_topic","memory","edit_note","remove_note","upload","download","thumbnail",
                            "remove_file","evidence_cells","temporary_chat","reply_style","format_dictation",
-                           "transcribe","models","configure","restore_model","gpu","library"},
+                           "transcribe","models","configure","restore_model","gpu","library","learning"},
                   "Switch to Personal to use this feature.")
         session.update(_space=project, _version=int(revision))
         actor=session["id"]
