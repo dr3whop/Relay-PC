@@ -58,13 +58,42 @@ class OfflineTrialTests(TestCase):
         self.assertEqual(env["USERPROFILE"],self.root)
 
     def test_host_must_never_attest_a_listener_outside_the_job(self):
-        (self.root/"owner.request").write_text(json.dumps(["nonce",2345]),encoding="ascii")
+        nonce="0123456789abcdef"
+        request=self.root/f"owner-{nonce}.request"
+        request.write_text(json.dumps([nonce,2345]),encoding="ascii")
         self.box.wait.side_effect=[None,0]
         self.box.contains.return_value=False
         with mock.patch("tools.offline_engine.windows_listener",return_value=123):
             with self.assertRaisesRegex(ValueError,"outside"):
                 self.original_run(self.box,["abc"],self.trace,3)
-        self.assertFalse((self.root/"owner.answer").exists())
+        self.assertFalse(request.with_suffix(".answer").exists())
+
+    def test_listener_handshakes_never_reuse_paths_held_from_an_earlier_run(self):
+        with mock.patch("tools.offline_engine.windows_listener",side_effect=[123,124]) as lookup:
+            self.box.contains.return_value=True
+            with self.subTest(phase="first"):
+                nonce="a"*16
+                first=self.root/f"owner-{nonce}.request"
+                first.write_text(json.dumps([nonce,2345]),encoding="ascii")
+                self.box.wait.side_effect=[None,None,0]
+                self.original_run(self.box,["abc"],self.trace,3)
+            with first.open("rb"),first.with_suffix(".answer").open("rb"):
+                nonce="b"*16
+                second=self.root/f"owner-{nonce}.request"
+                second.write_text(json.dumps([nonce,2346]),encoding="ascii")
+                self.box.wait.side_effect=[None,None,0]
+                self.original_run(self.box,["abc"],self.trace,3)
+            self.assertEqual(lookup.call_args_list,[mock.call(2345),mock.call(2346)])
+            self.assertEqual(json.loads(second.with_suffix(".answer").read_text()),[nonce,124])
+
+    def test_listener_rejects_wrong_challenge_before_inspecting_any_port(self):
+        request=self.root/("owner-"+"a"*16+".request")
+        request.write_text(json.dumps(["b"*16,2345]),encoding="ascii")
+        self.box.wait.side_effect=[None,0]
+        with mock.patch("tools.offline_engine.windows_listener") as lookup:
+            with self.assertRaisesRegex(ValueError,"Mismatched"):
+                self.original_run(self.box,["abc"],self.trace,3)
+            lookup.assert_not_called()
 
     def test_workload_rejects_running_from_a_normal_checkout(self):
         with mock.patch.dict(os.environ,RELAY_OFFLINE="1"):

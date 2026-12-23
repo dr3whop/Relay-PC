@@ -20,6 +20,11 @@ function offerWorkbook(){
   return data?.pc&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
     &&files.length===1&&/\.(xlsx|csv)$/i.test(files[0])&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
+function offerCalculation(){
+  return ['chat','agent'].includes(mode)&&files.length===1&&/\.(xlsx|csv)$/i.test(files[0])
+    &&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
+}
+const comparePrompt='Which part accounts for the largest share of the extra grams? Show the source cells and calculation. Compare its share with its own percentage over plan.';
 function offerDocument(){
   return data?.pc&&data.documentCopies&&['docx','pptx'].includes(mode)
     &&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
@@ -440,6 +445,9 @@ function renderComposer(){
       (style.profile!=='default'||[style.tone,style.length,style.style].some(v=>v!=='auto'))){
     $('chips').insertAdjacentHTML('beforeend',btn('ignoreStyle',ignoreStyle?'Using defaults · Undo':'Skip reply style once','SlidersHorizontal','chip'));
   }
+  if(offerCalculation()){
+    $('chips').insertAdjacentHTML('beforeend',btn('compareLog','Compare print log percentages','FileChartColumn','chip'));
+  }
   if(offerWorkbook()){
     $('chips').insertAdjacentHTML('beforeend',btn('printLog','Calculate print log differences','FileSpreadsheet','chip'));
   }
@@ -746,6 +754,7 @@ function renderChat(){
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(j.answer)}</div>`:''}
+     ${typeof renderEvidence==='function'?renderEvidence(j):''}
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
@@ -1067,7 +1076,7 @@ async function submit(options={}){
     if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
   }
   if(!p){$('prompt').focus();return}
-  if(!data.model&&!['launch','desktop'].includes(kind)&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  if(!data.model&&!['launch','desktop'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
   if(kind==='desktop'){
@@ -1288,6 +1297,7 @@ document.addEventListener('click',async ev=>{
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
+    if(a==='evidenceCells')await openEvidence(id);
     if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}
     if(branchDraft&&['attach','pc','create','comfy','analyze','choose','taskmode','launch','use','accessPicker','schedule','setTime'].includes(a))
       throw Error('Remove the branch history first to use other modes, schedules or files.');
@@ -1310,9 +1320,9 @@ document.addEventListener('click',async ev=>{
       settings();renderComposer();
       $('dialogbody').querySelector('button[data-do="workbookAccess"]')?.closest('details')?.setAttribute('open','');
     }
-    if(a==='printLog'&&offerWorkbook()){
+    if((a==='printLog'&&offerWorkbook())||(a==='compareLog'&&offerCalculation())){
       if($('prompt').value.trim())return notify('Your draft is still here. Clear it to use the print log suggestion.');
-      $('prompt').value=printLogPrompt();
+      $('prompt').value=a==='compareLog'?comparePrompt:printLogPrompt();
       $('prompt').dispatchEvent(new Event('input'));
       $('prompt').focus();
     }

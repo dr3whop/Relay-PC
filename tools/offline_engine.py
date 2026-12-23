@@ -73,15 +73,16 @@ def _listener(port):
     if not os.getenv("RELAY_TEST_OWNER"):
         return windows_listener(port)
     challenge = secrets.token_hex(8)
-    request = Path("owner.request")
-    response = Path("owner.answer")
-    tmp = Path("owner.tmp")
+    # Windows may hold a deleted path open briefly. Each observation gets
+    # fresh names. The disposable job directory owns their lifetime.
+    request = Path(f"owner-{challenge}.request")
+    response = request.with_suffix(".answer")
+    tmp = request.with_suffix(".tmp")
     tmp.write_text(json.dumps([challenge,port]),encoding="ascii")
     tmp.replace(request)
     for _ in range(200):
         if response.exists():
             nonce,pid=json.loads(response.read_text("ascii"))
-            response.unlink()
             if nonce==challenge:
                 return pid
             raise ValueError("Mismatched listener observation.")

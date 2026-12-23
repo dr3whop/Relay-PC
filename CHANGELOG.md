@@ -1,5 +1,10 @@
 # Relay change history
 
+## Unreleased · Verified calculations and source cells · December 23, 2026
+
+- Attach one supported print log in Chat or Agent. Compare percentages, inspect the chart or table and click a row to recheck its cells. This calculation can run without a model.
+- Relay now stops a queued task if it loses a linked source. A failed save of the calculation and its supporting cells rolls back both.
+
 ## Unreleased · Search, branches and editable answers · December 23, 2026
 
 - Search messages and titles, rename or pin a chat, archive and restore it, or start a separate text-only branch. Edit in new chat opens an unsent prompt.

@@ -38,6 +38,8 @@ import crop_sources
 import preferences
 import conversations
 import edited_exports
+import evidence
+import evidence_store
 import projects
 from access import ChatAccess, Work
 from model import Studio, Stopped, run_job, visible
@@ -259,6 +261,10 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if meta.get("printLogSha256") and r["state"]=="done":
+                snapshot=evidence_store.public(self,r["project"],r["id"])
+                if snapshot is not None:
+                    r["evidence"]=snapshot
             r["canExport"]=bool(r["project"]==projects.OWNER and r["origin"]=="desktop" and
                                 r["actor"] and bool(meta.get("offline"))==self.offline)
             if meta.get("branch"):
@@ -431,7 +437,9 @@ class Relay:
             for name in files:
                 raw=projects.read(self,name,project)
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
-            check(model or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
+                         and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
+            check(model or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -445,6 +453,8 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if calculation:
+                meta["printLogSha256"]=hashlib.sha256(raw).hexdigest()
             if origin=="desktop" and mode in ("chat","agent") and not d.get("ignoreStyle"):
                 meta["replyStyle"]=preferences.get(self,project)
             if self.offline:
@@ -685,6 +695,8 @@ class Relay:
             hist=history_window(past)
             work=self.work_for(job,cancelled)
             linked=self.linked_context(job)
+            check(len(linked)==len(job["context"].get("links",[])),
+                  "A linked chat became unavailable. Check the sources and send again.")
             linked.extend(conversations.branch_context(self,job))
             if linked:
                 log("Using linked chats · "+", ".join(item["title"] for item in linked))
@@ -699,6 +711,14 @@ class Relay:
             result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in self.notes(job["project"])],on_progress,log,cancelled,work,linked,live)
             if document:
                 finish_document(plan)
+                return True
+            if "_verification" in job:
+                with self.lock, self.db:
+                    if cancelled():
+                        raise Stopped()
+                    self.sql("BEGIN IMMEDIATE")
+                    evidence_store.record(self,job,job["_verification"])
+                    self.update(jid,state="done",answer=result,plan=None)
                 return True
             with self.lock:
                 if not cancelled():
@@ -817,6 +837,8 @@ class Relay:
             check(name!="access" or d.get("op")!="pick",OFFLINE_LIMIT)
         if name=="conversations":
             return conversations.dispatch(self,d,project)
+        if name=="evidence_cells":
+            return evidence_store.cells(self,project,d.get("id"),d.get("row"))
         if name=="edited_export":
             check(pc,"Save edited copies from your PC.")
             return edited_exports.submit(self,session,d)
@@ -1049,6 +1071,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
 STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css"})
 STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})

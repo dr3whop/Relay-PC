@@ -221,6 +221,13 @@ def exercise(core, port, phase, model_id):
     source=call("upload?name=log.csv",data)["name"]
     row=task("What share of the total extra grams came from the parts tray?",files=[source])
     require("73.3%" in row["answer"] and "66 g" in row["answer"],"Spreadsheet calculation differed.")
+    require(row["evidence"]["current"] and row["evidence"]["status"]=="checked","Missing calculation sources.")
+    for question in (row, task("What percentage was the tray over its own plan?",mode="agent",files=[source])):
+        values=call("evidence_cells",dict(id=question["id"],row=3))
+        require(values["current"] and values["cells"]==[dict(cell="B3",value="240"),dict(cell="C3",value="306")],
+                "Source cells changed.")
+    require("27.5%" in question["answer"] and "73.3%" not in question["answer"],"Wrong base for overrun.")
+    result["evidence"]=True
     row=task("Calculate differences for each part and save a new workbook.",files=[source])
     book=call("download",{"name":row["output"]})
     workbook.verify_copy(book,workbook.compute_differences(workbook.inspect_log(data,".csv")))

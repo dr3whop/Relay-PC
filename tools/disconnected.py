@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -17,7 +18,7 @@ from tools.offline_trace import NetworkTrace
 
 
 REQUIRED = frozenset({"local_assets","access","chat","covered","clear","document","workbook","owner_documents",
-                      "local_connections","crop","conversation","edited_copies"})
+                      "local_connections","crop","conversation","edited_copies","evidence"})
 
 
 def _validated(phase, result):
@@ -104,7 +105,7 @@ def _stage(source, root):
     (kit/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
     modules = ("access bootstrap connections crop_sources git_connection snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
-               "conversations document_operations edited_exports edits model model_choices model_results operations preferences projects relay speech status "
+               "conversations document_operations edited_exports edits evidence evidence_store model model_choices model_results operations preferences projects relay speech status "
                "vision_images vision_models voice_service window_capture_fallback window_control "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
@@ -117,24 +118,36 @@ def _stage(source, root):
 def _run(container, command, trace, timeout):
     proc = container.start(command, _environment(container.root), trace)
     deadline = time.monotonic()+timeout
-    request = container.root/"owner.request"
+    answered = set()
     code = None
     while time.monotonic()<deadline:
         code = container.wait(proc,0.05)
         if code is not None:
             break
-        if request.exists():
+        for request in container.root.glob("owner-*.request"):
+            if request in answered:
+                continue
+            if not re.fullmatch(r"owner-[0-9a-f]{16}\.request",request.name):
+                raise ValueError("Invalid listener request.")
+            answer=request.with_suffix(".answer")
+            if answer.exists():
+                # Requests from the first process stay in the isolated folder.
+                answered.add(request)
+                continue
             from tools.offline_engine import windows_listener
-            nonce, port=json.loads(request.read_text("ascii"))
-            request.unlink()
+            nonce, port=json.loads(assets._file(container.root,request.name).read_text("ascii"))
+            if nonce!=request.stem[6:]:
+                raise ValueError("Mismatched listener observation.")
             if type(port) is not int or not 1024 <= port <= 65535:
                 raise ValueError("Unexpected local engine port.")
             pid = windows_listener(port)
             if pid is not None and not container.contains(pid):
                 raise ValueError("Port owned by a process outside the test.")
-            tmp = container.root/"owner.response"
-            tmp.write_text(json.dumps([nonce,pid]),encoding="ascii")
-            tmp.replace(container.root/"owner.answer")
+            tmp = request.with_suffix(".response")
+            with tmp.open("x",encoding="ascii") as stream:
+                json.dump([nonce,pid],stream)
+            tmp.replace(answer)
+            answered.add(request)
     if code is None:
         raise TimeoutError("Isolated process exceeded the trial time limit.")
     if code:

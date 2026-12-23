@@ -321,6 +321,23 @@ test('skip reply style applies to one prompt without changing the stored preset'
   assert.deepEqual(home.replyStyle,replyStyle);
 });
 
+test('read-only log comparison stays separate from save permission and works without a model',async()=>{
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home:{model:'',workbookCopies:false}});
+  await click('use','parts.xlsx');
+  assert.match(el('chips').innerHTML,/Compare print log percentages/);
+  assert.doesNotMatch(el('chips').innerHTML,/Calculate print log differences/);
+  el('prompt').value='Keep this';
+  await click('compareLog');
+  assert.equal(el('prompt').value,'Keep this');
+  el('prompt').value='';
+  await click('compareLog');
+  assert.match(el('prompt').value,/Compare its share/);
+  assert.equal(sent.length,0);
+  await click('send');
+  assert.equal(sent.length,1);
+  assert.ok(!sent[0].saveCopy);
+});
+
 test('verified workbook suggestion preserves drafts and a retry keeps the same request ID',async()=>{
   const {el,click,server,sent}=await browser(new Map(),[],false,true,{home:{workbookCopies:true}});
   await click('use','parts.xlsx');

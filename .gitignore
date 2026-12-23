@@ -211,3 +211,14 @@
 !/web/workpanel.js
 !/web/workpanel.css
 !/web/message-list.js
+!/evidence.py
+!/evidence_store.py
+!/tests/test_evidence.py
+!/tests/test_evidence_store.py
+!/tests/test_evidence_jobs.py
+!/test_evidence.js
+!/test_verified_chart.js
+!/web/verified-chart.js
+!/web/verified-chart.css
+!/web/evidence.js
+!/web/evidence.css
