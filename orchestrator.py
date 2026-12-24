@@ -41,7 +41,7 @@ _PAPER = re.compile(
     r"i(?:'d like| (?:just )?(?:need|want)) )"
     r"(?:(?:a|an|the|this|that|my|me a) )?(?:(?:short|full|complete|college|school|academic|research|"
     r"(?:one|two|three|\d+)[ -](?:page|word)) ){0,4}(?:paper|essay)\b"
-    r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|in|that|we|please)\b)",re.I)
+    r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|without|in|that|we|please)\b)",re.I)
 _RESEARCH_PAPER = re.compile(
     r"^(?:(?:do|conduct|find|get|perform|gather|pull up) )?(?:some |the )?research"
     r"(?: (?!and |then |to )(?:(?:on|about|into|for) )?(.{1,160}?))?[,.;]? (?:and (?:then )?|then |to )"
