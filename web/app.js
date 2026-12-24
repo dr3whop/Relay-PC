@@ -409,7 +409,7 @@ function videoLength(id,seconds,disabled=false){
 const downloadNote='Relay starts ComfyUI on your PC and downloads missing models from Hugging Face (up to 65 GB). Each download is checked against a pinned version.';
 function toolNotes(){
   const notes=[];
-  if(autoRoute())notes.push('Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
+  if(autoRoute())notes.push('Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. For papers, Auto searches Europe PMC and reads PubMed Central. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
   if(autoComfy())notes.push('Images and videos start ComfyUI and may download missing pinned models (up to 65 GB).');
   return notes.join(' ');
 }
@@ -858,7 +858,7 @@ function webExcerpt({kind,excerpt,accessed}){
   const date=typeof accessed==='string'&&/^\d{4}-\d\d-\d\d$/.test(accessed)
     ?` <small>· Accessed ${accessed} UTC</small>`:'';
   // Keep publisher markup, links and instructions inert in both Chat and Talk.
-  return `<details><summary>${label}${date}</summary><p dir="auto">${esc(Array.from(excerpt).slice(0,1250).join(''))}</p></details>`;
+  return `<details><summary>${label}${date}</summary><p dir="auto">${esc(Array.from(excerpt).slice(0,kind==='page'?5200:1250).join(''))}</p></details>`;
 }
 // Only structured results from Relay become links. Keep prose (including
 // any markdown or URLs supplied by the model) as text.
@@ -868,7 +868,7 @@ function webResult(answer,sources){
   for(const [index,item] of sources.slice(0,5).entries()){
     const {title,url}=item||{};
     const parsed=publicHTTPS(url);
-    if(!parsed||typeof title!=='string'||!title.trim()||Array.from(title).length>255)continue;
+    if(!parsed||typeof title!=='string'||!title.trim()||Array.from(title).length>300)continue;
     references.push(`[${index+1}] ${title} — ${url}`);
     rows.push(`<li><a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">
       <b>[${index+1}]</b> <bdi>${esc(title)}</bdi> <small>${esc(parsed.hostname)} ↗</small></a>${webExcerpt(item)}</li>`);

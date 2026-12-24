@@ -56,6 +56,7 @@ import task_planning
 import media_files
 import web_lookup
 import web_research
+import academic_search
 import role_registry
 import second_opinion
 import review
@@ -544,7 +545,7 @@ class Relay:
         return text_ratios.calculate(prompt) or checked_planning.calculate(prompt)
 
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
-               article=False,paper=False,research_from="",deep=False,coding=None,source_request=None,
+               article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
@@ -704,6 +705,8 @@ class Relay:
                         meta["sourceRequest"]=source_request
                 else:
                     meta["webQuery"]=search
+                    if academic:
+                        meta["academicSearch"]=True
                     if article:
                         meta["wikipedia"]=True
                 private=True
@@ -1216,6 +1219,12 @@ class Relay:
                 if meta.get("researchUpdates"):
                     results=meta["webEvidence"]
                     log("Using the same research for your updated request")
+                elif meta.get("academicSearch"):
+                    log("Looking for a published paper with full text")
+                    results=academic_search.gather(meta["webQuery"],web_cancelled,live.status)
+                    check(len(results)==1 and results[0].get("kind")=="page" and results[0].get("snippet"),
+                          "I couldn't verify the paper's full text. Try another public topic or a direct link.")
+                    log("Read passages from the published paper")
                 elif meta.get("deepResearch"):
                     log("Reading the requested public pages" if "://" in meta["webQuery"] else
                         "Researching the public topic and checking sources")
@@ -1272,9 +1281,12 @@ class Relay:
                         self.update(jid,state="done",answer=answer)
                         return True
                 pages=sum(row.get("kind")=="page" for row in results)
-                log(f"Sources · {pages} pages read · {len(results)-pages} previews" if meta.get("deepResearch")
-                    else f"Using {len(results)} public sources")
-                live.status("Comparing sources and preparing the result")
+                if meta.get("academicSearch"):
+                    live.status("Preparing an answer from the paper")
+                else:
+                    log(f"Sources · {pages} pages read · {len(results)-pages} previews" if meta.get("deepResearch")
+                        else f"Using {len(results)} public sources")
+                    live.status("Comparing sources and preparing the result")
                 if redirect:
                     orchestrator.redirect_research(self,job,live,cancelled)
                     return True
@@ -1823,6 +1835,19 @@ class Relay:
                         self.update(jid,state="queued",due=time.time(),error="",plan=None,model=model)
                         self.wake.set()
                         return {"id":jid,"topic":job["topic"]}
+                    # Retry a literal public study search in a fresh chat, including pre-upgrade
+                    # searches. Never replay a grant, an attachment or a later action.
+                    meta=job["context"]
+                    if (pc and job["origin"]=="desktop" and job["actor"]==session["id"]
+                            and job["project"]==projects.OWNER and job["mode"]=="chat"
+                            and meta.get("personalAuto") and meta.get("webQuery")
+                            and not (job["files"] or meta.get("links") or meta.get("researchFrom")
+                                     or meta.get("researchUpdates") or meta.get("targets"))):
+                        study=orchestrator._study_topic(orchestrator._request(job["prompt"]))
+                        if study:
+                            data=dict(mode="chat",prompt=job["prompt"])
+                            return self.submit(data,session,retrying=True,search=study,academic=True,
+                                               deep=True,routed_key=projects.request_key(data))
                     check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
                     return self.submit(dict(links=job["context"].get("links",[]),
                         **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,

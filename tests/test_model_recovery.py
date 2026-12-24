@@ -1,0 +1,171 @@
+"""Real generation client and queue with a synthetic transport and disposable profile."""
+import io
+import json
+from unittest import mock
+
+from model import Stopped
+from test_relay import Base
+
+
+def response(*events, status=200, stream=True):
+    if stream:
+        body=b"".join(b"data: "+json.dumps(event).encode()+b"\n\n" for event in events)
+    else:
+        body=json.dumps(events[0]).encode()
+    reply=io.BytesIO(body)
+    reply.status=status
+    reply.getheader=lambda *_:"text/event-stream" if stream else "application/json"
+    return reply
+
+
+def delta(finish=None,**values):
+    return {"choices":[{"delta":values,"finish_reason":finish}]}
+
+
+UNLOADED={"error":{"message":"Model is unloaded. PRIVATE_DETAIL"}}
+ANSWER=delta("stop",content="Completed.")
+
+
+class GenerationRecoveryTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client=self.r.studio
+        self.client.offline=False
+        self.r.persist("model","Qwen4-local")
+        self.http=self.enterContext(mock.patch("model.HTTPConnection")).return_value
+        self.stages=[]
+        self.client.stage=self.stages.append
+        self.progress=[]
+
+    def generate(self,*replies,cancelled=lambda:False,messages=(),**options):
+        self.http.getresponse.side_effect=replies
+        return self.client.generate("Qwen4-local",messages,[],self.progress.append,cancelled,**options)
+
+    def payloads(self):
+        requests=self.http.request.call_args_list
+        for call in requests:
+            self.assertEqual(call.args[:2],("POST","/v1/chat/completions"))
+        return [json.loads(call.args[2]) for call in requests]
+
+    def test_stream_unload_retries_same_request_and_closes_both_connections(self):
+        first=response(delta(role="assistant"),delta(reasoning_content="hidden"),UNLOADED)
+        second=response(ANSWER)
+        reply,finish=self.generate(first,second)
+        self.assertEqual((reply["content"],finish),("Completed.","stop"))
+        self.assertEqual(self.progress,["Completed."])
+        self.assertIn("Retrying once",str(self.stages))
+        self.assertNotIn("PRIVATE_DETAIL",str(self.stages))
+        one,two=self.payloads()
+        self.assertEqual(one,two)
+        self.assertEqual(one["model"],"Qwen4-local")
+        self.assertTrue(first.closed and second.closed)
+        self.assertEqual(self.http.close.call_count,2)
+        self.assertIsNone(self.client.active)
+
+    def test_http_and_json_unload_share_one_retry_and_hide_raw_detail(self):
+        with self.assertRaisesRegex(ValueError,"Load it in LM Studio") as issue:
+            self.generate(response({"error":{"code":"model_unloaded"}},status=503,stream=False),
+                          response(UNLOADED,stream=False))
+        self.assertNotIn("PRIVATE_DETAIL",str(issue.exception))
+        self.assertEqual(len(self.payloads()),2)
+
+    def test_partial_answer_or_action_is_never_replayed(self):
+        for partial in (dict(content="Incomplete"),dict(function_call={"name":"write_file"}),
+                        dict(tool_calls=[{"function":{"name":"write_file","arguments":"{"}}])):
+            with self.subTest(partial=partial):
+                self.http.reset_mock()
+                with self.assertRaisesRegex(ValueError,"response was incomplete"):
+                    self.generate(response(delta(**partial),UNLOADED))
+                self.assertEqual(len(self.payloads()),1)
+        self.assertEqual(self.progress,["Incomplete"])
+
+    def test_cancel_during_recovery_prevents_a_second_request(self):
+        with self.assertRaises(Stopped):
+            self.generate(response(UNLOADED),cancelled=lambda:bool(self.stages))
+        self.assertEqual(len(self.payloads()),1)
+
+    def test_no_unload_retry_for_visual_review_or_offline(self):
+        picture={"role":"user","content":[{"type":"image_url","image_url":{"url":"test"}}]}
+        for options in (dict(messages=[picture]),dict(review_only=True),{}):
+            with self.subTest(options=options):
+                self.http.reset_mock()
+                self.client.offline=not options
+                rows=[dict(key="Qwen4-local",loaded_instances=[{"id":"resident"}])]
+                with mock.patch.object(self.client,"offline_catalog",return_value=rows), \
+                        self.assertRaisesRegex(ValueError,"unloaded"):
+                    self.generate(response(UNLOADED),**options)
+                self.assertEqual(len(self.payloads()),1)
+
+    def test_generation_errors_give_safe_specific_guidance_without_retries(self):
+        for detail,expected in (("context_length_exceeded","context window"),
+                                ("CUDA out of memory","smaller model"),
+                                ("generation aborted","stopped"),
+                                ("model not found","Settings"),
+                                ("other","server log")):
+            for status in (200,400):
+                with self.subTest(detail=detail,status=status):
+                    self.http.reset_mock()
+                    event={"error":detail+" PRIVATE_DETAIL"}
+                    with self.assertRaisesRegex(ValueError,expected) as issue:
+                        self.generate(response(event,status=status,stream=status==200))
+                    self.assertNotIn("PRIVATE_DETAIL",str(issue.exception))
+                    self.assertEqual(len(self.payloads()),1)
+
+    def test_choice_error_cannot_turn_an_incomplete_answer_into_success(self):
+        for stream in (True,False):
+            with self.subTest(stream=stream):
+                self.http.reset_mock()
+                error={"choices":[{"finish_reason":"error","error":"out of memory PRIVATE_DETAIL"}]}
+                with self.assertRaisesRegex(ValueError,"smaller model") as issue:
+                    self.generate(response(error,stream=stream))
+                self.assertNotIn("PRIVATE_DETAIL",str(issue.exception))
+                self.assertEqual(len(self.payloads()),1)
+
+    def test_reasoning_fallback_keeps_a_single_retry_budget(self):
+        error={"error":{"message":"Unsupported reasoning_effort"}}
+        with self.assertRaisesRegex(ValueError,"unloaded"):
+            self.generate(response(error,status=400,stream=False),response(UNLOADED))
+        one,two=self.payloads()
+        self.assertEqual(one.pop("reasoning_effort"),"none")
+        self.assertEqual(one,two)
+
+    def test_queue_recovers_only_the_failed_inference_after_a_tool(self):
+        call={"id":"result","function":{"name":"calculate","arguments":'{"expression":"2+3"}'}}
+        self.http.getresponse.side_effect=[response(delta("tool_calls",tool_calls=[call])),
+                                           response(UNLOADED),response(ANSWER)]
+        job=self.dispatch("submit",mode="agent",prompt="Complete the task.")
+        self.assertTrue(self.r.process_one())
+        result=self.r.job(job["id"])
+        self.assertEqual(result["state"],"done",result["error"])
+        self.assertEqual(sum("Calculated" in e for e in result["events"]),1)
+        self.assertNotIn("PRIVATE_DETAIL",str(result))
+        _,one,two=self.payloads()
+        self.assertEqual(one,two)
+        self.assertEqual(one["messages"][-1]["content"],"5")
+
+    def test_persistent_unload_does_not_trigger_a_slide_format_retry(self):
+        self.http.getresponse.side_effect=[response(UNLOADED),response(UNLOADED)]
+        actor=self.r.auth("desktop",self.r.login("desktop",self.r.pin)["token"])
+        job=self.r.submit(dict(prompt="Make a presentation about clouds",mode="pptx",
+                               requestId="a"*32,files=[],saveCopy=True),actor)
+        self.assertTrue(self.r.process_one())
+        result=self.r.job(job["id"])
+        self.assertEqual(result["state"],"failed")
+        self.assertIn("unloaded",result["error"])
+        self.assertNotIn("PRIVATE_DETAIL",str(result))
+        self.assertEqual(len(self.payloads()),2)
+        self.assertFalse(self.r.desk.listing())
+
+    def test_unsupported_schema_still_allows_the_plain_slide_fallback(self):
+        refused=response({"error":"Unsupported response_format PRIVATE_DETAIL"},status=400,stream=False)
+        self.http.getresponse.side_effect=[refused,response(delta("stop",content="Clouds\nWater\nNotes: Start."))]
+        actor=self.r.auth("desktop",self.r.login("desktop",self.r.pin)["token"])
+        job=self.r.submit(dict(prompt="Make a presentation about clouds",mode="pptx",
+                               requestId="a"*32,files=[],saveCopy=True),actor)
+        self.assertTrue(self.r.process_one())
+        result=self.r.job(job["id"])
+        self.assertEqual(result["state"],"done",result["error"])
+        self.assertNotIn("PRIVATE_DETAIL",str(result))
+        one,two=self.payloads()
+        self.assertIn("response_format",one)
+        self.assertNotIn("response_format",two)

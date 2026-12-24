@@ -58,6 +58,38 @@ class Stopped(Exception):
     pass
 
 
+class _GenerationError(ValueError):
+    """Only fixed messages can reach the job. Server errors can echo private inputs."""
+    def __init__(self, error, status=None, *, partial=False):
+        if isinstance(error,dict):
+            error=" ".join(str(error.get(key) or "")[:2048] for key in ("code","type","message"))
+        detail=" ".join(str(error)[:6144].lower().replace("_"," ").split())
+        self.partial=partial
+        self.kind="unknown"
+        if re.search(r"\b(?:out of memory|insufficient (?:gpu )?memory|failed to allocate|cuda malloc|oom)\b",detail):
+            message="LM Studio ran out of memory. Free memory or select a smaller model."
+        elif re.search(r"\b(?:context (?:length|window|size)|too many tokens|n keep|prompt is too long)\b",detail):
+            message="The request exceeded the model's context window. Shorten it or increase the context length in LM Studio."
+        elif re.search(r"\b(?:cancelled|canceled|aborted)\b",detail):
+            message="LM Studio stopped the generation. Retry when the model is ready."
+        elif re.search(r"\b(?:model (?:is |was |has been )?(?:unloaded|not loaded)|no models? loaded)\b",detail):
+            self.kind="unloaded"
+            message="The selected model is unloaded. Load it in LM Studio and retry."
+        elif "model not found" in detail or "failed to load model" in detail:
+            message="LM Studio could not load the selected model. Check the model in Settings and load it in LM Studio."
+        elif "reasoning effort" in detail or (status in (400,422) and "reasoning" in detail):
+            self.kind="reasoning"
+            message="LM Studio rejected the reasoning setting. Choose Model default in Settings and retry."
+        elif "response format" in detail or "json schema" in detail:
+            self.kind="format"
+            message="LM Studio rejected the requested output format."
+        else:
+            message="LM Studio could not generate a reply. Check its server log and the selected model."
+        if partial:
+            message+=" The response was incomplete."
+        super().__init__((f"LM Studio returned {status}. " if status else "")+message)
+
+
 def source_tools(tools, files, request):
     """Only the current request can enable actions on supplied source material."""
     allowed={"calculate"}
@@ -191,13 +223,14 @@ class Studio:
             if res.status!=200:
                 body=res.read(4096).decode("utf-8","replace")
                 try:
-                    body=json.loads(body).get("error",body)
+                    body=json.loads(body)
                     if isinstance(body,dict):
-                        body=body.get("message",str(body))
-                except Exception:
+                        body=body.get("error",body)
+                except (ValueError,RecursionError):
                     pass
-                detail=str(body).split("data:image/")[0][:360]
-                raise ValueError("LM Studio returned "+str(res.status)+". "+detail)
+                if route=="/v1/chat/completions":
+                    raise _GenerationError(body,res.status)
+                raise ValueError(f"LM Studio returned {res.status}. Check its local server log.")
             return conn,res
         except Exception:
             if cancelled is not None:
@@ -253,15 +286,34 @@ class Studio:
             check(not tools, "Reviews have no tools.")
             payload.update(temperature=0,max_tokens=1536)
         try:
-            conn,res=self.http("/v1/chat/completions",payload,timeout=45 if review_only else 600,cancelled=cancelled)
-        except ValueError as exc:
-            if review_only or "reasoning_effort" not in payload or "reasoning" not in str(exc).lower():
+            return self._completion(payload,progress,cancelled,review_only)
+        except _GenerationError as exc:
+            if cancelled():
+                raise Stopped()
+            if review_only or exc.partial:
                 raise
-            del payload["reasoning_effort"]
-            conn,res=self.http("/v1/chat/completions",payload,timeout=600,cancelled=cancelled)
+            if exc.kind=="reasoning" and "reasoning_effort" in payload:
+                payload={k:v for k,v in payload.items() if k!="reasoning_effort"}
+            elif exc.kind=="unloaded" and not (self.offline or visual):
+                # A fresh completion lets LM Studio use its configured just-in-time loader.
+                # Retry this inference only. Never restart a job or replay completed tools.
+                self.stage("The model unloaded. Retrying once with the same model.")
+            else:
+                raise
+        if cancelled():
+            raise Stopped()
+        return self._completion(payload,progress,cancelled,review_only)
+
+    def _completion(self,payload,progress,cancelled,review_only):
+        conn,res=self.http("/v1/chat/completions",payload,timeout=45 if review_only else 600,cancelled=cancelled)
         try:
             if "event-stream" not in res.getheader("Content-Type",""):
-                j=json.loads(res.read(2_000_000))["choices"][0]
+                reply=json.loads(res.read(2_000_000))
+                if reply.get("error"):
+                    raise _GenerationError(reply["error"])
+                j=reply["choices"][0]
+                if j.get("error") or j.get("finish_reason")=="error":
+                    raise _GenerationError(j.get("error"))
                 return j["message"],j.get("finish_reason")
             text=""
             calls={}
@@ -270,6 +322,7 @@ class Studio:
             ended=False
             thinking=0
             phase=""
+            partial=False
             argument_chars=0
             next_report=256
             for raw in res:
@@ -284,11 +337,16 @@ class Studio:
                     ended=True
                     break
                 event=json.loads(buf)
-                check(not event.get("error"),"LM Studio reported a generation error.")
+                if event.get("error"):
+                    raise _GenerationError(event["error"],partial=partial)
                 if not event.get("choices"):
                     continue
                 choice=event["choices"][0]
                 delta=choice.get("delta",{})
+                if delta.get("content") or delta.get("tool_calls") or delta.get("function_call"):
+                    partial=True
+                if choice.get("error") or choice.get("finish_reason")=="error":
+                    raise _GenerationError(choice.get("error"),partial=partial)
                 if review_only and (delta.get("function_call") or delta.get("tool_calls")):
                     raise ValueError("Review requested an action.")
                 reason=choice.get("finish_reason") or reason
@@ -801,6 +859,14 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         if mode=="docx" and not paper and re.search(r"\b(?:short|brief|concise)\b",q,re.I):
             messages[0]["content"]+=("\nFor a short comparison use one or two paragraphs, under 150 words "
                                      "unless specified otherwise. Focus on exactly the requested criteria.")
+        if mode=="chat" and job["context"].get("academicSearch"):
+            messages[0]["content"]+=(
+                "\nYou have excerpts from one published paper, including its main text. Identify the paper "
+                "and explain what the authors investigated, how they studied it, and the main finding in plain "
+                "language. Anchor the summary in specific details from the body, cite [1], and distinguish "
+                "measurements from interpretations. Use only the provided evidence. Do not invent details "
+                "or overstate the scope of the findings. Write for a general reader. Explain technical terms "
+                "and leave out instrument names, abbreviations and equations unless asked.")
         if job["context"].get("sourceRequest",[""])[0]=="read":
             # A bare "read that link" asks for content. The public reader already ran.
             if re.search(r"\b(?:say|says|tell us|contain)\b",q,re.I):
@@ -884,6 +950,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             "followed by bar, column or line on the first line. Next write a header with TWO fields, "
             "a category heading and the measure. Put each category and value on its own row. "
             "Use the requested values exactly. Never transpose the categories into column headers.")
+    if mode=="chat" and sources and job["context"].get("academicSearch"):
+        q+=("\nUse just this paper. Unless asked otherwise, give 3 to 5 short sentences in one paragraph. "
+            "Start with what was measured, then what the authors think it means. Mention a specific detail "
+            "from the body. Preserve uncertainty, time frame and comparison groups. Avoid claims of a first "
+            "discovery, proof, or causation beyond the evidence. Cite [1]. Relay adds the title and link.")
     if (paper or mode=="pptx") and sources and job["context"].get("webQuery"):
         from web_lookup import _topic
         try:
@@ -1042,9 +1113,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     draft=from_plan(answer["content"],slide_count,pictures,slide_rows)
                     answer={"content":draft}
                     stream(draft)
-                except (ValueError,KeyError,TypeError,RecursionError):
+                except (ValueError,KeyError,TypeError,RecursionError) as exc:
                     if interrupted():
                         raise Stopped()
+                    if isinstance(exc,_GenerationError) and (exc.kind!="format" or exc.partial):
+                        raise
                     # A valid plan can need a content correction, then the next
                     # JSON response may be incomplete. Leave the schema once.
                     # The text draft still has to pass every pre-save check.

@@ -40,13 +40,17 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 | “Turn that research into a Word paper with citations.” | Relay can reuse the pages it found. Check the references, claims and length in the draft. |
 | “Make a five-slide presentation from that research, with presenter notes.” | Check the slide count, notes and links. Ask for a preview before saving if you want to review it first. |
 
+**Find an existing study.** Try "Find me a published paper about bird migration and summarize it." Relay looks for one matching open-access research article in Europe PMC and reads its full text from PubMed Central. The model gets selected passages, including the body. Expand the citation to check what it used. If Relay cannot verify a match or read the body, try a shorter subject or paste a public article link. Coverage is limited to indexed, accessible papers.
+
 **Ask in one turn.** Try “How could people live on Mars? Write a paper about it with citations.” You can also join the requests without a pause, as in “Look into how plants grow in space and give me a paper with a bibliography.” If Relay needs the subject or permission to look it up, answer its question before proceeding.
 
 **Change direction.** Use **Steer** during a search or speak the new instruction in Talk. Relay can keep the sources and change the output. A related question can refer to the previous subject. Say “Let’s change the subject” to clear it. [Research and follow-ups](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
 
 **Choose a model or tool.** Auto can send a complex request to a local reasoning model. Check the activity log to see which model ran. [Compare local model trials](docs/STATUS.md#personal-auto-and-talk-planning--december-24). For a recent question try “Hand that off to the reasoning model.” Choose **Auto → Choose a tool for this chat** to select a tool yourself.
 
-**Keep private information local.** Auto and Talk can recognize requests for current information. Online research sends the public query to Bing or Wikipedia and can visit public pages. For private material use manual Chat with local files, say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
+**Keep private information local.** Auto and Talk can recognize requests for current information. Online research can send the public query to Bing, Wikipedia or Europe PMC and visit public pages. Paper retrieval sends a public article ID to the PubMed Central archive. For private material use manual Chat with local files, say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
+
+**If an answer stops.** When LM Studio unloads a model before an online text answer or tool call starts, Relay tries that step once more with the same model. If the model stays unloaded, load it in LM Studio and retry. Offline, image and review-only requests skip this recovery. A research request never needs GitHub sign-in. Maintainers can use [background sync](docs/RELEASES.md#background-github-sync).
 
 ### What can go in the file?
 

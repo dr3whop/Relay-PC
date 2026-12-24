@@ -14,6 +14,8 @@ When the owner gives a direct instruction such as **“Get to work on Relay”**
 
 The owner wants the Windows project and GitHub to stay in sync. For every completed Relay change, include the tests and documentation, publish the reviewed change to [Relay-PC](https://github.com/dr3whop/Relay-PC) and verify the result in the same session. The owner's latest instructions, including any request for local-only work, take priority.
 
+Use the connected GitHub tools or the [noninteractive sync helper](docs/RELEASES.md#background-github-sync) for background network operations. Never launch a sign-in window or retry with interactive Git. If the helper cannot use saved access, try the connected tools and verify the remote branch before retrying any write. Keep other repositories and global Git settings unchanged.
+
 1. Start from current GitHub main. Check the active Windows branch, unfinished work and other worktrees for concurrent changes. Integrate completed work without discarding someone's edits. Keep the README accurate whenever setup, examples, controls or limits change.
 2. Run the relevant checks and the integrated suite. Inspect the complete diff and allowlist before publishing. Never publish profiles, private inputs, machine reports, credentials, models, local shortcuts or backups. Do not auto-stage a whole folder.
 3. Use a short branch and a pull request. Merge the tested revision after checking the public diff, required checks and review rules. Follow [the sync check](docs/RELEASES.md#verify-the-windows-copy-against-github) in the actual Windows checkout. If a new change arrived, reconcile it first. Preserve the running installation and its recovery copies.
