@@ -15,6 +15,8 @@ For [#10](https://github.com/dr3whop/Relay-PC/issues/10), the [existing image an
 
 ## Research evidence, automatic slide visuals and planning deadlines
 
+**Photo search check.** Compare a public mechanism question with a literal subject. In [public_pictures._subject](../public_pictures.py), screen the full request first. For a “how” question, use the leading subject words if two read pages support the phrase and only one supports the final word. Keep at least two distinct terms and never add words from a page. Preserve the full question for research and writing. Run `python -m unittest tests.test_public_pictures` and compare the image credits for the same question in a new presentation. Reverting this filter restores the longer gallery query without changing saved copies.
+
 For [#10](https://github.com/dr3whop/Relay-PC/issues/10), [#12](https://github.com/dr3whop/Relay-PC/issues/12) and [#20](https://github.com/dr3whop/Relay-PC/issues/20), test the same Personal Auto and Talk turns. Start from the existing authenticated public research worker, local model, document grant and Office verifier. Keep the current dependencies.
 
 1. In [Relay.process_one](../relay.py) pass the checked public topic to [web_research.gather](../web_research.py). For broad research, rank read institutional pages and supplement sparse coverage through the existing [Europe PMC search](https://europepmc.org/RestfulWebService) and PubMed Central reader. Keep direct pages, scoped searches and individual paper requests separate. Preserve the source indexes on handoff. Group institutional subdomains, repeated passages and journal DOI registrants. These signals cannot establish editorial independence or factual accuracy.
