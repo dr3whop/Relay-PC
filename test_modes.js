@@ -32,7 +32,7 @@ function fakeAudio(server) {
       server.audioSeconds=0;
       vm.runInNewContext(dictation,{sampleRate:this.sampleRate,get currentTime(){return server.audioSeconds},
         AudioWorkletProcessor:class {port={}},
-        registerProcessor:(name,Processor)=>this.processor=new Processor()});
+        registerProcessor:(name,Processor)=>this.Processor=Processor});
     }};
     createMediaStreamSource(){
       return {connect:()=>{server.connected=true},disconnect:()=>{server.connected=false}};
@@ -41,10 +41,11 @@ function fakeAudio(server) {
     async close(){server.closed=true}
   }
   class AudioWorkletNode {
-    constructor({processor,sampleRate},name,options){
+    constructor({Processor,sampleRate},name,options){
       assert.equal(name,'relay-game-voice');
       assert.equal(options.numberOfOutputs,0);
-      this.port={postMessage:()=>processor.port.onmessage(),close(){}};
+      const processor=new Processor(options);
+      this.port={postMessage:data=>processor.port.onmessage({data}),close(){}};
       processor.port.postMessage=data=>this.port.onmessage({data});
       server.sound=(level,seconds)=>{
         const channel=new Float32Array(128).fill(level);
@@ -117,7 +118,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       body={};
     }
     else if (path === '/api/download') return {ok:true,blob:async()=>({})};
-    else if (path === '/api/desktop_windows') body={windows:await server.windows||[]};
+    else if (path === '/api/desktop_windows') body={windows:await server.windows||[],liveEntire:server.liveEntire};
     else if (path === '/api/learning') body=await server.practice;
     else if (path === '/api/desktop_access') {
       server.desktopAccess=JSON.parse(options.body).op==='remember'?{...entirePermit,remembered:true}:null;
@@ -130,6 +131,11 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     else if(path==='/api/live_game'){
       const {command}=JSON.parse(options.body);
       body={message:'Handled '+command,paused:command==='pause'};
+    }
+    else if(path==='/api/desktop_talk')body=await server.reply||{message:'Checking the active window.'};
+    else if(path==='/api/desktop_resume'){
+      delete server.progress.desktopPaused;
+      body={};
     }
     else if (path === '/api/format_dictation') {
       server.formatRequest=options;
@@ -1225,6 +1231,221 @@ test('upload failures allow retries and interrupted uploads cannot attach to a d
   await waiting;
   assert.equal(el('chips').innerHTML,'');
   assert.equal(el('send').disabled,false);
+});
+
+const talkHome={liveDesktop:true,desktopEpoch:'boot',liveGameVoice:true,desktopTalk:true};
+async function talkBrowser(kind='desktop',entire=false,extra={}){
+  const client=await browser(new Map(),[],true,true,{home:{...talkHome,...extra}});
+  const {server,click,el}=client;
+  const live=kind!=='desktop';
+  server.liveEntire='all-live';
+  server.windows=[desktopPermit];
+  server.job={id:'job',topic:'one',mode:'desktop',desktopTalk:true,
+    ...(live?{desktopLive:true,desktopGuide:kind==='guide'}:{}),
+    state:'running',events:[],due:0,modified:1};
+  await click('choose',live?'live':'desktop');
+  if(entire)await el(live?'liveEntire':'desktopEntire').onclick();
+  else await chooseWindow(el);
+  if(kind==='act')await click('liveKind','act');
+  el('prompt').value='Find the page count.';
+  return client;
+}
+
+test('Desktop conversation works for manual and automatic tasks without changing their grants',async()=>{
+  for(const scope of ['manual','window','entire']){
+    const {el,click,server,calls,sent}=await talkBrowser('desktop',scope==='entire');
+    if(scope==='window')await click('desktopToggle');
+    assert.match(el('chips').innerHTML,/Talk with Relay · Off/);
+    await click('desktopTalk');
+    assert.match(el('chips').innerHTML,/Talk with Relay · On/);
+    assert.match(el('chips').innerHTML,/background/);
+    assert.equal(server.track,undefined);
+    await click('send');
+    assert.deepEqual(sent[0],{prompt:'Find the page count.',mode:'desktop',topic:'',
+      ...(scope==='entire'?{desktopScope:'entire'}:{window:desktopPermit.id}),
+      ...(scope==='manual'?{}:{desktopAuto:true})});
+    assert.match(el('page').innerHTML,/End conversation/);
+    assert.match(el('page').innerHTML,/What are you doing/);
+    assert.equal(server.connected,true);
+    await server.say("What have you already checked?");
+    assert.deepEqual(calls.filter(c=>c.path==='/api/desktop_talk').map(c=>c.body),
+      [{id:'job',text:'What have you already checked?'}]);
+    assert.match(el('gameTalkState').textContent,/Checking the active window/);
+    assert.ok(!calls.some(c=>['/api/steer','/api/live_game','/api/format_dictation'].includes(c.path)));
+    await click('gameTalkOff','job');
+    assert.equal(server.track.stopped,true);
+    assert.ok(!calls.some(c=>c.path==='/api/action'));
+  }
+});
+
+test('Live Guide and Act can talk on any desktop scope after a fresh running heartbeat, including in the background',async()=>{
+  for(const kind of ['guide','act'])for(const entire of [false,true]){
+    const {el,server,click,calls,sent,poll}=await talkBrowser(kind,entire);
+    assert.match(el('chips').innerHTML,/data-do="desktopTalk" aria-pressed="false"/);
+    await click('desktopTalk');
+    delete server.job.desktopTalk;
+    await click('startLive');
+    assert.equal(sent[0].desktopGuide,kind==='guide');
+    assert.equal(sent[0].window,entire?'all-live':desktopPermit.id);
+    assert.equal(sent[0].desktopAuto,'live');
+    assert.match(el('page').innerHTML,/Waiting for the desktop task/);
+    await server.say('Stop.');
+    assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+    server.document.hidden=true;
+    server.progress={...server.job,modified:2,desktopTalk:true};
+    delete server.progress.mode;
+    await poll().run();
+    assert.equal(server.connected,true);
+    await server.say('What comes next?');
+    assert.deepEqual(calls.find(c=>c.path==='/api/desktop_talk').body,{id:'job',text:'What comes next?'});
+    delete server.progress.desktopTalk;
+    server.progress.modified++;
+    await poll().run();
+    assert.equal(server.track.stopped,true);
+    assert.equal(server.connected,false);
+  }
+});
+
+test('Desktop resumes only on an explicit click after voice loss and reads the fresh pause flag',async()=>{
+  const {el,server,click,calls,poll}=await talkBrowser();
+  await click('desktopTalk');
+  await click('send');
+  server.progress={...server.job,desktopPaused:true,stage:'Reading the window'};
+  delete server.progress.mode;
+  await poll().run();
+  assert.match(el('runStage').textContent,/Paused/);
+  assert.equal(el('desktopResume').hidden,false);
+  server.track.ended();
+  await poll().run();
+  assert.equal(server.track.stopped,true);
+  assert.equal(el('desktopResume').hidden,false);
+  const requests=()=>calls.filter(c=>c.path==='/api/desktop_resume').map(c=>c.body);
+  await click('desktopResume','wrong-job');
+  assert.deepEqual(requests(),[]);
+  await click('desktopResume','job');
+  assert.deepEqual(requests(),[{id:'job'}]);
+  assert.equal(poll().delay,0);
+  await poll().run();
+  assert.equal(el('desktopResume').hidden,true);
+  assert.equal(el('runStage').textContent,'Reading the window');
+  await click('desktopResume','job');
+  assert.equal(requests().length,1);
+  assert.ok(!calls.some(c=>['/api/transcribe','/api/desktop_talk','/api/action'].includes(c.path)));
+});
+
+test('Paused Live tasks display voice and Stop instructions with no clickable Resume task',async()=>{
+  for(const kind of ['guide','act']){
+    const {el,server,click,calls,poll}=await talkBrowser(kind);
+    server.job.desktopPaused=true;
+    await click('desktopTalk');
+    await click('startLive');
+    assert.match(el('page').innerHTML,/Paused · Say “resume” or use Stop/);
+    assert.doesNotMatch(el('page').innerHTML,/desktopResume|Resume task/);
+    await click('desktopResume','job');
+    assert.ok(!calls.some(c=>c.path==='/api/desktop_resume'));
+    server.progress={...server.job};
+    await click('gameTalkOff','job');
+    await poll().run();
+    assert.match(el('runStage').textContent,/Paused · Voice is off/);
+    server.progress.desktopPaused=false;
+    await poll().run();
+    assert.doesNotMatch(el('runStage').textContent,/Paused/);
+  }
+});
+
+test('A remembered Desktop grant never remembers conversation consent',async()=>{
+  const storage=new Map([['relay.mode','desktop']]);
+  const {el,click,server,sent,poll}=await browser(storage,[],true,true,{home:talkHome});
+  server.desktopAccess={...entirePermit,remembered:true};
+  server.job={mode:'desktop',id:'prior',state:'done'};
+  await click('chat','one');
+  await click('desktopTalk');
+  el('prompt').value='Check the browser.';
+  server.job={id:'job',topic:'one',mode:'desktop',state:'running',desktopTalk:true,modified:1};
+  await click('send');
+  assert.equal(server.connected,true);
+  const firstTrack=server.track;
+  server.progress=server.job={...server.job,state:'done',modified:2};
+  await poll().run();
+  assert.equal(firstTrack.stopped,true);
+  assert.match(el('chips').innerHTML,/Talk with Relay · Off/);
+  el('prompt').value='Check the browser again.';
+  await click('send');
+  assert.deepEqual(sent.map(body=>body.desktopAuto),['continue','continue']);
+  assert.equal(server.track,firstTrack);
+  assert.doesNotMatch(JSON.stringify([...storage]),/desktopTalk|gameTalk|Check the browser/);
+});
+
+test('Desktop conversation releases pending transcription on review, navigation, failure and Stop',async()=>{
+  for(const exit of ['review','cancel','new','failed']){
+    const {server,el,click,poll,calls}=await talkBrowser();
+    await click('desktopTalk');
+    await click('send');
+    let resolve;
+    await server.say(new Promise(r=>resolve=r));
+    if(exit==='review'||exit==='failed'){
+      server.progress=server.job={...server.job,modified:2,state:exit};
+      await poll().run();
+    }else await click(exit,'job');
+    assert.equal(server.track.stopped,true,exit);
+    assert.equal(calls.find(c=>c.path==='/api/transcribe').signal.aborted,true);
+    resolve('Please pause.');
+    await settle();
+    assert.ok(!calls.some(c=>c.path==='/api/desktop_talk'));
+    assert.equal(el('prompt').value,'');
+  }
+});
+
+test('Desktop conversation needs a current task and microphone permission and closes on rejected send',async()=>{
+  const {server,el,click,sent}=await talkBrowser();
+  await click('desktopTalk');
+  server.denyMic=true;
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.match(el('chips').innerHTML,/Talk with Relay · Off/);
+  server.denyMic=false;
+  let allow;
+  server.permission=new Promise(r=>allow=r);
+  await click('desktopTalk');
+  const sending=click('send');
+  await settle();
+  el('prompt').value='Something else.';
+  allow();
+  await sending;
+  assert.equal(sent.length,0);
+  assert.equal(server.track.stopped,true);
+  server.submitError='The desktop selection expired.';
+  await click('desktopTalk');
+  await click('send');
+  assert.equal(sent.length,1);
+  assert.equal(server.track.stopped,true);
+  assert.equal(server.closed,true);
+  assert.match(el('chips').innerHTML,/Talk with Relay · Off/);
+});
+
+test('The broad conversation switch replaces the game switch and is absent if the server disables voice',async()=>{
+  for(const enabled of [true,false]){
+    const {el,click,server,calls}=await talkBrowser('act',false,{desktopTalk:enabled});
+    el('prompt').value='Play 2048';
+    el('prompt').oninput();
+    assert.doesNotMatch(el('chips').innerHTML,/data-do="gameTalk"/);
+    assert.equal(el('chips').innerHTML.includes('Talk with Relay'),enabled);
+    if(enabled)assert.match(el('chips').innerHTML,/separate Firefox window/);
+    await click('desktopTalk');
+    server.job.liveGame=true;
+    await click('startLive');
+    if(!enabled){assert.equal(server.track,undefined);continue}
+    await server.say('Move left.');
+    assert.deepEqual(calls.find(c=>c.path==='/api/desktop_talk').body,{id:'job',text:'Move left.'});
+    await click('gameTalkOff','job');
+  }
+  const {el,click,home,server,poll}=await talkBrowser();
+  await click('desktopTalk');
+  home.desktopEpoch='restart';
+  await poll().run();
+  assert.match(el('chips').innerHTML,/Talk with Relay · Off/);
+  await click('send');
+  assert.equal(server.track,undefined);
 });
 
 async function gameBrowser(overrides={}){

@@ -33,6 +33,7 @@ from desktop_stop import emergency_stop
 import window_control
 import live_desktop
 import live_game_control
+import desktop_talk
 import live_overlay
 import operations
 import document_operations as documents
@@ -338,6 +339,8 @@ class Relay:
             meta=json.loads(r.pop("context"))
             if meta.get("desktopLive"):
                 self.live_status(r,session,meta["desktopGuide"],meta.get("desktopScope"))
+            if project==projects.OWNER and r["mode"]=="desktop":
+                desktop_talk.annotate(self,r,session)
             if "recurrence" in meta:
                 r["recurring"]=True
             if "assistantProfile" in meta:
@@ -472,6 +475,7 @@ class Relay:
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
                     desktopMethods=bool(personal and not self.offline),
                     liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
+                    desktopTalk=live_available and SPEECH_MODEL.is_file(),
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -755,7 +759,7 @@ class Relay:
         guidance=None
         with self.lock:
             task=self.desktop.tasks.get(jid)
-        def guard():
+        def validate():
             with self.lock:
                 if cancelled():
                     raise Stopped()
@@ -780,9 +784,12 @@ class Relay:
                 if task.automatic and not is_live:
                     check(self.desktop.grants.get((task.choice.owner,job["topic"])) is task.choice,
                           DESKTOP_EXPIRED)
+        def guard():
+            with self.lock:
+                talk.checkpoint()
         def commit(send):
             with self.lock:
-                guard()
+                talk.checkpoint(sending=True)
                 check(not is_live or not task.guide,"Guide cannot send input.")
                 control=getattr(task,"game_control",None)
                 if control:
@@ -791,6 +798,7 @@ class Relay:
         def model_chosen(model):
             with self.lock:
                 guard()
+                talk.selected=model
                 self.update(jid,model=model)
         def stop(reason="Ctrl+Shift+F8"):
             with self.lock:
@@ -806,13 +814,13 @@ class Relay:
             else:
                 reason=getattr(guidance,"reason",None)
                 stop(reason if isinstance(reason,str) else "Windows guide unavailable")
-        guard()
-        with emergency_stop(stop) if task.automatic else nullcontext():
+        talk=desktop_talk.Conversation(self,task,job,live,validate,stop)
+        with talk.attach(), (emergency_stop(stop) if task.automatic else nullcontext()):
             if form_control.parse(job["prompt"]) is not None:
                 check(not is_live,"Use Desktop for the dedicated practice form command.")
                 result=local_form.execute(self,job,guard=guard,commit=commit,stage=live.status,log=log)
             else:
-                with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status,blocking=not is_live):
+                with self.gpu.reserve(jid,"desktop",cancelled=cancelled,stage=live.status,blocking=not is_live), talk.share_model():
                     guard()
                     if is_live:
                         check(time.monotonic() < task.arm_by,DESKTOP_EXPIRED)
@@ -821,7 +829,7 @@ class Relay:
                         with live_overlay.watch(target,on_takeover) as guidance:
                             check(time.monotonic() < task.arm_by,
                                   "Live Desktop could not start immediately. Choose the target again.")
-                            with live_game_control.attach(self,task,job,guard,stop):
+                            with live_game_control.attach(self,task,job,validate,stop):
                                 result=live_desktop.run(task,self.studio,job,live.status,log,cancelled,
                                                         guard,commit,model_chosen,guidance)
                                 guard()
@@ -1080,6 +1088,8 @@ class Relay:
             if row.pop("is_live"):
                 self.live_status(row,session,guide,scope)
             live=self.live if self.running==jid and row["state"]=="running" else None
+            if live and pc:
+                desktop_talk.annotate(self,row,session)
             allowed=bool(live and live.accepting and live.revisions<6
                          and "recurrence" not in self.job(jid)["context"] and
                          (not owner or (pc and owner==session["id"])))
@@ -1108,6 +1118,10 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="desktop_resume":
+            check(pc and session and project==projects.OWNER and not self.offline,
+                  "Resume desktop tasks on this PC in Personal.")
+            return desktop_talk.resume(self,session,d)
         if name=="live_game":
             check(pc and session and project==projects.OWNER and not self.offline,
                   "Use Live game control on this PC in Personal.")
@@ -1590,6 +1604,10 @@ def make_app(core):
             if name=="speak":
                 check(scope=="desktop","Listen to replies on the PC.")
                 return Response(await speech_service.respond(core,session,r,d),media_type="audio/wav")
+            if name=="desktop_talk":
+                check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
+                      "Use desktop conversation in Personal on this PC.")
+                return JSONResponse(await desktop_talk.respond(core,session,r,d))
             if name=="second_opinion":
                 check(scope=="desktop", "Request a second opinion on your PC.")
                 return JSONResponse(await second_opinion.review(core,session,r,d))
