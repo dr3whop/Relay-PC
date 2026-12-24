@@ -18,6 +18,14 @@ _NUMBER = re.compile(r"(?<!\S)(?:step[ \t]+)?(\d{1,3})[.):][ \t]+", re.I)
 _JOIN = re.compile(r"(?:[,;\n]|\.(?=\s)|\b(?=and\b|then\b))\s*"
                    r"(?:and\s+)?(?:(?:then|next|finally),?\s+)?", re.I)
 _BROWSER = re.compile(r"\b(?:firefox|chrome|edge|brave)\b", re.I)
+_OPEN_BROWSER = re.compile(
+    r"(?:please\s+)?(?:open|launch|start|switch\s+(?:back\s+)?to|bring up|focus)\s+"
+    r"(?:(?:mozilla\s+)?firefox|(?:google\s+)?chrome|(?:microsoft\s+)?edge|brave)", re.I)
+_ANY_GAME = re.compile(
+    r"(?:please\s+)?(?:find|pick|choose|open|start|launch|play|show|suggest)"
+    r"(?:\s+(?:me|us))?\s+(?:a|an|any|some|one)\s+"
+    r"(?:(?:free|simple|quick|fun|online|browser|puzzle|casual)\s+)*(?:game|puzzle)"
+    r"(?:\s+(?:for (?:me|us) )?to play)?[.!]?", re.I)
 _ENGINE = re.compile(r"\b(?:google|bing|duckduckgo)\b", re.I)
 _SEARCH_PART = re.compile(r"(?:go(?:ing)? to|navigate to|visit|look(?:ing)? up|"
                           r"search(?:ing)?|find|open (?:google|bing|duckduckgo))\b", re.I)
@@ -27,6 +35,11 @@ _AFTER_QUERY = re.compile(r"(?:switch back to|tell me|summarize|report|describe|
                           r"(?:first|second|third|top) (?:search )?(?:result|link))\b", re.I)
 _QUOTES = {'"':'"', "'":"'", '“':'”', '‘':'’', '`':'`'}
 _USE = re.compile(r"(use)\s+(?=\S)", re.I)
+
+
+def is_game_request(part):
+    """The user delegated the choice of a browser game without naming a site or title."""
+    return _ANY_GAME.fullmatch(part.strip()) is not None
 
 
 def _mask(text):
@@ -66,6 +79,11 @@ def split_commands(prompt: str) -> list[str]:
     start = 0
     for join in _JOIN.finditer(masked):
         following = _ACTION.match(masked, join.end())
+        # "Play" and "pick" can be ordinary words. Only separate a complete
+        # game request following a literal command to bring up a browser.
+        if (not following and _OPEN_BROWSER.fullmatch(masked[start:join.start()].strip())
+                and is_game_request(masked[join.end():])):
+            return result + [text[start:join.start()].strip(), text[join.end():].strip()]
         # A completed app switch is separate evidence for its next visual task.
         # Never split a search, dictated text, or a standalone "use ..." request here.
         if (not following and re.search(r"\bthen,?\s+$", join[0], re.I)

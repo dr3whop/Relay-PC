@@ -1,5 +1,9 @@
 # Relay change history
 
+## Firefox game requests · December 23, 2026
+
+- Desktop recognizes a browser launch followed by a request to play or pick a game. A vague plan now uses a built-in choice. Relay rechecks an unclear board before considering more input.
+
 ## Reason, Execute and Learn · December 23, 2026
 
 - Desktop rechecks work in progress, revises stalled plans and can finish as soon as the requested result is visible. Live Act can continue in four-step increments with confirmed progress.

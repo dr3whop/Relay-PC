@@ -5,6 +5,33 @@ from desktop_sequences import split_commands
 
 
 class SequenceTests(TestCase):
+    def test_browser_and_delegated_game_use_separate_parts(self):
+        for first, join, second in [
+            ("Open firefox", " and ", "play a game"),
+            ("Please launch Mozilla Firefox", ", then ", "pick a puzzle!"),
+            ("Switch to Firefox", " and then ", "play a quick game"),
+            ("Open Chrome", ". Next, ", "play a browser game."),
+            ("open firefox", " and ", "find a game to play"),
+        ]:
+            with self.subTest(first=first, second=second):
+                self.assertEqual(split_commands(first+join+second), [first, second])
+
+    def test_play_is_not_a_general_command_separator(self):
+        for request in (
+            "Open Firefox and play a game of chess",
+            "Open Firefox and play a game at example.com",
+            "Open Firefox and play a game only if I am signed in",
+            "Open Firefox and play a game and send the score",
+            "Open Firefox and play music",
+            'Type "Open Firefox and play a game"',
+            "Search Firefox for work and play a game",
+            "Open Firefox and search Google for work and play a game",
+            "Write open Firefox and play a game",
+            "Open Notes and play a game",
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(split_commands(request), [request])
+
     def test_then_use_after_switch_leaves_a_separate_visual_objective(self):
         request = "Switch to Notepad then use Next to reach the final page of the stock report"
         self.assertEqual(split_commands(request), ["Switch to Notepad", "use Next to reach the final page of the stock report"])

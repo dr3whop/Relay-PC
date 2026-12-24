@@ -15,6 +15,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Firefox game requests · #7
+
+- **Windows and Qwen3.5 9B.** Relay's regular Desktop worker opened a game in a new Firefox tab in 12.8 seconds with the longer request. A shorter wording had exhausted retries during an earlier run. After the [routing fix](BUILD.md#browser-game-requests), Relay started Firefox, opened 2048 in a new tab and reported a four-by-four board containing two tiles numbered 2 in 7.0 seconds. A separate run found the visible board without opening another tab. These are individual observations.
+- **Scope.** The trial used the real Windows session, local vision model and native operations with a temporary Relay profile and no saved permission. Relay checked the board visually. It made no game moves and did not test keyboard response or the browser composer.
+- **Regression checks.** All 91 focused tests, 1,156 Python tests, 325 JavaScript tests and dependency checks passed. The isolated offline results below apply to the preceding build.
+
 ### Reason, Execute and Learn · Desktop and Agent
 
 - **Reason.** A whole-desktop task now plans observable outcomes. When a step stalls, Relay can use a selected, loaded Reasoning model to revise the remaining work. The vision model checks the result. See [the implementation and test procedure](BUILD.md#reason-execute-and-learn).

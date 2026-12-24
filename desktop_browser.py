@@ -9,6 +9,7 @@ import subprocess
 import time
 
 import window_control as windows
+from desktop_sequences import is_game_request
 
 
 _ENGINES = {
@@ -22,11 +23,7 @@ _GAMES = {
     "Solo": (_PUZZLES+"solo.html", "Sudoku board with given numbers and empty squares"),
     "Mines": (_PUZZLES+"mines.html", "Mines puzzle with a grid of clickable squares"),
 }
-_ANY_GAME = re.compile(
-    r"(?:please\s+)?(?:find|pick|choose|open|start|launch|play|show|suggest)"
-    r"(?:\s+(?:me|us))?\s+(?:a|an|any|some|one)\s+"
-    r"(?:(?:free|simple|quick|fun|online|browser|puzzle|casual)\s+)*(?:game|puzzle)"
-    r"(?:\s+(?:for (?:me|us) )?to play)?[.!]?", re.I)
+_GAME_NAME = re.compile(r"\b(" + "|".join(map(re.escape, _GAMES)) + r")\b", re.I | re.ASCII)
 _PROGRAMS = {"firefox":"firefox.exe","chrome":"chrome.exe","edge":"msedge.exe","brave":"brave.exe"}
 _BROWSER_TITLE = re.compile(r"\s+[-–—]\s+(?:Mozilla Firefox|Google Chrome|Microsoft Edge|Brave)$", re.I)
 _REQUEST = re.compile(
@@ -98,9 +95,16 @@ def _wait_for_tab(nav, exe, before, matches_title):
 def game_options(selected, part):
     """Offer direct board links only when the user delegated a choice of game."""
     if (selected and selected.app.casefold() in _PROGRAMS.values()
-            and _ANY_GAME.fullmatch(part.strip())):
+            and is_game_request(part)):
         return {name:description for name,(_,description) in _GAMES.items()}
     return {}
+
+
+def game_plan(options, goals):
+    """Keep a delegated game choice on a known board even if planning was vague."""
+    match = _GAME_NAME.search(" ".join(goals))
+    name = match[1].title() if match else next(iter(options))
+    return [f"Open {name}", "Verify the " + options[name]]
 
 
 def open_game(nav, part, goals):
@@ -108,7 +112,7 @@ def open_game(nav, part, goals):
     if not options:
         return None
     # The planner can choose among fixed destinations. Ignore arbitrary URL text.
-    match = re.search(r"\b(2048|solo|mines)\b"," ".join(goals),re.I)
+    match = _GAME_NAME.search(" ".join(goals))
     if not match:
         return None
     name = match[1].title()

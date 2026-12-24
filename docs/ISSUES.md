@@ -4,6 +4,13 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Desktop game requests · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| A short browser and game command stayed in one piece. Unusable action replies exhausted the retry budget. | Split an explicit browser command from a generic game request. Preserve searches, quotes and site-specific instructions. | Four wording cases reproduced the missing split and passed after the fix. |
+| A plan named no board and the operator treated an already open game as enough evidence. | Use a fixed catalog choice if the plan omits one. Require a fresh visual check after the browser and title match, with one read-only retry on an unclear result. | The local model recognized the already visible board. Scripted checks covered an unclear frame, sign-in and Stop. See the [checkpoint](STATUS.md#implementation-checkpoint) for the new-tab test. |
+
 ## Offline operation · December 23, 2026
 
 | Symptom | Resolution | Retest |
