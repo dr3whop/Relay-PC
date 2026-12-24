@@ -26,6 +26,7 @@ _EXTRAS = {
     "ImageFromBatch": "comfy_extras.nodes_images",
     "CreateVideo": "comfy_extras.nodes_video",
     "SaveVideo": "comfy_extras.nodes_video",
+    "LTXAVTextEncoderLoader": "comfy_extras.nodes_lt_audio",
 }
 _DYNAMIC = "COMFY_DYNAMICCOMBO_V3"
 _BAD_SCHEMA = "Check the installed stock ComfyUI node and its available inputs. "
@@ -167,7 +168,7 @@ def _adapters(info, family):
     return pair if all(pair) else None
 
 
-def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
+def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=None):
     """Return one connected API graph with a single flat output at node 90."""
     if not isinstance(info,dict) or kind not in ("image","video","animate","keyframe"):
         raise ValueError("Choose an image, video or animation and connect to local ComfyUI.")
@@ -176,6 +177,9 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
     if type(seed) is not int or not 0 <= seed < 2**64:
         raise ValueError("Choose a whole-number seed within the supported range.")
     validate_video_seconds(kind,video_seconds)
+    if cinema is not None and (cinema not in ("wan","wan-full") or
+            not (kind=="keyframe" or kind in ("video","animate") and video_seconds==5)):
+        raise ValueError("Select a quality for a five-second cinematic shot.")
     production = kind=="keyframe" or video_seconds in (5, 10)
     # Wan needs 4n+1 frames. Keep the original 17-frame preview intact.
     frames = (video_seconds or 1)*_FPS + 1
@@ -220,6 +224,8 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
     def wan(family, frames, start=None):
         # A single frame uses the same 16-channel latent as a Wan T2V clip.
         width,height = (512,512) if kind=="image" else ((832,480) if production else (416,240))
+        if cinema:
+            width,height = 1280,720
         size = dict(width=width,height=height,length=frames,batch_size=1)
         pos,neg = positive,negative
         if start:
@@ -228,7 +234,7 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
         else:
             latent = add("EmptyHunyuanLatentVideo",**size)
         # Render the movie's reference at full quality even with fast video adapters.
-        adapters = None if kind=="keyframe" else _adapters(info,family)
+        adapters = None if kind=="keyframe" or cinema=="wan-full" else _adapters(info,family)
         steps,cfg = (4,1.0) if adapters else (20 if production else 12,3.5)
         for i,unet in enumerate(models[family]):
             model = add("UNETLoader",unet_name=unet,weight_dtype="default")

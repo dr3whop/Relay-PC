@@ -31,7 +31,15 @@ _UNRESOLVED = "Relay could not verify this render. Check the original ComfyUI jo
 _STOP = "Relay stopped checking this job. ComfyUI may still be rendering."
 _VIDEO = "Expected one self-contained silent H.264 MP4 from ComfyUI."
 _DURATION = "The rendered video does not match the requested duration. Check the original ComfyUI job."
-_FRAMES = {1:17, 5:80, 10:160}  # The one-second preview keeps its original 17 frames at 16 fps.
+_FRAMES = {(16,1):17, (16,5):80, (16,10):160, (24,5):120}  # Keep the original 17-frame preview.
+
+
+def _supported(video, seconds, fps):
+    if type(fps) is not int:
+        return False
+    if seconds is None:
+        return fps == 16
+    return video is True and type(seconds) is int and (fps,seconds) in _FRAMES
 
 
 class _WrongDuration(ValueError):
@@ -75,6 +83,7 @@ def _configuration(data):
             pos += 2
             check(2<=size<=len(config)-pos and config[pos]&31==kind, _VIDEO)
             pos += size
+    return width,height
 
 
 def _clock(header):
@@ -85,7 +94,7 @@ def _clock(header):
     return struct.unpack_from(">II",header,12)
 
 
-def _duration(movie, track, media, count, timing, seconds):
+def _duration(movie, track, media, count, timing, seconds, *, fps=16):
     """Match both the samples and advertised playback time, without trusting a filename or graph."""
     rate,ticks = _clock(media[b"mdhd"])
     movie_rate,movie_ticks = _clock(movie[b"mvhd"])
@@ -93,9 +102,9 @@ def _duration(movie, track, media, count, timing, seconds):
     check(header[0] in (0,1), _VIDEO)
     track_ticks, = struct.unpack_from(">Q",header,28) if header[0] else struct.unpack_from(">I",header,20)
     # Movie clocks can round a fractional preview up by one tick.
-    if (count!=_FRAMES[seconds] or not rate or not movie_rate or ticks*16!=count*rate
-            or any(delta*16!=rate for _,delta in timing) or movie_ticks!=track_ticks
-            or not 0<=movie_ticks*16-count*movie_rate<16):
+    if (count!=_FRAMES[fps,seconds] or not rate or not movie_rate or ticks*fps!=count*rate
+            or any(delta*fps!=rate for _,delta in timing) or movie_ticks!=track_ticks
+            or not 0<=movie_ticks*fps-count*movie_rate<fps):
         raise _WrongDuration(_DURATION)
 
 
@@ -137,14 +146,14 @@ def _samples(table, payload, offset):
     return count,timing
 
 
-def validate_video(raw, *, seconds=None):
+def validate_video(raw, *, seconds=None, fps=16):
     """Check the stock non-fragmented MP4 structure, without decoding or playing media.
 
     ComfyUI's video_types.py writes one PyAV H.264 stream with faststart.
     Box and codec registry: https://mp4ra.org/registered-types/codecs
     """
     check(type(raw) is bytes and 0<len(raw)<=SIZES, _VIDEO)
-    check(seconds is None or type(seconds) is int and seconds in _FRAMES, _DURATION)
+    check(_supported(True,seconds,fps), _DURATION)
     try:
         top = _boxes(memoryview(raw))
         check(next(iter(top),None)==b"ftyp" and top.keys()<={b"ftyp",b"free",b"moov",b"mdat"}
@@ -164,12 +173,14 @@ def validate_video(raw, *, seconds=None):
         check(descriptions[:8]==one, _VIDEO)
         codec = _boxes(descriptions[8:])
         check(set(codec)=={b"avc1"}, _VIDEO)
-        _configuration(codec[b"avc1"])
+        size = _configuration(codec[b"avc1"])
+        if fps==24:
+            check(size==(1280,704), _VIDEO)
         data = top[b"mdat"]
         prefix = list(top)[:list(top).index(b"mdat")]
         count,timing = _samples(table,data,8+sum(8+len(top[k]) for k in prefix))
         if seconds is not None:
-            _duration(movie,track,media,count,timing,seconds)
+            _duration(movie,track,media,count,timing,seconds,fps=fps)
     except (IndexError,KeyError,struct.error):
         raise ValueError(_VIDEO) from None
 
@@ -302,8 +313,9 @@ def _target(outputs, video=False):
     return target
 
 
-def _seed(graph, node_id, video=False, seconds=None):
+def _seed(graph, node_id, video=False, seconds=None, *, fps=16):
     """Report a seed only on the selected save → decode → sampler chain."""
+    check(_supported(video,seconds,fps), _UNRESOLVED)
     if graph is None:
         check(seconds is None, _UNRESOLVED)
         return None
@@ -331,20 +343,33 @@ def _seed(graph, node_id, video=False, seconds=None):
         check(output.get("class_type") == "SaveImage", _UNRESOLVED)
     decoder = linked(output, "images")
     if video and seconds is not None:
-        check(output["inputs"].get("fps")==16, _UNRESOLVED)
+        check(output["inputs"].get("fps")==fps, _UNRESOLVED)
     if video and seconds in (5,10):
-        # Wan decodes 4n+1 frames. Only accept a trim of the first 4n at the
-        # expected rate, and still verify the actual MP4 independently.
+        # Both Wan and LTX decode one extra frame. Verify the actual MP4 independently.
         check(decoder.get("class_type")=="ImageFromBatch", _UNRESOLVED)
         trim = decoder["inputs"]
         check(type(trim.get("batch_index")) is int and trim["batch_index"]==0
-              and type(trim.get("length")) is int and trim["length"]==_FRAMES[seconds], _UNRESOLVED)
+              and type(trim.get("length")) is int and trim["length"]==_FRAMES[fps,seconds], _UNRESOLVED)
         decoder = linked(decoder,"image")
         check(decoder.get("class_type")=="VAEDecodeTiled", _UNRESOLVED)
     elif decoder.get("class_type") != "VAEDecode":
         check(not video, _UNRESOLVED)
         return None
     sampler = linked(decoder, "samples")
+    if fps==24:
+        check(node_id=="90" and sampler.get("class_type")=="SamplerCustomAdvanced", _UNRESOLVED)
+        start = linked(sampler,"latent_image")
+        check(start.get("class_type")=="LTXVImgToVideoInplace"
+              and start["inputs"].get("bypass") is False, _UNRESOLVED)
+        latent = linked(start,"latent")
+        check(latent.get("class_type")=="EmptyLTXVLatentVideo"
+              and all(type(v) is int for v in latent["inputs"].values())
+              and latent["inputs"]==dict(width=1280,height=704,length=121,batch_size=1), _UNRESOLVED)
+        noise = linked(sampler,"noise")
+        check(noise.get("class_type")=="RandomNoise", _UNRESOLVED)
+        seed = noise["inputs"].get("noise_seed")
+        check(type(seed) is int and 0 <= seed < 2**64, _UNRESOLVED)
+        return seed
     for kind, field_name in (("KSampler", "seed"), ("KSamplerAdvanced", "noise_seed")):
         if sampler.get("class_type") == kind:
             seed = sampler["inputs"].get(field_name)
@@ -353,7 +378,7 @@ def _seed(graph, node_id, video=False, seconds=None):
     return None
 
 
-def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None):
+def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None, *, fps=16):
     raw = _get(port, "/history/" + prompt_id, _HISTORY_LIMIT, deadline, cancelled)
     _remaining(deadline, cancelled)
     history = _json(raw, _HISTORY_LIMIT)
@@ -386,12 +411,12 @@ def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None):
     check(status.get("status_str") == "success" and status["completed"]
           and events.isdisjoint({"execution_interrupted", "execution_error"}), _UNRESOLVED)
     node_id, name, folder = _target(item.get("outputs"),video)
-    seed = _seed(graph,node_id,video,seconds)
+    seed = _seed(graph,node_id,video,seconds,fps=fps)
     query = urlencode({"filename": name, "subfolder": folder, "type": "output"})
     content = _get(port, "/view?" + query, SIZES, deadline, cancelled)
     _remaining(deadline, cancelled)
     if video:
-        validate_video(content,seconds=seconds)
+        validate_video(content,seconds=seconds,fps=fps)
     else:
         validate_image(content, Path(name).suffix.lower())
     graph_hash = sha256(json.dumps({"prompt":graph},allow_nan=False).encode()).hexdigest() if graph else None
@@ -401,7 +426,7 @@ def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None):
     return Receipt("verified", prompt_id, f"Verified one {kind} from this ComfyUI job.", image)
 
 
-def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds):
+def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds, *, fps=16):
     if not _identifier(prompt_id):
         return Receipt("unresolved", None, _UNRESOLVED)
     if offline or os.getenv("RELAY_OFFLINE") == "1":
@@ -411,8 +436,8 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds)
         port = int(value) if re.fullmatch("[0-9]{1,5}", value) else None
     if type(port) is not int or not 1 <= port <= 65535:
         return Receipt("unresolved", prompt_id, "Check the local ComfyUI port.")
-    if seconds is not None and (not video or type(seconds) is not int or seconds not in _FRAMES):
-        return Receipt("unresolved", prompt_id, "Choose a supported video duration.")
+    if not _supported(video,seconds,fps):
+        return Receipt("unresolved", prompt_id, "Choose a supported video duration and frame rate.")
     if not (type(video) is bool and type(timeout) in (int, float) and 0 < timeout <= 3600
             and (interval is None or type(interval) in (int, float) and 0.1 <= interval <= 5)):
         return Receipt("unresolved", prompt_id, "Check the polling time limit.")
@@ -426,7 +451,7 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds)
     try:
         for attempt in range(limit):
             try:
-                result = _inspect(prompt_id,port,deadline,cancelled,video,seconds)
+                result = _inspect(prompt_id,port,deadline,cancelled,video,seconds,fps=fps)
             except (TimeoutError, ConnectionError, IncompleteRead):
                 if not long_poll:
                     raise
@@ -459,12 +484,12 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds)
 
 
 def check_once(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=6, video=False,
-               seconds=None) -> Receipt:
+               seconds=None, fps=16) -> Receipt:
     """One history check and, only for a successful result, one output read."""
-    return _run(prompt_id, port, offline, cancelled, timeout, None,video,seconds)
+    return _run(prompt_id, port, offline, cancelled, timeout, None,video,seconds,fps=fps)
 
 
 def poll(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=30, interval=1, video=False,
-         seconds=None) -> Receipt:
+         seconds=None, fps=16) -> Receipt:
     """Wait for history. Long polls also retry transient reads, never submissions."""
-    return _run(prompt_id, port, offline, cancelled, timeout, interval,video,seconds)
+    return _run(prompt_id, port, offline, cancelled, timeout, interval,video,seconds,fps=fps)

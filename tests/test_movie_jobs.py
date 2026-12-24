@@ -1,5 +1,6 @@
 """Personal movie jobs use disposable profiles, simulated ComfyUI and a fake codec worker."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,10 +42,13 @@ class MovieJobTests(TestCase):
         self.motion = self.enterContext(mock.patch("comfy_runtime.prepare_motion", side_effect=self.make_motion))
         self.continue_frame = self.enterContext(mock.patch("movie_edit.continuity_frame",
             side_effect=lambda python, shot, target, **kw: target.write_bytes(b"actor-" + shot.read_bytes())))
-        self.connect = self.enterContext(mock.patch("movie_sound.preflight"))
-        self.sound = self.enterContext(mock.patch("movie_sound.create", return_value=self.root / "mix.wav"))
+        self.voice_check = self.enterContext(mock.patch("movie_sound.preflight"))
+        self.sound = self.enterContext(mock.patch("movie_sound.create", side_effect=self.narrate))
         self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
         self.enterContext(mock.patch("comfy_runtime.interpreter", return_value=self.root/"python.exe"))
+        self.ready = self.enterContext(mock.patch("comfy_runtime.ready"))
+        self.request = self.enterContext(mock.patch("comfy_runtime.request",return_value={"sample":"inventory"}))
+        self.ltx = self.enterContext(mock.patch("comfy_runtime.require_ltx"))
         self.enterContext(mock.patch("comfy_runtime.prepare", side_effect=self.prepare))
         self.post = self.enterContext(mock.patch("comfy_jobs._post", side_effect=self.send))
         self.poll = self.enterContext(mock.patch("comfy_receipts.poll", side_effect=self.receive))
@@ -100,16 +104,25 @@ class MovieJobTests(TestCase):
                                            raw, sha256(self.posts[i]).hexdigest())
         return comfy_receipts.Receipt("verified", pid, "OK", image)
 
-    def make_still(self, core, prompt, guard, stage, stopped):
+    def make_still(self, core, prompt, guard, stage, stopped, *, quality=None):
         guard()
         i = len(self.posts)
         return {"90":{"class_type":"SaveImage", "inputs":{"index":i}}}, i
 
-    def make_motion(self, core, prompt, data, guard, stage, stopped):
+    def make_motion(self, core, prompt, data, guard, stage, stopped, *, quality=None):
         guard()
         self.frames.append(data)
         i = len(self.posts)
         return {"90":{"class_type":"SaveVideo", "inputs":{"index":i}}}, i
+
+    def narrate(self, python, root, movie, track, guard, stage, stopped):
+        guard()
+        self.assertFalse(stopped())
+        self.assertEqual(python,self.root/"python.exe")
+        self.score = track.read_bytes() if track else None
+        self.mix = root/"mix.wav"
+        self.mix.write_bytes(wav(data=bytes([4])*48))
+        return self.mix
 
     def assemble(self, python, shots, title, path, **kwargs):
         self.assertEqual(title, PLAN["title"])
@@ -134,39 +147,156 @@ class MovieJobTests(TestCase):
         self.assertEqual(self.run_job()["option"], "auto-movie")
         self.direct.assert_called_once()
         self.sound.assert_not_called()
-        self.connect.assert_not_called()
+        self.voice_check.assert_not_called()
 
-    def test_directed_story_reuses_actual_footage_and_sound_after_reconnect(self):
+    def returning_actor(self):
         shots = PLAN["shots"].copy()
         for index in (1, 3):
             shots[index] += " Ada is a sailor in a red coat."
             self.direction["cast"][index] = ["Ada"]
         self.direction["plan"] = dict(PLAN, shots=shots)
-        self.submit(prompt="An adventure off the coast.", movieScore="sound")
-        self.sound.side_effect = ValueError("sound unavailable")
+
+    def test_directed_story_reuses_verified_footage_after_local_narration_failure(self):
+        self.returning_actor()
+        scores = self.install_scores()
+        self.submit(prompt="An adventure off the coast.", movieScore="narrated", movieVoice="am_michael")
+        self.sound.side_effect = ValueError("narrator unavailable")
         first = self.run_job("failed")
         self.assertIsNone(first["output"])
+        self.assertIn("narrator unavailable",first["error"])
+        self.voice_check.assert_called_once_with("am_michael")
         self.assertEqual(self.frames, [b"p0", b"p1", b"p2", b"actor-p5", b"p3"])
-        self.sound.side_effect = None
+        self.sound.side_effect = self.narrate
         self.api("action", action="retry", id=self.jid)
         job = self.run_job()
         self.assertEqual((self.direct.call_count, self.still.call_count, self.motion.call_count, len(self.posts)),
                          (1, 4, 5, 9))
-        self.assertIn("Original narration and music", job["answer"])
-        self.assertEqual(self.edit.call_args.kwargs["soundtrack"], self.sound.return_value)
-        self.assertEqual(self.sound.call_args.kwargs["archive"], self.root/"MovieAudio"/self.jid)
+        self.assertIn("Adventure score",job["answer"])
+        self.assertEqual(self.score,(scores/"adventure.wav").read_bytes())
+        self.assertEqual(self.sound.call_args.args[2]["voice"],"am_michael")
+        self.assertEqual(self.edit.call_args.kwargs["soundtrack"], self.mix)
 
-    def test_sound_requires_story_and_stops_before_gpu_when_missing(self):
-        with self.assertRaisesRegex(ValueError,"fixed storyboard"):
-            self.submit(movieScore="sound")
+    def test_default_local_voice_works_with_fixed_storyboard_and_no_installed_music(self):
+        self.submit(movieScore="narrated")
+        job = self.run_job()
+        self.voice_check.assert_called_once_with("qwen")
+        self.assertEqual(job["context"]["movie"]["voice"],"qwen")
+        self.assertIsNone(self.score)
+        self.assertEqual(self.edit.call_args.kwargs["soundtrack"],self.mix)
+        self.assertNotIn("Silent",job["answer"])
+        self.direct.assert_not_called()
+
+    def test_only_local_narration_accepts_a_listed_voice(self):
+        for data in (dict(movieScore="sound"),dict(movieVoice="qwen"),
+                     dict(movieScore="silent",movieVoice="am_adam"),
+                     dict(movieScore="narrated",movieVoice="../other"),
+                     dict(option="auto-video",prompt="One bird flies.",movieVoice="af_heart")):
+            with self.subTest(data=data),self.assertRaises(ValueError):
+                self.submit(**data)
+        for i,voice in enumerate(("qwen","am_michael","am_adam","af_heart")):
+            self.submit(requestId=str(i)*32,movieScore="narrated",movieVoice=voice)
+            self.assertEqual(self.core.job(self.jid)["context"]["movieVoice"],voice)
+
+    def test_local_narrator_cannot_replace_uploaded_audio_or_render_with_missing_voice(self):
         name = self.core.upload("custom.wav", wav(), "owner")
         with self.assertRaisesRegex(ValueError,"attached soundtrack"):
-            self.submit(movieScore="sound", files=[name], prompt="One day at sea.")
-        self.connect.side_effect = ValueError("Sound missing")
-        self.submit(movieScore="sound", prompt="One day at sea.")
-        self.run_job("failed")
+            self.submit(movieScore="narrated", files=[name], prompt="One day at sea.")
+        self.voice_check.side_effect = ValueError("voice missing")
+        self.submit(movieScore="narrated", prompt="One day at sea.")
+        self.assertIn("voice missing",self.run_job("failed")["error"])
         self.still.assert_not_called()
         self.sound.assert_not_called()
+        self.post.assert_not_called()
+
+    def test_retry_rejects_changes_to_the_saved_narrator(self):
+        self.voice_check.side_effect = ValueError("model missing")
+        self.submit(movieScore="narrated",movieVoice="af_heart")
+        meta = self.run_job("failed")["context"]
+        self.assertEqual(meta["movie"]["voice"],"af_heart")
+        self.core.update(self.jid,context=json.dumps(dict(meta,movieVoice="am_adam")))
+        self.voice_check.side_effect = None
+        self.api("action",action="retry",id=self.jid)
+        self.assertIn("changed",self.run_job("failed")["error"])
+        self.voice_check.assert_called_once_with("af_heart")
+        self.post.assert_not_called()
+
+    def test_legacy_online_request_stops_before_render_or_narration(self):
+        self.submit()
+        meta = self.core.job(self.jid)["context"]
+        self.core.update(self.jid,context=json.dumps(dict(meta,movieSound=True)))
+        self.run_job("failed")
+        self.voice_check.assert_not_called()
+        self.sound.assert_not_called()
+        self.post.assert_not_called()
+
+    def test_quality_is_movie_only_and_cannot_change_for_reused_shots(self):
+        with self.assertRaises(ValueError):
+            self.submit(option="auto-video",prompt="A blue bird flies.",movieQuality="wan")
+        for quality in (None,"","sd","ltx-2","WAN",24):
+            with self.subTest(quality=quality),self.assertRaises(ValueError):
+                self.submit(movieQuality=quality)
+        first = self.submit(movieQuality="wan-full")
+        job = self.run_job()
+        self.assertEqual(job["context"]["movieQuality"],"wan-full")
+        self.assertEqual([r["context"]["movieQuality"] for r in self.requests],["wan-full"]*5)
+        self.assertEqual(self.edit.call_args.kwargs["fps"],16)
+        self.ltx.assert_not_called()
+        for quality in ("wan","ltx"):
+            with self.subTest(quality=quality),self.assertRaisesRegex(ValueError,"same video quality"):
+                self.submit(requestId="b"*32,topic=first["topic"],reuseMovie=first["id"],movieQuality=quality)
+        self.submit(requestId="b"*32,topic=first["topic"],reuseMovie=first["id"],movieQuality="wan-full")
+        self.run_job()
+        self.assertEqual((len(self.posts),len(self.polls)),(5,10))
+
+    def test_wan_uses_selected_quality_for_every_generated_reference_and_motion(self):
+        self.submit(prompt="An adventure off the coast.",movieQuality="wan")
+        self.run_job()
+        for worker in (self.still,self.motion):
+            self.assertEqual([call.kwargs["quality"] for call in worker.call_args_list],["wan"]*5)
+        self.assertEqual([call.kwargs["fps"] for call in self.check.call_args_list],[16]*5)
+        self.assertTrue(all(call.kwargs["native"] for call in self.check.call_args_list))
+        self.assertEqual(self.edit.call_args.kwargs["fps"],16)
+        self.ltx.assert_not_called()
+
+    def test_missing_ltx_models_stop_before_any_images_or_video(self):
+        self.ltx.side_effect = ValueError("LTX model missing")
+        self.submit(movieQuality="ltx")
+        self.assertIn("LTX model missing",self.run_job("failed")["error"])
+        self.ready.assert_called_once()
+        self.request.assert_called_once_with("/object_info",timeout=20)
+        self.ltx.assert_called_once_with(self.request.return_value)
+        self.still.assert_not_called()
+        self.post.assert_not_called()
+
+    def test_ltx_clock_reaches_receipts_continuity_review_and_final_cut(self):
+        self.returning_actor()
+        self.submit(prompt="An adventure off the coast.",movieQuality="ltx")
+        self.assertIn("24 fps",self.run_job()["answer"])
+        self.ltx.assert_called_once_with(self.request.return_value)
+        self.assertEqual([call.kwargs["quality"] for call in self.still.call_args_list],["ltx"]*4)
+        self.assertEqual([call.kwargs["quality"] for call in self.motion.call_args_list],["ltx"]*5)
+        self.assertEqual([call.kwargs["fps"] for call in self.poll.call_args_list if call.kwargs["video"]],[24]*5)
+        self.assertEqual(self.continue_frame.call_args.kwargs["fps"],24)
+        self.assertEqual([call.kwargs["fps"] for call in self.check.call_args_list],[24]*5)
+        self.assertEqual(self.edit.call_args.kwargs["fps"],24)
+
+    def test_ltx_revision_generates_only_the_changed_reference_and_video(self):
+        first = self.submit(movieQuality="ltx")
+        self.run_job()
+        self.assertEqual((self.still.call_count,self.motion.call_count,len(self.posts)),(5,5,10))
+        revised = PROMPT.replace(PLAN["shots"][2],"Waves crash against the harbor wall at sunrise.")
+        self.submit(requestId="b"*32,topic=first["topic"],reuseMovie=first["id"],
+                    prompt=revised,movieQuality="ltx")
+
+        def assemble(python, shots, title, path, **kwargs):
+            self.assertEqual([s.read_bytes() for s in shots],[b"p5",b"p6",b"p11",b"p8",b"p9"])
+            self.assertEqual(kwargs["fps"],24)
+            path.write_bytes(b"revised movie")
+
+        self.edit.side_effect = assemble
+        self.run_job()
+        self.assertEqual((self.still.call_count,self.motion.call_count,len(self.posts)),(6,6,12))
+        self.assertEqual(self.frames[-1],b"p10")
 
     def test_unknown_still_submission_cannot_be_reissued(self):
         self.post.side_effect = None
@@ -274,8 +404,8 @@ class MovieJobTests(TestCase):
     def install_scores(self):
         root = self.core.desk.root/"MovieScores"
         root.mkdir()
-        for name in ["suspense","adventure","drama"]:
-            (root/(name+".wav")).write_bytes(wav(data=bytes([7])*48))
+        for value,name in enumerate(("suspense","adventure","drama"),start=10):
+            (root/(name+".wav")).write_bytes(wav(data=bytes([value])*48))
         return root
 
     def test_local_score_auto_selection_and_override(self):

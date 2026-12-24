@@ -1098,7 +1098,59 @@ test('Cinematic clip retries the same lost request but changes IDs with the shot
   }
 });
 
-test('Cinematic clip offers installed scores, explicit silence, Sound or a single WAV',async()=>{
+test('Cinematic quality is explicit and changes the retry ID without disturbing shot references or audio',async()=>{
+  for(const draftScope of ['', 'cinema-scope-12345678']){
+    const home={...autoHome,draftScope,movieScores:['drama']};
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home});
+    await click('comfy');
+    assert.doesNotMatch(el('chips').innerHTML,/renderMovieQuality/);
+    await click('renderType','auto-movie');
+    const pick=(id,value)=>{el(id).value=value;el(id).onchange()};
+    const quality=value=>pick('renderMovieQuality',value);
+    assert.match(el('chips').innerHTML,/Video quality[^]*value="" selected>Wan 2\.2 Standard · 480p · 16 fps/);
+    assert.match(el('chips').innerHTML,/Wan 2\.2 Cinematic · 720p · 16 fps[^]*LTX-2\.3 Cinematic · 1280 × 704 · 24 fps/);
+    assert.match(el('chips').innerHTML,/480p.*upscales.*720p export/);
+    el('prompt').value='A ship leaves port at sunrise.';el('prompt').oninput();
+    el('movieShots').open=true;el('movieShots').ontoggle();
+    pick('movieShot1','first.webp');
+    pick('renderSoundtrack','narrated');
+    quality('unsupported');
+    server.submitError='Response lost';
+    await click('send');
+    assert.equal(Object.hasOwn(sent[0],'movieQuality'),false);
+    quality('wan');
+    assert.match(el('chips').innerHTML,/Native 720p.*GPU time.*4 steps with compatible adapters.*20/);
+    assert.match(el('chips').innerHTML,/<details id="movieShots"[^>]*open/);
+    await click('send');
+    assert.equal(sent[1].movieQuality,'wan');
+    quality('wan-full');
+    assert.match(el('chips').innerHTML,/value="wan-full" selected>Wan 2\.2 Full · 720p · 16 fps · Very slow/);
+    assert.match(el('chips').innerHTML,/Native 720p with 20 steps per shot and no adapters/);
+    await click('send');
+    assert.equal(sent[2].movieQuality,'wan-full');
+    quality('ltx');
+    assert.match(el('chips').innerHTML,/value="ltx" selected[^]*missing starting images[^]*Automatic starting image/);
+    assert.match(el('below').textContent,/Install the LTX-2\.3/);
+    assert.match(el('below').textContent,/missing starting images.*may download up to 36 GB of Wan models from Hugging Face/);
+    await click('send');
+    assert.equal(sent[3].movieQuality,'ltx');
+    assert.equal(new Set(sent.map(row=>row.requestId)).size,4);
+    for(const body of sent){
+      assert.equal(body.movieScore,'narrated');
+      assert.deepEqual(body.shotFrames,['','first.webp','','','']);
+      assert.deepEqual(body.files,['first.webp']);
+    }
+    server.submitError='';
+    server.job={mode:'comfy',option:'auto-movie',movieQuality:'ltx'};
+    await click('send');
+    assert.deepEqual(sent[4],sent[3]);
+    assert.match(el('page').innerHTML,/Cinematic clip \(30s\) · LTX-2\.3 Cinematic/);
+    assert.match(el('chips').innerHTML,/value="" selected>Wan 2\.2 Standard/);
+    assert.doesNotMatch(el('chips').innerHTML,/value="narrated" selected/);
+  }
+});
+
+test('Cinematic clip offers installed scores, explicit silence, local narration or a single WAV',async()=>{
   const track='Bells & wind.WAV';
   const home={...autoHome,files:[...autoHome.files,{name:track,size:200,ts:100}],
     movieScores:['suspense','drama','drama','<invalid>']};
@@ -1106,7 +1158,7 @@ test('Cinematic clip offers installed scores, explicit silence, Sound or a singl
     [[],undefined,[]],[['drama'],'drama',[]],[['suspense'],'suspense',[]],
     [['adventure'],undefined,[]],[['drama','silent'],'silent',[]],
     [['drama',track],undefined,[track]],[[track,'drama'],'drama',[]],
-    [['suspense',''],undefined,[]]]){
+    [['suspense',''],undefined,[]],[['narrated',track],undefined,[track]],[[track,'narrated'],'narrated',[]]]){
     const {el,click,sent}=await browser(new Map(),[],false,true,{home});
     assert.match(el('below').textContent,/Auto uses a matching local score/);
     await click('comfy');
@@ -1122,35 +1174,162 @@ test('Cinematic clip offers installed scores, explicit silence, Sound or a singl
     el('prompt').value='A courier waits for a ferry.';
     await click('send');
     assert.equal(sent[0].movieScore,score);
+    assert.equal(sent[0].movieVoice,score==='narrated'?'qwen':undefined);
     assert.deepEqual(sent[0].files,['still.JPEG',...files]);
     assert.deepEqual(sent[0].shotFrames,['','still.JPEG','','','']);
   }
 });
 
-test('Only a deliberate online Sound choice requests original music and voice for this clip',async()=>{
+test('Local narration accepts stories and fixed storyboards with or without installed music',async()=>{
   for(const scores of [[],['suspense']]){
     const home={...autoHome,movieScores:scores};
     const {el,click,sent}=await browser(new Map(),[],false,true,{home});
     await click('comfy');
     await click('renderType','auto-movie');
-    assert.match(el('chips').innerHTML,/Narration \+ original music · Sound \(online\)/);
-    assert.doesNotMatch(el('chips').innerHTML,/value="sound" selected/);
-    const choose=()=>{el('renderSoundtrack').value='sound';el('renderSoundtrack').onchange()};
-    choose();
-    assert.match(el('chips').innerHTML,/value="sound" selected[^]*three narration lines and a music brief/);
-    await click('renderType','auto-video');
-    await click('renderType','auto-movie');
-    assert.doesNotMatch(el('chips').innerHTML,/value="sound" selected/);
-    choose();
-    el('prompt').value='Title: A storm\nPremise: A lighthouse\nShot 1: Water';
-    await click('send');
-    assert.equal(sent.length,0);
-    el('prompt').value='A sailor at sea in a storm.';
+    assert.match(el('chips').innerHTML,/value="narrated" >Local narration \+ music/);
+    assert.doesNotMatch(el('chips').innerHTML,/value="sound"|Codex|online Sound/);
+    el('renderSoundtrack').value='narrated';el('renderSoundtrack').onchange();
+    assert.match(el('chips').innerHTML,/value="narrated" selected[^]*Nothing is uploaded for audio/);
+    assert.match(el('chips').innerHTML,scores.length?/PC voice with an installed instrumental/:/PC voice alone/);
+    assert.match(el('below').textContent,/narrates the premise/);
+    el('prompt').value=scores.length?'A sailor at sea in a storm.':
+      'Title: A storm\nPremise: A lighthouse keeper spots a ship at sea.\n'+
+      ['A vessel enters a stormy harbor.','A lighthouse keeper looks through a window.',
+       'The ship turns sharply toward the rocks.','The keeper runs up a winding staircase.',
+       'A beacon flashes through the fog.'].map((shot,i)=>'Shot '+(i+1)+': '+shot).join('\n');
     await click('send');
     assert.equal(sent.length,1);
-    assert.equal(sent[0].movieScore,'sound');
+    assert.equal(sent[0].movieScore,'narrated');
+    assert.equal(sent[0].movieVoice,'qwen');
     assert.deepEqual(sent[0].files,[]);
   }
+});
+
+test('A fresh cinematic clip defaults to a recognized installed narrator and standard quality only',async()=>{
+  for(const movieNarrator of ['qwen','am_michael','am_adam','af_heart','','unknown',undefined]){
+    const home={...autoHome,movieNarrator,movieScores:movieNarrator==='am_adam'?[]:['drama']};
+    const {el,click,sent}=await browser(new Map(),[],false,true,{home});
+    const installed=!!movieNarrator&&movieNarrator!=='unknown';
+    assert.equal(el('below').textContent.includes('Auto narrates cinematic clips'),installed);
+    await click('comfy');await click('renderType','auto-movie');
+    const html=el('chips').innerHTML;
+    if(installed){
+      assert.match(html,/value="narrated" selected/);
+      assert.ok(html.includes('value="'+movieNarrator+'" selected'));
+    }else{
+      assert.match(html,/value="" selected>Automatic score/);
+      assert.doesNotMatch(html,/renderMovieVoice/);
+    }
+    el('prompt').value='A lighthouse keeper spots a fishing boat.';
+    await click('send');
+    assert.equal(sent[0].movieQuality,undefined);
+    assert.equal(sent[0].movieScore,installed?'narrated':undefined);
+    assert.equal(sent[0].movieVoice,installed?movieNarrator:undefined);
+  }
+});
+
+test('Rerendering an existing cinematic draft never overrides manual audio choices',async()=>{
+  const track='Storm.wav';
+  for(const [scores,choice] of [[['drama'],''],[[],''],[['drama'],'silent'],[['drama'],'drama'],[['drama'],track]]){
+    const home={...autoHome,movieNarrator:'am_michael',movieScores:scores,files:[...autoHome.files,{name:track}]};
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home});
+    await click('comfy');await click('renderType','auto-movie');
+    const pick=(id,value)=>{el(id).value=value;el(id).onchange()};
+    assert.match(el('chips').innerHTML,/value="am_michael" selected/);
+    pick('renderSoundtrack',choice);
+    pick('renderMovieQuality','wan');
+    pick('movieShot1','first.webp');
+    assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+    el('prompt').value='A solitary gull flies above the waves.';
+    server.submitError='Reply lost';
+    await click('send');
+    assert.equal(sent[0].movieScore,choice&&choice!==track?choice:undefined);
+    assert.equal(sent[0].movieVoice,undefined);
+    assert.equal(sent[0].files.includes(track),choice===track);
+    server.submitError='';
+    await click('send');
+    assert.deepEqual(sent[1],sent[0]);
+    assert.match(el('chips').innerHTML,/value="narrated" selected[^]*value="am_michael" selected/);
+  }
+});
+
+test('An attached WAV wins on entry and an installed voice change waits for a fresh clip',async()=>{
+  const track='Seabirds.wav';
+  const {el,click,sent,home,poll}=await browser(new Map(),[],false,true,
+    {home:{...autoHome,movieNarrator:'qwen',files:[...autoHome.files,{name:track}]}});
+  await click('use',track);await click('close');
+  await click('comfy');await click('renderType','auto-movie');
+  assert.match(el('chips').innerHTML,/value="Seabirds.wav" selected/);
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+  await click('detach','0');
+  home.movieNarrator='af_heart';home.movieScores=['drama'];
+  await poll().run();
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+  el('prompt').value='A ferry leaving a quiet harbor.';
+  await click('send');
+  assert.equal(sent[0].movieVoice,undefined);
+  assert.match(el('chips').innerHTML,/value="narrated" selected[^]*value="af_heart" selected/);
+  el('renderMovieVoice').value='am_adam';el('renderMovieVoice').onchange();
+  home.movieNarrator='am_michael';home.movieScores=['suspense'];
+  await poll().run();
+  assert.match(el('chips').innerHTML,/value="am_adam" selected/);
+});
+
+test('A narrated clip offers four local voices and keys retries to the selected narrator',async()=>{
+  const home={...autoHome,movieScores:['drama'],draftScope:'movie-voice-scope-1234'};
+  const {el,click,sent,server}=await browser(new Map(),[],false,true,{home});
+  await click('comfy');await click('renderType','auto-movie');
+  const choose=(id,value)=>{el(id).value=value;el(id).onchange()};
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+  choose('renderSoundtrack','narrated');
+  const options=el('chips').innerHTML;
+  assert.match(options,/Narrator[^]*id="renderMovieVoice"[^]*value="qwen" selected>Qwen3-TTS · Dramatic trailer \(TTS-Audio-Suite\)/);
+  for(const [id,label] of [['af_heart','Heart'],['am_michael','Michael'],['am_adam','Adam']]){
+    assert.ok(options.includes('value="'+id+'" >Geeky Kokoro · '+label));
+  }
+  el('prompt').value='A ship appears through the fog.';el('prompt').oninput();
+  server.submitError='Lost reply';
+  for(const id of ['qwen','af_heart','am_michael','am_adam']){
+    choose('renderMovieVoice',id);
+    await click('send');await click('send');
+    assert.equal(sent.at(-1).movieVoice,id);
+    assert.equal(sent.at(-1).movieScore,'narrated');
+    assert.deepEqual(sent.at(-1),sent.at(-2));
+  }
+  assert.equal(new Set(sent.map(body=>body.requestId)).size,4);
+  choose('renderMovieVoice','invalid');
+  choose('renderMovieQuality','wan');
+  assert.match(el('chips').innerHTML,/value="am_adam" selected/);
+  choose('renderSoundtrack','drama');
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+  choose('renderMovieVoice','am_michael');
+  await click('send');
+  assert.equal(sent.at(-1).movieScore,'drama');
+  assert.equal(Object.hasOwn(sent.at(-1),'movieVoice'),false);
+  choose('renderSoundtrack','narrated');
+  assert.match(el('chips').innerHTML,/value="qwen" selected/);
+});
+
+test('Leaving Cinematic clip drops advanced settings and ignores stale audio and quality controls',async()=>{
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');await click('renderType','auto-movie');
+  const audio=el('renderSoundtrack'),quality=el('renderMovieQuality');
+  audio.value='narrated';audio.onchange();
+  const narrator=el('renderMovieVoice');
+  narrator.value='af_heart';narrator.onchange();
+  quality.value='ltx';quality.onchange();
+  await click('renderType','auto-video');
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieQuality|renderSoundtrack|renderMovieVoice/);
+  audio.onchange();quality.onchange();narrator.onchange();
+  await click('renderType','auto-movie');
+  assert.doesNotMatch(el('chips').innerHTML,/value="(?:narrated|ltx)" selected/);
+  audio.value='sound';audio.onchange();
+  quality.value='unavailable';quality.onchange();
+  el('prompt').value='A sailor at sea in a storm.';
+  await click('send');
+  assert.equal(sent[0].movieScore,undefined);
+  assert.equal(sent[0].movieQuality,undefined);
+  assert.equal(sent[0].movieVoice,undefined);
 });
 
 test('Cinematic clip takes a long story and one optional WAV, with playback and download bound to this job',async()=>{
@@ -1351,6 +1530,47 @@ test('Movie reuse is scoped to the latest saved movie in this chat and included 
   el('prompt').value='A brand new movie.';
   await click('send');
   assert.equal(sent[3].reuseMovie,undefined);
+});
+
+test('Reuse requires the same quality as the last finished movie and resets on a model change',async()=>{
+  const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:autoHome});
+  const movie=(id,movieQuality)=>({id,topic:'one',mode:'comfy',option:'auto-movie',movieQuality,
+    output:'Relay-render-'+id+'.mp4',state:'done',events:[],files:[],created:1000,prompt:'A ship at sea.'});
+  const latest=movie('b'.repeat(24),'ltx');
+  server.messages=[movie('a'.repeat(24)),latest];
+  await click('chat','one');await click('comfy');await click('renderType','auto-movie');
+  const quality=value=>{el('renderMovieQuality').value=value;el('renderMovieQuality').onchange()};
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"/);
+  quality('ltx');
+  assert.match(el('chips').innerHTML,/id="reuseMovie"/);
+  el('reuseMovie').checked=true;el('reuseMovie').onchange();
+  el('prompt').value='Change the final shot.';
+  server.submitError='Reply lost';
+  await click('send');
+  assert.equal(sent[0].reuseMovie,latest.id);
+  quality('wan');
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"/);
+  el('reuseMovie').onchange();
+  await click('send');
+  assert.equal(sent[1].movieQuality,'wan');
+  assert.equal(sent[1].reuseMovie,undefined);
+  quality('ltx');
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"[^>]*checked/);
+  await click('send');
+  assert.equal(sent[2].reuseMovie,undefined);
+});
+
+test('Wan Full and Wan Cinematic cannot reuse each other’s renders at the same resolution',async()=>{
+  const {el,click,server}=await browser(new Map(),[],false,true,{home:autoHome});
+  const id='c'.repeat(24);
+  server.messages=[{id,topic:'one',mode:'comfy',option:'auto-movie',movieQuality:'wan-full',
+    output:'Relay-render-'+id+'.mp4',state:'done',events:[],files:[],created:1000,prompt:'A ship at sea.'}];
+  await click('chat','one');await click('comfy');await click('renderType','auto-movie');
+  const quality=value=>{el('renderMovieQuality').value=value;el('renderMovieQuality').onchange()};
+  quality('wan-full');
+  assert.match(el('chips').innerHTML,/id="reuseMovie"/);
+  quality('wan');
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"/);
 });
 
 test('Detaching a reused movie image clears its shots, and switching modes never sends old references',async()=>{

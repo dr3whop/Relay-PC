@@ -1,146 +1,155 @@
-"""Simulate the Sound plugin. No subprocess, credentials, internet connection or GPU."""
-from contextlib import nullcontext
-from copy import deepcopy
+"""Exercise offline voice selection and transport without any speech packages."""
+import json
+import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
+import wave
 
-import movie_plan
+import movie_jobs
 import movie_sound as sound
-from tests.test_movie_plan import _DIRECTION
-from tests.test_movie_edit import wav
+import movie_voice as worker
 
 
-def recording(name="sample"):
-    return {"content": [
-        dict(type="resource_link", name=name+".wav", mimeType="audio/wav"),
-        dict(type="resource_link", name=name+".dat", mimeType="application/octet-stream"),
-        dict(type="text", text="Task ID: audiogen_0011223344556677"+name)]}
-
-
-class MovieSoundTests(TestCase):
+class SpeechTests(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        direction = movie_plan._direction(deepcopy(_DIRECTION))
-        self.movie = dict(direction=direction, plan=direction["plan"])
-        self.guard = mock.Mock()
-        self.save = mock.Mock()
-        self.invoke = mock.Mock(side_effect=[recording("voice"), recording("music")])
-        self.connect = self.enterContext(mock.patch("movie_sound._connection", return_value=nullcontext(self.invoke)))
-        self.mix = self.enterContext(mock.patch("movie_edit.mix"))
-        self.stage = mock.Mock()
-        self.stopped = lambda: False
+        self.enterContext(mock.patch.dict(os.environ, RELAY_SPEECH_ROOT=str(self.root)))
+        self.python = self.touch("venv/Scripts/python.exe")
+        self.target = self.root/"take.wav"
+        self.story = ["A boat crosses the harbor.", "One last letter.", "No way back."]
 
-    def create(self, name="attempt"):
-        root = self.root/name
-        root.mkdir()
-        return sound.create("python", root, self.movie, self.save, self.guard, self.stage, self.stopped,
-                            archive=self.root/"archive")
+    def touch(self, name):
+        dest = self.root/name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.touch()
+        return dest
 
-    def take(self, row):
-        return sound._take(self.invoke, "sound.generate_audio", dict(seconds=30), row, self.save, self.guard)
+    def test_preflight_requires_both_qwen_models_or_specific_installed_voice(self):
+        self.assertFalse(sound.installed())
+        self.touch(worker.GEEKY)
+        self.touch("venv/Lib/site-packages/en_core_web_sm/__init__.py")
+        hub = Path("hf/hub/models--hexgrad--Kokoro-82M")
+        ref = self.touch(hub/"refs/main")
+        ref.write_text("../outside")
+        for name in ("config.json","kokoro-v1_0.pth","voices/af_heart.pt"):
+            self.touch(hub/"snapshots"/("a"*40)/name)
+        self.assertFalse(sound.installed())
+        ref.write_text("a"*40)
+        self.assertEqual(sound.installed(),"af_heart")
+        with self.assertRaises(ValueError):
+            sound.preflight("am_michael")
+        self.touch(worker.SUITE/"qwen_tts/inference/qwen3_tts_model.py")
+        for name in ("config.json","model.safetensors","speech_tokenizer/config.json","merges.txt","vocab.json",
+                     "generation_config.json","preprocessor_config.json","tokenizer_config.json",
+                     "speech_tokenizer/preprocessor_config.json"):
+            self.touch(worker.QWEN/name)
+        self.assertEqual(sound.installed(),"af_heart")
+        self.touch(worker.QWEN/"speech_tokenizer/model.safetensors")
+        self.assertEqual(sound.installed(),"qwen")
+        self.assertEqual(sound.preflight("qwen"),(self.root,self.python))
 
-    def test_send_only_voice_and_instrumental_briefs_and_bind_both_files(self):
-        with mock.patch.object(sound, "_download", side_effect=[wav(), b"one", wav(), b"two"]):
-            path = self.create()
-        self.assertEqual(path, self.root/"attempt"/"soundtrack.wav")
-        voice, music = [call.args for call in self.invoke.call_args_list]
-        self.assertEqual([voice[0], music[0]], ["sound.extend_audio", "sound.generate_audio"])
-        self.assertTrue(voice[1]["voice_id"].startswith("voice_vc_"))
-        lines = voice[1]["transcript"]
-        self.assertEqual([row["text"] for row in lines], _DIRECTION["narration"])
-        self.assertTrue(0 < lines[0]["start"] < lines[-1]["end"] < 25)
-        self.assertEqual(voice[1]["seconds"], music[1]["seconds"])
-        self.assertIn(_DIRECTION["music"], music[1]["caption"]["description"])
-        self.assertNotIn(_DIRECTION["premise"], str(self.invoke.call_args_list))
-        self.assertNotIn(_DIRECTION["title"], str(self.invoke.call_args_list))
-        self.assertEqual((self.root/"archive"/"music.dat").read_bytes(), b"two")
-        self.assertEqual((self.root/"archive"/"voice.wav").read_bytes(), wav())
-        self.mix.assert_called_once()
-        self.create("local")
-        self.assertEqual(self.invoke.call_count, 2)
-        self.assertEqual((self.root/"local"/"music.dat").read_bytes(), b"two")
-        (self.root/"archive"/"music.wav").unlink()
-        (self.root/"archive"/"voice.wav").unlink()
-        self.invoke.side_effect = [recording("voice"), recording("music")]
-        with mock.patch.object(sound, "_download", side_effect=[wav(), b"one", wav(), b"two"]):
-            self.create("again")
-        for call in self.invoke.call_args_list[2:]:
-            self.assertEqual(call.args[0], "sound.get_audio_result")
-            self.assertEqual(set(call.args[1]), {"task_id"})
+    def test_auto_respects_silent_and_instrumental_requests(self):
+        with mock.patch.object(sound,"installed",return_value="am_michael") as installed:
+            for phrase in ("silent","no narration","without a voiceover","music only","instrumental"):
+                self.assertFalse(movie_jobs.auto_narrator("Make a trailer, "+phrase))
+            installed.assert_not_called()
+            self.assertEqual(movie_jobs.auto_narrator("Make a trailer."),"am_michael")
+            self.assertEqual(movie_jobs.auto_narrator("Make a trailer about a silent highway."),"am_michael")
+            with mock.patch.object(movie_jobs,"score_choices",return_value=["suspense"]):
+                for phrase in ("in total silence","without a soundtrack","no audio"):
+                    prompt = "Make a thriller trailer "+phrase
+                    self.assertFalse(movie_jobs.auto_narrator(prompt))
+                    self.assertEqual(movie_jobs.soundtrack_choice(None,prompt,None,None),{})
 
-    def test_interrupted_edit_uses_bound_takes_and_detects_tampering(self):
-        self.mix.side_effect = ValueError("codec failed")
-        with mock.patch.object(sound, "_download", side_effect=[wav(), b"one", wav(), b"two"]):
-            with self.assertRaisesRegex(ValueError,"codec failed"):
-                self.create()
-        self.mix.side_effect = None
-        self.create("resume")
-        (self.root/"archive"/"voice.wav").write_bytes(b"unrelated")
-        with self.assertRaisesRegex(ValueError, "changed"):
-            self.create("changed")
-        self.assertEqual(self.invoke.call_count, 2)
-        self.assertEqual(self.mix.call_count, 2)
-
-    def test_lost_request_and_blocked_receipt_do_not_resubmit(self):
-        row = {}
-        self.invoke.side_effect = OSError("disconnected")
-        with self.assertRaises(OSError):
-            self.take(row)
-        with self.assertRaisesRegex(ValueError,"will not submit"):
-            self.take(row)
-        self.invoke.assert_called_once()
-        row = {}
-        self.invoke.side_effect = [dict(isError=True, content=[dict(type="text", text="moderation_blocked")])]
-        with self.assertRaisesRegex(ValueError,"blocked"):
-            self.take(row)
-        with self.assertRaisesRegex(ValueError,"will not submit"):
-            self.take(row)
-        self.assertEqual(self.invoke.call_count, 2)
-
-    def test_pending_and_unknown_poll_existing_id_only(self):
-        for status in ("pending", "unknown"):
-            pending = dict(content=[dict(type="text", text="Task ID: audiogen_0011223344556677sample")],
-                           structuredContent=dict(status=status, retry_after_seconds=2))
-            self.invoke.side_effect = [pending, recording()]
-            with mock.patch.object(sound.time, "monotonic", side_effect=range(0,100,5)):
-                self.assertEqual(len(self.take({})), 2)
-            self.assertEqual(self.invoke.call_args.args, ("sound.get_audio_result",
-                                                        dict(task_id="audiogen_0011223344556677sample")))
-
-    def test_confirmation_only_reuses_original_receipt_once(self):
-        saved = dict(content=[dict(type="text", text="Task ID: audiogen_0011223344556677sample unconfirmed")])
-        self.invoke.side_effect = [saved, saved]
-        with self.assertRaisesRegex(ValueError, "will not submit"):
-            self.take({})
-        self.assertEqual(self.invoke.call_count, 2)
-        self.assertEqual(self.invoke.call_args.args[1]["retry_task_id"],"audiogen_0011223344556677sample")
-
-    def test_changed_receipt_or_changed_bytes_prevents_mix(self):
-        row = {}
-        self.take(row)
-        with self.assertRaisesRegex(ValueError, "changed"):
-            self.take(row)
-        with mock.patch.object(sound, "_download", side_effect=[wav(), b"one"]):
-            with self.assertRaisesRegex(ValueError, "changed"):
-                sound._recording(recording()["content"][:2], {".dat":"0"*64}, self.root/"voice", self.guard)
-        self.mix.assert_not_called()
-
-    def test_malformed_or_unsafe_download_never_opens_a_url(self):
-        with mock.patch.object(sound,"build_opener") as build:
-            for url in ["file:///test.wav", "http://audio.oaiusercontent.com/x", "https://127.0.0.1",
-                        "https://audio.oaiusercontent.com.evil.invalid/x", "https://abc@audio.oaiusercontent.com/x"]:
-                with self.assertRaises(ValueError):
-                    sound._download(dict(_meta={"openai/downloadUrl":url}, size=5), self.guard)
+    def test_fixed_premise_uses_sentence_breaks_without_duplicating_short_titles(self):
+        script = lambda p: sound.lines(dict(plan=dict(premise=p)))
+        self.assertEqual(script("The last boat leaves."),["The last boat leaves."])
+        story = ["After a foggy night,", "a sailor discovers a ship beyond the harbor.",
+                 "Its crew disappeared years ago."]
+        self.assertEqual(script(" ".join(story)),story)
+        for p in ("", "word "*47,"Look [around]","<voice>"):
             with self.assertRaises(ValueError):
-                sound._download(dict(_meta={"openai/downloadUrl":"https://audio.oaiusercontent.com/x"},
-                                     size=sound.SIZES+1), self.guard)
-            build.assert_not_called()
+                script(p)
 
-    def test_stop_prevents_first_tool_call_and_args_cannot_select_another_tool(self):
-        self.guard.side_effect = ValueError("stopped")
+    def test_untrusted_values_cannot_choose_code_or_urls(self):
+        for lines,voice in (([], "qwen"),(["hello"]*4,"qwen"),(["read\nthis"],"af_heart"),
+                            (["x"*261],"am_adam"),(["<audio>"],"qwen"),(self.story,"../other"),
+                            (self.story,["qwen"])):
+            with self.assertRaises(ValueError):
+                worker.validate(lines,voice)
+        for event in ("socket.connect","socket.getaddrinfo","socket.sendto","subprocess.Popen","os.system"):
+            with self.assertRaises(PermissionError):
+                worker._offline(event, ())
+
+    def patch_worker(self):
+        self.enterContext(mock.patch.object(sound,"preflight",return_value=(self.root,self.python)))
+        self.release = self.enterContext(mock.patch("comfy_runtime.release_idle"))
+        self.spawn = self.enterContext(mock.patch("movie_sound.subprocess.Popen"))
+        self.proc = self.spawn.return_value.__enter__.return_value
+        self.proc.returncode = 0
+        self.proc.poll.return_value = 0
+
+    def test_inputs_are_private_and_worker_runs_isolated_offline(self):
+        self.patch_worker()
+        def record(payload, timeout):
+            if payload:
+                raise subprocess.TimeoutExpired("worker",timeout)
+            with wave.open(str(self.target),"wb") as f:
+                f.setparams((1,2,24000,0,"NONE","raw"))
+                f.writeframes(bytes(1440000))
+        self.proc.communicate.side_effect = record
+        sound.record(self.target,self.story,lambda:False,"am_adam")
+        self.release.assert_not_called()
+        args, opts = self.spawn.call_args
+        self.assertEqual(args[0][:3],[str(self.python),"-I","-B"])
+        self.assertNotIn(self.story[0],str(args))
+        self.assertEqual(opts["cwd"],self.root)
+        self.assertEqual(opts["stderr"],subprocess.DEVNULL)
+        self.assertEqual(opts["env"]["HF_HUB_OFFLINE"],"1")
+        self.assertEqual(opts["env"]["TRANSFORMERS_OFFLINE"],"1")
+        self.assertEqual(opts["env"]["CUDA_VISIBLE_DEVICES"],"-1")
+        self.assertEqual(json.loads(self.proc.communicate.call_args_list[0].args[0]),
+                         dict(voice="am_adam",mood="suspense",lines=self.story,target=str(self.target)))
+        self.assertIsNone(self.proc.communicate.call_args.args[0])
+        with self.assertRaises(ValueError):
+            sound.record(self.target,self.story,lambda:False,"qwen")
+        self.spawn.assert_called_once()
+
+    def test_cancelled_worker_and_invalid_audio_do_not_fall_back(self):
+        self.patch_worker()
+        self.proc.poll.return_value = None
         with self.assertRaisesRegex(ValueError,"stopped"):
-            self.create()
-        self.connect.assert_not_called()
-        self.invoke.assert_not_called()
-        self.assertEqual(sound._TOOLS, ("sound.extend_audio","sound.generate_audio","sound.get_audio_result"))
+            sound.record(self.target,self.story,mock.Mock(side_effect=[False,True]),"qwen")
+        self.proc.kill.assert_called_once()
+        self.proc.wait.assert_called_once()
+        self.release.assert_called_once()
+        self.proc.poll.return_value = 0
+        self.proc.returncode = 2
+        with self.assertRaisesRegex(ValueError,"Shorten"):
+            sound.record(self.target,self.story,lambda:False,"qwen")
+        self.proc.returncode = 0
+        self.proc.communicate.side_effect = lambda *a,**kw:self.target.write_bytes(b"short")
+        with self.assertRaisesRegex(ValueError,"RelaySpeech"):
+            sound.record(self.target,self.story,lambda:False,"qwen")
+        self.assertEqual(self.spawn.call_count,3)
+
+    def test_mix_requires_a_score_and_live_job_guard(self):
+        movie = dict(voice="af_heart",plan=dict(premise="A light at sea."),localScore=dict(movieScore="drama"))
+        guard, stage = mock.Mock(), mock.Mock()
+        with mock.patch.object(sound,"record") as record, mock.patch("movie_edit.mix") as mix:
+            def create(track):
+                return sound.create(self.python,self.root,movie,track,guard,stage,lambda:False)
+            self.assertEqual(create(None),self.root/"narration.wav")
+            self.assertEqual(record.call_args.args[-1],"af_heart")
+            self.assertEqual(record.call_args.kwargs["mood"],"drama")
+            mix.assert_not_called()
+            score = self.root/"score.wav"
+            self.assertEqual(create(score),self.root/"mix.wav")
+            self.assertEqual(mix.call_args.args[1:3],(self.root/"narration.wav",score))
+            guard.side_effect = ValueError("stopped")
+            with self.assertRaisesRegex(ValueError,"stopped"):
+                create(score)
+            self.assertEqual(record.call_count,2)
+            mix.assert_called_once()

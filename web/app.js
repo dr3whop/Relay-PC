@@ -365,7 +365,7 @@ function resetDraft(){
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
-  shotFrames.fill('');moviePanelOpen=false;movieScore='';reuseMovie='';
+  shotFrames.fill('');moviePanelOpen=false;movieQuality='';movieScore=null;movieVoice='';reuseMovie='';
   files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
@@ -379,9 +379,27 @@ const automaticRender=()=>mode==='comfy'&&autoComfy()&&renderTypes.has(option);
 const videoRender=()=>automaticRender()&&['auto-video','auto-animate'].includes(option);
 const movieRender=()=>automaticRender()&&option==='auto-movie';
 const movieFileHint='Choose up to six PNG, JPEG or WebP images and one WAV soundtrack.';
+const movieQualities=new Map([
+  ['',{label:'Wan 2.2 Standard · 480p · 16 fps',
+    hint:'Standard renders each shot at 480p and upscales it for the 720p export.'}],
+  ['wan',{label:'Wan 2.2 Cinematic · 720p · 16 fps',
+    hint:'Native 720p takes more GPU time. Relay uses 4 steps with compatible adapters installed, otherwise 20.'}],
+  ['wan-full',{label:'Wan 2.2 Full · 720p · 16 fps · Very slow',
+    hint:'Native 720p with 20 steps per shot and no adapters. Allow much more GPU time.'}],
+  ['ltx',{label:'LTX-2.3 Cinematic · 1280 × 704 · 24 fps',
+    hint:'Relay creates missing starting images and fits the footage to 720p. Allow extra GPU time.'}]
+]);
+const movieVoices=new Map([
+  ['qwen','Qwen3-TTS · Dramatic trailer (TTS-Audio-Suite)'],
+  ['af_heart','Geeky Kokoro · Heart'],
+  ['am_michael','Geeky Kokoro · Michael'],
+  ['am_adam','Geeky Kokoro · Adam']
+]);
 const scoreLabels=new Map([['suspense','Suspense'],['adventure','Adventure'],['drama','Drama']]);
 const installedScores=()=>Array.isArray(data?.movieScores)?[...scoreLabels.keys()].filter(key=>data.movieScores.includes(key)):[];
-let shotFrames=Array(6).fill(''),moviePanelOpen=false,movieScore='',reuseMovie='';
+const installedNarrator=()=>movieVoices.has(data?.movieNarrator)?data.movieNarrator:'';
+// Only null is a fresh choice. The empty string explicitly selects automatic music or silence.
+let shotFrames=Array(6).fill(''),moviePanelOpen=false,movieQuality='',movieScore=null,movieVoice='',reuseMovie='';
 let videoSeconds=0,generateFrame=false;
 function recentFrame(){
   if(!autoComfy()||view!=='chat'||!current)return {};
@@ -421,7 +439,8 @@ function toolNotes(){
   const notes=[];
   if(autoRoute())notes.push(imageEditNote,'Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. For papers, Auto searches Europe PMC and reads PubMed Central. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
   if(autoComfy())notes.push('Generating new images or videos starts ComfyUI and may download missing pinned models (up to 65 GB).');
-  if(autoComfy()&&installedScores().length)notes.push('Auto uses a matching local score when installed. Attach a WAV or ask for a silent clip to override it.');
+  if(autoComfy()&&installedNarrator())notes.push('Auto narrates cinematic clips on this PC. Ask for music only or a silent clip to skip narration.');
+  else if(autoComfy()&&installedScores().length)notes.push('Auto uses a matching local score when installed. Attach a WAV or ask for a silent clip to override it.');
   return notes.join(' ');
 }
 function availableWorkflow(name){
@@ -460,8 +479,10 @@ function chooseMode(next,workflow){
   mode=next;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
   if(!movieRender()){
+    movieQuality='';
+    movieVoice='';
     reuseMovie='';
-    if(movieScore==='sound')movieScore='';
+    if(movieScore==='narrated')movieScore=null;
   }
   if(autoRoute())rememberOverride(current);
   else if(mode!=='live')preference(modeKey,mode);
@@ -1376,7 +1397,8 @@ function previousMovie(){
   if(!movieRender()||view!=='chat'||!current)return '';
   for(let i=topicData.length-1;i>=0;i--){
     const row=topicData[i];
-    if(row.topic===current&&!row.removedMedia&&finishedMovie(row))return row.id;
+    if(row.topic===current&&!row.removedMedia&&finishedMovie(row))
+      return (row.movieQuality??'')===movieQuality?row.id:'';
   }
   return '';
 }
@@ -1390,31 +1412,60 @@ function movieOptions(){
   }
   const names=[...new Set([...data.files.map(f=>f.name),...files])];
   const track=files.find(soundtrack)||'';
+  const ltx=movieQuality==='ltx';
   const scores=installedScores();
   const sound=scores.length?[['','Automatic score'],...scores.map(key=>[key,scoreLabels.get(key)]),['silent','Silent']]:[['','Silent']];
-  sound.push(['sound','Narration + original music · Sound (online)']);
+  sound.push(['narrated','Local narration + music']);
   if(track)movieScore='';
+  else if(movieScore===null)movieScore=installedNarrator()?'narrated':'';
   else if(!sound.some(([key])=>key===movieScore))movieScore=scores.length?'silent':'';
-  const select=(id,label,selected,allowed,choices)=>`<label class="render-frame">${label}
+  if(movieScore!=='narrated')movieVoice='';
+  else if(!movieVoice)movieVoice=installedNarrator()||'qwen';
+  const choicesFor=allowed=>names.filter(allowed).map(name=>[name,name]);
+  const images=choicesFor(frameImage);
+  const select=(id,label,selected,choices)=>`<label class="render-frame">${label}
     <select id="${id}" ${busy?'disabled':''}>
-      ${[...choices,...names.filter(allowed).map(name=>[name,name])].map(([value,text])=>
+      ${choices.map(([value,text])=>
         `<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(text)}</option>`).join('')}
     </select></label>`;
   $('chips').insertAdjacentHTML('beforeend',`
-    ${select('renderSoundtrack','Soundtrack',track||movieScore,soundtrack,sound)}
-    ${movieScore==='sound'?'<p class="small">Relay sends three narration lines and a music brief to the online Sound plugin in Codex. They may include story details. Sound may keep recordings in your private history. Video stays on this PC.</p>':''}
+    ${select('renderMovieQuality','Video quality',movieQuality,[...movieQualities].map(([key,item])=>[key,item.label]))}
+    <p class="small">${movieQualities.get(movieQuality).hint}</p>
+    ${select('renderSoundtrack','Soundtrack',track||movieScore,[...sound,...choicesFor(soundtrack)])}
+    ${movieScore==='narrated'?`
+      ${select('renderMovieVoice','Narrator',movieVoice,[...movieVoices])}
+      <p class="small">${scores.length?
+      'Relay mixes the PC voice with an installed instrumental.':
+      'No instrumental is installed, so you’ll hear the PC voice alone.'} Nothing is uploaded for audio.</p>`:''}
     <details id="movieShots" class="talk-video" ${moviePanelOpen?'open':''}>
       <summary>Shot references (${shotFrames.filter(Boolean).length}/6) and storyboard</summary>
       ${previous?`<label class="speak-check"><input type="checkbox" id="reuseMovie" ${reuseMovie?'checked':''} ${busy?'disabled':''}>
         Reuse matching shots from the previous movie in this chat</label>`:''}
       <p class="small">From a story, Relay creates starting images and carries a returning character forward from earlier footage. Choose an image to override a shot.</p>
-      ${shotFrames.map((name,i)=>select('movieShot'+i,i===5?'Shot 6 (optional)':'Shot '+(i+1),name,frameImage,[['','Use prompt']])).join('')}
+      ${shotFrames.map((name,i)=>select('movieShot'+i,i===5?'Shot 6 (optional)':'Shot '+(i+1),name,
+        [['',ltx?'Automatic starting image':'Use prompt'],...images])).join('')}
       <p class="small">To skip automatic planning and set the exact shot order, write one line per field. Use
         <code>Title: …</code>, <code>Premise: …</code> and <code>Shot 1: …</code> through <code>Shot 5: …</code>.</p>
       <p class="small">Add a <code>Shot 6: …</code> line for a montage. Shots 5 and 6 then play for 2.5 seconds each before the title. The clip stays 30 seconds long.</p>
     </details>`);
   const panel=$('movieShots');
   panel.ontoggle=()=>{if(panel===$('movieShots'))moviePanelOpen=panel.open};
+  const quality=$('renderMovieQuality');
+  quality.onchange=()=>{
+    if(busy||!movieRender()||quality!==$('renderMovieQuality')||!movieQualities.has(quality.value))return;
+    movieQuality=quality.value;
+    moviePanelOpen=panel.open;
+    saveDraft();renderComposer();$('renderMovieQuality')?.focus();
+  };
+  if(movieScore==='narrated'){
+    const narrator=$('renderMovieVoice');
+    narrator.onchange=()=>{
+      if(busy||!movieRender()||movieScore!=='narrated'||narrator!==$('renderMovieVoice')||
+        !movieVoices.has(narrator.value))return;
+      movieVoice=narrator.value;
+      saveDraft();
+    };
+  }
   if(previous){
     const reuse=$('reuseMovie');
     reuse.onchange=()=>{
@@ -1545,12 +1596,14 @@ function renderComposer(){
     $('clock').disabled=true;
     $('linkChats').disabled=!chatLinks.ids().length;
     const movie=option==='auto-movie';
-    const guidance=movie&&movieScore==='sound'?'Paste a synopsis or screenplay. Relay directs, narrates and scores the trailer. Use a local score or WAV for a numbered storyboard. ':
-      movie?'Paste a story or screenplay for five shots and a title card. Select Sound for narration and original music. '+
+    const guidance=movie&&movieScore==='narrated'?'Paste a story or screenplay. For a numbered storyboard, Relay narrates the premise. ':
+      movie?'Paste a story or screenplay for five shots and a title card. Select Local narration + music for voice-over. '+
       (installedScores().length?'Automatic score uses the local library. You can also choose Silent or attach one WAV up to 8 MB. ':
-        'For sound, attach one WAV up to 8 MB. '):
+        'You can also attach one WAV up to 8 MB. '):
       videoRender()?'For a single silent shot, describe one scene and one movement. ':'';
-    $('below').textContent=guidance+downloadNote;
+    $('below').textContent=guidance+(movie&&movieQuality==='ltx'?
+      'Install the LTX-2.3 model files before sending. Relay starts ComfyUI on this PC. '+
+      'To create missing starting images, Relay may download up to 36 GB of Wan models from Hugging Face.':downloadNote);
     $('prompt').placeholder=movie?'Describe the story for a 30-second cinematic clip…':
       option==='auto-image'?'Describe the image to create…':option==='auto-video'?
       'Describe the scene and camera movement…':files.length||(!generateFrame&&recentFrame().name)?'How should this image move?':'Describe the first frame and how it should move…';
@@ -2043,7 +2096,8 @@ function renderChat(){
   const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
     const {answer,links}=webResult(j.answer,j.sources);
-    const duration=j.mode!=='comfy'?'':j.option==='auto-movie'?' · Cinematic clip (30s)':
+    const duration=j.mode!=='comfy'?'':j.option==='auto-movie'?' · Cinematic clip (30s)'+
+      (movieQualities.has(j.movieQuality)?' · '+movieQualities.get(j.movieQuality).label:''):
       [5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':
       (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
@@ -2567,8 +2621,6 @@ async function submit(options={}){
     if(option==='auto-movie'){
       const problem=syncMovieFiles();
       if(problem)throw Error(problem);
-      if(movieScore==='sound'&&/^\s*title\s*:/i.test(p)&&/^[ \t]*shot\s*1\s*:/im.test(p))
-        throw Error('Use Sound with a story or screenplay. Choose a WAV or local score for a fixed storyboard.');
       if(shotFrames[5]&&!/^[ \t]*shot 6[ \t]*:[ \t]*\S/im.test(p))
         throw Error('Add a Shot 6: line to your storyboard or remove the sixth reference.');
     }else if(option==='auto-animate'){
@@ -2606,8 +2658,10 @@ async function submit(options={}){
     }
     if(kind==='comfy'&&movieRender()){
       body.files=[...new Set(files)];
+      if(movieQuality)body.movieQuality=movieQuality;
       if(shotFrames.some(Boolean))body.shotFrames=shotFrames.slice(0,shotFrames[5]?6:5);
       if(movieScore&&!body.files.some(soundtrack))body.movieScore=movieScore;
+      if(body.movieScore==='narrated')body.movieVoice=movieVoice;
       if(reuseMovie&&reuseMovie===previousMovie())body.reuseMovie=reuseMovie;
     }
     if(namedProject()){
@@ -2644,7 +2698,7 @@ async function submit(options={}){
     const tracked=copy||route||render;
     const content=tracked?JSON.stringify(body):null;
     const pending=tracked&&copySubmission?.content===content?copySubmission.id:null;
-    // Draft revisions omit render settings. A change of shot order or score
+    // Draft revisions omit render settings. A change of quality, shot order, score or voice
     // is a distinct submission even when the text and filenames are identical.
     const receipt=options.prompt?null:saveDraft(render?null:pending);
     if(tracked){
@@ -2654,7 +2708,7 @@ async function submit(options={}){
     }else if(receipt&&simple)body.requestId=receipt.revision;
     const session=ticket,page=pageGeneration;
     const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,
-      movieRender()?[shotFrames,movieScore,reuseMovie]:null,chatLinks.ids(),pcFiles.request(),branchDraft]);
+      movieRender()?[shotFrames,movieQuality,movieScore,movieVoice,reuseMovie]:null,chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
     if(talk){
       // Request permission in the user's send gesture before another app

@@ -9,7 +9,10 @@ from types import SimpleNamespace
 from unittest import TestCase, mock
 
 import comfy_receipts as receipts
+import ltx_auto
 from test_vision_images import raster
+from tests.test_comfy_auto import _IMAGE
+from tests.test_ltx_auto import _ltx
 
 
 ID = "fake-comfy-id"
@@ -41,7 +44,13 @@ def timed_graph(seconds):
     }
 
 
-def structure(*, extra=b"", width=32, offset=32, samples=None, reference=1, frames=1, fps=16):
+def ltx_history():
+    graph = ltx_auto.build(_ltx(), "Wide landscape", 2**52+1, _IMAGE)
+    return history(prompt=[0,ID,graph,{},["90"]],
+                   outputs={"90":{"images":[VIDEO],"animated":[True]}})
+
+
+def structure(*, extra=b"", width=32, height=32, offset=32, samples=None, reference=1, frames=1, fps=16):
     """Non-decodable box-layout test bytes with one chunk of dummy markers."""
     def word(n):
         return struct.pack(">I",n)
@@ -52,7 +61,7 @@ def structure(*, extra=b"", width=32, offset=32, samples=None, reference=1, fram
     ftyp = box(b"ftyp",b"isom"+bytes(4)+b"isomavc1")
     data = box(b"mdat",(word(2)+b"\x65\0")*frames)
     avcc = box(b"avcC",b"\x01\0\0\0\xff\xe1\0\x02\x67\0\x01\0\x02\x68\0")
-    avc1 = box(b"avc1",word(0)+word(1)+bytes(16)+struct.pack(">HH",width,32)+bytes(50)+avcc)
+    avc1 = box(b"avc1",word(0)+word(1)+bytes(16)+struct.pack(">HH",width,height)+bytes(50)+avcc)
     stsd = box(b"stsd",word(0)+word(1)+avc1)
     stbl = box(b"stbl",stsd+row(b"stts",frames,1024)+row(b"stco",offset)+row(b"stsc",1,frames,1)
                +box(b"stsz",word(0)+word(0)+word(frames if samples is None else samples)+word(6)*frames))
@@ -178,6 +187,62 @@ class ComfyReceiptTests(TestCase):
             graph[node] = graph[node] | {"inputs":graph[node]["inputs"] | {key:value}}
             self.assertEqual(self.once(video_history(graph),video=True,seconds=5).state,"unresolved")
         self.assertEqual(self.once(video_history(),video=True,seconds=5).state,"unresolved")
+        self.assertTrue(all("/history/" in call[2] for call in self.calls))
+
+    def test_ltx_requires_five_seconds_at_24_and_preserves_the_wan_default(self):
+        raw = structure(frames=120,fps=24,width=1280,height=704)
+        response = ltx_history()
+        self.replies.extend([Response({}),Response(response),Response(raw)])
+        result = receipts.poll(ID,video=True,seconds=5,fps=24,timeout=3600)
+        self.assertEqual(result.state,"verified")
+        self.assertEqual((result.image.node_id,result.image.seed),("90",2**52+1))
+        graph = response[ID]["prompt"][2]
+        self.assertEqual(result.image.graph_hash,sha256(json.dumps({"prompt":graph}).encode()).hexdigest())
+        self.assertEqual(self.once(response,video=True,seconds=5).state,"unresolved")
+        wan = structure(frames=80,width=1280,height=720)
+        receipts.validate_video(wan,seconds=5)
+        self.assertEqual(self.once(video_history(timed_graph(5)),wan,video=True,seconds=5).state,"verified")
+
+    def test_invalid_cadences_do_not_open_a_connection_or_bypass_clock_checks(self):
+        raw = structure(frames=120,fps=24,width=1280,height=704)
+        for fps,seconds in ((24,1),(24,10),(24,None),(24,5.0),(24.0,5),(30,5),(True,1),({},5)):
+            with self.subTest(fps=fps,seconds=seconds):
+                self.assertEqual(receipts.poll(ID,video=True,seconds=seconds,fps=fps).state,"unresolved")
+                with self.assertRaises(ValueError):
+                    receipts.validate_video(raw,seconds=seconds,fps=fps)
+        self.assertEqual(receipts.check_once(ID,fps=24,seconds=5).state,"unresolved")
+        self.assertFalse(self.calls)
+
+    def test_ltx_rejects_false_geometry_frame_counts_clocks_and_oversize_media(self):
+        shape = dict(frames=120,fps=24,width=1280,height=704)
+        for change in (dict(width=832),dict(height=720),dict(frames=121),dict(fps=16),
+                       dict(frames=80,fps=16),dict(frames=125,fps=25)):
+            with self.subTest(change=change):
+                result = self.once(ltx_history(),structure(**(shape|change)),video=True,seconds=5,fps=24)
+                self.assertEqual(result.state,"unresolved")
+        raw = structure(**shape)
+        for box,offset in ((b"stts",12),(b"mdhd",12),(b"mdhd",16),(b"tkhd",20),(b"mvhd",16)):
+            modified = bytearray(raw)
+            modified[raw.index(box)+4+offset+3] ^= 1
+            with self.assertRaisesRegex(ValueError,"duration"):
+                receipts.validate_video(bytes(modified),seconds=5,fps=24)
+        large = Response(raw,**{"Content-Length":str(8*1024*1024+1)})
+        self.assertEqual(self.once(ltx_history(),large,video=True,seconds=5,fps=24).state,"unresolved")
+
+    def test_ltx_validates_seed_path_and_frame_source_before_fetching_output(self):
+        for kind,key,value in (("RandomNoise","noise_seed",True),("RandomNoise","noise_seed",2**64),
+                               ("SamplerCustomAdvanced","noise",["12",1]),("VAEDecodeTiled","samples",["12",0]),
+                               ("CreateVideo","fps",16),("CreateVideo","audio",["7",0]),
+                               ("ImageFromBatch","length",121),("LTXVImgToVideoInplace","bypass",True),
+                               ("EmptyLTXVLatentVideo","height",720),("EmptyLTXVLatentVideo","length",120),
+                               ("EmptyLTXVLatentVideo","batch_size",True)):
+            with self.subTest(kind=kind,key=key,value=value):
+                response = ltx_history()
+                graph = response[ID]["prompt"][2]
+                item = next(n for n in graph.values() if n["class_type"]==kind)
+                item["inputs"][key] = value
+                self.assertEqual(self.once(response,video=True,seconds=5,fps=24).state,"unresolved")
+        self.assertEqual(self.once(video_history(timed_graph(5)),video=True,seconds=5,fps=24).state,"unresolved")
         self.assertTrue(all("/history/" in call[2] for call in self.calls))
 
     def test_mp4_duration_requires_consistent_sample_media_track_and_movie_clocks(self):
