@@ -453,6 +453,23 @@ class AutomaticComfyTests(TestCase):
         self.assertFalse(self.core.process_one())
         self.assertEqual(self.calls,[])
 
+    def test_delete_render_keeps_receipt_and_cannot_repost_or_revive_download(self):
+        self.submit("video",seconds=5)
+        saved=self.process()
+        name=saved["output"]
+        media=next(f for f in self.api("home")["files"] if f["name"]==name)
+        self.api("delete_media",name=name,version=media["mediaVersion"])
+        self.assertFalse((self.core.desk.files/name).exists())
+        self.restart()
+        row=self.message()
+        self.assertTrue(row["removedMedia"])
+        self.assertFalse(row.get("output") or row.get("comfyReceipt"))
+        self.assertEqual(self.api("submit",mode="comfy",option="auto-video",prompt=PROMPT,files=[],
+                                  videoSeconds=5,requestId="a"*32),self.req)
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(self.calls.count("/prompt"),1)
+        self.assertEqual(self.core.one("SELECT state FROM comfy_jobs WHERE job_id=?",self.jid)["state"],"saved")
+
     def test_stop_during_post_keeps_id_retry_after_restart_never_reuploads_or_resubmits(self):
         name = self.core.upload("original.png",PNG,"owner")
         self.submit("animate",[name])

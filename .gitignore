@@ -153,6 +153,8 @@
 !/model_choices.py
 !/model_handoff.py
 !/image_drop.py
+!/media_files.py
+!/tests/test_media_files.py
 !/tests/test_model_handoff.py
 !/tests/test_image_drop.py
 !/model_results.py

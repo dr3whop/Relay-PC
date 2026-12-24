@@ -15,6 +15,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Personal Files cleanup · December 23
+
+- **Use it.** Open **Files** on the PC. Click the trash button beside an image or MP4 and verify the filename before choosing **Delete permanently**. The operation removes the copy in Relay Files. An external original or separate ComfyUI output remains where it was. Chat text stays visible.
+- **Windows verification.** In isolated profiles, deleting an uploaded image left the outside source unchanged. A real five-second render decoded to 80 frames. Deleting that copy retained its source image, removed the saved video and cleared its chat download.
+- **Regression checks.** All 1,375 Python and 400 JavaScript tests passed along with dependency checks. The simulated browser covered cancel, confirmation and stale controls. The queue tests covered same-name replacement, in-use files and no duplicate render on restart.
+- **Next check.** Try the trash action with a disposable image in a second browser window. See [recovery guidance](BUILD.md#delete-a-saved-image-or-render) and [remaining workflow checks](PLAN.md#workflow-checklist).
+
 ### Auto routing, research and video · December 23
 
 - **Personal on Windows.** Start in **Auto** and describe the goal. Manual tool choices stay with a chat in the same browser. Desktop grants remain separate. [Talk and image examples](LIVE_DESKTOP.md#ask-for-research-and-use-images) cover follow-up questions, linked articles, papers, starting frames and video length.

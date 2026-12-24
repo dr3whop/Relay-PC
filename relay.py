@@ -51,6 +51,7 @@ import comfy_jobs
 import comfy_runtime
 import orchestrator
 import model_handoff
+import media_files
 import web_lookup
 import role_registry
 import second_opinion
@@ -344,6 +345,9 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if meta.get("removedMedia"):
+                r["removedMedia"]=True
+                r["removedFrame"]=bool(meta.get("removedFrame"))
             if project==projects.OWNER and (r["project"]!=projects.OWNER or r["origin"]!="desktop"
                                             or r["state"] not in ("done","failed","review")):
                 r["frameEligible"]=False
@@ -369,7 +373,7 @@ class Relay:
                     r["reasoningModel"]=choice
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
                 receipt=comfy_jobs.info(self,r["id"])
-                if receipt:
+                if receipt and not (meta.get("removedMedia") and not r["output"] and receipt.get("output")):
                     r["comfyReceipt"]=receipt
             if meta.get("printLogSha256") and r["state"]=="done":
                 snapshot=evidence_store.public(self,r["project"],r["id"])
@@ -484,6 +488,8 @@ class Relay:
              """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",project,project)
         threads=conversations.recent(self,project)
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
+        if personal and workspace and project==projects.OWNER:
+            media_files.mark(self,session["id"],files)
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         live_available=bool(personal and workspace and not self.offline and sys.platform=="win32")
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
@@ -1253,7 +1259,7 @@ class Relay:
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
         if name=="drop_image":
-            check(pc and session and not named and not self.offline and d.keys()=={"url"},
+            check(pc and session and project==projects.OWNER and not self.offline and d.keys()=={"url"},
                   "Drop public web images in Personal on this PC.")
             import image_drop
             version=session.get("_version",0)
@@ -1308,6 +1314,9 @@ class Relay:
         if name in ("memory","edit_note","remove_note"):
             check(pc,"Change notes on your PC.")
             return project_spaces.change_note(self,session,project,session.get("_version",0),name,d)
+        if name=="delete_media":
+            check(pc and session and project==projects.OWNER,"Delete media from Personal on this PC.")
+            return media_files.remove(self,session,session.get("_version",0),d)
         if name=="remove_file":
             check(pc and named,"Remove a file from a named project.")
             return space_files.remove(self,session,project,session["_version"],d.get("name"),d.get("id"))
@@ -1544,6 +1553,7 @@ class Relay:
                     self.wake.set()
                     return {}
                 if op=="retry":
+                    check(not job["context"].get("removedMedia"),"A file used by this task was deleted. Send a new request.")
                     check(not any(key in job["context"] for key in ("recurrence","assistantProfile")),
                           "Review the schedule or profile before starting a new task.")
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
