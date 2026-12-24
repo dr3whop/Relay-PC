@@ -1,5 +1,9 @@
 # Relay change history
 
+## Talk in a separate window · December 23, 2026
+
+- Use **Pop out** directly on the Talk bar. Choose **Dock** to move back into Relay with the same conversation, microphone, pause state and caption visibility. If always-on-top fails, click **Pop out** again for an ordinary browser window.
+
 ## Compact Talk and paper follow-ups · December 23, 2026
 
 - Move a small Talk bar, show or hide floating captions and open the gear for voice, timing and access controls. Pause turns off listening and playback while tasks continue.

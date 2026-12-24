@@ -4,6 +4,12 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Pop out from the Talk bar
+
+1. [mountTalk](../web/app.js) places the Pop out button beside captions in [the compact header](../web/desktop.css). A click opens [Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture/) where supported or a same-origin [browser window](https://developer.mozilla.org/en-US/docs/Web/API/Window/open). If the first API rejects, use the next user click to open a normal window. A blocked popup leaves the original panel active and explains how to retry.
+2. Move the existing panel. Keep the session, microphone, permissions, caption visibility and pause state on the original page. Dock returns the panel before closing its temporary window. Closing either window ends Talk. No new dependency, model or server route is required.
+3. Run `node --test test_modes.js test_talk_session.js`. In Firefox and a browser with picture-in-picture, start Talk, hide captions, press Pause and Pop out. Show captions, open Settings and Dock. Confirm one mic session and a paused bar. Check Close and Escape separately. Roll back the matching web assets and kit manifest using [the recovery guide](RELEASES.md#back-up-and-recover).
+
 ## Compact Talk and confirmed writing
 
 1. [setupGameTalk and the recorder](../web/dictation.js) use the existing [AudioWorkletProcessor](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletProcessor) and local transcription. Standalone Talk counts quiet frames for 1, 2 (default), 3 or 5 seconds. Keep internal pauses and trim extra trailing silence before sending PCM. Reject speech over 60 seconds as a whole. Keep the shorter limits for voice attached to one task. [talk_session._run](../talk_session.py) accepts at most 2,000 characters per standalone turn.

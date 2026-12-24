@@ -889,8 +889,9 @@ function talkPauseSeconds(){
 // Keep one panel and microphone when moving between Relay and a supported
 // browser's picture-in-picture window. No transcript is copied into storage.
 function mountTalk(){
-  const canPin=!!window.documentPictureInPicture?.requestWindow;
-  const popTitle=canPin?'Keep this conversation above other windows':'Move this conversation to a separate window';
+  let canPin=!!window.documentPictureInPicture?.requestWindow;
+  const canOpen=typeof window.open==='function';
+  const popTitle=()=>canPin?'Keep Talk above other windows':'Move Talk to a separate window';
   const node=document.createElement('section');
   node.id='talkWidget';
   node.setAttribute('aria-label','Talk with Relay');
@@ -903,6 +904,7 @@ function mountTalk(){
       </div>
       <button type="button" id="talkPause" class="icon" title="Pause microphone and speech. Tasks continue." aria-label="Pause microphone and speech" disabled>${I('Pause')}</button>
       <button type="button" id="talkFold" class="icon" title="Hide captions" aria-label="Hide captions" aria-expanded="true" aria-controls="talkBody">${I('MessageSquare')}</button>
+      ${canPin||canOpen?'<button type="button" id="talkPop" title="'+popTitle()+'">Pop out</button>':''}
       <button type="button" id="talkOptions" class="icon" title="Talk settings" aria-label="Talk settings" aria-expanded="false" aria-controls="talkSettings">${I('Settings')}</button>
       <button type="button" class="icon" data-do="endTalk" id="talkEnd" title="End conversation (Esc)" aria-label="End conversation">${I('X')}</button>
     </div>
@@ -911,7 +913,6 @@ function mountTalk(){
     <div id="talkSettings" hidden>
       <div class="split">
         ${data.voiceSettings?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':'<strong>Talk settings</strong>'}
-        ${canPin||typeof window.open==='function'?'<button type="button" id="talkPop" class="secondary mini" title="'+popTitle+'">Pop out</button>':''}
       </div>
       <label class="talk-delay">Wait for silence
         <select id="talkDelay" disabled>
@@ -1022,11 +1023,12 @@ function mountTalk(){
     document.body.append(node);
     node.classList.remove('popped');
     pop.textContent='Pop out';
-    pop.title=popTitle;
+    pop.title=popTitle();
     showSettings(false);
     grip.tabIndex=0;
     previous.close();
     fit();
+    pop.focus();
   }
   // The popped-out log lives in another document. Forward its two buttons
   // to the same handlers as the main page, leaving links to the browser.
@@ -1048,12 +1050,27 @@ function mountTalk(){
     let pip;
     try{
       if(canPin){
-        pip=await window.documentPictureInPicture.requestWindow({width:336,height:218});
+        try{
+          pip=await window.documentPictureInPicture.requestWindow({width:336,height:218});
+        }catch(error){
+          if(!canOpen)throw error;
+          // A rejected request can consume the original click. Give window.open
+          // a fresh click so the browser can allow the ordinary popup.
+          if(panel===talkPanel){
+            canPin=false;
+            pop.title=popTitle();
+            notify('Always-on-top is unavailable. Click Pop out again for a separate window.');
+          }
+          return;
+        }
       }else{
         // A same-origin blank window lets Firefox move the existing node,
         // without starting a second chat, task or microphone stream.
         pip=window.open('about:blank','_blank','popup,width=336,height=218,resizable=yes');
-        if(!pip)throw Error('Popup blocked');
+        if(!pip||pip.closed){
+          notify('Allow pop-ups for Relay in this browser, then click Pop out again.');
+          return;
+        }
         pip.opener=null;
       }
       if(panel!==talkPanel)return pip.close();
@@ -1081,11 +1098,13 @@ function mountTalk(){
       pop.textContent='Dock';
       pop.title='Return to Relay';
       showSettings(false);
-      panel.fold(false);
     }catch{
       pip?.close();
       if(panel===talkPanel)notify('Could not pop out. You can still drag the conversation inside Relay.');
-    }finally{pop.disabled=false}
+    }finally{
+      pop.disabled=false;
+      if(panel===talkPanel&&panel.pip)pop.focus();
+    }
   };
   syncVoiceControls();
   return panel;

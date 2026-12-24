@@ -4,6 +4,10 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Finding the separate Talk window · December 23, 2026
+
+The pop-out control was hidden in Settings. A browser that advertised always-on-top support but refused the request left no route to an ordinary window. The [Talk bar](BUILD.md#pop-out-from-the-talk-bar) now exposes Pop out and Dock directly and offers a second click after a refusal. A Firefox test moved the bar to a second window and back, keeping the pause state and captions.
+
 ## Interrupted speech and lost offers · December 23, 2026
 
 Talk treated roughly 0.42 seconds of quiet as a completed turn. A research request could split into a premature document and an unrelated chat. A later confirmation went to ordinary chat and produced a command suggestion. The original panel kept setup controls visible throughout.
