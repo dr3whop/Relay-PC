@@ -1405,6 +1405,7 @@
     "A pending full desktop selection is cancelled on turn-off, mode change or failed request",
     "A pending run needs confirmed pause, then revision-bound resume and cancel",
     "A rejected Desktop grant is not reissued after send fails",
+    "A rejected always-on-top request offers a fresh pop-out click and a blocked popup keeps the original Talk running",
     "A remembered Desktop grant never remembers conversation consent",
     "A spoken voice change updates the floating controls before the next home refresh without a second save",
     "A stale link must be replaced or unlinked and clear has a fresh revision",

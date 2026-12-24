@@ -1976,15 +1976,25 @@ test('Pop out and Dock move the same conversation, and closing the floating wind
   const pip={async requestWindow(){return win}};
   const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome,pip});
   await click('talk');
-  assert.match(el('talkWidget').innerHTML,/Pop out/);
+  assert.match(el('talkWidget').innerHTML,/id="talkFold"[^]*id="talkPop"[^>]*>Pop out<\/button>[^]*id="talkOptions"[^]*id="talkSettings"/);
+  assert.equal(el('talkSettings').hidden,true);
+  el('talkFold').onclick();
+  el('talkPause').onclick();
   await el('talkPop').onclick();
   assert.equal(win.node,el('talkWidget'));
   assert.equal(el('talkPop').textContent,'Dock');
+  assert.equal(el('talkBody').hidden,true);
+  assert.equal(server.track.enabled,false);
+  el('talkPause').onclick();
+  assert.equal(server.track.enabled,true);
   assert.deepEqual(styles,['style.css','desktop.css','appearance.css'].map(s=>'http://127.0.0.1:8765/'+s));
   await server.say('What can you do?');
   assert.match(el('talkTurns').innerHTML,/What can you do/);
   await el('talkPop').onclick();
   assert.equal(el('talkPop').textContent,'Pop out');
+  assert.equal(el('talkBody').hidden,true);
+  el('talkFold').onclick();
+  assert.equal(el('talkBody').hidden,false);
   assert.equal(server.track.stopped,false);
   await el('talkPop').onclick();
   win.close();
@@ -2016,6 +2026,31 @@ test('browsers without Document Picture-in-Picture use a separate window and one
   assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
   await click('endTalk');
   assert.equal(server.track.stopped,true);
+});
+
+test('A rejected always-on-top request offers a fresh pop-out click and a blocked popup keeps the original Talk running',async()=>{
+  let pins=0,opens=0;
+  const pip={async requestWindow(){pins++;throw Error('Unavailable')}};
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome,pip});
+  const win={document:{createElement(){return {}},documentElement:{dataset:{}},head:{append(){}},
+    body:{append(node){win.node=node}},getElementById:id=>el(id)},addEventListener(){},close(){}};
+  server.window.open=()=>++opens===1?null:win;
+  await click('talk');
+  const button=el('talkPop');
+  await button.onclick();
+  assert.equal(opens,0);
+  assert.match(el('snack').textContent,/Pop out again/);
+  await button.onclick();
+  assert.match(el('snack').textContent,/Allow pop-ups/);
+  assert.equal(button.disabled,false);
+  assert.equal(server.track.stopped,false);
+  await button.onclick();
+  assert.equal(pins,1);
+  assert.equal(win.node,el('talkWidget'));
+  assert.equal(button.textContent,'Dock');
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+  await button.onclick();
+  await click('endTalk');
 });
 
 test('Closing Talk during a pending pop-out discards the late window and a blocked pop-out leaves Talk available',async()=>{

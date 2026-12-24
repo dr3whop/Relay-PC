@@ -15,6 +15,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Pop out from the Talk bar · December 23
+
+- **Use it.** Click **Pop out** beside the captions button. Move the separate window and choose **Dock** to return. Keep the original Relay tab open. [Window controls](LIVE_DESKTOP.md#move-the-conversation-and-choose-a-voice).
+- **Windows evidence.** A headless Firefox browser with a temporary profile and simulated mic opened a second window from the real Talk controls. Pause, Settings and Dock worked. The caption text survived and the bar stayed paused until Resume. Browser simulations also cover an unavailable always-on-top window, a blocked popup and late completion after closing.
+- **Next check.** Try a spoken conversation while working in another app. Physical audio and always-on-top placement still need a live check. [Build and rollback](BUILD.md#pop-out-from-the-talk-bar).
+
 ### Compact Talk and paper follow-ups · December 23
 
 - **Use it.** Drag the Talk bar. Use the speech bubble for captions and the gear for voice, silence time, Pop out and desktop access. The default is two seconds of quiet. Choose five seconds for longer pauses. Pause turns off the mic and speech while work continues. Esc ends Talk.

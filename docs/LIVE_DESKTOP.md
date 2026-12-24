@@ -24,7 +24,11 @@ For a paper, try “Research Saturn and write me a paper.” When Talk offers to
 
 ### Move the conversation and choose a voice
 
-Drag the bar or focus its heading and use the arrow keys. Hold Shift to move farther. The microphone lights up as you speak. The speech bubble button hides or shows the transcript and replies. Use the gear for **Talk settings**, including **Voice on**, **Wait for silence**, video, desktop access and **Pop out**. Browsers with Document Picture-in-Picture can keep the separate window above other apps. Other browsers may need permission to open a window. Open the gear again to **Dock**. Closing the pop-out ends Talk.
+Choose **Pop out** on the Talk bar, between the speech bubble and the gear. Drag the separate window by its title bar. You can minimize the original Relay window. Keep its tab open while Talk runs. Choose **Dock** to move Talk back into the page. Closing the separate window ends Talk.
+
+Browsers with Document Picture-in-Picture can keep Talk above other apps. Firefox uses an ordinary movable window. If the browser blocks it, allow pop-ups for Relay and click **Pop out** again.
+
+Inside Relay, drag the bar or focus its heading and use the arrow keys. Hold Shift to move farther. The microphone lights up as you speak. The speech bubble hides or shows captions. Use the gear for voice, silence time, video and desktop access.
 
 **Pause** turns off microphone input and playback. It drops unfinished speech. Already submitted tasks continue and results appear as text. Click **Resume** to listen again. To stop the work, press **Esc** even when paused.
 

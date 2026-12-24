@@ -59,6 +59,13 @@
 .talk-head{display:flex;align-items:center;flex:none;gap:2px;padding:6px 8px;color:var(--green);border-radius:28px}
 .talk-head button.icon{flex:none;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;color:inherit}
 .talk-head button.icon svg{width:17px;height:17px}
+.talk-head #talkPop{flex:none;min-width:54px;min-height:30px;padding:4px 7px;font-size:12px;font-weight:600;
+  border-radius:16px;white-space:nowrap;line-height:1.25;border:1px solid var(--line);color:var(--green)}
+.talk-head:has(#talkPop) .talk-drag{gap:5px}
+@container (min-width:295px) and (max-width:348px){
+  .talk-head:has(#talkPop) button.icon{width:30px}
+  .talk-head:has(#talkPop) .talk-drag::before{display:none}
+}
 .talk-head button[aria-expanded=true],.talk-head button:hover{background:var(--soft)}
 .talk-head #talkPause{background:var(--green);color:var(--panel,#fff)}
 .talk-head #talkEnd{color:var(--red)}
