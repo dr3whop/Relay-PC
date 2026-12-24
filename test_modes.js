@@ -88,6 +88,8 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
       style:{},open:false,remove(){this.isConnected=false},
       setPointerCapture(value){this.pointer=value},
+      matches(selector){return selector===':focus-within'&&this.focusWithin},
+      lastElementChild:{offsetTop:60},
       getBoundingClientRect(){return {left:parseInt(this.style.left??'420'),top:parseInt(this.style.top??'76'),width:372,height:440}},
       before(node){node.beforeId=this.id},
       setSelectionRange(start,end,direction){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction})},
@@ -147,7 +149,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       await server.savingVoice;
       body=home.voiceSettings={...home.voiceSettings,...JSON.parse(options.body)};
     }
-    else if(path==='/api/talk_result')body={message:'Finished the desktop task.'};
+    else if(path==='/api/talk_result')body=await server.result||{message:'Finished the desktop task.'};
     else if(path==='/api/talk_access')body=await server.access||{desktop:JSON.parse(options.body).desktop};
     else if(path==='/api/desktop_talk')body=await server.reply||{message:'Checking the active window.'};
     else if(path==='/api/desktop_resume'){
@@ -183,6 +185,10 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       body={};
     }
     else if (path === '/api/steer') body = {};
+    else if (path === '/api/drop_image') {
+      if(server.imageError)return {ok:false,json:async()=>({error:server.imageError})};
+      body=await server.webImage||{name:'dropped.webp'};
+    }
     else if (path.startsWith('/api/upload?name=')) {
       const name = decodeURIComponent(path.split('=')[1]);
       uploads.push({ name, file:options.body, signal:options.signal });
@@ -198,7 +204,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       if(server.submitError)return {ok:false,json:async()=>({error:server.submitError})};
       body = await server.submissions?.shift()||{ topic: 'one',id:server.job?.id };
     } else if (path === '/api/thread') {
-      body = { desktopAccess:server.desktopAccess, messages: [{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
+      body = { desktopAccess:server.desktopAccess, messages: server.messages||[{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
     } else throw Error(path);
     return { ok: true, json: async () => structuredClone(body) };
   }
@@ -207,7 +213,12 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   vm.runInNewContext(scripts.join('\n'), {
     document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
-      createElement: tag => tag==='section'?el('talkWidget'):{addEventListener(){},click(){},remove(){}},
+      createElement: tag => tag==='section'?el('talkWidget'):tag==='template'?{
+        content:{querySelector(selector){
+          assert.equal(selector,'img');
+          return {getAttribute(key){assert.equal(key,'src');return server.imageSrc}};
+        }}
+      }:{addEventListener(){},click(){},remove(){}},
       body:{append(node){node.isConnected=true}},
       documentElement:{className:'',dataset:{}},
       querySelectorAll(selector) {
@@ -224,7 +235,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       static createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url}
       static revokeObjectURL(url){server.revoked.push(url)}
     },
-    fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
+    fetch, URLSearchParams, AbortController, Event, Blob, atob, crypto:require('node:crypto').webcrypto,
     confirm(message){(server.confirmations??=[]).push(message);return !!server.confirm?.()},
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
@@ -737,6 +748,56 @@ test('Image to video offers only still images in Relay Files and preserves Stop 
   assert.match(el('page').innerHTML,/data-do="cancel" data-id="job"/);
 });
 
+test('Automatic videos accept a length or let the prompt decide, without changing image requests',async()=>{
+  for(const [kind,value,expected] of [['auto-video','5',5],['auto-animate','10',10],['auto-video','',undefined],['auto-image','5',undefined]]){
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:autoHome});
+    await click('comfy');
+    await click('renderType','auto-video');
+    assert.match(el('chips').innerHTML,/Video length[^]*Use prompt or short preview[^]*5 seconds[^]*10 seconds/);
+    el('renderSeconds').value=value;
+    el('renderSeconds').onchange();
+    await click('renderType',kind);
+    if(kind==='auto-image')assert.doesNotMatch(el('chips').innerHTML,/renderSeconds/);
+    server.job={mode:'comfy',videoSeconds:expected};
+    el('prompt').value='A cloud moves across the sky';
+    await click('send');
+    assert.equal(sent[0].videoSeconds,expected);
+    if(expected)assert.ok(el('page').innerHTML.includes('ComfyUI · '+expected+' seconds'));
+    assert.equal(sent[0].generateFrame,undefined);
+  }
+});
+
+test('Image to video identifies the latest eligible frame in this chat and allows an explicit fresh frame',async()=>{
+  const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:autoHome});
+  const turn={mode:'chat',topic:'one',state:'done',files:['still.JPEG'],events:[],created:1000,prompt:'Analyze'};
+  server.messages=[turn,{...turn,output:'frame & sky.png'},{...turn,frameEligible:false},{...turn,topic:'two'}];
+  await click('chat','one');
+  await click('comfy');
+  await click('renderType','auto-animate');
+  assert.match(el('chips').innerHTML,/selected>Latest in this chat · frame &amp; sky.png/);
+  assert.match(el('prompt').placeholder,/this image move/);
+  el('renderFrame').value='';el('renderFrame').onchange();
+  el('prompt').value='An entirely new scene';
+  await click('send');
+  assert.deepEqual(sent[0].files,[]);
+  assert.equal(sent[0].generateFrame,true);
+  assert.match(el('chips').innerHTML,/selected>Latest in this chat/);
+  el('prompt').value='Pan left';
+  await click('send');
+  assert.equal(sent[1].generateFrame,undefined);
+  assert.equal(sent[1].topic,'one');
+  await click('new');
+  assert.doesNotMatch(el('chips').innerHTML,/Latest in this chat/);
+  for(const files of [['gone.png'],['first.webp','still.JPEG']]){
+    server.messages=[turn,{...turn,files,state:'failed'}];
+    await click('chat','one');
+    el('prompt').value='Animate this';
+    await click('send');
+    assert.equal(sent.length,2);
+    assert.match(el('snack').textContent,/unavailable|Choose one/);
+  }
+});
+
 test('A fresh screenshot remains selected before Relay Files refreshes, and oversized prompts keep the draft',async()=>{
   const {el,click,sent,paste,uploads}=await browser(new Map(),[],false,true,{home:autoHome});
   await click('comfy');
@@ -775,6 +836,31 @@ test('Automatic rendering rejects unrelated attachments and keeps trusted custom
   assert.match(el('below').textContent,/Review the prompt/);
   await click('send');
   assert.equal(sent[0].option,'scene.json');
+});
+
+test('Personal starts in Auto and remembers an explicit tool only inside the selected chat',async()=>{
+  const storage=new Map([['relay.mode','agent']]);
+  const launch={home:{...projectHome('owner'),...autoHome}};
+  const {el,click,sent}=await browser(storage,[],false,true,launch);
+  assert.match(el('mode').innerHTML,/Auto/);
+  await click('modes');
+  assert.match(el('dialogbody').innerHTML,/Automatic routing.*[\s\S]*Choose a tool for this chat/);
+  await click('choose','agent');
+  el('prompt').value='Count these items';
+  await click('send');
+  assert.equal(sent[0].mode,'agent');
+  assert.match(el('mode').innerHTML,/Agent/);
+  await click('new');
+  assert.match(el('mode').innerHTML,/Auto/);
+  await click('chat','one');
+  assert.match(el('mode').innerHTML,/Agent/);
+  const reloaded=await browser(storage,[],false,true,launch);
+  assert.match(reloaded.el('mode').innerHTML,/Auto/);
+  await reloaded.click('chat','one');
+  assert.match(reloaded.el('mode').innerHTML,/Agent/);
+  await reloaded.click('choose','chat');
+  assert.match(reloaded.el('mode').innerHTML,/Auto/);
+  assert.equal(storage.has('relay.override.one'),false);
 });
 
 test('Chat auto-routing supports existing Relay Files and draft receipts without choosing a tool',async()=>{
@@ -1403,6 +1489,89 @@ test('pasting ordinary text, dictating, or editing a different dialog never uplo
   assert.equal(uploads.length,0);
 });
 
+async function drop(el,transfer){
+  let prevented=false;
+  await el('box').ondrop({dataTransfer:transfer,preventDefault(){prevented=true}});
+  return prevented;
+}
+
+test('Image drops prefer local bytes over URLs, decode embedded images and never insert markup or links',async()=>{
+  const {el,server,calls,uploads,thumbs}=await browser();
+  const url='https://images.nasa.gov/picture.png';
+  const file={name:'photo.png',type:'image/png',size:100};
+  el('prompt').value='Keep this question.';
+  assert.ok(await drop(el,{items:[{kind:'file',getAsFile:()=>file}],getData:()=>url}));
+  assert.equal(uploads[0].file,file);
+  server.imageSrc='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+  const markup=`<a href="${url}"><img src="${server.imageSrc}" onload="send()"></a>`;
+  assert.ok(await drop(el,{getData:type=>type==='text/html'?markup:url}));
+  assert.equal(uploads.length,2);
+  assert.match(uploads[1].name,/^Screenshot-\d+\.png$/);
+  assert.equal(uploads[1].file.type,'image/png');
+  assert.equal(uploads[1].file.size,24);
+  assert.deepEqual(thumbs.sort(),uploads.map(u=>u.name).sort());
+  assert.doesNotMatch(el('chips').innerHTML,/onload=|data:image|nasa\.gov/);
+  for(const src of ['data:image/svg+xml;base64,PHN2Zz4=','data:image/png;base64,SGVsbG8=',
+    'http://images.nasa.gov/picture','https://127.0.0.1/private','file:///photo.png','blob:https://site.org/photo']){
+    assert.ok(await drop(el,{getData:type=>type==='text/plain'?src:''}));
+  }
+  assert.equal(el('prompt').value,'Keep this question.');
+  assert.equal(uploads.length,2);
+  assert.equal(calls.some(c=>c.path==='/api/drop_image'),false);
+  assert.equal(await drop(el,{getData:type=>type==='text/plain'?'ordinary text':''}),false);
+});
+
+test('A browser image drop attaches the verified file, updates Talk and sends the image instead of a URL',async()=>{
+  const {el,click,server,calls,uploads,thumbs,sent}=await browser(new Map(),[],true,true,{home:{...standaloneHome,...autoHome}});
+  await click('talk');
+  const url='https://images.nasa.gov/frame.png?size=large';
+  server.imageSrc=url+'#preview';
+  const data={'text/uri-list':'https://www.nasa.gov/','text/html':`<img src="${server.imageSrc}">`};
+  let accepted=false;
+  el('box').ondragover({dataTransfer:{types:Object.keys(data)},preventDefault(){accepted=true}});
+  assert.ok(accepted);
+  assert.ok(await drop(el,{getData:type=>data[type]}));
+  assert.deepEqual(calls.filter(c=>c.path==='/api/drop_image').map(c=>c.body),[{url}]);
+  assert.ok(server.traffic.every(t=>t.path.startsWith('/api/')));
+  assert.equal(el('prompt').value,'');
+  assert.equal(uploads.length,0);
+  assert.deepEqual(thumbs,['dropped.webp']);
+  assert.match(el('chips').innerHTML,/data-preview="dropped.webp"/);
+  await server.say('Animate this.');
+  assert.equal(calls.find(c=>c.path==='/api/talk_turn').body.frame,'dropped.webp');
+  await click('endTalk');
+  await click('send');
+  assert.equal(sent[0].prompt,'Analyze the attached image.');
+  assert.deepEqual(sent[0].files,['dropped.webp']);
+});
+
+test('Web drops respect offline, project and paired scope, surface errors and ignore late arrivals after navigation',async()=>{
+  const transfer={getData:type=>type==='text/uri-list'?'# Browser image\nhttps://images.nasa.gov/hubble.jpg':''};
+  for(const [pc,home] of [[true,{offline:true}],[false,{}],[true,projectHome()]]){
+    const {el,calls}=await browser(new Map(),[],false,pc,{home});
+    assert.ok(await drop(el,transfer));
+    assert.doesNotMatch(el('prompt').value,/https/);
+    assert.equal(calls.some(c=>c.path==='/api/drop_image'),false);
+    assert.match(el('snack').textContent,/local image file/);
+  }
+  const {el,click,server,thumbs}=await browser();
+  server.imageError='Drop a direct image.';
+  assert.ok(await drop(el,transfer));
+  assert.equal(el('snack').textContent,server.imageError);
+  server.imageError='';
+  let finish;
+  server.webImage=new Promise(done=>{finish=done});
+  const pending=drop(el,transfer);
+  await settle();
+  assert.equal(el('send').disabled,true);
+  await click('new');
+  finish({name:'late.jpg'});
+  await pending;
+  assert.equal(server.traffic.filter(t=>t.path==='/api/drop_image').at(-1).signal.aborted,true);
+  assert.deepEqual(thumbs,[]);
+  assert.doesNotMatch(el('chips').innerHTML,/late\.jpg/);
+});
+
 test('picker, drop, and clipboard items share a four-file limit and an 8 MiB per-file limit', async () => {
   const { paste, uploads, el, click, targets, sent } = await browser();
   await click('choose','agent');
@@ -1468,10 +1637,120 @@ test('upload failures allow retries and interrupted uploads cannot attach to a d
 
 const talkHome={liveDesktop:true,desktopEpoch:'boot',liveGameVoice:true,desktopTalk:true};
 const standaloneHome={...talkHome,talkSession:true};
+test('Talk uses an attached image or the starting chat, keeps its choices separate and sends only changes',async()=>{
+  const {el,click,server,calls,paste,uploads}=await browser(new Map(),[],true,true,{home:{...standaloneHome,...autoHome}});
+  server.job={output:'still.JPEG'};
+  await click('chat','original');
+  await paste({files:[{type:'image/png',name:'',size:123}]});
+  await click('comfy');
+  await click('renderType','auto-animate');
+  el('renderSeconds').value='10';el('renderSeconds').onchange();
+  el('prompt').value='Unsent draft';
+  await click('talk');
+  assert.match(el('talkWidget').innerHTML,/<details class="talk-video">/);
+  assert.ok(el('talkVideoLabel').textContent.includes(uploads[0].name));
+  assert.deepEqual(calls.find(c=>c.path==='/api/talk_start').body,
+    {desktop:false,topic:'original',frame:uploads[0].name,videoSeconds:10});
+  const say=async text=>{
+    await server.say(text);
+    const {id,desktop,text:heard,...extra}=calls.filter(c=>c.path==='/api/talk_turn').at(-1).body;
+    assert.equal(heard,text);
+    return extra;
+  };
+  assert.deepEqual(await say('Animate this image.'),{});
+  el('talkFrame').value='first.webp';el('talkFrame').onchange();
+  el('talkSeconds').value='5';el('talkSeconds').onchange();
+  assert.deepEqual(await say('Pan to the right.'),{frame:'first.webp',videoSeconds:5});
+  assert.equal(el('prompt').value,'Unsent draft');
+  assert.ok(el('chips').innerHTML.includes(uploads[0].name));
+  el('talkFrame').value='';el('talkFrame').onchange();
+  el('talkSeconds').value='';el('talkSeconds').onchange();
+  assert.deepEqual(await say('Generate an ocean.'),{frame:'',generateFrame:true,videoSeconds:0});
+  await click('chat','elsewhere');
+  assert.deepEqual(await say('Are you listening?'),{});
+  await paste({files:[{type:'image/webp',name:'attached.webp',size:123}]});
+  assert.deepEqual(await say('Make this move.'),{frame:'attached.webp',generateFrame:false});
+  await click('endTalk');
+});
 const voiceSettings={voice:'heart',speed:1,spoken:true,speeds:[.85,1,1.15],voices:[
   {id:'heart',name:'Heart',description:'Warm · US English'},
   {id:'michael',name:'Michael',description:'<local>'}
 ]};
+
+const hubble={title:'Hubble Space Telescope',url:'https://en.wikipedia.org/wiki/Hubble_Space_Telescope'};
+test('Chat links only structured HTTPS results and removes only an exact duplicate source list',async()=>{
+  const {server,click,el}=await browser();
+  const second={title:'NASA & <img src=x>'+' archive'.repeat(20),url:'https://science.nasa.gov/hubble/?a=1&b=2'};
+  const sources=[hubble,second];
+  const list=sources.map(({title,url},i)=>`[${i+1}] ${title} — ${url}`).join('\n');
+  const prose='Summary [not a source](https://other.org/)';
+  server.job={sources,answer:prose+'\n\nSearch sources\n'+list};
+  await click('chat','topic');
+  const page=()=>el('page').innerHTML;
+  assert.equal(page().match(/<a href=/g).length,2);
+  assert.equal(page().split(hubble.url).length,2);
+  assert.ok(page().includes(prose));
+  assert.match(page(),/NASA &amp; &lt;img src=x&gt;/);
+  assert.match(page(),/href="https:\/\/science\.nasa\.gov\/hubble\/\?a=1&amp;b=2"/);
+  assert.doesNotMatch(page(),/<img src=x|href="https:\/\/other/);
+  server.job.answer='Summary\n\nSearch sources\nText written by the model';
+  await click('chat','topic');
+  assert.match(page(),/Text written by the model/);
+  server.job.sources=['javascript:alert(1)','http://example.org/','https://name@example.org/',
+    'https://127.0.0.1/','https://relay.local/'].map(url=>({url,title:'unsafe'}));
+  await click('chat','topic');
+  assert.doesNotMatch(page(),/<a href=|web-sources|unsafe/);
+});
+
+test('Talk opens saved task chats and downloads in place or popped out, leaving source links to the browser',async()=>{
+  for(const popped of [false,true]){
+    let focused=false;
+    const pip={async requestWindow(){return {
+      document:{createElement(){return {}},documentElement:{dataset:{}},head:{append(){}},
+        body:{append(){}},getElementById:id=>el(id)},
+      addEventListener(name,fn){this[name]=fn},close(){this.pagehide()}
+    }}};
+    const {el,server,click,calls,timers}=await browser(new Map(),[],true,true,{home:standaloneHome,pip});
+    server.window.focus=()=>{focused=true};
+    await click('talk');
+    if(popped)await el('talkPop').onclick();
+    await server.say('Can you pull me up a wiki article of it?');
+    server.status={active:true,state:'result',job:'saved'};
+    server.result={message:'Here is the article.',topic:'wiki',sources:[hubble],output:'Summary & notes.docx'};
+    const [poll]=[...timers].find(([,ms])=>ms===600);
+    timers.delete(poll);
+    await poll();
+    await settle();
+    const log=el('talkTurns');
+    assert.match(log.innerHTML,/Here is the article\./);
+    assert.match(log.innerHTML,/href="https:\/\/en\.wikipedia\.org\/wiki\/Hubble_Space_Telescope" target="_blank" rel="noopener noreferrer"/);
+    assert.match(log.innerHTML,/Hubble Space Telescope<\/bdi> <small>en\.wikipedia\.org/);
+    assert.match(log.innerHTML,/data-do="chat" data-id="wiki".*Open chat/);
+    assert.match(log.innerHTML,/data-do="download" data-id="Summary &amp; notes\.docx"/);
+    assert.equal(log.scrollTop,log.lastElementChild.offsetTop);
+    await log.onclick({target:{closest:()=>null}});
+    assert.ok(calls.every(c=>!['/api/download','/api/thread','/api/action'].includes(c.path)));
+    assert.ok(server.traffic.every(r=>r.path.startsWith('/api/')));
+    log.focusWithin=true;log.scrollTop=20;log.scrollHeight=500;
+    await server.say('Tell me more.');
+    assert.equal(log.scrollTop,20);
+    assert.ok(log.innerHTML.includes(hubble.url));
+    const press=(action,id)=>popped?log.onclick({stopPropagation(){},
+      target:{closest:()=>({dataset:{do:action,id}})}}):click(action,id);
+    await press('download',server.result.output);
+    assert.deepEqual(calls.filter(c=>c.path==='/api/download').map(c=>c.body),[{name:server.result.output}]);
+    server.job={answer:'Full article summary',sources:[hubble]};
+    await press('chat','wiki');
+    assert.deepEqual(calls.filter(c=>c.path==='/api/thread').map(c=>c.body),[{topic:'wiki'}]);
+    assert.match(el('page').innerHTML,/Full article summary/);
+    assert.equal(focused,popped);
+    if(popped)assert.equal(el('talkPop').textContent,'Pop out');
+    assert.equal(server.connected,true);
+    assert.ok(log.innerHTML.includes('Tell me more.'));
+    assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+    await click('endTalk');
+  }
+});
 
 test('Talk moves, clamps, minimizes and stays alive while typing or navigating without asking for desktop access',async()=>{
   const {el,server,click,calls,sent}=await browser(new Map(),[],true,true,{home:standaloneHome});

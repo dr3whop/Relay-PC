@@ -342,7 +342,7 @@ function resetDraft(){
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
-  files=[];due=0;$('prompt').value='';
+  files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
 const autoComfy=()=>personalPC()&&data.autoComfy===true;
@@ -350,6 +350,38 @@ const autoRoute=()=>personalPC()&&data.autoRoute===true;
 const renderTypes=new Map([['auto-image','Image'],['auto-video','Text to video'],['auto-animate','Image to video']]);
 const frameImage=name=>/\.(png|jpg|jpeg|webp)$/i.test(name);
 const automaticRender=()=>mode==='comfy'&&autoComfy()&&renderTypes.has(option);
+const videoRender=()=>automaticRender()&&['auto-video','auto-animate'].includes(option);
+let videoSeconds=0,generateFrame=false;
+function recentFrame(){
+  if(!autoComfy()||view!=='chat'||!current)return {};
+  for(let i=topicData.length-1;i>=0;i--){
+    const row=topicData[i];
+    if(row.frameEligible===false||(row.topic&&row.topic!==current)||!['done','failed','review'].includes(row.state))continue;
+    const images=frameImage(row.output)?[row.output]:row.files.filter(frameImage);
+    if(!images.length)continue;
+    if(images.length>1)return {problem:'Choose one of the images from this chat.'};
+    if(!data.files.some(f=>f.name===images[0]))return {problem:'The last image is unavailable. Choose a first frame.'};
+    return {name:images[0]};
+  }
+  return {};
+}
+function frameOptions(frame,latest,generate,talk=false){
+  const names=data.files.map(f=>f.name).filter(frameImage);
+  // A fresh paste may precede the next file listing.
+  if(frame&&!names.includes(frame))names.unshift(frame);
+  const automatic=latest.problem||(latest.name?'Latest in this chat · '+latest.name:talk?'Use the latest image if available':'');
+  const choice=frame||(!generate&&automatic?':chat':'');
+  const item=(name,label)=>`<option value="${esc(name)}" ${name===choice?'selected':''}>${esc(label)}</option>`;
+  return (automatic?item(':chat',automatic):'')+item('','Generate from my prompt')+names.map(name=>item(name,name)).join('');
+}
+function videoLength(id,seconds,disabled=false){
+  return `<label class="render-frame">Video length
+    <select id="${id}" ${disabled?'disabled':''}>
+      <option value="" ${!seconds?'selected':''}>Use prompt or short preview</option>
+      <option value="5" ${seconds===5?'selected':''}>5 seconds</option>
+      <option value="10" ${seconds===10?'selected':''}>10 seconds</option>
+    </select></label>`;
+}
 const downloadNote='Relay starts ComfyUI on your PC and downloads missing models from Hugging Face (up to 65 GB). Each download is checked against a pinned version.';
 function toolNotes(){
   const notes=[];
@@ -367,6 +399,17 @@ function initialWorkflow(name){
 function canRoute(){
   return mode==='chat'&&autoRoute()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
+// The normal Personal composer routes each request. A manual choice belongs
+// to its chat and never restores a desktop target or grants access.
+function rememberOverride(topic){
+  if(!topic||!autoRoute()||mode==='live')return;
+  preference('relay.override.'+topic,mode==='chat'?null:mode);
+}
+function restoreOverride(topic){
+  const saved=topic&&preference('relay.override.'+topic);
+  mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
+  option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
+}
 function chooseMode(next,workflow){
   if(!modeChoices().includes(next))return;
   if(next==='desktop'||next==='live')checkDesktopDraft();
@@ -378,7 +421,8 @@ function chooseMode(next,workflow){
   }
   mode=next;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
-  if(mode!=='live')preference(modeKey,mode);
+  if(autoRoute())rememberOverride(current);
+  else if(mode!=='live')preference(modeKey,mode);
   if(option)preference(workflowKey,option);
   if(editingDraft)saveDraft();
   renderComposer();
@@ -599,7 +643,7 @@ async function cropFile(source){
       throw Error('The crop could not be verified. Check Relay Files.');
   }});
   if(!saved||!isCurrent())return;
-  files[index]=result.name;renderComposer();saveDraft();
+  files[index]=result.name;frameChanged();renderComposer();saveDraft();
   await refresh(true);
   if(ticket===session&&page===pageGeneration&&files.includes(result.name)){
     saveDraft();focusPrompt();notify('Crop attached. The original is still in Relay Files.');
@@ -740,6 +784,102 @@ function talkOption(){
     <span class="grow">Talk with Relay<small>Start listening now. Ask questions or allow desktop actions.</small></span>
     ${I('ChevronRight')}</button>`:'';
 }
+function publicHTTPS(url){
+  if(typeof url!=='string'||url.length>1200||/[\s\\<>"\x00-\x1f\x7f]/.test(url))return;
+  // The authority must be the public hostname alone, without credentials or a port.
+  const authority=/^https:\/\/([^/?#]+)/i.exec(url)?.[1].toLowerCase();
+  if(!authority)return;
+  let parsed;
+  try{parsed=new URL(url)}catch{return}
+  const host=parsed.hostname;
+  if(parsed.protocol!=='https:'||authority!==host||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)||
+    /\.(?:local|localhost|lan|internal|home|corp|intranet|localdomain|ts\.net|onion|arpa|private|nip\.io|sslip\.io|localtest\.me|test|invalid|example)$/.test(host))return;
+  return parsed;
+}
+// Only structured results from Relay's search provider become links. Keep
+// prose (including any markdown or URLs supplied by the model) as text.
+function webResult(answer,sources){
+  if(!Array.isArray(sources)||!sources.length)return {answer,links:''};
+  const rows=[],references=[];
+  for(const item of sources.slice(0,5)){
+    const {title,url}=item||{};
+    const parsed=publicHTTPS(url);
+    if(!parsed||typeof title!=='string'||!title.trim()||Array.from(title).length>255)continue;
+    references.push(`[${references.length+1}] ${title} — ${url}`);
+    rows.push(`<li><a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">
+      <bdi>${esc(title)}</bdi> <small>${esc(parsed.hostname)} ↗</small></a></li>`);
+  }
+  // Keep the stored and copied answer intact. Hide only the exact duplicate
+  // bibliography appended by the server, and only if every link rendered.
+  if(rows.length===sources.length&&answer){
+    for(const marker of ['\n\nSearch sources\n','\n\n## Search sources\n']){
+      const tail=marker+references.join('\n');
+      if(answer.endsWith(tail)){answer=answer.slice(0,-tail.length);break}
+    }
+  }
+  return {answer,links:rows.length?`<ul class="web-sources" aria-label="Search sources">${rows.join('')}</ul>`:''};
+}
+function talkResult({topic,output,sources}){
+  const chat=typeof topic==='string'&&topic?btn('chat','Open chat','MessageSquare','secondary mini',topic):'';
+  const file=typeof output==='string'&&output?btn('download','Download '+output,'Download','secondary mini',output):'';
+  return webResult('',sources).links+(chat||file?`<div class="talk-actions">${chat}${file}</div>`:'');
+}
+function attachedFrame(){
+  return files.length===1&&frameImage(files[0])?files[0]:'';
+}
+function frameChanged(generate=false){
+  generateFrame=generate;
+  if(!talkPanel?.video||!autoComfy())return;
+  Object.assign(talkPanel.video,{frame:attachedFrame(),generateFrame});
+  syncTalkVideo(talkPanel);
+}
+function syncTalkVideo(panel){
+  if(!panel.video||!autoComfy())return;
+  const video=panel.video;
+  const picker=panel.get('talkFrame');
+  const options=frameOptions(video.frame,video.latest,video.generateFrame,true);
+  if(panel.frameOptions!==options){
+    picker.innerHTML=options;
+    panel.frameOptions=options;
+  }
+  panel.get('talkSeconds').value=String(video.videoSeconds||'');
+  const label=video.frame||(video.generateFrame?'Generate first frame':video.latest.problem||video.latest.name);
+  panel.get('talkVideoLabel').textContent=['Video',video.videoSeconds&&video.videoSeconds+' seconds',label].filter(Boolean).join(' · ');
+}
+function setupTalkVideo(panel){
+  if(!autoComfy())return;
+  // Pin the starting chat as an image source. Navigating to a result or
+  // changing this panel's controls never edits another chat's draft.
+  const video=panel.video={
+    topic:view==='chat'?current:'',latest:recentFrame(),frame:attachedFrame(),
+    generateFrame:videoRender()&&option==='auto-animate'&&generateFrame&&!files.length,
+    videoSeconds:videoRender()?videoSeconds:0
+  };
+  const frame=panel.get('talkFrame'),duration=panel.get('talkSeconds');
+  frame.onchange=()=>{
+    if(talkPanel!==panel||!autoComfy())return;
+    const name=frame.value;
+    if(name&&name!==':chat'&&name!==video.frame&&!data.files.some(f=>f.name===name&&frameImage(name)))return;
+    video.frame=name===':chat'?'':name;
+    video.generateFrame=name==='';
+    syncTalkVideo(panel);
+  };
+  duration.onchange=()=>{
+    if(talkPanel!==panel||!autoComfy()||!['','5','10'].includes(duration.value))return;
+    video.videoSeconds=Number(duration.value);
+    syncTalkVideo(panel);
+  };
+  syncTalkVideo(panel);
+  const sent={topic:'',frame:'',generateFrame:false,videoSeconds:0};
+  return ()=>{
+    const changes={};
+    if(talkPanel===panel&&autoComfy())for(const key of Object.keys(sent)){
+      if(video[key]!==sent[key])changes[key]=sent[key]=video[key];
+    }
+    return changes;
+  };
+}
 // Keep one panel and microphone when moving between Relay and a supported
 // browser's picture-in-picture window. No transcript is copied into storage.
 function mountTalk(){
@@ -766,6 +906,12 @@ function mountTalk(){
         <p class="talk-example">Ask a question or give me a task.</p>
       </div>
       <p id="talkTask" role="status" hidden></p>
+      ${autoComfy()?`<details class="talk-video">
+        <summary id="talkVideoLabel">Video</summary>
+        <label class="render-frame">First frame<select id="talkFrame"></select></label>
+        ${videoLength('talkSeconds',0)}
+        <p class="small">Choose a saved image here or paste one into the message box. Changes apply to your next spoken request.</p>
+      </details>`:''}
       ${voiceControls('talk')}
       <div class="talk-access">
         <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
@@ -826,20 +972,33 @@ function mountTalk(){
     node.remove();
     panel.pip?.close();
   };
+  function dock(){
+    const previous=panel.pip;
+    panel.pip=null;
+    document.body.append(node);
+    node.classList.remove('popped');
+    pop.textContent='Pop out';
+    pop.title=popTitle;
+    grip.tabIndex=0;
+    previous.close();
+    fit();
+  }
+  // The popped-out log lives in another document. Forward its two buttons
+  // to the same handlers as the main page, leaving links to the browser.
+  $('talkTurns').onclick=event=>{
+    if(!panel.pip||panel!==talkPanel)return;
+    const action=event.target.closest('button[data-do]')?.dataset.do;
+    if(action!=='chat'&&action!=='download')return;
+    event.stopPropagation();
+    if(action==='chat'){
+      dock();
+      window.focus();
+    }
+    return handleActionClick(event);
+  };
   if(pop)pop.onclick=async()=>{
     if(panel!==talkPanel||pop.disabled)return;
-    if(panel.pip){
-      const previous=panel.pip;
-      panel.pip=null;
-      document.body.append(node);
-      node.classList.remove('popped');
-      pop.textContent='Pop out';
-      pop.title=popTitle;
-      grip.tabIndex=0;
-      previous.close();
-      fit();
-      return;
-    }
+    if(panel.pip)return dock();
     pop.disabled=true;
     let pip;
     try{
@@ -906,7 +1065,9 @@ async function startTalk(){
   setSidebarOverlay(false);
   closePop();
   const panel=mountTalk();
-  const turns=[],access=$('talkDesktop');
+  const videoChanges=setupTalkVideo(panel);
+  const access=$('talkDesktop'),log=$('talkTurns');
+  let started=false;
   access.checked=false;
   access.disabled=true;
   const currentPanel=()=>talkPanel===panel;
@@ -924,15 +1085,20 @@ async function startTalk(){
     if(event.message)$('talkNotice').textContent=event.message;
     if(event.status||event.message)$('talkNotice').hidden=event.status==='listening'&&!event.message;
     if(event.user||event.reply){
-      if(event.user)turns.push(['You',event.user]);
-      if(event.reply)turns.push(['Relay',event.reply]);
-      turns.splice(0,Math.max(0,turns.length-8));
-      const log=$('talkTurns');
-      log.innerHTML=turns.map(([label,text])=>`<p><strong>${label}</strong>${esc(text)}</p>`).join('');
-      log.scrollTop=log.scrollHeight;
+      // Append in place so follow-ups leave existing links and focus intact.
+      if(!started){log.replaceChildren();started=true}
+      const label=event.user?'You':'Relay';
+      log.insertAdjacentHTML('beforeend',`<div><p><strong>${label}</strong>${esc(event.user||event.reply)}</p>${event.reply?talkResult(event):''}</div>`);
+      if(log.childElementCount>8)log.firstElementChild.remove();
+      // Start a long result at the answer, above its list of sources.
+      if(!log.matches(':focus-within'))log.scrollTop=log.lastElementChild.offsetTop;
+      if(panel.video&&event.output&&frameImage(event.output)){
+        panel.video.latest={name:event.output};
+        syncTalkVideo(panel);
+      }
     }
     if(event.state){
-      const stage=event.paused?'Paused · Say “resume” to continue.':event.state==='listening'?'':event.stage||'Working on your desktop…';
+      const stage=event.paused?'Paused · Say “resume” to continue.':event.state==='listening'?'':event.stage||'Working…';
       if($('talkTask').textContent!==stage)$('talkTask').textContent=stage;
       $('talkTask').hidden=!stage;
     }
@@ -958,7 +1124,7 @@ async function startTalk(){
     finally{if(currentPanel())access.disabled=false}
   };
   try{
-    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,onUpdate:update,onEnd:finish});
+    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,onUpdate:update,onEnd:finish,videoChanges});
     if(currentPanel())access.disabled=false;
   }catch(error){
     if(currentPanel()){
@@ -1043,24 +1209,33 @@ function renderOptions(){
   $('chips').insertAdjacentHTML('beforeend',`<div class="render-choices" role="group" aria-label="ComfyUI creation type">
     ${choices}<button type="button" data-do="customWorkflow" aria-pressed="${!!custom}" aria-haspopup="dialog"
       ${busy?'disabled':''}>${esc(custom?option:'Custom workflow')}${I('ChevronDown')}</button></div>`);
+  if(!videoRender())return;
+  $('chips').insertAdjacentHTML('beforeend',videoLength('renderSeconds',videoSeconds,busy));
+  const duration=$('renderSeconds');
+  duration.onchange=()=>{
+    if(busy||!videoRender()||duration!==$('renderSeconds')||!['','5','10'].includes(duration.value))return;
+    videoSeconds=Number(duration.value);
+    if(talkPanel?.video){
+      talkPanel.video.videoSeconds=videoSeconds;
+      syncTalkVideo(talkPanel);
+    }
+  };
   if(option!=='auto-animate')return;
   if(files.length>1||files.some(f=>!frameImage(f))){
-    $('chips').insertAdjacentHTML('beforeend','<p class="small live-warning">Keep one PNG, JPEG or WebP, or remove attachments to generate the first frame.</p>');
+    $('chips').insertAdjacentHTML('beforeend','<p class="small live-warning">Keep one PNG, JPEG or WebP, or remove attachments to choose a first frame.</p>');
     return;
   }
-  const sources=data.files.filter(f=>frameImage(f.name));
-  // A fresh paste may precede the next file listing. Keep its selection visible.
-  if(files[0]&&!sources.some(f=>f.name===files[0]))sources.unshift({name:files[0]});
-  const choicesHTML=sources.map(({name})=>`<option value="${esc(name)}" ${files[0]===name?'selected':''}>${esc(name)}</option>`).join('');
+  const latest=recentFrame();
   $('chips').insertAdjacentHTML('beforeend',`<label class="render-frame">First frame
-    <select id="renderFrame" ${busy?'disabled':''}><option value="">Generate from my prompt</option>${choicesHTML}</select>
+    <select id="renderFrame" ${busy?'disabled':''}>${frameOptions(files[0],latest,generateFrame)}</select>
     </label>`);
   const picker=$('renderFrame');
   picker.onchange=()=>{
     if(busy||!autoComfy()||mode!=='comfy'||option!=='auto-animate'||picker!==$('renderFrame'))return;
     const name=picker.value;
-    if(name&&!data.files.some(f=>f.name===name&&frameImage(f.name)))return notify('Choose an image from Relay Files.');
-    files=name?[name]:[];
+    if(name&&name!==':chat'&&!data.files.some(f=>f.name===name&&frameImage(f.name)))return notify('Choose an image from Relay Files.');
+    files=name&&name!==':chat'?[name]:[];
+    frameChanged(name==='');
     saveDraft();renderComposer();focusPrompt();
   };
 }
@@ -1074,7 +1249,9 @@ function renderComposer(){
   $('send').hidden=live;
   $('startLive').hidden=!live;
   $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
-  $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
+  const automatic=canRoute();
+  $('mode').innerHTML=automatic?I('Layers3')+'Auto':I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
+  $('mode').title=automatic?'Relay chooses tools for each request. Open Talk or choose a tool.':'Choose how Relay handles requests';
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'&&!autoComfy()?btn('comfy',option||'Choose workflow','Image','chip'):'');
   if(mode==='comfy'&&autoComfy())renderOptions();
@@ -1128,7 +1305,7 @@ function renderComposer(){
     $('linkChats').disabled=!chatLinks.ids().length;
     $('below').textContent=downloadNote;
     $('prompt').placeholder=option==='auto-image'?'Describe the image to create…':option==='auto-video'?
-      'Describe the video, scene and movement…':files.length?'How should this image move?':'Describe the first frame and how it should move…';
+      'Describe the video, scene and movement…':files.length||(!generateFrame&&recentFrame().name)?'How should this image move?':'Describe the first frame and how it should move…';
   }
   if(canRoute()){
     $('prompt').placeholder=autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
@@ -1517,13 +1694,16 @@ function renderChat(){
   $('title').textContent=data.topics.find(t=>t.topic===current)?.title||topicData[0]?.prompt||'Chat';
   const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
-    const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0];
+    const {answer,links}=webResult(j.answer,j.sources);
+    const duration=j.mode==='comfy'&&[5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':'';
+    const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
      ${typeof renderReceipt==='function'?renderReceipt(j):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
-     ${show?`<div class="prose">${rich(j.answer)}</div>`:''}
+     ${show?`<div class="prose">${rich(answer)}</div>`:''}
+     ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
@@ -1611,6 +1791,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   closePop();setSidebarOverlay(false);
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   if(!preserve)resetDraft();
+  if(autoRoute()&&!preserve&&(v==='new'||(v==='chat'&&topic!==current&&!gameId)))restoreOverride(v==='chat'?topic:'');
   if(view==='chat'||view==='new')$('page').replaceChildren();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
   chatLinks.reset();pcFiles.reset();
@@ -1642,6 +1823,7 @@ async function updateChat(force=false){
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;
+  if(automaticRender()&&option==='auto-animate')renderComposer();
   if(!talkPanel)gameTalk?.sync(topicData.at(-1));
   renderChat()
 }
@@ -1666,6 +1848,7 @@ async function refresh(force=false,skipThread=false){
   const voiceChanged=prev?.desktopTalk!==data.desktopTalk||prev?.desktopEpoch!==data.desktopEpoch;
   if(talkPanel){
     if(!canStartTalk()||prev?.desktopEpoch!==data.desktopEpoch)releaseTalk();
+    else if(JSON.stringify(prev?.files)!==JSON.stringify(data.files))syncTalkVideo(talkPanel);
   }else if(voiceChanged||(mode==='live'&&!liveAvailable())||(!canTalk()&&!gameTalkOnly())){
     gameTalk?.stop();
     if(desktopWindow)delete desktopWindow.talk;
@@ -1922,6 +2105,14 @@ async function makeQR(){
 }
 const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${k==='comfy'&&autoComfy()?'Create images or videos on your PC from a prompt.':modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
 function modesDialog(title,ids){
+  if(autoRoute()&&ids.includes('chat')){
+    const label=mode==='chat'?'Automatic routing':'Use Auto';
+    return popup('Tools and voice',`<div>${talkOption()}<button class="opt" data-do="choose" data-id="chat" aria-pressed="${mode==='chat'}">
+      ${tile('Layers3')}<span class="grow">${label}<small>Describe the goal. Relay chooses tools and models for each request.</small></span>
+      ${I(mode==='chat'?'Check':'ChevronRight')}</button></div>
+      <details ${mode==='chat'?'':'open'}><summary>Choose a tool for this chat</summary>
+      ${ids.filter(k=>k!=='chat').map(k=>pickMode(k)).join('')}</details>`);
+  }
   popup(title,'<div>'+(ids.includes('chat')?talkOption():'')+ids.map(k=>pickMode(k)).join('')+'</div>')
 }
 function pcTask(){
@@ -1983,7 +2174,9 @@ async function submit(options={}){
     if(p.length>4000)throw Error('Keep the image or video prompt to 4,000 characters or fewer.');
     if(chatLinks.ids().length||pcFiles.request().targets.length)throw Error('Remove chat links and PC file references before rendering.');
     if(option==='auto-animate'){
-      if(files.length>1||files.some(name=>!frameImage(name)))throw Error('Choose one PNG, JPEG or WebP, or remove attachments to generate the first frame.');
+      if(files.length>1||files.some(name=>!frameImage(name)))throw Error('Choose one PNG, JPEG or WebP, or remove attachments to choose a first frame.');
+      const problem=!files.length&&!generateFrame&&recentFrame().problem;
+      if(problem)throw Error(problem);
     }else if(files.length)throw Error('To animate an image, choose Image to video. For a text prompt, remove attachments.');
   }
   if(kind==='desktop'&&!live){
@@ -2009,6 +2202,10 @@ async function submit(options={}){
         ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
       :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
+    if(kind==='comfy'&&videoRender()){
+      if(videoSeconds)body.videoSeconds=videoSeconds;
+      if(option==='auto-animate'&&generateFrame&&!files.length)body.generateFrame=true;
+    }
     if(namedProject()){
       delete body.draft;delete body.targets;delete body.due;delete body.option;
     }
@@ -2086,6 +2283,7 @@ async function submit(options={}){
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
     }
     // Once accepted, a refresh error must never turn this back into a fresh send.
+    if(!options.prompt)rememberOverride(res.topic);
     closePop();
     if(!options.prompt){
       resetDraft();editingDraft=false;drafts?.leave();
@@ -2118,6 +2316,7 @@ function useFile(name){
   if(desktopMode())throw Error('Switch to Chat or Agent to attach a file.');
   if(files.includes(name))files=files.filter(x=>x!==name);
   else if(files.length+pcFiles.request().targets.length<4)files.push(name);else throw Error('Attach up to four files.');
+  if(frameImage(name))frameChanged();
   saveDraft();
   renderComposer();
 }
@@ -2139,17 +2338,20 @@ function stopUpload(){
   $('send').disabled=busy;
 }
 const imageTypes={'image/png':'png','image/x-png':'png','image/jpeg':'jpg','image/jpg':'jpg','image/pjpeg':'jpg','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/x-ms-bmp':'bmp'};
+function imageHeader(h){
+  if(h.startsWith('\x89PNG'))return 'png';
+  if(h.startsWith('\xff\xd8\xff'))return 'jpg';
+  if(h.startsWith('GIF8'))return 'gif';
+  if(h.startsWith('BM'))return 'bmp';
+  if(h.startsWith('RIFF')&&h.slice(8)==='WEBP')return 'webp';
+}
 async function uploadName(file,paste){
   const name=(file.name||'').trim(),type=(file.type||'').toLowerCase();
   let ext=imageTypes[type];
-  if(!ext&&!isImage(name)&&paste&&file.slice){
+  if(!ext&&!isImage(name)&&(paste||!name)&&file.slice){
     // A copied bitmap can lack a useful name and MIME type. Only inspect its header.
     const h=String.fromCharCode(...new Uint8Array(await file.slice(0,12).arrayBuffer()));
-    if(h.startsWith('\x89PNG'))ext='png';
-    else if(h.startsWith('\xff\xd8\xff'))ext='jpg';
-    else if(h.startsWith('GIF8'))ext='gif';
-    else if(h.startsWith('BM'))ext='bmp';
-    else if(h.startsWith('RIFF')&&h.slice(8)==='WEBP')ext='webp';
+    ext=imageHeader(h);
   }
   if(!ext&&!isImage(name)){
     if(paste||type.startsWith('image/'))throw Error('Use a PNG, JPEG, WebP, GIF or BMP image.');
@@ -2159,8 +2361,9 @@ async function uploadName(file,paste){
   if(isImage(name)&&(!ext||suffix===ext)&&!/^\.|^(?:CON|PRN|AUX|NUL|COM\d|LPT\d) *\.|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/i.test(name))return name;
   return 'Screenshot-'+Date.now()+'.'+(ext||suffix);
 }
-async function uploadFiles(batch,paste=false){
-  if(!batch.length||!data||voice.active||busy)return;
+async function uploadFiles(batch,paste=false,imageURL=''){
+  if((!batch.length&&!imageURL)||!data||voice.active||busy)return;
+  if(imageURL&&!personalPC())return notify('Drop a local image file here. Web images need Personal on the online PC.');
   batch=[...new Set(batch)];
   if(isUploading){notify('Wait for the current upload to finish.');return}
   const justStore=view==='files';
@@ -2173,20 +2376,22 @@ async function uploadFiles(batch,paste=false){
   const status=$('uploadStatus');
   try{
     const existing=justStore?0:files.length+pcFiles.request().targets.length;
-    if(batch.length+existing>4)throw Error('Attach up to four files in total, including PC files.');
+    if(batch.length+existing+(imageURL?1:0)>4)throw Error('Attach up to four files in total, including PC files.');
     if(batch.some(f=>f.size>8388608))throw Error('Each file must be 8 MB or smaller.');
     if(batch.some(f=>!f.size))throw Error('Choose a nonempty file.');
     const names=await Promise.all(batch.map(f=>uploadName(f,paste)));
-    for(const [i,file] of batch.entries()){
+    for(const [i,file] of (imageURL?[null]:batch).entries()){
       if(signal.aborted)return;
-      status.textContent='Uploading '+(i+1)+' of '+batch.length+'…';
+      status.textContent=imageURL?'Checking web image…':'Uploading '+(i+1)+' of '+batch.length+'…';
       status.hidden=justStore;
       if(liveDialog==='attach'){
         $('attachProgress').hidden=false;
         $('attachProgress').textContent=status.textContent;
       }
-      const result=await api('upload?name='+encodeURIComponent(names[i]),{},file,signal);
+      const result=imageURL?await api('drop_image',{url:imageURL},null,signal):
+        await api('upload?name='+encodeURIComponent(names[i]),{},file,signal);
       if(signal.aborted)return;
+      if(imageURL&&!isImage(result.name))throw Error('Could not verify the image. Try dragging a saved image file.');
       previews.delete(result.name);
       if(!justStore&&!files.includes(result.name))useFile(result.name);
     }
@@ -2209,18 +2414,46 @@ $('pick').addEventListener('change',()=>{
 function composing(){
   return data&&!voice.active&&!$('compose').hidden&&!document.querySelector?.('dialog.voice-editor[open]')&&(!$('dialog').open||liveDialog==='attach');
 }
+function transferFiles(transfer){
+  // Browsers often expose the same bitmap in both files and items.
+  return transfer?.files?.length?Array.from(transfer.files):Array.from(transfer?.items||[])
+    .filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
+}
 document.addEventListener('paste',event=>{
   if(event.defaultPrevented||!composing()||!event.clipboardData)return;
-  const clip=event.clipboardData;
-  // Browsers often expose the same bitmap in both files and items.
-  const incoming=clip.files?.length?Array.from(clip.files):Array.from(clip.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
+  const incoming=transferFiles(event.clipboardData);
   const batch=incoming.filter(f=>isImage(f.name)||!f.type||f.type==='application/octet-stream'||f.type.startsWith('image/'));
   if(!batch.length)return;
   event.preventDefault();
   return uploadFiles(batch,true);
 });
+function droppedSource(transfer){
+  const read=type=>transfer?.getData?.(type)?.trim()||'';
+  const html=read('text/html');
+  if(/<img\b/i.test(html)){
+    if(html.length>12*1024*1024)return 'too-large';
+    // Only inspect the inert template's image attribute. The surrounding
+    // link may be a page URL, and no part of the dropped HTML is mounted.
+    const inert=document.createElement('template');
+    inert.innerHTML=html;
+    return inert.content.querySelector('img')?.getAttribute('src')?.trim()||'missing';
+  }
+  const uri=read('text/uri-list').split(/\r?\n/).find(s=>s&&!s.startsWith('#'))||read('text/x-moz-url').split(/\r?\n/,1)[0];
+  if(uri)return uri;
+  const plain=read('text/plain');
+  return /^(?:[a-z]+:\/\/|data:image\/|blob:|file:|javascript:)/i.test(plain)?plain:'';
+}
+function droppedBitmap(source){
+  const header=/^data:(image\/[\w+-]+);base64,/i.exec(source);
+  if(!header||!imageTypes[header[1].toLowerCase()]||source.length-header[0].length>4*Math.ceil(8388608/3))return;
+  try{
+    const raw=atob(source.slice(header[0].length)),type=header[1].toLowerCase();
+    if(imageHeader(raw)!==imageTypes[type])return;
+    return new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type});
+  }catch{return}
+}
 $('box').addEventListener('dragover',event=>{
-  if(!Array.from(event.dataTransfer?.types||[]).includes('Files'))return;
+  if(!Array.from(event.dataTransfer?.types||[]).some(type=>['Files','text/html','text/uri-list','text/x-moz-url','text/plain'].includes(type)))return;
   event.preventDefault();
   if(composing())$('box').classList.add('file-drop');
 });
@@ -2229,10 +2462,22 @@ $('box').addEventListener('dragleave',event=>{
 });
 $('box').addEventListener('drop',event=>{
   $('box').classList.remove('file-drop');
-  const batch=Array.from(event.dataTransfer?.files||[]);
-  if(!batch.length)return;
+  const batch=transferFiles(event.dataTransfer);
+  const source=batch.length?'':droppedSource(event.dataTransfer);
+  if(!batch.length&&!source)return;
   event.preventDefault();
-  if(composing())return uploadFiles(batch);
+  if(!composing())return;
+  if(batch.length)return uploadFiles(batch);
+  if(source==='too-large')return notify('Drop an image up to 8 MB.');
+  if(/^data:/i.test(source)){
+    const bitmap=droppedBitmap(source);
+    if(bitmap)return uploadFiles([bitmap],true);
+    return notify('Drop a valid PNG, JPEG, WebP, GIF or BMP up to 8 MB.');
+  }
+  const url=publicHTTPS(source);
+  if(!url)return notify('Drop an image file or a public HTTPS image. For a private image, copy and paste the picture.');
+  url.hash='';
+  return uploadFiles([],false,url.href);
 });
 async function download(name){
   let blob=await api('download',{name});
@@ -2241,7 +2486,8 @@ async function download(name){
   setTimeout(()=>{if(downloadURLs.delete(url))URL.revokeObjectURL(url)},60000);
 }
 
-document.addEventListener('click',async ev=>{
+document.addEventListener('click',handleActionClick);
+async function handleActionClick(ev){
   if(changingProject)return;
   const el=ev.target.closest('button[data-do]');if(!el)return;
   const a=el.dataset.do,id=el.dataset.id;
@@ -2343,7 +2589,7 @@ document.addEventListener('click',async ev=>{
     if(a==='confirmForget'){await api('remove_note',{id});closePop();await refresh()}
     if(a==='filter'){filter=id;tasks()}
     if(a==='delete')popup('Delete this chat?',`<p>This removes the conversation and its task history. Files and saved notes stay on the PC.</p>${btn('confirmDelete','Delete chat','Trash2','secondary danger',current)}`);
-    if(a==='confirmDelete'){await api('remove_topic',{topic:id});workPanel?.cleanup();drafts?.forgetTopic(data,id);closePop();await navigate('new');await refresh()}
+    if(a==='confirmDelete'){await api('remove_topic',{topic:id});preference('relay.override.'+id,null);workPanel?.cleanup();drafts?.forgetTopic(data,id);closePop();await navigate('new');await refresh()}
     if(a==='send')await submit();
     if(a==='startLive'&&mode==='live')await submit({startLive:true});
     if(a==='liveKind'&&mode==='live'&&liveAvailable()&&desktopWindow&&!busy&&['guide','act'].includes(id)){
@@ -2413,7 +2659,11 @@ document.addEventListener('click',async ev=>{
       await chooseMode(id)
     }
     if(a==='attach'||a==='analyze')attach();
-    if(a==='detach'){files.splice(Number(id),1);saveDraft();renderComposer()}
+    if(a==='detach'){
+      const [name]=files.splice(Number(id),1);
+      if(frameImage(name))frameChanged();
+      saveDraft();renderComposer();
+    }
     if(a==='use'){
       if(view==='files'){await navigate('new');useFile(id);focusPrompt()}
       else{useFile(id);attach()}
@@ -2435,7 +2685,7 @@ document.addEventListener('click',async ev=>{
     }
   }catch(err){notify(err.message)}
   finally{delete el.dataset.busy;if(el.isConnected&&a!=='send')el.disabled=false}
-});
+}
 const code=new URLSearchParams(location.hash.slice(1)).get('join');
 if(location.hash)history.replaceState(null,'',location.pathname);
 unlock(code,true);

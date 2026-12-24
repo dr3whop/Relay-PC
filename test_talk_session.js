@@ -205,6 +205,33 @@ test('standalone Talk fetches completion once, prioritizes a follow-up and keeps
   c.talk.stop();
 });
 
+test('Talk displays a previous result once and keeps a newer completion when the stale poll returns empty',async()=>{
+  const c=fixture();
+  await c.start();
+  const sources=[{url:'https://en.wikipedia.org/wiki/Hubble_Space_Telescope',title:'Hubble Space Telescope'}];
+  c.server.talk_turn={message:'Drafting the paper.',previous:{message:'Found the article.',topic:'one',
+    sources,audio:'UklGRg=='},topic:'ignore',sources};
+  await c.speak('Make me a paper about it.');
+  const late=pending();
+  c.server.talk_result=late.promise;
+  c.server.talk_status={active:true,state:'result',job:'previous'};
+  await c.poll();
+  c.server.talk_status.job='new';
+  await c.poll();
+  c.server.talk_result={message:'Draft ready.',topic:'two',output:'Hubble.docx',sources};
+  late.resolve({message:''});
+  await settle();
+  assert.deepEqual(c.sent('talk_result').map(x=>x.body.job),['previous','new']);
+  assert.deepEqual(c.events.filter(x=>x.reply),[
+    {reply:'Found the article.',topic:'one',sources,output:undefined},
+    {reply:'Drafting the paper.'},
+    {reply:'Draft ready.',topic:'two',output:'Hubble.docx',sources}
+  ]);
+  assert.equal(c.players.length,0);
+  assert.ok(c.talk.active);
+  c.talk.stop();
+});
+
 test('native Escape ends standalone Talk in a hidden tab even while playing a reply',async()=>{
   const c=fixture();
   await c.start();

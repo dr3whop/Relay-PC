@@ -76,8 +76,18 @@
 #talkBody .small{line-height:1.4;font-size:12px}
 #talkBody summary{font-size:13px;margin-bottom:0}
 #talkBody details[open] summary{margin-bottom:6px}
-#talkTurns{display:grid;gap:7px;max-height:116px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;font-size:14px}
+#talkTurns{position:relative;display:grid;gap:7px;max-height:116px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;font-size:14px}
 #talkTurns strong{display:block;color:var(--green);font-size:12px}
+#talkTurns:has(.talk-actions,.web-sources){max-height:clamp(168px,42dvh,300px)}
+.web-sources{display:grid;gap:6px;list-style:none;padding:0;margin:10px 0 0;overflow-wrap:anywhere}
+.web-sources a{display:block;border-left:3px solid var(--green);padding:5px 10px;background:var(--soft);text-decoration:none}
+.web-sources bdi{text-decoration:underline;text-underline-offset:3px}
+.web-sources small{display:inline-block;color:inherit;max-width:100%}
+.web-sources a:hover bdi{text-decoration-thickness:2px}
+#talkTurns .web-sources{margin-top:5px}
+#talkTurns .talk-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#talkTurns .talk-actions button{max-width:100%;overflow-wrap:anywhere}
+#talkTurns :focus-visible{outline-offset:-3px}
 .talk-example{color:var(--muted);font-size:14px;line-height:1.45}
 #talkTask{border-left:3px solid var(--green);padding-left:10px;font-weight:550;font-size:14px}
 .talk-access{border:1px solid var(--line);display:grid;gap:5px;padding:10px;border-radius:12px}
@@ -118,6 +128,9 @@
 .render-choices button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
 .render-choices button svg{width:14px;height:14px}
 .render-frame select{flex:1 1 190px;margin-top:0;max-width:100%;font-size:14px;padding:7px 9px}
+.talk-video summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.talk-video .render-frame{font-size:13px;margin-bottom:6px}
+.talk-video select{min-width:0}
 /* Live jobs have one fresh target. Keep the action and access level visible
    together, including while the composer tools give way to the recording bar. */
 .live-hint,.live-status{border-radius:12px;padding:12px 14px;font-size:14px;background:var(--soft);color:var(--green)}

@@ -23,12 +23,22 @@ _EXTRAS = {
     "ModelSamplingSD3": "comfy_extras.nodes_model_advanced",
     "EmptyHunyuanLatentVideo": "comfy_extras.nodes_hunyuan",
     "WanImageToVideo": "comfy_extras.nodes_wan",
+    "ImageFromBatch": "comfy_extras.nodes_images",
     "CreateVideo": "comfy_extras.nodes_video",
     "SaveVideo": "comfy_extras.nodes_video",
 }
 _DYNAMIC = "COMFY_DYNAMICCOMBO_V3"
 _BAD_SCHEMA = "Check the installed stock ComfyUI node and its available inputs. "
 _NEGATIVE = "blur, compression artifacts, text, watermark, distorted shapes, poor anatomy, flicker"
+_FPS = 16
+
+
+def validate_video_seconds(kind, seconds):
+    """Reject unsupported durations before any worker startup, upload or model setup."""
+    if seconds is not None and (kind not in ("video","animate") or type(seconds) is not int
+                                or seconds not in (1,5,10)):
+        raise ValueError("Choose a preview, 5 seconds or 10 seconds for video or image-to-video.")
+    return seconds
 
 
 class MissingModels(ValueError):
@@ -157,7 +167,7 @@ def _adapters(info, family):
     return pair if all(pair) else None
 
 
-def build(info, kind, prompt, seed, source=None):
+def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
     """Return one connected API graph with a single flat output at node 90."""
     if not isinstance(info,dict) or kind not in ("image","video","animate"):
         raise ValueError("Choose an image, video or animation and connect to local ComfyUI.")
@@ -165,6 +175,12 @@ def build(info, kind, prompt, seed, source=None):
         raise ValueError("Enter a description of up to 4,000 characters.")
     if type(seed) is not int or not 0 <= seed < 2**64:
         raise ValueError("Choose a whole-number seed within the supported range.")
+    validate_video_seconds(kind,video_seconds)
+    # Wan needs 4n+1 frames. Keep the original 17-frame preview intact.
+    frames = (video_seconds or 1)*_FPS + 1
+    if frames>17:
+        _schema(info,"VAEDecodeTiled")
+        _schema(info,"ImageFromBatch")
     if source is not None:
         if (kind!="animate" or type(source) is not str
                 or not re.fullmatch(r"Relay_[0-9a-f]{32}\.png",source)
@@ -222,6 +238,10 @@ def build(info, kind, prompt, seed, source=None):
                          start_at_step=i*steps//2,end_at_step=(i+1)*steps//2,
                          add_noise="disable" if i else "enable",
                          return_with_leftover_noise="disable" if i else "enable")
+        if frames>17:
+            # Decode overlapping temporal windows without splitting a 416x240 frame.
+            return add("VAEDecodeTiled",samples=latent,vae=vae,tile_size=512,overlap=64,
+                       temporal_size=32,temporal_overlap=8)
         return add("VAEDecode",samples=latent,vae=vae)
 
     if still:
@@ -235,13 +255,15 @@ def build(info, kind, prompt, seed, source=None):
     elif source:
         images = add("LoadImage",image=source)
     else:
-        images = wan("t2v",17 if kind=="video" else 1)
+        images = wan("t2v",frames if kind=="video" else 1)
     if kind=="image":
         add("SaveImage",images=images,filename_prefix="Relay")
     else:
         if kind=="animate":
-            images = wan("i2v",17,images)
-        video = add("CreateVideo",images=images,fps=16.0)
+            images = wan("i2v",frames,images)
+        if frames>17:
+            images = add("ImageFromBatch",image=images,batch_index=0,length=frames-1)
+        video = add("CreateVideo",images=images,fps=float(_FPS))
         spec = _schema(info,"SaveVideo")["required"].get("format")
         codec = "format.codec" if isinstance(spec,(tuple,list)) and spec and spec[0]==_DYNAMIC else "codec"
         add("SaveVideo",video=video,filename_prefix="Relay",format="mp4",**{codec:"h264"})

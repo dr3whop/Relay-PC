@@ -36,6 +36,9 @@ def _info():
         "KSamplerAdvanced": _node(["LATENT"],**common,noise_seed="INT",start_at_step="INT",end_at_step="INT",
                                   add_noise=["enable","disable"],return_with_leftover_noise=["enable","disable"]),
         "VAEDecode": _node(["IMAGE"],samples="LATENT",vae="VAE"),
+        "VAEDecodeTiled": _node(["IMAGE"],samples="LATENT",vae="VAE",tile_size="INT",overlap="INT",
+                                temporal_size="INT",temporal_overlap="INT"),
+        "ImageFromBatch": _node(["IMAGE"],image="IMAGE",batch_index="INT",length="INT"),
         "LoadImage": _node(["IMAGE","MASK"],image=[_IMAGE]),
         "SaveImage": _node([],images="IMAGE",filename_prefix="STRING"),
         "CreateVideo": _node(["VIDEO"],images="IMAGE",fps="FLOAT"),
@@ -56,9 +59,9 @@ class AutomaticGraphsTests(TestCase):
         self.unets = self.info["UNETLoader"]["input"]["required"]["unet_name"][0]
         self.checkpoints = self.info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
 
-    def build(self, kind="image", source=None):
+    def build(self, kind="image", source=None, seconds=None):
         before = copy.deepcopy(self.info)
-        graph = build(self.info,kind,_PROMPT,141,source)
+        graph = build(self.info,kind,_PROMPT,141,source,video_seconds=seconds)
         self.assertEqual(self.info,before)
         sink = "SaveImage" if kind=="image" else "SaveVideo"
         self.assertEqual(graph["90"]["class_type"],sink)
@@ -114,6 +117,59 @@ class AutomaticGraphsTests(TestCase):
         codec["key"] = "av1"
         with self.assertRaisesRegex(ValueError,"format.codec"):
             self.build("video")
+
+    def test_preview_keeps_17_frames_and_needs_no_tiled_decode_or_trim(self):
+        del self.info["VAEDecodeTiled"],self.info["ImageFromBatch"]
+        for kind in ("video","animate"):
+            graph = self.build(kind)
+            self.assertEqual(graph,self.build(kind,seconds=1))
+            generated = "WanImageToVideo" if kind=="animate" else "EmptyHunyuanLatentVideo"
+            self.assertEqual(_inputs(graph,generated)[0]["length"],17)
+            self.assertEqual(_inputs(graph,"CreateVideo")[0]["fps"],16)
+
+    def test_long_clips_decode_in_windows_and_trim_only_the_last_wan_frame(self):
+        for kind,source in (("video",None),("animate",None),("animate",_IMAGE)):
+            for seconds in (5,10):
+                with self.subTest(kind=kind,source=source,seconds=seconds):
+                    graph = self.build(kind,source,seconds)
+                    generated = "WanImageToVideo" if kind=="animate" else "EmptyHunyuanLatentVideo"
+                    self.assertEqual(_inputs(graph,generated)[0]["length"],16*seconds+1)
+                    if kind=="animate" and not source:
+                        self.assertEqual(_inputs(graph,"EmptyHunyuanLatentVideo")[0]["length"],1)
+                        self.assertEqual(len(_inputs(graph,"VAEDecode")),1)
+                    create, = _inputs(graph,"CreateVideo")
+                    trim, = _inputs(graph,"ImageFromBatch")
+                    decode, = _inputs(graph,"VAEDecodeTiled")
+                    self.assertEqual(graph[create["images"][0]]["inputs"],trim)
+                    self.assertEqual(graph[trim["image"][0]]["inputs"],decode)
+                    self.assertEqual((trim["batch_index"],trim["length"],create["fps"]),(0,16*seconds,16))
+                    self.assertEqual(trim["length"]/create["fps"],seconds)
+                    self.assertTrue(0<decode["temporal_overlap"]<decode["temporal_size"]<trim["length"])
+                    self.assertNotIn("audio",create)
+
+    def test_invalid_duration_or_incompatible_stock_nodes_fail_before_model_setup(self):
+        self.unets.clear()
+        for seconds in (True,False,0,-1,2,4,5.0,"10",11,[],{}):
+            with self.subTest(seconds=seconds), self.assertRaisesRegex(ValueError,"seconds"):
+                self.build("video",seconds=seconds)
+        with self.assertRaisesRegex(ValueError,"seconds"):
+            self.build("image",seconds=5)
+        self.info["ImageFromBatch"]["python_module"] = "custom_nodes.other"
+        with self.assertRaisesRegex(ValueError,"ImageFromBatch"):
+            self.build("animate",seconds=10)
+        self.info["ImageFromBatch"]["python_module"] = "comfy_extras.nodes_images"
+        del self.info["VAEDecodeTiled"]
+        with self.assertRaisesRegex(ValueError,"VAEDecodeTiled"):
+            self.build("video",seconds=5)
+
+    def test_long_clip_respects_installed_stock_length_limits(self):
+        self.info["WanImageToVideo"]["input"]["required"]["length"].append({"max":81})
+        self.build("animate",seconds=5)
+        with self.assertRaisesRegex(ValueError,"WanImageToVideo.length"):
+            self.build("animate",seconds=10)
+        self.info["ImageFromBatch"]["input"]["required"]["length"].append({"max":80})
+        with self.assertRaisesRegex(ValueError,"ImageFromBatch.length"):
+            self.build("video",seconds=10)
 
     def test_animate_without_source_wires_internal_decode_straight_into_i2v(self):
         graph = self.build("animate")

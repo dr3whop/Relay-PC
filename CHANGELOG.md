@@ -1,5 +1,12 @@
 # Relay change history
 
+## Auto routing, research and image follow-ups · December 23, 2026
+
+- Start a Personal chat in Auto. Choose a manual tool only when needed and keep that choice for the chat. See the model used for a complex text request in the activity log.
+- Follow a public search with a Wikipedia article or a Word paper. Get clickable sources and open saved work from Talk. Keep speaking when the last task finishes between polls.
+- Drop images into the prompt. Personal can import direct public HTTPS images when a browser supplies an address. Select a starting frame, reuse a chat image, or generate a new one. Request a 5- or 10-second clip by voice, text or the picker.
+- Added a [workflow checklist](docs/PLAN.md#workflow-checklist), [build notes](docs/BUILD.md#follow-up-requests-model-selection-and-timed-video) and [retest evidence](docs/STATUS.md#implementation-checkpoint).
+
 ## Voice choices and movable Talk · December 23, 2026
 
 - Drag, minimize or pop out Talk while using other parts of Relay. Switch to text-only replies without turning off the microphone.

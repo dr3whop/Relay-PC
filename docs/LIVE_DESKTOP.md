@@ -10,6 +10,16 @@ The separate preview is optional.
 
 ## Talk with Relay
 
+New chats on the regular Personal PC page start in **Auto**. Type the goal directly. Click **Auto** to start Talk or expand **Choose a tool for this chat**. A manual choice stays with the chat in this browser. Return through **Use Auto**. Live Desktop stays a one-task choice. A tool choice never grants desktop access. Scheduled work, linked chats, branches and explicit PC file targets keep their own controls.
+
+### Ask for research and use images
+
+In Personal, start **Talk with Relay** or type in Chat. Try “Look up the Hubble telescope and summarize it.” Then ask “Can you pull up a wiki article of it?” Open the article link in the reply. Say “Write the paper” to use the research in a Word draft. If Relay asks for a subject, name it. A completed search can supply the same public topic to Wikipedia. After a topic change, repeat the subject. Search excerpts and source links stay with the saved task.
+
+Drag an image onto the prompt and wait for the attachment thumbnail. Local images, pasted screenshots and compatible browser images provide pixels for analysis. When a browser gives only an address, Personal can download a direct public HTTPS image up to 8 MB. A protected page, redirect or unsupported format needs an actual image file or copied bitmap.
+
+Try “What's in this picture?” followed by “Animate it for five seconds.” Talk can start with the image in the composer or a recent image in the open chat. Open **Video** in Talk or choose **Comfy → Image to video** to check **First frame** and **Video length**. Select 5 or 10 seconds, or leave the short preview setting and specify a duration in your request. Choose **Generate from my prompt** to skip the earlier image. Text to video also supports both durations.
+
 ### Move the conversation and choose a voice
 
 Talk opens in a small panel that leaves Chat available. Drag the heading or focus it and use the arrow keys. Hold Shift to move farther. Minimize the panel to keep the status, speaker checkbox and **End** within reach. **Pop out** moves this conversation to a separate window. Browsers with Document Picture-in-Picture can keep it above other apps. Other browsers may need permission to open a window. **Dock** brings it back. Closing the pop-out ends Talk.

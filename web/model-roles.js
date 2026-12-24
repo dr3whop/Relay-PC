@@ -15,10 +15,10 @@ function modelRolesHTML({registry,models}={}){
   function option(id,label,disabled=false){
     return `<option value="${esc(id)}"${id===choice?' selected':''}${disabled?' disabled':''}>${esc(label)}</option>`;
   }
-  // The empty string is an explicit return to Chat. Null means no rollback.
+  // The empty string restores automatic selection. Null means no rollback.
   const prior=reasoning.previous;
   const restore=prior===''||available.has(prior)
-    ?btn('restoreModel','Restore Reasoning · '+(prior||'Same as chat'),'RefreshCw','secondary mini','reasoning_model')
+    ?btn('restoreModel','Restore Reasoning · '+(prior||'Automatic'),'RefreshCw','secondary mini','reasoning_model')
     :modelName(prior)?'<p class="small">The previous Reasoning model is unavailable. Refresh after it appears in LM Studio.</p>':'';
   function config(id){
     return typeof id==='string'&&/^[a-f0-9]{24}$/.test(id)?' · Config <code>'+id+'</code>':'';
@@ -46,7 +46,7 @@ function modelRolesHTML({registry,models}={}){
   function row(key,label){
     const item=roles[key];
     if(!item||!revision(item.revision))return '';
-    const auto=key==='vision'?'Automatic':'Same as chat';
+    const auto=['vision','reasoning'].includes(key)?'Automatic':'Same as chat';
     const name=item.resolved===true&&modelName(item.effective)?item.effective:'';
     const selection=item.auto===true?auto+(name?' · '+name:' · No model assigned'):name||'No model assigned';
     const before=item.previous===''?auto:modelName(item.previous)?item.previous:'';
@@ -62,13 +62,13 @@ function modelRolesHTML({registry,models}={}){
   }
   const version=revision(registry.revision);
   return `<div class="model-field model-reasoning">
-    <div class="model-heading"><label for="reasoningchoice">Reasoning</label><small>Second pass</small></div>
+    <div class="model-heading"><label for="reasoningchoice">Reasoning</label><small>Complex text tasks</small></div>
     <select id="reasoningchoice" aria-describedby="reasoningchoiceGuide${missing?' reasoningMissing':''}">
-      ${option('','Auto · Same as chat')}
+      ${option('','Automatic')}
       ${missing?option(choice,choice+' · Unavailable',true):''}
       ${Array.from(available,id=>option(id,id)).join('')}
     </select>
-    <p id="reasoningchoiceGuide" class="model-guide">Use this role to check a difficult answer. A separate model applies only when you explicitly request a second pass. Regular Chat replies keep the Chat model.</p>
+    <p id="reasoningchoiceGuide" class="model-guide">Relay uses this model for complex text requests and second opinions. Automatic prefers a larger installed reasoning model for complex tasks and falls back to the Chat model. Everyday questions use Chat.</p>
     ${missing?'<p id="reasoningMissing" class="small">The saved model is missing from this list. Refresh LM Studio or choose another model.</p>':''}
     ${restore}
   </div>

@@ -30,7 +30,7 @@ Start with a question you can check. Give Relay a screenshot and a worksheet, as
 
 **What stays local** · The goal is to run models, search, voice, generation, calculations and storage on one Windows PC. GitHub is for source history. Keep the offline installation kit separate and prohibit runtime cloud fallback.
 
-**What success means** · Match the useful workflows in [ChatGPT’s capabilities overview](https://help.openai.com/en/articles/9260256-chatgpt-capabilities-overview) with measurable local equivalents. Open models can differ sharply from a hosted model on difficult problems. No plan can guarantee matching reasoning. Live web search, hosted apps, remote alerts and new facts from the internet require a connection. In this design, offer local snapshots with dates or say what is unavailable.
+**What success means** · Use [ChatGPT’s capabilities overview](https://help.openai.com/en/articles/9260256-chatgpt-capabilities-overview) to choose [workflows Relay can test](#workflow-checklist). Measure each outcome independently. Live web requests require a connection. Offline, use dated local sources and disclose missing information.
 
 ## Keep Relay personal across upgrades
 
@@ -91,19 +91,27 @@ Build a **Connections** panel alongside 1.1. Start with selected folders, Office
 
 An optional connected profile could later support GitHub, Google and Microsoft accounts. It would keep AI inference on this PC while chosen services receive specific requests. Leave it disabled and outside the offline release. [Design #18](https://github.com/dr3whop/Relay-PC/issues/18) · [Capabilities and permissions by app](APPS.md).
 
-## What to build and what to reuse
+## Workflow checklist
 
-| Area | Relay today | Proposed experience |
+The middle column describes existing code and test coverage. The last column lists open checks or proposed work. See [Status](STATUS.md) for separate Windows and model results. OpenAI links describe the reference workflows, whose availability varies by account.
+
+| Workflow | Verified in Relay code or tests | Next check or feature |
 | --- | --- | --- |
-| Conversation and writing | Streams escaped text, supports notes and recent history | Search, rename, pin, edit and branch, retry, stop, translation, formatted math, code, tables and a side-by-side writing editor with revision history |
-| Thinking and agents | One selected model per job and a bounded Agent loop | Quick, Review and Research routes. Route by task, use tools for facts and arithmetic, show evidence and execute the requested changes and verify the result. |
-| Vision, camera and screens | File previews exclude photos | Attach an image, paste a screenshot or select a frame. Point to evidence, zoom, reread one crop and preserve uncertainty. |
-| Projects and custom assistants | Shared notes and local files | Per-project permissions and memory. Tutor, Analyst, Writer and Builder profiles share the same local engine. Each has allowed tools, reference folders and instructions. |
-| Deep research | Bounded previews and selected file tools | Search a dated local library, reconcile conflicting passages, cite page and section, disclose coverage and answer “unknown” when evidence runs out. |
-| Data, coding and deliverables | Numeric summaries, calculator, basic Office drafts | Multi-sheet tables, safe charts, tested Python, code diff and restore, editable report, slides, spreadsheet and PDF export with reopen checks |
-| Voice and creative work | Approved ComfyUI submission | Push-to-talk, interruptible speech, transcript review, image generation, masked edits, comparison and local gallery. Short video generation is a later hardware experiment. |
-| Tasks and integrations | Scheduled jobs, approved launches, optional phone pairing | Recurring local jobs, activity history, selected local folders and local app adapters. Imported calendar or email exports substitute for online connectors. |
-| Collaboration and current facts | The app runs when the PC is awake | Local files, versioned exports and imported snapshots. Cloud sync, shared hosted workspaces, automatic live citations and execution while the PC is off are outside the offline target. |
+| Conversation | [Search and branch](../conversations.py), [link chats](../web/links.js) and steer a running task. | Revise a request mid-task and confirm the original branch stays intact. |
+| [Image inputs](https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq) | [The composer](../web/app.js) accepts a file picker, pasted screenshot or dropped image. A [direct public image URL](../image_drop.py) can supply verified pixels in Personal. | Drag a real PNG from Explorer into Chat and Agent. Check the thumbnail and ask about a visible detail. |
+| [Web search](https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt) | [Public lookup](../web_lookup.py) returns excerpts, source links and Wikipedia articles. Reuse the latest public topic to write a paper. | Open the linked citation in the undocked browser panel. Check that the right chat and Word copy open. |
+| Research | [Local passages](../source_passages.py) identify pages, slides and cells. | Reconcile conflicting sources across multiple steps. Link each claim to its evidence and flag missing coverage. |
+| Hands-free voice | [Talk](../talk_session.py) listens without an opening prompt and supports spoken or text replies. | Test a physical microphone, voice changes, steering during work and Escape with the panel undocked. |
+| [Complex requests](https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt) | [Auto routing](../orchestrator.py), [on-demand reasoning models](../model_handoff.py), review depth and a [manual second opinion](../second_opinion.py). | Compare automatic handoff against the default on matched problems. Measure accuracy and delay. |
+| Documents | [Office copies](../document_operations.py) and [PDF export](../pdf_copy.py) have separate output checks. | Reopen a sourced report, its slides and its workbook. Verify citations and totals survive. |
+| Canvas-style editing | [Edit draft](../web/workpanel.js) keeps revisions in the browser tab and exports a new copy. | Add selection-based rewrites with a visible diff and verify undo before saving. |
+| Data and code | [Table analysis](../table_service.py) supports checked charts. [Code checks](../code_worker.py) cover restricted integer expressions. | Test broader analysis in an isolated worker with cancellation and reproducible results. |
+| Memory and projects | [Project notes](../project_spaces.py), [assistant profiles](../assistant_profiles.py) and [temporary text chat](../temporary_chat.py) have separate scopes. | Switch projects, forget a note and restart. Check that temporary details and deleted notes stay absent. |
+| Media | [ComfyUI](../comfy_auto.py) builds stills, previews and 5- or 10-second clips. Reuse a chat image or choose a new source. [Frame selection](../web/video-frame.js) supplies individual images for analysis. | Compare subject consistency and motion quality on several source photos. |
+| Multi-step actions | [Desktop plans](../desktop_plan.py) and [local connections](../connections.py) use granted access. | Check each step across two apps. Revoke access mid-task and confirm no duplicate write on resume. |
+| Scheduled work | [Recurring jobs](../recurrences.py) track local runs and missed occurrences. | Let the PC sleep through a deadline and verify the chosen catch-up policy runs at most once. |
+
+Hosted collaboration, cloud sync and execution while the PC is off remain outside the offline target.
 
 ## What to defer
 

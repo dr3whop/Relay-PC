@@ -8,7 +8,9 @@
 
 **Settings → Saved model roles** shows the current profile, revision and previous choices. Each PC request keeps its role revision. An ID here identifies a selection and any configuration fields reported by the local server. A changed context limit can create a new revision. File hashes and quality checks require separate measurements.
 
-Leave **Reasoning** on **Auto · Same as chat** for everyday use. On a completed text-only Chat answer, choose **Second opinion**. Relay sends the original question and answer together once, without tools, notes or chat history. The model must already be loaded. If you saved a different Reasoning choice, select the corresponding button to use it. Stop cancels the check. Dismiss, leaving the chat or reloading removes the review.
+Leave **Reasoning** on **Automatic** for everyday use. In online Personal, complex text requests can use a larger local reasoning model. To try it, say “Use the reasoning model to compare these options.” The activity log shows loading, handoff or fallback. You can also select the model yourself. Automatic uses reported capabilities and size as estimates. Compare actual quality and speed in [Results on this PC](MEASURE.md). [How loading works](BUILD.md#follow-up-requests-model-selection-and-timed-video).
+
+On a completed text-only Chat answer, choose **Second opinion**. Relay sends the original question and answer together once, without tools, notes or chat history. This manual check requires a loaded model. If you saved a different Reasoning choice, select the corresponding button to use it. Stop cancels the check. Dismiss, leaving the chat or reloading removes the review.
 
 The review is a model judgment. Check important calculations against the underlying numbers. The source message stays unchanged. Use the original signed-in PC session. Attachments, branches and linked chats do not support this action. If the model list has changed, refresh Settings and restore the earlier choice for the affected role.
 

@@ -287,7 +287,7 @@ function setupGameTalk(){
         s.session.onUpdate({user:phrase});
         if(s.session.result)await completeTask(s);
         if(ready(s)&&s.session.revision===revision)
-          await sessionTurn(s,'talk_turn',{text:phrase,desktop:s.session.desktop});
+          await sessionTurn(s,'talk_turn',{text:phrase,desktop:s.session.desktop,...s.session.videoChanges?.()});
         return;
       }
       if(s.desktop)return await converse(s,text);
@@ -354,13 +354,13 @@ function setupGameTalk(){
   }
   // Standalone voice has its own session identifier. It is never a thread job
   // ID. Poll even while the Relay tab is hidden, decoding or playing a reply.
-  async function startSession({onUpdate,onEnd,spoken=true}){
-    const session={onUpdate,onEnd,spoken,desktop:false,revision:0};
+  async function startSession({onUpdate,onEnd,spoken=true,videoChanges}){
+    const session={onUpdate,onEnd,spoken,desktop:false,revision:0,videoChanges};
     const s=await prepare({desktop:true,session});
     try{
       if(!ready(s))return;
       show(s,'Connecting to Relay…','waiting');
-      const {id}=await api('talk_start',{desktop:false},null,s.controller.signal);
+      const {id}=await api('talk_start',{desktop:false,...videoChanges?.()},null,s.controller.signal);
       if(!ready(s))return endSession(id);
       if(!id)throw Error('Could not start a conversation.');
       session.id=id;
@@ -393,6 +393,10 @@ function setupGameTalk(){
       if(current===s)stop('Microphone off. Lost connection to Relay.');
     }),600);
   }
+  // Only saved task results can add links or file actions to the panel.
+  function showTaskResult(session,{message,sources,topic,output}){
+    if(message)session.onUpdate({reply:message,sources,topic,output});
+  }
   async function sessionTurn(s,route,body){
     const session=s.session,revision=session.revision,audioRevision=s.audioRevision;
     show(s,'','thinking');
@@ -410,7 +414,13 @@ function setupGameTalk(){
         setSpoken(result.voiceSettings.spoken);
         session.onUpdate({voiceSettings:result.voiceSettings});
       }
-      if(result.message)session.onUpdate({reply:result.message});
+      if(route==='talk_result')showTaskResult(session,result);
+      else{
+        // A follow-up can reach Relay before the next status poll. Show the
+        // completed task once and play only the reply to the newest question.
+        if(result.previous)showTaskResult(session,result.previous);
+        if(result.message)session.onUpdate({reply:result.message});
+      }
       const played=fresh&&await speak(s,result.audio,result.message,route==='talk_result');
       if(ready(s)&&session.revision===revision)show(s,played||!result.message?'':'Text only');
     }finally{

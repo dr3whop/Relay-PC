@@ -1,4 +1,4 @@
-"""One owner approval, at most one POST, one verified ComfyUI image.
+"""One owner approval, at most one POST, one verified ComfyUI image or video.
 
 start() consumes an approved review. The normal worker calls execute() instead
 of generating a fresh prompt. An explicit recheck() can only revisit a known
@@ -258,7 +258,7 @@ def _ack(core, jid, result):
         return _receipt(core, jid)
 
 
-def _record(core, folder, op):
+def _record(core, folder, op, seconds):
     """Reopen the exact published file, including after interruption. Never recreate it."""
     video = op["workflow"] in ("auto-video","auto-animate")
     name = safe_name(op["output"], {".mp4"} if video else IMAGE_TYPES)
@@ -269,7 +269,7 @@ def _record(core, folder, op):
     data = files._read(path, SIZES, full=True)[0]
     check(sha256(data).hexdigest() == op["output_sha256"], _OUTPUT_CHANGED)
     if video:
-        receipts.validate_video(data)
+        receipts.validate_video(data,seconds=seconds)
     else:
         validate_image(data, ext)
     if op["state"] == "publishing":
@@ -284,7 +284,7 @@ def _record(core, folder, op):
     return name
 
 
-def _publish(core, folder, op, image, guard):
+def _publish(core, folder, op, image, guard, seconds):
     check(image and image.node_id == op["output_node"] and isinstance(image.raw, bytes)
           and 0 < len(image.raw) <= SIZES and image.sha256 == sha256(image.raw).hexdigest()
           and (image.seed is None or type(image.seed) is int and 0 <= image.seed < 2**64),
@@ -292,7 +292,7 @@ def _publish(core, folder, op, image, guard):
     video = op["workflow"] in ("auto-video","auto-animate")
     ext = Path(safe_name(image.name, {".mp4"} if video else IMAGE_TYPES)).suffix.lower()
     if video:
-        receipts.validate_video(image.raw)
+        receipts.validate_video(image.raw,seconds=seconds)
     else:
         validate_image(image.raw, ext)
     jid = op["job_id"]
@@ -319,7 +319,7 @@ def _publish(core, folder, op, image, guard):
                 jid, op["prompt_id"])
             check(claim.rowcount == 1, "Another worker already claimed this image.")
             operations._publish(temp, dest)
-            return _record(core, folder, _receipt(core, jid))
+            return _record(core, folder, _receipt(core, jid), seconds)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -337,7 +337,9 @@ def _automatic(core,job,guard,stage,stopped):
         guard()
         actual = core.job(job["id"])
         check(actual["option"]==job["option"] and actual["prompt"]==job["prompt"]
-              and actual["files"]==job["files"] and not has_receipt(core,job["id"]),_CHANGED)
+              and actual["files"]==job["files"]
+              and all(actual["context"].get(k)==job["context"].get(k) for k in ("initialFrame","videoSeconds"))
+              and not has_receipt(core,job["id"]),_CHANGED)
         core.sql("""INSERT INTO comfy_jobs
             (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,seed,state)
             VALUES(?,?,?,?,?,?,?,?,?,'submitting')""",job["id"],job["actor"],job["project"],
@@ -371,6 +373,7 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
         live, op = core.job(jid), _receipt(core, jid)
         _authorize(core, live, actor)
         check(op and op["actor"] == actor and op["project"] == live["project"], _OWNER)
+        seconds = live["context"].get("videoSeconds") if video else None
         guard()
         if op["state"] == "approved":
             body = _claim(core, live, op, guard)
@@ -385,11 +388,11 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
         stage("Checking the existing render in Relay Files")
         with files._folder(core.desk.files) as folder, core.lock:
             guard()
-            name = _record(core, folder, op)
+            name = _record(core, folder, op, seconds)
     else:
         stage("Waiting for the local ComfyUI video" if video else "Waiting for the local ComfyUI image")
         result = receipts.poll(op["prompt_id"], port=op["port"], cancelled=stopped, timeout=timeout,
-                               **({"video":True} if video else {}))
+                               video=video, seconds=seconds)
         guard()
         check(result.prompt_id == op["prompt_id"], "ComfyUI returned a different prompt ID.")
         if result.state != "verified":
@@ -401,10 +404,12 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
             raise ValueError(result.message)
         stage("Saving and verifying the video" if video else "Saving and verifying the rendered image")
         with files._folder(core.desk.files) as folder:
-            name = _publish(core, folder, op, result.image, guard)
+            name = _publish(core, folder, op, result.image, guard, seconds)
     guard()
     seed = _receipt(core, jid)["seed"]
     summary = f"Saved and verified {name} in Relay Files."
+    if seconds in (5,10):
+        summary += f" Duration {seconds} seconds."
     if seed is not None:
         summary += " Seed " + seed + "."
     log(summary)

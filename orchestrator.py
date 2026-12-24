@@ -8,7 +8,9 @@ import projects
 import project_spaces
 import document_operations
 import voice_settings
+import web_lookup
 from vision_images import IMAGE_TYPES
+FRAME_TYPES=frozenset({".png",".jpg",".jpeg",".webp"})
 
 
 _LEAD = re.compile(r"^(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:could|can|would|will) you |i (?:want|need) you to |please )*(?:go ahead and )?",re.I)
@@ -24,6 +26,90 @@ _LOCAL = re.compile(r"\b(?:my (?:files?|documents?|notes?|account|password|email
 _PERSONAL = re.compile(r"\b(?:i|my|our|we|mine|us here|you (?:said|told)|clipboard|inbox|calendar appointment|contact list|chat history|this (?:conversation|screen|desktop|computer|chat)|on screen|offline|attached|attachments?|files?|folders?|directories|saved|invoice|payroll)\b",re.I)
 _ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would)|what if|pretend|imagine|explain how|start (?:with|by explaining)|open[- ]source|type of|press release)\b",re.I)
 _WRITING = re.compile(r"\b(?:script|description|instructions|review|list|story|summary|paper|poem|article|tutorial|outline|explanation|essay|email|letter|caption|tips|blog post|code|game|prompt|ideas?|plan|report|comparison|recommendations?)\b",re.I)
+_FILLER = re.compile(r"^(?:(?:yeah|yep|yes|okay|ok|sure|alright|well|so|um|uh|actually|now)[,!. ]+){1,6}",re.I)
+_WIKI = re.compile(
+    r"^(?:(?:pull (?:me )?up|bring (?:me )?up|show|give|get|find|fetch|open|look up|search(?: for)?|"
+    r"link(?: me)? to|send|summari[sz]e|read)(?: me)? )?(?:(?:a|an|the|its|that|this) )?"
+    r"(?:(?:link|url) (?:for|to) (?:the )?)?wiki(?:pedia)?(?: (?:article|page|entry|link))?"
+    r"(?: (?:about|for|on|of|regarding))?(?: (.*))?$",re.I)
+_ON_WIKI = re.compile(r"^(?:look up|find|show me|search for|pull (?:me )?up|open) (.+?) (?:on|in|from) wiki(?:pedia)?$",re.I)
+_REFERENCE = re.compile(r"(?:(?:it|this|that|them|the same thing|the same|that one|this one)|"
+                        r"(?:this|that|the|the same|our) (?:subject|topic|one|article|research|information|same topic))",re.I)
+_PAPER = re.compile(
+    r"^(?:(?:i(?:'d like| (?:just )?(?:need|want))(?: (?:you )?to)? )?"
+    r"(?:write|make|draft|prepare|put together|generate|create|finish|do|give|produce)(?: me)? |"
+    r"i(?:'d like| (?:just )?(?:need|want)) )"
+    r"(?:(?:a|an|the|this|that|my|me a) )?(?:(?:short|full|complete|college|school|academic|research|"
+    r"(?:one|two|three|\d+)[ -](?:page|word)) ){0,4}(?:paper|essay)\b"
+    r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|in|that|we|please)\b)",re.I)
+
+
+def _request(prompt):
+    request=" ".join(prompt.replace("’","'").split())
+    request=_LEAD.sub("",_FILLER.sub("",request,count=1),count=1).strip()
+    # A correction to a tutoring answer may contain a complete writing request.
+    correction=re.match(r"^(?:why[,? ]+)?i(?:'m| am) not trying to (?:learn|study)\b.{0,70}?\b(i (?:just )?(?:need|want) .+)$",request,re.I)
+    if correction and _PAPER.match(correction[1].rstrip(" .?!")):
+        return correction[1]
+    return re.sub(r"^look (it|this|that) up\b",r"look up \1",request,flags=re.I)
+
+
+def wiki_topic(request):
+    """None means ordinary search. An empty topic needs a known public subject."""
+    first=re.sub(r"^find (?:me )?", "show me ",request,flags=re.I)
+    first=_subject(first).strip(" ,.!?")
+    if re.match(r"^wiki(?:pedia)?\b(?! (?:article|page|entry|link|for|on|about)\b)",first,re.I):
+        return None
+    match=_ON_WIKI.fullmatch(first) or _WIKI.fullmatch(first)
+    return (match[1] or "").strip() if match else None
+
+
+def paper_topic(request):
+    text=request.rstrip(" .?!")
+    paper=_PAPER.match(text)
+    if not paper:
+        return None
+    subject=re.search(r"\b(?:on|about|regarding|from|using) (.+)",text[paper.end():],re.I)
+    return subject[1] if subject else ""
+
+
+class MissingPaperTopic(ValueError):
+    """Talk can collect the subject in the next user turn."""
+
+
+def video_seconds(prompt,selection=None):
+    """Use an explicit picker value or a single supported spoken/text duration."""
+    if selection is not None:
+        check(type(selection) is int and selection in (1,5,10),"Choose a preview, 5 seconds or 10 seconds.")
+        return selection
+    words={"one":1,"five":5,"ten":10}
+    amounts=re.findall(r"\b(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)"
+                       r"[ -]?(?:seconds?|secs?|s)\b",prompt,re.I)
+    if not amounts:
+        return None
+    values={words.get(item.lower(),int(item) if item.isdecimal() and len(item)<3 else 0) for item in amounts}
+    check(len(values)==1 and values<={1,5,10},"Choose one video length. Say five seconds or ten seconds.")
+    return values.pop()
+
+
+def recent_frame(core,topic):
+    """Stay in the selected Personal chat. Don't silently replace a lost or ambiguous photo."""
+    if not topic:
+        return []
+    for row in core.many("""SELECT output,files FROM jobs WHERE project='owner' AND topic=?
+                            AND origin='desktop' AND state IN ('done','failed','review')
+                            AND (output<>'' OR files<>'[]') ORDER BY created DESC,rowid DESC""",topic):
+        output=row["output"]
+        names=[name for name in json.loads(row["files"] or "[]") if Path(name).suffix.lower() in FRAME_TYPES]
+        if output and Path(output).suffix.lower() in FRAME_TYPES:
+            names=[output]
+        if names:
+            check(len(names)==1,"Choose which image to animate in First frame.")
+            check(projects.can_read(core,names[0],projects.OWNER) and
+                  any(f["name"]==names[0] for f in core.desk.listing()),
+                  "The previous image is unavailable. Choose a first frame or attach it again.")
+            return names
+    return []
 
 
 def _subject(prompt):
@@ -42,7 +128,7 @@ def research_topic(prompt):
 
 def route(prompt, files=()):
     """Only user words are eligible. Never route a model response or a web snippet."""
-    request = _LEAD.sub("", " ".join(prompt.replace("’","'").split()),count=1).strip()
+    request = _request(prompt)
     lowered = request.casefold()
     if not request or _ADVICE.match(request):
         return "chat",prompt
@@ -56,6 +142,11 @@ def route(prompt, files=()):
         return "desktop",command
     if _GUIDE.match(request):
         return "guide",request
+    wiki=wiki_topic(request)
+    if wiki is not None:
+        if files or _PERSONAL.search(wiki) or _LOCAL.search(wiki):
+            return "chat",prompt
+        return "web",request
     if _WEB.match(request) and not (_PERSONAL.search(_subject(request)) or _LOCAL.search(_subject(request))):
         return "web",request
     if re.match(r"^(?:find|locate|search for)\b",lowered):
@@ -68,8 +159,14 @@ def route(prompt, files=()):
     if re.match(r"^(?:write|draft|give|create|make|generate|prepare)\b",lowered) and re.search(
             r"\b(?:script|prompt|instructions|code|description|ideas?|tutorial|outline|plan) (?:for|to|about|of)\b|\b(?:video|movie|image|animation) (?:script|prompt|ideas?|tutorial|description|outline)\b",lowered):
         return "chat",prompt
-    if re.match(r"^(?:animate|turn .{1,90} into (?:a )?(?:video|clip)|image.to.video)\b",lowered):
+    if re.match(r"^(?:animate|(?:turn|convert|make) .{1,90} into (?:a )?(?:(?:\d+|five|ten)[ -]seconds? )?(?:video|clip)|"
+                r"(?:(?:do|make|create|generate|render|i want|i need) (?:me )?(?:an? )?)?"
+                r"(?:(?:\d+|five|ten)[ -]seconds? )?image[ -]to[ -]video|"
+                r"(?:use|take) (?:this|that|the|my) (?:image|picture|photo) .{0,60}(?:video|clip)|"
+                r"make (?:it|this|that|(?:the|this|that) (?:image|picture|photo)) move)\b",lowered):
         return "animate",request
+    if paper_topic(request) is not None:
+        return "docx",request
     if _CREATE.match(request) or (_FILE.match(request) and _THEN.search(request)):
         subject = lowered[:110]
         deliverable=_THEN.split(lowered)[-1].split(" into ")[-1]
@@ -82,13 +179,16 @@ def route(prompt, files=()):
                       re.match(r" (?:games?|reviews?|editors?|players?|files? list|analysis|templates?|links?)\b",subject[media.end():])):
             return "chat",prompt
         if media and media[0] in ("video","movie","animation","motion clip"):
-            if files or re.search(r"\b(?:from|of|using) (?:this|that|my|the|an?) (?:image|photo|picture|still)\b",lowered):
+            if files or re.search(r"\b(?:from|of|using|with|out of) (?:(?:this|that|my|the|an?|the last|the previous) (?:image|photo|picture|still)|it|this|that)\b",lowered):
                 return "animate",request
             return "video",request
         if (re.match(r"^(?:draw|paint)\b",subject) or re.search(r"\b(?:image|illustration|picture|photo|painting|portrait|poster|wallpaper|logo)\b",subject)) and not re.search(r"\b(?:prompt|instructions|code|description|ideas?|tutorial)\b",subject):
             return "image",request
     if re.match(r"^(?:save|create|edit|update|write|make|rename|move|organize)\b",lowered) and _SOURCE.search(request):
         return "agent",prompt
+    if re.match(r"^(?:what|which|describe|analy[sz]e|identify|explain|read|review|inspect|look at)\b",lowered) and re.search(
+            r"\b(?:this|that|the|my|last|previous|attached) (?:image|photo|picture|screenshot)\b",lowered):
+        return "image-question",prompt
     if _FILE.match(request) and (files or _SOURCE.search(request) or re.search(r"\b(?:it|this|that|the last one)\b",lowered)):
         return "file",prompt
     if _DESKTOP.match(request):
@@ -125,7 +225,11 @@ def source_files(core,topic,prompt,kind,supplied):
         return matches
     check(not re.search(r"\S+\.(?:png|jpg|jpeg|webp|csv|xlsx|docx|pptx|txt|md|pdf)\b",prompt,re.I),
           "I couldn't find that file in Relay Files. Check its name or attach it.")
-    if topic:
+    if kind=="animate" and topic:
+        recent=recent_frame(core,topic)
+        if recent:
+            return recent
+    elif topic:
         for row in core.many("""SELECT output,files FROM jobs WHERE topic=? AND project='owner'
                                 AND state='done' ORDER BY created DESC LIMIT 8""",topic):
             for source in [row["output"],*json.loads(row["files"] or "[]")]:
@@ -133,12 +237,37 @@ def source_files(core,topic,prompt,kind,supplied):
                     return [source]
     if kind=="file":
         check(False,"Which file should I use? Name a file in Relay Files or attach it here.")
-    check(not re.search(r"\b(?:(?:this|that|previous|last|my) (?:photo|picture|image|file)|animate (?:it|this|that)\b)",prompt,re.I),
+    check(not re.search(r"\b(?:(?:this|that|previous|last|my|the) (?:photo|picture|image|file)|(?:animate|turn|from|using|make) (?:it|this|that)\b)",prompt,re.I),
           "Name the image in Relay Files, or describe the first frame.")
     return []
 
 
-def submit(core,session,data):
+def _previous_search(core,actor,topic,anchor):
+    """Only the latest completed, same-owner public lookup can supply an implicit subject."""
+    if not topic or anchor=="":
+        return None
+    row=core.one("""SELECT id,actor,origin,project,state,context FROM jobs WHERE topic=?
+                    ORDER BY created DESC,rowid DESC LIMIT 1""",topic)
+    if (not row or row["actor"]!=actor or row["project"]!=projects.OWNER or row["origin"]!="desktop"
+            or row["state"]!="done" or (anchor is not None and row["id"]!=anchor)):
+        return None
+    meta=json.loads(row["context"])
+    if meta.get("webQuery") and meta.get("webEvidence"):
+        return row["id"],web_lookup._topic(research_topic(meta["webQuery"]))
+
+
+def source_links(meta):
+    """Display links come only from the worker. Never parse URLs from model prose."""
+    return [dict(title=item["title"],url=item["url"]) for item in meta.get("webEvidence",[])
+            if item.get("url") and web_lookup._link(item["url"])==item["url"]]
+
+
+def submit(core,session,data,*,anchor=None):
+    with core.lock:
+        return _submit(core,session,data,anchor)
+
+
+def _submit(core,session,data,anchor):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     check(session and not core.offline and data.get("mode","chat")=="chat"
           and data.get("autoRoute") is True and type(data.get("allowDesktopOnce",False)) is bool
@@ -169,18 +298,36 @@ def submit(core,session,data):
         d.pop("assistantProfile",None)
         return core.submit(d,session,routed_key=routed_key,setting=True)
     kind,request = route(prompt,d.get("files"))
+    topic = d.get("topic","")
+    check(isinstance(topic,str),"Invalid chat.")
+    previous=_previous_search(core,session["id"],topic,anchor) if not d.get("files") else None
     if kind!="chat":
         d.pop("assistantProfile",None)
     search = False
+    article = False
+    research_from = ""
     if kind=="web":
-        search=research_topic(request)
+        wiki=wiki_topic(request)
+        article=wiki is not None
+        query=wiki if article else research_topic(request)
+        if not query or _REFERENCE.fullmatch(web_lookup._topic(query)):
+            check(previous,"What public topic should I look up? Please name it.")
+            query=previous[1]
+        search=research_topic(query)
         parts=_THEN.split(request,maxsplit=1)
         if len(parts)==2:
             destination,_=route(parts[1])
             if destination in ("docx","xlsx","pptx"):
                 kind=destination
-    topic = d.get("topic","")
-    check(isinstance(topic,str),"Invalid chat.")
+    elif kind=="file" and previous and re.fullmatch(r"(?:summari[sz]e|explain|review) (?:it|this|that|the article)[.!?]?",_request(request),re.I):
+        kind="chat"
+        research_from=previous[0]
+    paper=paper_topic(_THEN.split(request)[-1]) if kind=="docx" else None
+    if paper is not None and not (search or d.get("files")):
+        if not paper or _REFERENCE.fullmatch(paper):
+            if not previous:
+                raise MissingPaperTopic("What should the paper be about?")
+            research_from=previous[0]
     if kind in ("desktop","guide"):
         check(not d.get("files"),"Describe how to use the attachment in Chat first.")
         with core.lock:
@@ -195,10 +342,14 @@ def submit(core,session,data):
                 return {"needsDesktop":True}
             return launch(core,session,request,kind=="guide",topic,routed_key)
     source_kind=kind
+    if kind=="image-question" and not d.get("files"):
+        d["files"]=recent_frame(core,topic)
+        check(d["files"],"Attach the image or select it in First frame.")
     if kind in ("docx","xlsx","pptx") and not search and (
             _FILE.match(request) or re.search(r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I)):
         source_kind="file"
-    d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))
+    if not (source_kind=="animate" and d.get("generateFrame") is True):
+        d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))
     if kind in ("image","video","animate","agent","docx","pptx","xlsx"):
         if kind!="agent":
             d.pop("draft",None)
@@ -211,4 +362,5 @@ def submit(core,session,data):
                 routed_key=projects.request_key(d)
         if kind in ("image","video","animate"):
             d.update(mode="comfy",option="auto-"+kind)
-    return core.submit(d,session,search=search,routed_key=routed_key)
+    return core.submit(d,session,search=search,routed_key=routed_key,article=article,
+                       paper=paper is not None,research_from=research_from)

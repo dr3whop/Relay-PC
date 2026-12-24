@@ -15,6 +15,7 @@ import comfy_receipts as receipts
 import operations
 from relay import Relay, key
 from test_access import ScriptedStudio
+from tests.test_comfy_receipts import structure
 from test_vision_images import raster
 
 
@@ -124,6 +125,43 @@ class ComfyJobTests(TestCase):
 
     def recheck(self):
         return jobs.recheck(self.core, self.jid, self.actor)
+
+    def test_changed_duration_or_starting_image_during_preparation_blocks_the_post(self):
+        context = dict(videoSeconds=5,initialFrame=sha256(PNG).hexdigest())
+        self.core.update(self.jid,option="auto-animate",plan=None,context=json.dumps(context))
+        snapshot = self.begin()
+        graph = {"90":{"class_type":"SaveVideo"}}
+        for key,value in (("videoSeconds",10),("initialFrame","0"*64)):
+            self.core.update(self.jid,context=json.dumps(context|{key:value}))
+            with mock.patch.object(jobs.comfy_runtime,"prepare",return_value=(graph,123)):
+                with self.assertRaisesRegex(ValueError,"workflow changed"):
+                    self.execute(snapshot)
+            self.assertFalse(self.receipt())
+            self.assertFalse(self.calls)
+
+    def test_duration_is_rechecked_before_publish_and_when_reopening_a_saved_render(self):
+        self.core.update(self.jid,option="auto-video",plan=None,context=json.dumps(dict(videoSeconds=10)))
+        def receipt(frames):
+            raw = structure(frames=frames)
+            image = receipts.RenderImage("clip.mp4","","90",123,sha256(raw).hexdigest(),raw)
+            return receipts.Receipt("verified",PROMPT_ID,"test",image)
+        with mock.patch.object(jobs.comfy_runtime,"prepare",return_value=({"90":{"class_type":"SaveVideo"}},123)), \
+             mock.patch.object(jobs,"_post",return_value=receipts.Receipt("pending",PROMPT_ID,"test")) as submit, \
+             mock.patch.object(receipts,"poll",side_effect=[receipt(80),receipt(160)]) as poll:
+            with self.assertRaisesRegex(ValueError,"duration"):
+                self.execute()
+            self.assertEqual(poll.call_args.kwargs["seconds"],10)
+            self.assertFalse(self.core.desk.listing())
+            self.restart()
+            self.recheck()
+            summary,name = self.execute()
+            self.assertIn("10 seconds",summary)
+            self.assertEqual(self.core.desk.read(name),structure(frames=160))
+            self.core.update(self.jid,context=json.dumps(dict(videoSeconds=5)))
+            with self.assertRaisesRegex(ValueError,"duration"):
+                self.execute()
+            submit.assert_called_once()
+            self.assertEqual(poll.call_count,2)
 
     def test_approval_and_worker_import_exactly_once_without_queue_id_as_success(self):
         self.assertIsNone(jobs.info(self.core, self.jid))

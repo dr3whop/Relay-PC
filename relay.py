@@ -50,6 +50,7 @@ import evidence_store
 import comfy_jobs
 import comfy_runtime
 import orchestrator
+import model_handoff
 import web_lookup
 import role_registry
 import second_opinion
@@ -343,6 +344,13 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if project==projects.OWNER and (r["project"]!=projects.OWNER or r["origin"]!="desktop"
+                                            or r["state"] not in ("done","failed","review")):
+                r["frameEligible"]=False
+            if "videoSeconds" in meta:
+                r["videoSeconds"]=meta["videoSeconds"]
+            if r["state"] in ("done","review") and meta.get("webEvidence"):
+                r["sources"]=orchestrator.source_links(meta)
             if meta.get("desktopLive"):
                 self.live_status(r,session,meta["desktopGuide"],meta.get("desktopScope"))
             if project==projects.OWNER and r["mode"]=="desktop":
@@ -501,7 +509,8 @@ class Relay:
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
 
-    def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False):
+    def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
+               article=False,paper=False,research_from=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -538,6 +547,11 @@ class Relay:
             check(option in APPS, "Unknown PC application.")
         label_version=None
         automatic=mode=="comfy" and option in comfy_runtime.OPTIONS
+        video=automatic and option in ("auto-animate","auto-video")
+        check("videoSeconds" not in d or video,"Choose an automatic video to set a duration.")
+        generate_frame=d.get("generateFrame",False)
+        check(type(generate_frame) is bool and (not generate_frame or
+              (automatic and option=="auto-animate" and not d.get("files"))),"Choose one source for the first frame.")
         if automatic:
             check(session and not paired and not named and not self.offline and len(d.get("prompt",""))<=4000
                   and not any(d.get(k) for k in ("quickLabel","targets","links","due","branch")),
@@ -555,6 +569,7 @@ class Relay:
         check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
               "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
+        seconds=orchestrator.video_seconds(prompt,d.get("videoSeconds")) if video else None
         want_open=None if retrying or d.get("branch") is not None else projects.workbook_request(d,prompt,files)
         request_id,request_hash=routed_key or projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
@@ -588,6 +603,8 @@ class Relay:
             if named:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
+                if automatic and option=="auto-animate" and not files and not generate_frame:
+                    files=orchestrator.source_files(self,topic,prompt,"animate",[])
                 for name in files:
                     raw=projects.read(self,name,project)
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
@@ -621,10 +638,19 @@ class Relay:
                 meta["owner"]=actor
                 if files:
                     meta["initialFrame"]=hashlib.sha256(raw).hexdigest()
-            if search:
+                if seconds:
+                    meta["videoSeconds"]=seconds
+            if paper:
+                meta["paper"]=True
+            if search or research_from:
                 check(session and not named and not paired and not self.offline and mode in ("chat","docx","pptx","xlsx"),
                       "Start web research in Personal on this PC.")
-                meta["webQuery"]=search
+                if research_from:
+                    meta["researchFrom"]=research_from
+                else:
+                    meta["webQuery"]=search
+                    if article:
+                        meta["wikipedia"]=True
                 private=True
             if named:
                 meta["spaceFiles"]=inputs
@@ -704,11 +730,16 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
+                        if (not self.offline and not named and not setting and not ratio and not calculation
+                                and not d.get("due") and not marker and not branch and want_open is None):
+                            reason=model_handoff.reason(prompt,mode,len(files))
+                            if reason:
+                                meta["handoff"]=reason
                         if mode=="desktop" and not is_live and not meta.get("memoryOff"):
                             scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
                             if scope:
                                 meta["desktopLearning"]=scope
-                        if (mode in ("chat","agent") and not marker and not retrying and not search and not setting and not d.get("due")
+                        if (mode in ("chat","agent") and not marker and not retrying and not (search or research_from) and not setting and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
@@ -967,6 +998,10 @@ class Relay:
                 return True
             if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
                     or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):
+                if job["option"] in ("auto-animate","auto-video"):
+                    duration=job["context"].get("videoSeconds",1)
+                    label=f"{duration} seconds" if duration>1 else "Short preview"
+                    log(label+(" · Starting image: "+job["files"][0] if job["files"] else " · From prompt"))
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
                     answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
                     with self.lock:
@@ -1012,17 +1047,43 @@ class Relay:
                 if documents.has_receipt(self,jid):
                     finish_document(None)
                     return True
-            if "webQuery" in job["context"]:
+            meta=job["context"]
+            if "webQuery" in meta or "researchFrom" in meta:
                 check(not self.offline and job["origin"]=="desktop" and job["project"]==projects.OWNER
                       and job["mode"] in ("chat","docx","pptx","xlsx") and self.desktop_session(job["actor"]),
                       "Start web research in Personal on this PC.")
-                live.status("Searching public sources")
-                log("Searching the web for public references")
-                results=web_lookup.search(job["context"]["webQuery"],cancelled)
+                wiki=meta.get("wikipedia")
+                if "researchFrom" in meta:
+                    prior=self.job(meta["researchFrom"])
+                    check(prior["actor"]==job["actor"] and prior["topic"]==job["topic"]
+                          and prior["origin"]=="desktop" and prior["project"]==projects.OWNER
+                          and prior["state"]=="done" and prior["context"].get("webQuery"),
+                          "Please repeat the public search in this chat.")
+                    results=prior["context"].get("webEvidence")
+                    meta["webQuery"]=prior["context"]["webQuery"]
+                    log("Using the previous search excerpts in this chat")
+                else:
+                    live.status("Finding the Wikipedia article" if wiki else "Searching public sources")
+                    log("Checking Wikipedia" if wiki else "Searching the web for public references")
+                    lookup=web_lookup.wikipedia if wiki else web_lookup.search
+                    results=lookup(meta["webQuery"],cancelled)
                 if cancelled():
                     raise Stopped()
+                if wiki:
+                    check(results,"I couldn't verify a matching Wikipedia article. Check the topic or connection.")
                 check(results,"I couldn't verify any relevant search results. Try a shorter public topic or check the connection.")
                 job["_webResults"]=results
+                meta["webEvidence"]=results
+                with self.lock:
+                    if cancelled():
+                        raise Stopped()
+                    self.update(jid,context=json.dumps(meta))
+                    if wiki and job["mode"]=="chat" and not re.search(r"\b(?:summari[sz]e|summary|explain|compare|describe)\b",job["prompt"],re.I):
+                        entry=results[0]
+                        answer=(f"Wikipedia · {entry['title']}\n\n{entry['snippet']}"
+                                f"\n\nSearch sources\n[1] {entry['title']} — {entry['url']}")
+                        self.update(jid,state="done",answer=answer)
+                        return True
                 log(f"Found {len(results)} public search excerpts")
                 live.status("Checking the excerpts and preparing the result")
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
@@ -1076,6 +1137,12 @@ class Relay:
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
+            elif (meta.get("handoff") and project==projects.OWNER and job["origin"]=="desktop"
+                  and not self.offline and isinstance(self.studio,Studio) and self.desktop_session(job["actor"])):
+                chosen=reservation.enter_context(model_handoff.borrow(self.studio,job,log,live.status,cancelled))
+                if chosen!=job["model"]:
+                    job["model"]=chosen
+                    self.update(jid,model=chosen)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
             if job["context"].get("reviewDepth") in review.DEPTHS:
                 live.status("Checking the request and planning local checks")
@@ -1185,6 +1252,18 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="drop_image":
+            check(pc and session and not named and not self.offline and d.keys()=={"url"},
+                  "Drop public web images in Personal on this PC.")
+            import image_drop
+            version=session.get("_version",0)
+            with self.lock:
+                project_spaces.require_current(self,session,projects.OWNER,version)
+            filename,content=image_drop.fetch(d["url"])
+            with self.lock:
+                project_spaces.require_current(self,session,projects.OWNER,version)
+                check(not self.stopping.is_set() and not self.offline,"The request stopped.")
+                return dict(name=self.upload(filename,content,projects.OWNER))
         if name=="voice_settings":
             check(pc,"Change the voice on this PC.")
             return voice_settings.change(self,session,d)
