@@ -1,5 +1,10 @@
 # Relay change history
 
+## Live Desktop 2048 · December 23, 2026
+
+- Relay can play an open Firefox 2048 board, explain a move and stop at a win or game over. Corrected the tile colors that interrupted play during Windows testing.
+- Added optional voice controls for one game. Pause, resume, stop, ask for status or a reason, or request a direction. Replies appear on screen. The microphone stays off unless enabled for that task.
+
 ## Firefox game requests · December 23, 2026
 
 - Desktop recognizes a browser launch followed by a request to play or pick a game. A vague plan now uses a built-in choice. Relay rechecks an unclear board before considering more input.

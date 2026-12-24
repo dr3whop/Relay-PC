@@ -15,6 +15,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Play 2048 in Firefox · Live Desktop
+
+- **Windows result.** Relay played an existing game through the real Live Act worker with a temporary PC session. After [tile recognition fixes](ISSUES.md#live-2048--december-23-2026) it played 716 consecutive moves in 182 seconds, earned 12,780 additional merge points and confirmed no legal moves remained. A separate Qwen3.5 9B Guide read the final Game Over screen, score 14,656 and highest tile 1,024. This was one game across multiple attempts. No game reset or saved Live grant.
+- **Implementation.** [The move selector](BUILD.md#playing-2048-in-live-desktop) compares legal moves locally. Vision checks obscured endings. [Optional voice commands](LIVE_DESKTOP.md#playing-2048-by-voice) accept short requests during play.
+- **Checks.** All 1,201 Python tests, 331 JavaScript tests and dependency checks passed. Six synthesized commands passed through the browser audio processor in a test harness, the installed local Whisper decoder and the command parser. Recognition took 1.7 to 2.2 seconds per phrase plus silence detection on this PC. The microphone lifecycle and background polling were simulated. Next, verify them in a browser with a person speaking during a game.
+
 ### Firefox game requests · #7
 
 - **Windows and Qwen3.5 9B.** Relay's regular Desktop worker opened a game in a new Firefox tab in 12.8 seconds with the longer request. A shorter wording had exhausted retries during an earlier run. After the [routing fix](BUILD.md#browser-game-requests), Relay started Firefox, opened 2048 in a new tab and reported a four-by-four board containing two tiles numbered 2 in 7.0 seconds. A separate run found the visible board without opening another tab. These are individual observations.

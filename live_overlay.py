@@ -282,6 +282,12 @@ class _Watch:
         self.check()
         self._update(_cue(action, guide))
 
+    def game(self, direction, moves, highest, notice=""):
+        self.check()
+        if direction not in ("Left","Right","Up","Down","Paused"):
+            raise ValueError("Invalid game direction.")
+        self._update((notice[:100] or f"2048 · {moves} moves · Top {highest} · {direction}",None))
+
     def retarget(self, target):
         """Change the visual reference without dropping either takeover listener."""
         self.check()

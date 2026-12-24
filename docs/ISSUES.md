@@ -4,6 +4,14 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Live 2048 · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| The first merge gave an unknown tile. Later the reader confused 128 and 256. | Calibrate against the visible 4 and sample the gradient on both sides of each numeral. Keep the expected slide and single-spawn check. | Reproduced the misread with synthetic gradients. Resumed the original Firefox game and confirmed 716 consecutive moves through game over. |
+| A readable win can appear before its overlay. | Finish when a verified move produces 2048. | A simulated delayed overlay allowed exactly one winning arrow. |
+| Recognition that resumed in the middle of a phrase could interpret the last word as a command. | Keep detecting sentence boundaries while the previous clip is processed. Expire the latest waiting phrase after three seconds. | Synthetic audio checks cover overlapping speech, a quick Stop, expiration and cancellation. |
+
 ## Desktop game requests · December 23, 2026
 
 | Symptom | Resolution | Retest |

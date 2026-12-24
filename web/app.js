@@ -53,6 +53,7 @@ let ticket=preference(authKey)||'', data=null, current='', view='new', mode='cha
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',I(el.dataset.icon)));
 $('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
 const voice=setupDictation();
+const gameTalk=typeof setupGameTalk==='function'?setupGameTalk():null;
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance():null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
@@ -117,7 +118,10 @@ function saveDraft(pendingRevision){
   editingDraft=true;
   return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
 }
-$('prompt').addEventListener('input',saveDraft);
+$('prompt').addEventListener('input',()=>{
+  saveDraft();
+  if(mode==='live'&&desktopWindow?.liveKind==='act'&&desktopWindow.gameOffer!==gameOffer())renderComposer();
+});
 for(const event of ['select','keyup','pointerup'])$('prompt').addEventListener(event,()=>{
   if(editingDraft&&!busy)saveDraft();
 });
@@ -201,6 +205,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  gameTalk?.stop();
   codeCheck?.cleanup();
   recurrences?.cleanup();
   assistantProfiles?.cleanup();
@@ -589,6 +594,16 @@ function showPreviews(){
     if(observer)observer.observe(node);else preview(node);
   }
 }
+// UI hint only. A local Live Act job must also confirm an active 2048 board
+// before a single speech sample can go to the PC transcriber.
+function gameOffer(){
+  if(!gameTalk||!liveAvailable()||data.liveGameVoice!==true||mode!=='live'||desktopWindow?.liveKind!=='act')return '';
+  const prompt=$('prompt').value.trim().replace(/\s+/g,' ');
+  if(!prompt)return 'hint';
+  const play=/^(?:please )?(?:(?:open|start|launch|switch to) (?:mozilla )?firefox(?:,? (?:and |then |and then )?|[.:] ))?play (?:the (?:game )?)?2048(?: (?:in|on) (?:mozilla )?firefox)?(?: (?:automatically|on (?:your|its) own|by yourself|for me))?(?: (?:until|till) (?:the )?(?:(?:game|it) (?:is )?over|you (?:lose|win)|no moves (?:remain|are left)))?[.!]?$/i;
+  return play.test(prompt)?'offer':/\b2048\b/.test(prompt)?'hint':'';
+}
+const gameCommands='Say “pause”, “resume”, “stop”, “status”, “why”, “up”, “down”, “left” or “right”.';
 function liveComposer(){
   const acting=desktopWindow?.liveKind==='act',entire=entireDesktop(desktopWindow);
   const kind=(value,icon,label)=>`<button type="button" data-do="liveKind" data-id="${value}"
@@ -599,6 +614,8 @@ function liveComposer(){
     acting?'Say or type what to do in this window…':'Say or type what to find in this window…';
   $('below').textContent='Dictation stays on this PC. Move the mouse or press '+desktopStopKey+' to stop.';
   if(!desktopWindow)return;
+  desktopWindow.gameOffer=gameOffer();
+  if(desktopWindow.gameOffer!=='offer')desktopWindow.gameTalk=false;
   $('chips').insertAdjacentHTML('beforeend',`<div class="live-options">
     <div class="live-switch" role="group" aria-label="Live Desktop task">
       ${kind('guide','Eye','Guide me')}${kind('act','Play','Act for me')}
@@ -608,6 +625,15 @@ function liveComposer(){
       'The model sees all visible apps for one task. Relay only points or answers. You do the clicking and typing.'):acting?
       'Relay can click and type without asking for this task. Mistakes can submit forms or change files.':
       'Relay can read the window and point to a control. You do the clicking and typing.'}</p>
+  </div>`);
+  if(desktopWindow.gameOffer==='hint')
+    $('chips').insertAdjacentHTML('beforeend','<p class="small">For optional voice controls, try “Play 2048 in Firefox until game over”.</p>');
+  if(desktopWindow.gameOffer==='offer')$('chips').insertAdjacentHTML('beforeend',`<div class="live-options">
+    <p class="small">Have the full board visible in a separate Firefox window. Relay uses the arrow keys until a win or game over.</p>
+    <div class="live-switch"><button type="button" data-do="gameTalk" aria-pressed="${!!desktopWindow.gameTalk}" ${busy?'disabled':''}>
+      ${$('mic').innerHTML}2048 voice controls · ${desktopWindow.gameTalk?'On':'Off'}</button></div>
+    <p class="small">${desktopWindow.gameTalk?'Start control turns on the mic, even in the background, for this game only. '+gameCommands:
+      'Optional. Control this game with your voice while Firefox is active. Speech stays on this PC.'}</p>
   </div>`);
 }
 function renderComposer(){
@@ -892,6 +918,10 @@ function liveStatus(job){
       <bdi class="cut">${esc(job.desktopScope==='entire'?'Entire desktop':job.liveWindow||'Selected window')}</bdi></div>
     <p>Move your mouse, type or press <kbd>${desktopStopKey}</kbd> to stop.
       ${job.desktopGuide?'Relay will only point or answer.':'Check the result before starting another task.'}</p>
+    ${gameTalk?.id&&job.id===gameTalk.id?`<div class="live-options">
+      <button type="button" id="gameTalkOff" class="secondary mini" data-do="gameTalkOff" data-id="${esc(job.id)}">${$('mic').innerHTML}Turn mic off</button>
+      <p role="status" id="gameTalkState">${esc(gameTalk.message)}</p>
+    </div><p id="gameTalkHelp">${gameCommands}</p>`:''}
   </div>`;
 }
 function nextDictation(job){
@@ -903,6 +933,7 @@ function nextDictation(job){
 async function dictateNextLive(id){
   const page=pageGeneration,job=topicData.at(-1);
   if(!liveAvailable()||view!=='chat'||!liveJob(job)||job.id!==id||voice.active||busy)return;
+  gameTalk?.stop();
   if(active(job.state)){
     // Physical takeover can cancel the job between pointer movement and click.
     // Re-read even after a lost response. A server-confirmed end must precede recording.
@@ -1074,7 +1105,8 @@ globalThis.window?.addEventListener?.('keydown',event=>{
   event.preventDefault();
   setSidebarOverlay(false);
 },true);
-async function navigate(v,topic='',preserve=false){
+async function navigate(v,topic='',preserve=false,gameId=null){
+  if(!gameId||gameTalk?.id!==gameId)gameTalk?.stop();
   codeCheck?.cleanup();
   recurrences?.cleanup();
   assistantProfiles?.cleanup();
@@ -1126,7 +1158,9 @@ async function updateChat(force=false){
   if(!topicData.length)chatLinks.restore(result.links);
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
-  topicData=result.messages;version=stamp;renderChat()
+  topicData=result.messages;version=stamp;
+  gameTalk?.sync(topicData.at(-1));
+  renderChat()
 }
 async function refresh(force=false,skipThread=false){
   const seq=++homeRequest;
@@ -1138,11 +1172,12 @@ async function refresh(force=false,skipThread=false){
   // Restarted servers issue fresh desktop tokens even if no messages changed.
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  if(prev?.desktopEpoch!==data.desktopEpoch||!liveAvailable()||!data.liveGameVoice)gameTalk?.stop();
   if(mode==='live'&&(prev?.desktopEpoch!==data.desktopEpoch||!liveAvailable())){
     desktopWindow=null;
     if(liveDialog==='desktop')closePop();
     renderComposer();
-  }
+  }else if(mode==='live'&&prev?.liveGameVoice!==data.liveGameVoice)renderComposer();
   temporaryChat?.sync();
   appearance?.sync(data);
   readAloud?.sync();
@@ -1176,6 +1211,7 @@ async function pollProgress(job){
   lastGood=Date.now();
   if($('model').textContent==='Reconnecting…')renderSidebar();
   if(!streaming(update)){
+    gameTalk?.stop();
     await refresh(true);
     if(liveDialog==='steer'&&topicData.at(-1)?.id===job.id){
       notify('This task stopped accepting guidance. Copy your instructions to use them in a new message.');
@@ -1183,6 +1219,9 @@ async function pollProgress(job){
     return;
   }
   if(update.modified<job.modified)return;
+  // Progress omits mode and omits liveGame when control is no longer attached.
+  // Never copy a stale positive flag from the full thread.
+  if(gameTalk?.id)gameTalk.sync({...update,mode:job.mode});
   showProgress(job,update);
   // Other tasks can change even while this one is generating.
   if(Date.now()-lastHome>5000)await refresh(false,true);
@@ -1191,7 +1230,7 @@ async function pulse(){
   if(polling){repoll=true;return}
   polling=true;
   try{
-    if(!ticket||!data||document.hidden||busy)return;
+    if(!ticket||!data||(document.hidden&&!gameTalk?.id)||busy)return;
     const job=currentWork();
     if(job){
       // A different tab may switch projects while this view is streaming.
@@ -1204,6 +1243,7 @@ async function pulse(){
       if(retryModels&&!$('lmkey').value)await loadModels(true);
     }else if(Date.now()-lastCheck>(online===false?6500:60000)&&data?.pc&&!data.items.some(j=>j.state==='running'))probe();
   }catch(e){
+    gameTalk?.stop('Microphone off. Lost connection to Relay.');
     if(ticket&&Date.now()-lastGood>7000)$('model').textContent='Reconnecting…'
   }finally{
     polling=false;tick(repoll?0:undefined);repoll=false;
@@ -1443,6 +1483,8 @@ async function submit(options={}){
     }
   }
   const windowChoice=kind==='desktop'?desktopWindow:null;
+  const talk=live&&windowChoice.gameTalk===true&&gameOffer()==='offer';
+  let preparing=talk,keepMic=false;
   // Only an explicit opt-in can create a grant. Later requests must match a live server grant.
   const desktopAuto=live?'live':windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
   busy=true;renderComposer();
@@ -1491,6 +1533,17 @@ async function submit(options={}){
     const session=ticket,page=pageGeneration;
     const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
+    if(talk){
+      // Request permission in the Start control gesture, before Firefox takes
+      // focus. A late prompt response cannot launch a changed task.
+      readAloud?.stop();
+      await gameTalk.prepare();
+      if(!data||ticket!==session||page!==pageGeneration||sent!==signature()||
+        desktopWindow!==windowChoice||windowChoice.epoch!==data.desktopEpoch||
+        windowChoice.expires<=Date.now()||!windowChoice.gameTalk||gameOffer()!=='offer'||!gameTalk.active)
+        throw Error('The task changed. Check the prompt and desktop access before starting.');
+      preparing=false;
+    }
     const res=await api('submit',body);
     if(live&&windowChoice===desktopWindow)desktopWindow=null;
     if(receipt)drafts.acknowledge(owner,receipt);
@@ -1511,16 +1564,22 @@ async function submit(options={}){
     }
     try{
       await refresh(false,true);
-      if(data&&session===ticket&&page===pageGeneration&&(!editingDraft||options.prompt))await navigate('chat',res.topic);
+      if(data&&session===ticket&&page===pageGeneration&&(!editingDraft||options.prompt)){
+        if(talk)gameTalk.bind(res.id);
+        await navigate('chat',res.topic,false,talk?res.id:null);
+        keepMic=talk&&res.id&&res.id===gameTalk.id;
+      }
     }catch{
       if(session===ticket)notify('Request accepted. Check Tasks for progress when Relay reconnects.');
     }
   }catch(error){
+    if(preparing)throw error;
     if((live||entireDesktop(windowChoice))&&windowChoice===desktopWindow)desktopWindow=null;
     else if(windowChoice)windowChoice.armed=false;
     if(windowChoice&&desktopAuto&&ticket&&view==='chat')await updateChat(true).catch(()=>{});
     throw error;
   }finally{
+    if(talk&&!keepMic)gameTalk.stop();
     busy=false;$('send').disabled=false;
     if(windowChoice&&ticket&&data)renderComposer();
   }
@@ -1756,6 +1815,11 @@ document.addEventListener('click',async ev=>{
       desktopWindow.liveKind=id;
       renderComposer();focusPrompt();
     }
+    if(a==='gameTalk'&&!busy&&gameOffer()==='offer'){
+      desktopWindow.gameTalk=!desktopWindow.gameTalk;
+      renderComposer();$('startLive').focus();
+    }
+    if(a==='gameTalkOff'&&id&&id===gameTalk?.id)gameTalk.stop();
     if(a==='liveDictate')await dictateNextLive(id);
     if(a==='steer')steerJob(id);
     if(a==='dictateSteer'&&liveDialog==='steer')await voice.start($('steerText'),$('steerTools'));
@@ -1805,6 +1869,7 @@ document.addEventListener('click',async ev=>{
       due=Math.floor(val/1000);closePop();renderComposer()
     }
     if(['approve','allowChat','decline','cancel','retry'].includes(a)){
+      if(a==='cancel'&&id&&id===gameTalk?.id)gameTalk.stop();
       el.disabled=true;
       let result=await api('action',{action:a==='allowChat'?'approve':a,allowChat:a==='allowChat',id});
       await refresh(true,!!result.topic);

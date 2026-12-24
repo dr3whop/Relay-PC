@@ -8,6 +8,15 @@ pick up the new controls. **Personal → Live Desktop** is in the mode menu.
 The **Read exact text** shortcut appears with one image in a fresh Chat.
 The separate preview is optional.
 
+## Playing 2048 by voice
+
+1. Open [2048](https://play2048.co/) in its own Firefox window. Keep the entire grid visible and leave the game tab selected. Open Relay in a different window.
+2. In **Personal → Live Desktop**, choose the Firefox window and **Act for me**. Type or dictate **Play 2048 in Firefox until game over**. If you want to speak during play, turn on **2048 voice controls** before **Start control**. Allow microphone access when prompted. Leave the Relay page open.
+3. Watch the badge for the next arrow, moves and highest tile. Say **pause**, **resume**, **stop**, **status** or **why**. Try **move left**, **right**, **up** or **down** to request one legal move. When paused, say **resume** to apply a direction. The latest direction replaces any waiting one. The replies are on screen. Points from merges count only the moves played during this request.
+4. For immediate takeover move the mouse, press a key or use **Ctrl+Shift+F8**. Speech recognition takes time and can miss words. The game ends at a winning 2048 tile or when no moves remain. Relay leaves the result visible. A change of focus, an unclear board or the 45-minute limit can stop play earlier. Check the screen before making a fresh request.
+
+The microphone is off by default. With voice enabled it stays on in the background for this game, including pauses. Anyone nearby may issue a command. Short speech clips go to the existing local PC transcriber once Relay confirms the board. Relay does not save recordings or voice transcripts. Progress, including some move explanations, stays in the chat. Check that the mic indicator goes away on Stop, game completion, navigation away from the chat or a lost connection. This is a limited set of commands. For other requests, stop the game and start a new task.
+
 ## Try the preview
 
 Stop the running copy with Ctrl+C after its jobs finish. Open **Start Live Preview.cmd**
@@ -89,7 +98,7 @@ Ask “Show me the Ready button” or “Click Ready” on a local practice wind
 Guide highlights a point without clicking. Act is a separate explicit request.
 Moving the mouse, pressing a key, Stop or Ctrl+Shift+F8 must prevent further inputs.
 Relay looks at fresh window captures for each step. It uses short microphone
-recordings only when you request dictation. Check the draft before sending.
+recordings only for requested dictation or [optional game commands](#playing-2048-by-voice). Check the dictation draft before sending.
 Never save frames, device events or an automatic Live permission. Ordinary job
 text, model ID and action summaries stay in the PC chat.
 

@@ -24,14 +24,55 @@ function fakeAudio(server) {
       return {length:2,numberOfChannels:1,getChannelData:()=>[0.5,-0.5]};
     }
   }
+  // Run the real worklet in its own global with synthetic microphone frames.
+  class AudioContext {
+    sampleRate=48000;
+    audioWorklet={addModule:async url=>{
+      assert.equal(url,'/dictation.js');
+      server.audioSeconds=0;
+      vm.runInNewContext(dictation,{sampleRate:this.sampleRate,get currentTime(){return server.audioSeconds},
+        AudioWorkletProcessor:class {port={}},
+        registerProcessor:(name,Processor)=>this.processor=new Processor()});
+    }};
+    createMediaStreamSource(){
+      return {connect:()=>{server.connected=true},disconnect:()=>{server.connected=false}};
+    }
+    async resume(){server.closed=false}
+    async close(){server.closed=true}
+  }
+  class AudioWorkletNode {
+    constructor({processor,sampleRate},name,options){
+      assert.equal(name,'relay-game-voice');
+      assert.equal(options.numberOfOutputs,0);
+      this.port={postMessage:()=>processor.port.onmessage(),close(){}};
+      processor.port.postMessage=data=>this.port.onmessage({data});
+      server.sound=(level,seconds)=>{
+        const channel=new Float32Array(128).fill(level);
+        for(let i=0;server.connected&&i<seconds*sampleRate;i+=channel.length){
+          processor.process([[channel]]);
+          server.audioSeconds+=channel.length/sampleRate;
+        }
+      };
+      server.say=async text=>{
+        server.transcript=text;
+        server.sound(0.2,0.24);
+        server.sound(0,0.5);
+        await settle();
+      };
+    }
+  }
   const navigator={mediaDevices:{async getUserMedia(){
     if(server.denyMic)throw Object.assign(Error('Blocked'),{name:'NotAllowedError'});
-    const track={stopped:false,stop(){this.stopped=true}};
+    if(server.permission)await server.permission;
+    const track={stopped:false,stop(){this.stopped=true},addEventListener(event,fn){this[event]=fn}};
     server.track=track;
     return {getTracks:()=>[track]};
   }}};
+  const onHide=[];
+  server.pagehide=()=>onHide.forEach(fn=>fn());
   return {navigator,MediaRecorder,OfflineAudioContext,Blob,Event,performance,
-    window:{MediaRecorder,OfflineAudioContext,addEventListener(){}},setInterval(){},clearInterval(){}};
+    window:{MediaRecorder,OfflineAudioContext,AudioContext,AudioWorkletNode,
+      addEventListener(name,fn){if(name==='pagehide')onHide.push(fn)}},setInterval(){},clearInterval(){}};
 }
 
 async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
@@ -86,6 +127,10 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       calls.push({path,pcm:Array.from(new Int16Array(options.body)),signal:options.signal});
       body={text:await server.transcript};
     }
+    else if(path==='/api/live_game'){
+      const {command}=JSON.parse(options.body);
+      body={message:'Handled '+command,paused:command==='pause'};
+    }
     else if (path === '/api/format_dictation') {
       server.formatRequest=options;
       if(server.formatError)return {ok:false,json:async()=>({error:server.formatError})};
@@ -128,7 +173,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     else if (path === '/api/submit') {
       sent.push(JSON.parse(options.body));
       if(server.submitError)return {ok:false,json:async()=>({error:server.submitError})};
-      body = { topic: 'one' };
+      body = { topic: 'one',id:server.job?.id };
     } else if (path === '/api/thread') {
       body = { desktopAccess:server.desktopAccess, messages: [{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
     } else throw Error(path);
@@ -136,7 +181,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   }
   storage.set('relay.device', 'fake');
   vm.runInNewContext(withDictation?[voiceModes,dictation,app].join('\n'):app, {
-    document: {
+    document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
       createElement: () => ({addEventListener(){},click(){},remove(){}}),
       body:{append(){}},
@@ -182,7 +227,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     assert.ok(entry,'expected scheduled progress check');
     return { delay:entry[1], run(){timers.delete(entry[0]);return entry[0]()} };
   }
-  return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll, events };
+  return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll, events, timers };
 }
 
 const projectId='space-'+'a'.repeat(24);
@@ -1180,6 +1225,204 @@ test('upload failures allow retries and interrupted uploads cannot attach to a d
   await waiting;
   assert.equal(el('chips').innerHTML,'');
   assert.equal(el('send').disabled,false);
+});
+
+async function gameBrowser(overrides={}){
+  const client=await browser(new Map(),[],true,true,
+    {home:{liveDesktop:true,desktopEpoch:'boot',liveGameVoice:true,...overrides}});
+  const {server,el,click}=client;
+  server.windows=[{id:'win',name:'Firefox'}];
+  server.job={id:'job',topic:'one',mode:'desktop',desktopLive:true,desktopGuide:false,
+    liveGame:true,state:'running',events:[],due:0,modified:1};
+  await click('choose','live');
+  await el('desktopWindows').onclick({target:{closest:()=>({dataset:{window:'0'}})}});
+  client.prompt=value=>{el('prompt').value=value;el('prompt').oninput()};
+  client.prompt('Play 2048 in Firefox until game over');
+  assert.doesNotMatch(el('chips').innerHTML,/data-do="gameTalk"/);
+  await click('liveKind','act');
+  return client;
+}
+
+test('2048 voice requires a supported prompt, local speech model and explicit per-task opt-in',async()=>{
+  const {el,click,server,prompt,sent}=await gameBrowser();
+  for(const text of ['Play 2048','Play 2048 until the game is over','Open Firefox and play 2048 until game over']){
+    prompt(text);
+    assert.match(el('chips').innerHTML,/data-do="gameTalk" aria-pressed="false"/);
+  }
+  await click('gameTalk');
+  assert.match(el('chips').innerHTML,/even in the background/);
+  assert.equal(server.track,undefined);
+  prompt('Play 2048 and type into another app');
+  assert.doesNotMatch(el('chips').innerHTML,/data-do="gameTalk"/);
+  prompt('Play 2048');
+  assert.match(el('chips').innerHTML,/data-do="gameTalk" aria-pressed="false"/);
+  await click('startLive');
+  assert.equal(sent.length,1);
+  assert.equal(server.track,undefined);
+  const unavailable=await gameBrowser({liveGameVoice:false});
+  assert.doesNotMatch(unavailable.el('chips').innerHTML,/data-do="gameTalk"/);
+  await unavailable.click('gameTalk');
+  await unavailable.click('startLive');
+  assert.equal(unavailable.server.track,undefined);
+});
+
+test('2048 voice segments short commands in a background tab only after the job confirms a board',async()=>{
+  const {el,click,server,calls,poll,events,sent}=await gameBrowser();
+  server.job.liveGame=false;
+  await click('gameTalk');
+  await click('startLive');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].gameTalk,undefined);
+  assert.match(el('page').innerHTML,/Waiting for the 2048 board/);
+  assert.match(el('page').innerHTML,/Ctrl\+Shift\+F8/);
+  await server.say('Stop.');
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+  server.document.hidden=true;
+  events.visibilitychange();
+  server.progress={...server.job,liveGame:true,modified:2};
+  delete server.progress.mode; // The API returns mode in /thread only.
+  await poll().run();
+  assert.equal(server.connected,true);
+  server.sound(0,6);
+  server.sound(0.2,0.01);
+  server.sound(0,0.6);
+  server.sound(0.3,6);
+  server.sound(0,0.6);
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+  await server.say('Do not stop. <img>');
+  assert.match(el('gameTalkState').textContent,/No matching command/);
+  assert.ok(!calls.some(c=>c.path==='/api/live_game'));
+  const audio=calls.find(c=>c.path==='/api/transcribe');
+  assert.ok(audio.pcm.length>=13000&&audio.pcm.length<=14000);
+  assert.equal(Math.max(...audio.pcm),6553);
+  for(const phrase of ['Relay, pause.', 'Why that move?', 'What are you doing?', 'Resume!',
+    'Move left.', 'Go up.', 'Right.', 'Slide down.','Stop the game.'])await server.say(phrase);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/live_game').map(c=>c.body),
+    ['pause','why','status','resume','left','up','right','down','stop'].map(command=>({id:'job',command})));
+  assert.ok(!calls.some(c=>c.path==='/api/format_dictation'||c.path==='/api/steer'));
+  assert.equal(el('prompt').value,'');
+  assert.equal(server.track.stopped,true);
+  assert.equal(server.closed,true);
+  assert.equal(server.connected,false);
+});
+
+test('2048 voice keeps the whole phrase if recognition ends mid-sentence and accepts a quick Stop',async()=>{
+  const {click,server,calls}=await gameBrowser();
+  await click('gameTalk');
+  await click('startLive');
+  const audio=()=>calls.filter(c=>c.path==='/api/transcribe');
+  const commands=()=>calls.filter(c=>c.path==='/api/live_game').map(c=>c.body.command);
+  let resolve;
+  await server.say(new Promise(r=>{resolve=r}));
+  // Synthetic negative samples mark "don't" spoken during the first recognition.
+  server.sound(-0.4,0.2);
+  server.sound(0,0.1);
+  resolve('Status.');
+  await settle();
+  await server.say("Don't move left.");
+  assert.equal(audio().length,2);
+  assert.equal(Math.min(...audio()[1].pcm),-13107);
+  assert.equal(Math.max(...audio()[1].pcm),6553);
+  assert.deepEqual(commands(),['status']);
+  await server.say(new Promise(r=>{resolve=r}));
+  await server.say('Stop.');
+  assert.equal(audio().length,3);
+  resolve('Why?');
+  await settle();
+  assert.equal(audio().length,4);
+  assert.deepEqual(commands(),['status','why','stop']);
+  assert.equal(server.track.stopped,true);
+});
+
+test('2048 voice retains only the latest complete follow-up and expires it after three seconds',async()=>{
+  const {click,server,calls}=await gameBrowser();
+  await click('gameTalk');
+  await click('startLive');
+  const audio=()=>calls.filter(c=>c.path==='/api/transcribe');
+  let resolve;
+  await server.say(new Promise(r=>{resolve=r}));
+  server.sound(-0.4,0.18);
+  server.sound(0,0.5);
+  await server.say('Pause.');
+  assert.equal(audio().length,1);
+  resolve('Status.');
+  await settle();
+  assert.equal(audio().length,2);
+  assert.equal(Math.min(...audio()[1].pcm),0);
+  await server.say(new Promise(r=>{resolve=r}));
+  await server.say('Resume.');
+  server.sound(0,3.1);
+  resolve('Why?');
+  await settle();
+  assert.equal(audio().length,3);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/live_game').map(c=>c.body.command),['status','pause','why']);
+  await click('gameTalkOff','job');
+});
+
+test('2048 voice cancels pending speech on mic off, Stop, game end, lost controller and navigation',async()=>{
+  for(const exit of ['gameTalkOff','cancel','done','detached','new','pagehide','timeout','stalled speech','mic lost']){
+    const {click,server,poll,calls,timers}=await gameBrowser();
+    await click('gameTalk');
+    await click('startLive');
+    let resolve;
+    await server.say(new Promise(r=>{resolve=r}));
+    await server.say('Move down.');
+    const audio=calls.find(c=>c.path==='/api/transcribe');
+    assert.equal(audio.signal.aborted,false);
+    if(exit==='done'||exit==='detached'){
+      server.progress={...server.job,state:exit==='done'?'done':'running',modified:2};
+      delete server.progress.liveGame;
+      server.job=server.progress;
+      await poll().run();
+    }else if(exit==='pagehide')server.pagehide();
+    else if(exit==='timeout')[...timers].find(([,delay])=>delay===12000)[0]();
+    else if(exit==='stalled speech')[...timers].find(([,delay])=>delay===15000)[0]();
+    else if(exit==='mic lost')server.track.ended();
+    else await click(exit,'job');
+    assert.equal(server.track.stopped,true,exit);
+    assert.equal(server.closed,true,exit);
+    assert.equal(audio.signal.aborted,true,exit);
+    resolve('Move right.');
+    await settle();
+    assert.equal(calls.filter(c=>c.path==='/api/transcribe').length,1,exit);
+    assert.ok(!calls.some(c=>c.path==='/api/live_game'),exit);
+  }
+});
+
+test('2048 mic denial or late permission cannot submit a task, and rejected starts release the mic',async()=>{
+  const {el,click,server,sent,prompt}=await gameBrowser();
+  await click('gameTalk');
+  server.denyMic=true;
+  await click('startLive');
+  assert.equal(sent.length,0);
+  assert.equal(server.closed,true);
+  assert.ok(el('prompt').value.includes('2048'));
+  server.denyMic=false;
+  let allow;
+  server.permission=new Promise(r=>{allow=r});
+  const pending=click('startLive');
+  await settle();
+  prompt('Play 2048 for me');
+  allow();
+  await pending;
+  assert.equal(sent.length,0);
+  assert.equal(server.track.stopped,true);
+  server.submitError='Expired';
+  await click('startLive');
+  assert.equal(sent.length,1);
+  assert.equal(server.track.stopped,true);
+  assert.equal(server.closed,true);
+  const late=await gameBrowser();
+  await late.click('gameTalk');
+  late.server.permission=new Promise(r=>{allow=r});
+  const request=late.click('startLive');
+  await settle();
+  await late.click('new');
+  await request;
+  allow();
+  await settle();
+  assert.equal(late.sent.length,0);
+  assert.equal(late.server.track.stopped,true);
 });
 
 test('live desktop plans are escaped, update when revised, and clear at the next part', async () => {
