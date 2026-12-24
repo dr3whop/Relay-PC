@@ -2,6 +2,7 @@
 from codecs import BOM_UTF8, BOM_UTF16_LE, BOM_UTF16_BE
 from copy import copy
 import csv
+from datetime import date
 import io
 import re
 import zipfile
@@ -169,6 +170,19 @@ def _parts(z, ext):
                     yield part, root, _sheet_strings(inline)
             elif kind in ("n", "str") and value is not None:
                 yield part, root, [value]
+            elif kind == "d" and value is not None and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value.text or ""):
+                yield part, root, [value]
+
+
+def _table_header(z, text):
+    # An exact edit has already established a unique cell. Native tables also
+    # store their header names separately and may use them in structured references.
+    for part in z.namelist():
+        if re.fullmatch(r"xl/tables/[^/]+\.xml", part):
+            columns = _xml(z, part).findall(_SHEET + "tableColumns/" + _SHEET + "tableColumn")
+            if any(column.get("name") == text for column in columns):
+                return True
+    return False
 
 
 def _change_runs(nodes, start, end, new):
@@ -178,6 +192,14 @@ def _change_runs(nodes, start, end, new):
         value = node.text or ""
         after = pos + len(value)
         if pos < end and after > start:
+            if node.tag == _WORD + "t":
+                check(next(node.iterancestors(_WORD + "hyperlink"), None) is None,
+                      "Edit the link and its destination together in Word.")
+                # A replacement spanning a Markdown marker must not inherit hidden text.
+                hidden = node.getparent().find(_WORD + "rPr/" + _WORD + "vanish")
+                if hidden is not None and pos <= start and new:
+                    check(pos == start and after <= end, "Edit the complete formatting marker in Word.")
+                    hidden.getparent().remove(hidden)
             node.text = value[:max(0, start - pos)] + (new if pos <= start else "") + value[end - pos:]
             if node.text.strip() != node.text:
                 node.set(_SPACE, "preserve")
@@ -202,6 +224,14 @@ def _office_edit(raw, ext, old, new):
         if ext == ".xlsx":
             result = text[:start] + new + text[end:]
             check(literal_cell(result) == result, "Enter a literal value instead of a formula.")
+            check(not _table_header(z, text), "Rename a native table header in Excel to update its references.")
+            if nodes[0].tag == _SHEET + "v" and nodes[0].getparent().get("t") == "d":
+                try:
+                    parsed = date.fromisoformat(result)
+                except ValueError:
+                    parsed = None
+                check(parsed and parsed.year >= 1900 and parsed.isoformat() == result,
+                      "Use a valid date from 1900 onward in YYYY-MM-DD format.")
             if nodes[0].tag == _SHEET + "v" and nodes[0].getparent().get("t", "n") == "n":
                 check(re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", result),
                       "Replace a numeric cell with a number.")

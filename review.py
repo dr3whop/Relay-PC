@@ -1,5 +1,6 @@
 """Read-only checks on a plain answer. No tools, file access, or model transport."""
 from dataclasses import dataclass
+from decimal import Decimal
 import json
 import re
 
@@ -17,8 +18,48 @@ _WORDS = re.compile(r"(?:" + _START + r"(?:use|write|return|give|limit (?:it|the
                     r"\bin )(at most|no more than|exactly|under) " + _COUNT + r" words?[.!?]?\s*$")
 _JSON = re.compile(_START + r"(?:(?:return|output|respond (?:with|in)|reply (?:with|in)|use) )?"
                    r"(?:only (?:valid )?json|(?:valid )?json only)[.!?]?\s*$")
+_NUMBER_ONLY = r" (?:reply with |return )?(?:only (?:a |the )?number|(?:the )?number only)[.]?"
 _MATH = re.compile(r"(?:what is |calculate |compute )?(-?[0-9]{1,10}) *([+*\-×]) *(-?[0-9]{1,10})"
-                   r"[.?]?(?: (?:reply with |return )?(?:only (?:a |the )?number|(?:the )?number only)[.]?)?")
+                   r"[.?]?(?:" + _NUMBER_ONLY + r")?")
+_EXPRESSION = re.compile(r"(?:what is|calculate|compute) ([0-9+*×() \-]{5,120})[.?]?" + _NUMBER_ONLY)
+
+
+_DOLLARS = r"\$([0-9]{1,10}(?:\.[0-9]{1,2})?)"
+_DOLLAR_EQUATION = re.compile(_DOLLARS + r" *([+−-]) *" + _DOLLARS + r" *= *" + _DOLLARS +
+                  r"(?!\w|[,.]\d| *[+*/×÷=−-])")
+
+
+def dollar_correction(text):
+    """Return only a checked equation. Skip partial sums and compound expressions."""
+    for line in text.splitlines():
+        line = line.replace("**", "").removeprefix("- ")
+        for match in _DOLLAR_EQUATION.finditer(line):
+            if line[:match.start()].rstrip().endswith(("+","-","−","*","×","/","÷")):
+                continue
+            left, right, claimed = map(Decimal, match.group(1, 3, 4))
+            op = match[2]
+            result = left + right if op == "+" else left - right
+            if result != claimed:
+                return f"${left} {op} ${right} = ${result:.2f}"
+    return ""
+
+
+def _expression_result(text):
+    match = _EXPRESSION.fullmatch(text)
+    if not match:
+        return ""
+    expr = match[1].replace("×", "*")
+    # Exclude powers, stacked signs and compact dates or identifiers.
+    if re.search(r"[+*\-] *[+*\-]|[0-9]-[0-9]+-[0-9]|[0-9]{2}-[0-9]{2}", expr):
+        return ""
+    # With this grammar, three to nine integer operands require two to eight binary operators.
+    operands = re.findall(r"[0-9]+", expr)
+    if not 3 <= len(operands) <= 9 or any(len(n) > 10 for n in operands):
+        return ""
+    try:
+        return str(calculate(expr))
+    except (SyntaxError, ValueError):
+        return ""  # Malformed or out of bounds. Leave the answer alone.
 
 
 def _count(text):
@@ -55,11 +96,12 @@ class Plan:
     exact: bool = False
     json_only: bool = False
     arithmetic: str = ""
+    multi_step: bool = False
 
     @property
     def kinds(self):
         if self.arithmetic:
-            return ("arithmetic",)
+            return ("expression",) if self.multi_step else ("arithmetic",)
         return tuple(k for k, v in (("bullets", self.bullets), ("words", self.words), ("json", self.json_only)) if v)
 
     def failed(self, text):
@@ -78,7 +120,9 @@ class Plan:
 
     def instruction(self, kinds):
         # Only checked integers and fixed strings enter system instructions.
-        rules = {"arithmetic":f"The local calculator's result for the current expression is {self.arithmetic}. Give only the number.",
+        number = f"The local calculator's result for the current expression is {self.arithmetic}. Give only the number."
+        rules = {"arithmetic":number,
+                 "expression":"Check parentheses and multiplication before addition and subtraction. " + number,
                  "bullets":f"Give exactly {self.bullets} one-line bullets starting with '- ', with no other lines.",
                  "words":f"Use {'exactly' if self.exact else 'at most'} {self.words} whitespace-separated words.",
                  "json":"Output only valid JSON with unique keys. Omit Markdown fences and explanations."}
@@ -99,6 +143,9 @@ def plan(prompt):
     if math and not re.fullmatch(r"[0-9]+-[0-9]+", text):
         a, op, b = math.groups()
         return Plan(arithmetic=str(calculate(f"{int(a)}{op.replace('×','*')}{int(b)}")))
+    result = _expression_result(text)
+    if result:
+        return Plan(arithmetic=result, multi_step=True)
     if re.search(r'["“”`]|(?:^|\n)>|\b(?:instead|unless|except|either|or|not|avoid|example|quote)\b', text):
         return Plan()
     if _JSON.search(text):

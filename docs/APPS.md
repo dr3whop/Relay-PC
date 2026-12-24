@@ -8,13 +8,24 @@
 
 Use the signed-in PC to inspect the current chat’s folders, check document copy settings and see the available workflow files. Manage access opens the existing folder controls. A folder grant ends at revocation, sign-out or restart. Document copy settings persist. Offline mode disables ComfyUI.
 
-**Git.** Grant an ordinary repository folder in File access, then choose Inspect Git. Relay reads HEAD, local branches and packed refs directly. It skips configuration, hooks and remotes. This version does not verify object contents, compute diffs or support linked worktrees. Whole-drive grants are outside this reader.
+**Git.** Grant an ordinary repository folder in File access, then choose **Inspect Git**. Relay reads HEAD, local branches and packed refs directly. It skips configuration, hooks and remotes. The [coding tool](#code-with-relay) compares a proposed edit to the selected working file. Branch pointers do not establish whether your files match the last commit. Whole-drive grants and linked worktrees are unsupported.
 
 **Mail and calendar.** Import one EML, MBOX or ICS export up to 8 MiB. Relay keeps a dated, read-only preview of up to 100 entries per snapshot. Limits include 4,000 characters per body and 64,000 characters per snapshot. Attachments, recurrence expansion and remote resources are omitted. The cache holds at most 20 snapshots and 2 MiB of serialized entries. The active workspace is shared across signed-in PC sessions. Paired devices cannot use these controls.
 
 **Disconnect & clear** removes the snapshot from the active database and invalidates its revision. The original file, backups and already displayed text in other browsers can remain. Refresh older tabs. Use a new name or disconnect first if the export changes.
 
 **Delivery testing.** [The synthetic service](../tests/fake_delivery.py) uses disposable SQLite receipts to check ambiguous recipients, separate action grants and a lost response. It cannot send mail, create a real invitation or authenticate a user. There is no live mail or calendar connector.
+
+## Code with Relay
+
+In Personal on the regular Windows app, open **Auto → Code with Relay**. Choose a trusted local clone with a branch and at least one commit. To work on Relay itself, choose **Use Relay copy** if a [development clone](BUILD.md#write-and-test-code-in-a-local-repository) is available. This fills in the folder path and keeps the running version intact.
+
+1. Choose **Grant read & write** and then **Inspect Git**. Check the folder, branch and short commit ID. The grant covers the folder for this chat. **Manage access** lets you disconnect it. Signing out or restarting ends access too.
+2. Enter the change, a relative Python file to create or edit and optionally a fixed unittest file that imports it. For example, in a Relay clone use `text_ratios.py`, `tests/test_text_ratios.py` and the symbol `_answer`. Ask “Add a short docstring explaining which denominator each kind of question uses. Keep the calculation unchanged.” For a method, use `Class.method`.
+3. Choose **Check & review** for a proposed diff. Check every changed line, then choose **Save changes** or **Decline**. With a test file you can instead select **Save without review if the selected tests pass** for this request. Relay tries up to three drafts, using the failure details to revise its code. **Stop** cancels pending work. Without a test file Relay checks syntax only and always waits for review.
+4. After a save, open **Saved changes** and check the working folder in Git. Relay leaves commits, pushes and remote access to you. A new file can be ignored by Git. For Relay, review its path and add a specific exception to the repository allowlist before committing. Originals of replaced files go to `%LOCALAPPDATA%\RelayPC\Backups`. If interrupted, compare the working file and backup before starting another task.
+
+Use UTF-8 Python modules up to 256 KiB each with existing parent folders and ordinary Python identifiers. A file or focused definition sent to the model can contain up to 12,000 characters. The copied test environment contains a subset of the standard library and up to four selected supporting modules. It has no installed project packages. A green test means those cases passed in that copy. Check the real application separately before using the change. The local chat retains results and the diff. Keep secrets out of selected code and test output. See [implementation and recovery](BUILD.md#write-and-test-code-in-a-local-repository).
 
 ## Three clear choices
 

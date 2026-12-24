@@ -254,7 +254,23 @@ def extract(raw, ext, cap=80000):
     if ext == ".pptx":
         from pptx import Presentation
         deck = Presentation(io.BytesIO(raw))
-        return clean("\n".join(s.text for slide in deck.slides for s in slide.shapes if s.has_text_frame))[:cap]
+        lines = []
+        for slide in deck.slides:
+            for shape in slide.shapes:
+                if shape.has_text_frame:
+                    lines.append(shape.text)
+                elif shape.has_table:
+                    lines.extend(" | ".join(cell.text for cell in row.cells) for row in shape.table.rows)
+                elif shape.has_chart:
+                    # Read the display cache as text. Never load external data
+                    # or expand sparse point counts from uploaded workbooks.
+                    chart = shape.chart
+                    lines.extend(node.text for node in chart._chartSpace.xpath(".//c:v") if node.text)
+            if slide.has_notes_slide:
+                frame=slide.notes_slide.notes_text_frame
+                if frame and frame.text:
+                    lines.append(frame.text)
+        return clean("\n".join(lines))[:cap]
     raise ValueError("Unsupported file type.")
 
 
@@ -303,7 +319,11 @@ def prepare_text(body, ext):
     return body
 
 
-def make_file(name, body):
+def slide_sections(body):
+    return [s.strip() for s in re.split(r"(?m)^\s*---\s*$", body) if s.strip()]
+
+
+def make_file(name, body, *, pictures=(), sources=()):
     ext = Path(name).suffix.lower()
     if ext in TEXT:
         return prepare_text(body, ext).encode("utf-8")
@@ -311,74 +331,16 @@ def make_file(name, body):
     check(body and len(body) <= 50000, "Use 1–50,000 characters per export.")
     stream = io.BytesIO()
     if ext == ".docx":
-        from docx import Document
-        doc = Document()
-        check(len(body.splitlines()) <= 800, "Use no more than 800 lines per Word file.")
-        for line in body.splitlines():
-            if line.startswith("#"):
-                level = len(line) - len(line.lstrip("#"))
-                doc.add_heading(line.lstrip("# "), min(3, level - 1))
-            elif line.startswith(("- ", "* ")):
-                doc.add_paragraph(line[2:], style="List Bullet")
-            else:
-                doc.add_paragraph(line)
-        doc.save(stream)
+        from paper_export import write_docx
+        lines = body.splitlines()
+        check(len(lines) <= 800, "Use no more than 800 lines per Word file.")
+        write_docx(stream, lines)
     elif ext == ".xlsx":
-        from openpyxl import Workbook
-        from openpyxl.styles import Font, PatternFill
-        from openpyxl.utils import get_column_letter
-        book = Workbook()
-        sheet = book.active
-        sheet.title = "Report"
-        sheet.freeze_panes = "A2"
-        body = re.sub(r"^```(?:csv)?\s*|\s*```$", "", body.strip(), flags=re.I)
-        data = list(csv.reader(io.StringIO(body)))
-        check(data and len(data) <= 1000 and max(map(len,data)) <= 50, "Workbook limit is 1000 rows and 50 columns.")
-        widths = {}
-        for i,row in enumerate(data, 1):
-            for j,val in enumerate(row, 1):
-                val = val.strip()
-                cell = sheet.cell(i,j)
-                if i > 1 and re.fullmatch(r"-?(?:0|[1-9]\d*)(?:[.]\d+)?", val) and len(val)<16:
-                    cell.value = float(val) if "." in val else int(val)
-                else:
-                    cell.value = val
-                    cell.data_type = "s"
-                if i == 1:
-                    cell.font = Font(color="FFFFFF", bold=True)
-                    cell.fill = PatternFill(fill_type="solid", fgColor="17564D")
-                widths[j] = max(len(val), widths.get(j, 10))
-        for j, width in widths.items():
-            sheet.column_dimensions[get_column_letter(j)].width = min(60,width+4)
-        sheet.auto_filter.ref = sheet.dimensions
-        book.save(stream)
+        from spreadsheet_export import write_xlsx
+        write_xlsx(stream, body)
     elif ext == ".pptx":
-        from pptx import Presentation
-        from pptx.util import Pt, Inches
-        from pptx.dml.color import RGBColor
-        prs = Presentation()
-        prs.slide_width = Inches(13.333)
-        prs.slide_height = Inches(7.5)
-        sections = [s.strip() for s in re.split(r"(?m)^\s*---\s*$", body) if s.strip()]
-        check(1 <= len(sections) <= 30, "Decks need 1–30 slides.")
-        for pos,sec in enumerate(sections):
-            parts = [x.strip().lstrip("#*- ") for x in sec.splitlines() if x.strip()]
-            slide = prs.slides.add_slide(prs.slide_layouts[6])
-            def box(x,y,w,h,txt,pt,rgb,bold=False):
-                frame = slide.shapes.add_textbox(*[Inches(k) for k in (x,y,w,h)]).text_frame
-                frame.word_wrap=True
-                frame.auto_size=None
-                p = frame.paragraphs[0]
-                p.text = txt
-                p.font.size=Pt(pt)
-                p.font.name="Calibri"
-                p.font.bold=bold
-                p.font.color.rgb=RGBColor.from_string(rgb)
-            box(.7,.45,2,.42,f"{pos+1:02d} / {len(sections):02d}",14,"197365",True)
-            box(.7,1.02,11.9,1.35,parts[0],33 if len(parts[0])<60 else 24,"17342F",True)
-            rest = "\n\n".join("•   "+s for s in parts[1:])
-            box(.75,2.4,11.8,4.7,rest,22 if len(rest)<420 and len(parts)<7 else 16,"23423F")
-        prs.save(stream)
+        from presentation_export import write_pptx
+        write_pptx(stream, body, pictures, sources)
     else:
         raise ValueError("Unsupported output type.")
     return stream.getvalue()

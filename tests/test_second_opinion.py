@@ -99,6 +99,34 @@ class ReviewTests(TestCase):
             self.ask()
         self.http.assert_not_called()
 
+    def test_agreement_with_blanket_desktop_denial_does_not_confirm_it(self):
+        prompt = "Why didn't that open?"
+        for answer, verdict in (("I cannot launch programs.", "Looks sound."),
+                                ("As an AI text assistant, I do not have the ability to open programs, "
+                                 "launch applications, or execute commands directly on your Windows PC.", "Looks sound"),
+                                ("Sorry, I can’t directly open apps on your PC.", "**Looks sound.**"),
+                                ("Relay cannot open websites.", "Verdict: Looks sound.")):
+            with self.subTest(answer=answer):
+                self.core.update(self.jid, prompt=prompt, answer=answer)
+                self.choice["message"]["content"] = verdict
+                result = self.ask(digest=review.source_digest(self.core.job(self.jid)))
+                self.assertTrue(result["text"].startswith("Insufficient information."))
+                self.assertIn("Desktop permission", result["text"])
+                self.assertFalse(result["verified"])
+                self.assertEqual(self.core.job(self.jid)["answer"], answer)
+                self.assertEqual(json.loads(self.sent[-1]["messages"][1]["content"]),
+                                 {"question":prompt, "answer":answer})
+        self.assertEqual(len(self.sent), 4)
+
+    def test_specific_desktop_failures_and_existing_corrections_are_retained(self):
+        for answer in ("I can't launch Firefox.", "I cannot open programs in Chat.",
+                       "In this chat, I cannot launch programs.", "Without permission I cannot open apps.",
+                       "I cannot open websites without permission.", "I couldn't start the application."):
+            with self.subTest(answer=answer):
+                self.assertEqual(review._check_desktop_verdict(answer, "Looks sound."), "Looks sound.")
+        correction = "Correction needed. Desktop can launch approved apps."
+        self.assertEqual(review._check_desktop_verdict("I cannot launch programs.", correction), correction)
+
     def test_only_owner_text_chat_never_evidence_or_other_context(self):
         row = self.core.job(self.jid)
         for change in [dict(state="running"), dict(state="failed"), dict(mode="agent"),
@@ -128,6 +156,48 @@ class ReviewTests(TestCase):
         self.core.persist("reasoning_model", "alternate")
         self.assertEqual(self.ask(role="reasoning")["model"], "alt-2")
         self.assertEqual(len(self.sent), 1)
+
+    def test_automatic_handoff_reviews_with_original_chat_while_it_remains_selected(self):
+        r = self.core
+        r.sql("UPDATE jobs SET state='cancelled' WHERE state='queued'")
+        r.persist("reasoning_model", "")
+        for row, size in zip(self.rows, (9, 35)):
+            row.update(size_bytes=size, capabilities={"reasoning":True})
+        prompt = "Compare and contrast two common database designs."
+        job = r.dispatch("submit", dict(prompt=prompt, mode="chat", autoRoute=True), "desktop", self.session)
+        with mock.patch.object(Studio, "generate", return_value=({"content":"Two designs."}, "stop")):
+            self.assertTrue(r.process_one())
+
+        def message():
+            return r.thread_data(job["topic"], self.session)[0]
+
+        turn = message()
+        self.assertEqual(turn["model"], "alt-2")
+        self.assertTrue(turn["canReview"])
+        self.assertNotIn("reasoningModel", turn)
+        self.data = dict(id=turn["id"], digest=turn["reviewDigest"])
+        self.assertEqual(self.ask()["model"], "qwen3.5-1")
+        self.assertEqual(turn["reviewChatModel"], "qwen3.5")
+        self.assertEqual(message(), turn)
+        self.assertEqual(json.loads(self.sent[0]["messages"][1]["content"]),
+                         dict(question=prompt, answer="Two designs."))
+        r.persist("model", "alt-2")
+        self.assertFalse(message().get("canReview"))
+        with self.assertRaisesRegex(ValueError, "original Chat model"):
+            self.ask()
+        self.assertEqual(len(self.sent), 1)
+        r.persist("model", "qwen3.5")
+
+        def change_chat(route, *args, **kwargs):
+            if route == "/v1/chat/completions":
+                r.persist("model", "changed")
+            return self.transport(route, *args, **kwargs)
+
+        self.http.side_effect = change_chat
+        with self.assertRaisesRegex(ValueError, "original Chat model"):
+            self.ask()
+        self.assertFalse(r.gpu.status()["busy"])
+        self.assertEqual(len(self.sent), 2)
 
     def test_unloaded_ambiguous_and_wrong_profile_fail_closed(self):
         for rows in [[], [loaded("qwen3.5")], [loaded("qwen3.5", "a", "b")],

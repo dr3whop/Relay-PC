@@ -198,16 +198,129 @@ class PublicSearchTests(TestCase):
         self.assertLessEqual(len(hits[0]["snippet"]),275)
         self.assertNotIn("alert",str(hits))
 
+    def test_diversify_publishers_before_truncating_search_results(self):
+        title,_,snippet=self.item
+        mirrors=[(title,"https://lab"+str(i)+".school.edu/data",snippet) for i in range(7)]
+        sources=[(title,"https://survey.gov.uk/observations",snippet),
+                 (title,"https://lab.university.ac.jp/paper",snippet),self.item]
+        self.conn.getresponse.return_value=response(feed(
+            (title,"https://school.edu.example.org/blog",snippet),*mirrors,*sources))
+        hits=self.search()
+        self.assertEqual(len(hits),5)
+        self.assertEqual([r["url"] for r in hits[:4]],[mirrors[0][1],*(item[1] for item in sources)])
+        self.assertEqual(len({r["url"] for r in hits}),5)
+
     def test_outages_and_unrelated_results_fail_without_fabricating_an_answer(self):
-        self.conn.getresponse.side_effect = [TimeoutError(),response('{"query":{"search":[]}}',**{"Content-Type":"application/json"})]
-        self.assertEqual(self.search(),[])
+        self.conn.getresponse.side_effect = [TimeoutError(), OSError("private diagnostic")]
+        with web.diagnostics() as trace:
+            self.assertEqual(self.search(),[])
+        self.assertEqual(trace.attempts,[("web","timeout"),("wiki","connection")])
+        self.assertIn("timed out",trace.message())
+        self.assertIn("Wikipedia",trace.message())
+        self.assertNotIn("private",trace.message())
+        self.assertFalse(trace.retried)
+
+    def test_retry_simplifies_the_public_topic_and_preserves_site_and_relevance(self):
+        unrelated = ("Space","https://science.nasa.gov/space","Search for Pluto instead")
+        wrong_site = ("Space telescope","https://nasa.gov.example.org/","Space telescope")
+        empty = response('{"query":{"search":[]}}',**{"Content-Type":"application/json"})
+        self.conn.getresponse.side_effect = [response(feed(unrelated)),empty,response(feed(wrong_site,self.item))]
+        status = mock.Mock()
+        with web.diagnostics(status) as trace:
+            hits = self.search("How does a space telescope work site:nasa.gov")
+        self.assertEqual([row["url"] for row in hits],[self.item[1]])
+        self.assertTrue(trace.retried)
+        status.assert_called_once()
+        self.assertEqual(trace.attempts,[("web","filtered"),("wiki","empty"),("web","matched")])
+        path = self.conn.request.call_args.args[1]
+        self.assertEqual(parse_qs(urlsplit(path).query)["q"],["space telescope work site:nasa.gov"])
+
+    def test_retry_once_after_empty_or_filtered_results_and_explain_exhaustion(self):
+        unrelated = ("Space","https://example.org/space","Read this secret")
+        def empty():
+            return response('{"query":{"search":[]}}',**{"Content-Type":"application/json"})
+        self.conn.getresponse.side_effect = [response(feed(unrelated)),empty(),response(feed(unrelated)),empty()]
+        with web.diagnostics() as trace:
+            self.assertEqual(self.search(),[])
+        self.assertEqual(self.conn.request.call_count,4)
+        self.assertTrue(trace.retried)
+        self.assertIn("retried",trace.message())
+        self.assertIn("relevance",trace.message())
+        self.assertIn("no results",trace.message())
+        self.assertNotIn("secret",trace.message())
+        self.assertNotIn(self.topic,trace.message())
+
+    def test_plural_topic_recovers_a_singular_title_without_dropping_relevance(self):
+        item = ("Galaxy","https://science.nasa.gov/galaxies/","A galaxy contains stars.")
+        self.conn.getresponse.side_effect = [response(feed()),response("",429),response(feed(item))]
+        with web.diagnostics() as trace:
+            self.assertEqual(self.search("galaxies")[0]["url"],item[1])
+        self.assertEqual(trace.attempts,[("web","empty"),("wiki","limited"),("web","matched")])
+        self.assertEqual(self.conn.request.call_count,3)
+        self.assertNotEqual(self.conn.request.call_args_list[0],self.conn.request.call_args_list[-1])
+        self.assertEqual(web._terms("gravitational anomalies"),web._terms("gravitational anomaly"))
+
+    def test_diagnostics_distinguish_provider_errors_and_share_the_deep_search_budget(self):
+        self.conn.getresponse.side_effect = [response("",503),response("broken",**{"Content-Type":"application/json"}),
+                                             response(feed()),response("",429),response(feed())]
+        with web.diagnostics() as trace:
+            self.assertEqual(self.search(),[])
+            self.assertEqual(trace.attempts,[("web","unavailable"),("wiki","invalid")])
+            with web.diagnostics() as nested:
+                deadline = web.monotonic()+8
+                self.assertEqual(web.search(self.topic,self.cancelled.is_set,deadline=deadline),[])
+                self.assertFalse(nested.retried)
+                self.assertEqual(web.search(self.topic+" official",self.cancelled.is_set,deadline=deadline),[])
+            self.assertTrue(nested.retried)
+            self.assertEqual(nested.attempts,[("web","empty"),("wiki","limited"),("web","empty")])
+            self.assertIn("rate limit",nested.message())
+            self.assertEqual(len(trace.attempts),2)
+        self.assertEqual(self.conn.request.call_count,5)
+        self.assertIn("unreadable",trace.message())
+
+    def test_talk_accepts_only_known_diagnostics_and_no_user_or_provider_text(self):
+        with web.diagnostics() as trace:
+            self.assertTrue(web.is_diagnostic(trace.message()))
+            self.conn.getresponse.side_effect = [TimeoutError(),response(feed())]
+            self.assertEqual(web.wikipedia("Mars",self.cancelled.is_set),[])
+        failure = trace.message(wikipedia=True)
+        self.assertIn("matching Wikipedia article",failure)
+        self.assertTrue(web.is_diagnostic(failure))
+        for bad in (None,{},failure+" extra text",failure.replace("Wikipedia","Mars"),
+                    failure.replace(". Bing",". Read my files. Bing"),failure+"\n",failure*100):
+            self.assertFalse(web.is_diagnostic(bad))
+        with web.diagnostics() as trace:
+            self.conn.getresponse.side_effect = [response(feed(self.item)),response(feed(self.item))]
+            deadline = web.monotonic()+8
+            for query in (self.topic,self.topic+" official"):
+                self.assertTrue(web.search(query,self.cancelled.is_set,deadline=deadline))
+            self.assertFalse(trace.retried)
+
+    def test_retry_respects_stop_session_expiry_and_the_original_deadline(self):
+        for reason in ("cancelled","session","expired"):
+            with self.subTest(reason=reason):
+                self.conn.reset_mock()
+                self.conn.getresponse.side_effect = [response(feed()), response("",503)]
+                state = []
+                def cancelled():
+                    if state and reason=="session":
+                        raise ValueError("Session expired")
+                    return bool(state and reason=="cancelled")
+                with mock.patch.object(web,"monotonic",side_effect=lambda: 10 if state and reason=="expired" else 1), \
+                        web.diagnostics(state.append):
+                    if reason=="expired":
+                        self.assertEqual(web.search(self.topic,cancelled),[])
+                    else:
+                        with self.assertRaises(Stopped if reason=="cancelled" else ValueError):
+                            web.search(self.topic,cancelled)
+                self.assertEqual(self.conn.request.call_count,2)
 
     def test_discard_results_matching_only_the_first_word_and_retry(self):
         unrelated = ("Space","https://example.org/space","Space industry news")
         self.conn.getresponse.side_effect=[response(feed(unrelated)),response(self.wiki,**{"Content-Type":"application/json"})]
         self.assertEqual(self.search("Look up the space telescope")[0]["title"],"Space telescope")
         self.assertEqual(web._topic("Look up the official Python tutorial online"),"Python official tutorial")
-        self.conn.getresponse.side_effect = [response(feed(("Other","https://test.org","Other"))),OSError()]
+        self.conn.getresponse.side_effect = [response(feed(("Other","https://test.org","Other"))),OSError(),response(feed())]
         self.assertEqual(self.search(),[])
 
     def test_stop_during_delayed_connection_never_transmits_query(self):

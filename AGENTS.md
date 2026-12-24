@@ -10,6 +10,15 @@ When the owner gives a direct instruction such as **“Get to work on Relay”**
 4. Follow the [baseline](docs/FIRST_BUILD.md#baseline). Then work through the mapped issues in small, tested changes. Continue through the next unblocked task within the active session. Ask only when a decision, permission or missing fact genuinely blocks progress. Do not treat Relay's planned Full Access as a grant of system access.
 5. After each milestone update the checkpoint with the last verified change, evidence, unfinished work and next action. Keep raw machine reports local. Distinguish a passing simulation from a live device result.
 
+## Keep GitHub current
+
+The owner wants the Windows project and GitHub to stay in sync. For every completed Relay change, include the tests and documentation, publish the reviewed change to [Relay-PC](https://github.com/dr3whop/Relay-PC) and verify the result in the same session. The owner's latest instructions, including any request for local-only work, take priority.
+
+1. Start from current GitHub main. Check the active Windows branch, unfinished work and other worktrees for concurrent changes. Integrate completed work without discarding someone's edits. Keep the README accurate whenever setup, examples, controls or limits change.
+2. Run the relevant checks and the integrated suite. Inspect the complete diff and allowlist before publishing. Never publish profiles, private inputs, machine reports, credentials, models, local shortcuts or backups. Do not auto-stage a whole folder.
+3. Use a short branch and a pull request. Merge the tested revision after checking the public diff, required checks and review rules. Follow [the sync check](docs/RELEASES.md#verify-the-windows-copy-against-github) in the actual Windows checkout. If a new change arrived, reconcile it first. Preserve the running installation and its recovery copies.
+4. If a failed check, conflict or missing permission prevents synchronization, preserve the work, report the exact difference and leave the next action in the checkpoint. Never force-push, discard edits or publish unfinished work just to make the counts match.
+
 ## Documentation standards
 
 For every goal or fix, record **how to build it** in the [build guide](docs/BUILD.md) or a linked issue using the [contribution checklist](CONTRIBUTING.md#plan-every-change). Identify existing code by file and symbol. Separate proposed code and specify its inputs, outputs, callers and failure behavior. Record dependencies, official sources, the order of changes, reproducible tests, rollback and unresolved decisions. Keep the explanation synchronized when the approach changes.

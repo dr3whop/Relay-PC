@@ -101,8 +101,24 @@ class LiveRecoveryTests(unittest.TestCase):
                                   click(0), prior.DONE)
         self.assertEqual(result["state"], "done", result)
         self.assertEqual(inventory.call_count, 4)
-        self.assertEqual(self.propose.call_args_list[1].kwargs["navigation"]["windows"], [prior.EDITOR.name])
+        first, retry, action, _ = [call.kwargs["navigation"] for call in self.propose.call_args_list]
+        self.assertEqual(first["windows"], [prior.OTHER.name])
+        self.assertFalse(first["feedback"])
+        self.assertEqual(retry["windows"], [prior.EDITOR.name])
+        self.assertIn("switch", retry["feedback"])
+        self.assertIn("blocked", retry["feedback"])
+        self.assertFalse(action["feedback"])
         self.assertEqual(self.sent, [click(0)])
+
+    def test_blocked_window_choice_stops_before_activation(self):
+        self.submit(**self.entire(prompt="Click the blue tab"))
+        with patch("window_control.desktop_windows", return_value=[prior.EDITOR, prior.OTHER]), \
+             patch("window_control.activate") as activate:
+            result = self.process({"action":"blocked", "explanation":"Unclear target."}, click(0))
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(self.propose.call_count, 1)
+        activate.assert_not_called()
+        self.assertFalse(self.capture.called or self.sent)
 
     def test_model_refusal_is_never_a_retry(self):
         self.submit()

@@ -36,7 +36,11 @@ def _command(text):
     words = " ".join(text.lower().replace("’","'").split()).strip(" .?!")
     words = re.sub(r"^(?:hey,? )?relay[, ]+", "", words)
     words = re.sub(r"^please |,? please$", "", words)
-    direct = re.fullmatch(r"(pause|resume|stop|continue)(?: (?:the )?(?:task|game))?", words)
+    request = re.sub(r"^(?:can|could|would|will) you (?:please )?", "", words)
+    if re.fullmatch(r"(?:i (?:want|need) to |i(?:'d| would) like to )?(?:stop|cancel)"
+                    r"(?: (?:it|this|that|(?:the |this |that |your )?(?:task|game|research|search|job)))?",request):
+        return "stop"
+    direct = re.fullmatch(r"(pause|resume|continue)(?: (?:the )?(?:task|game))?", words)
     if direct:
         return "resume" if direct[1]=="continue" else direct[1]
     move = re.fullmatch(r"(?:(?:go|move|slide) )?(up|down|left|right)", words)
@@ -44,6 +48,13 @@ def _command(text):
         return move[1]
     if words in ("status","progress","what are you doing","what are you working on","how are you doing",
                  "how's it going","what's happening","how is it going","give me an update","are you still working"):
+        return "status"
+    if re.fullmatch(
+            r"how much (?:longer|time (?:is )?left)|how (?:long|(?:much )?longer) will (?:it|this|that) take"
+            r"|(?:are you|is (?:it|the (?:task|research|search))) (?:done|finished)(?: yet)?"
+            r"|have you finished(?: yet)?|how(?:'s| is) (?:the |your )?(?:research|task|search) going"
+            r"|(?:what(?:'s| is) (?:your|the) (?:current )?status|(?:give me )?(?:a )?(?:progress|status) update)"
+            r"(?: (?:on|of) (?:the |your )?(?:research|task|search))?",request):
         return "status"
     if words in ("why","why that move","why did you do that","why are you doing that"):
         return "why"
@@ -67,6 +78,8 @@ def _activity(stage):
     if stage.startswith("Opening http"):
         return "I'm opening the requested page."
     stage = _plain(stage,115).rstrip(".")
+    if not stage:
+        return "I'm still working on it."
     if re.match(r"^(Reading|Choosing|Opening|Checking|Preparing|Verifying|Waiting|Looking|Switching|Planning|Finding|Examining|Bringing|Working|Rechecking|Pointing|Retrying) ",stage):
         return "I'm " + stage[0].lower() + stage[1:] + "."
     return stage + "."

@@ -15,6 +15,7 @@ from contextlib import ExitStack, nullcontext
 from collections import deque
 from pathlib import Path
 from urllib.parse import quote
+from zipfile import BadZipFile
 
 import uvicorn
 from starlette.applications import Starlette
@@ -51,8 +52,10 @@ import comfy_jobs
 import comfy_runtime
 import orchestrator
 import model_handoff
+import task_planning
 import media_files
 import web_lookup
+import web_research
 import role_registry
 import second_opinion
 import review
@@ -72,6 +75,7 @@ import assistant_profiles
 import recurrences
 import image_mask
 import learning
+import approved_code
 import projects
 import profile_preflight
 from access import ChatAccess, Work
@@ -161,14 +165,19 @@ class LiveTask:
         self.accepting = False
         self.pending = []
         self.revisions = 0
+        self.research = False
+        self.preparing_research = False
 
     def status(self, message):
         with self.lock:
             if not self.pending:
                 self.stage = message
 
-    def begin(self):
+    def begin(self, *, preparing_research=False):
         with self.lock:
+            if self.research and self.pending:
+                raise orchestrator.ResearchUpdate()
+            self.preparing_research=preparing_research
             instructions, self.pending = self.pending, []
             self.accepting = True
             return instructions
@@ -191,6 +200,7 @@ class Relay:
             self.github=GitHubService(self)
         self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
         self.gpu=GPUQueue()
+        self.planner=None
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
         self.talk_session=None
@@ -201,6 +211,8 @@ class Relay:
         self.project_requests={}
         self.practice_pending={}
         self.practice_errors=set()
+        self.improvements=None
+        self.update_probe=""
         self.wake=threading.Event()
         self.stopping=threading.Event()
         self.grants={}
@@ -245,6 +257,9 @@ class Relay:
         self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
                     WHERE mode='desktop' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the window before sending a new Desktop task.",time.time())
+        self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
+                    WHERE mode='code' AND state IN ('running','applying','review','queued')""",
+                 "Relay restarted. Check the working file and Backups before reconnecting the repository.",time.time())
         self.sql("UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')",
                  "Relay was interrupted. Check any output before trying again.",time.time())
         self.sql("DELETE FROM sessions WHERE expires<=?", time.time())
@@ -345,6 +360,11 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if r["mode"]=="code":
+                if not session or r["actor"]!=session["id"] or self.offline:
+                    r["plan"]=None
+                elif r["state"]=="done":
+                    r["codeDiff"]=meta.get("codeDiff","")
             if meta.get("removedMedia"):
                 r["removedMedia"]=True
                 r["removedFrame"]=bool(meta.get("removedFrame"))
@@ -365,12 +385,8 @@ class Relay:
                 r["profileTurn"]=True
             if speech_service.eligible(self,r,meta,session,project):
                 r["canSpeak"]=True
-            if session and r["actor"]==session["id"] and second_opinion.eligible(self,r,meta):
-                r["canReview"]=True
-                r["reviewDigest"]=second_opinion.source_digest(r)
-                choice=self.pref("reasoning_model")
-                if choice and choice!=r["model"]:
-                    r["reasoningModel"]=choice
+            if session and r["actor"]==session["id"]:
+                r.update(second_opinion.controls(self,r,meta))
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
                 receipt=comfy_jobs.info(self,r["id"])
                 if receipt and not (meta.get("removedMedia") and not r["output"] and receipt.get("output")):
@@ -492,7 +508,14 @@ class Relay:
             media_files.mark(self,session["id"],files)
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         live_available=bool(personal and workspace and not self.offline and sys.platform=="win32")
+        development=self.desk.root.parent/"RelayDevelopment"/"Relay-Code"
+        if live_available and self.improvements:
+            self.improvements.observe(session,workspace["version"])
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
+                    improvementCount=learning.improvement_count(self,session,project,workspace["version"]) if workspace else 0,
+                    sourceImprovements=bool(live_available and self.improvements),
+                    repositoryCoding=live_available,
+                    repositoryCopy=str(development) if live_available and (development/".git").is_dir() else "",
                     desktopMethods=bool(personal and not self.offline),
                     liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
                     desktopTalk=live_available and SPEECH_MODEL.is_file(),
@@ -515,8 +538,14 @@ class Relay:
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
 
+    @staticmethod
+    def checked_answer(prompt):
+        """Use the same narrow, whole-question calculators for Talk, Auto and the worker."""
+        return text_ratios.calculate(prompt) or checked_planning.calculate(prompt)
+
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
-               article=False,paper=False,research_from=""):
+               article=False,paper=False,research_from="",deep=False,coding=None,source_request=None,
+               planned_reasoning=False,question="",capabilities=False,related=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -531,7 +560,8 @@ class Relay:
                   "Use Chat with project attachments, or switch to Personal for PC tools.")
         check(not paired or mode not in ("desktop","comfy"),"Use this feature on the PC.")
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
-        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop"),"Unknown task mode.")
+        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop")
+              or (mode=="code" and coding is not None),"Unknown task mode.")
         is_live=d.get("desktopAuto")=="live"
         if is_live or any(k in d for k in ("desktopLive","desktopGuide","desktopEpoch")):
             check(is_live and d.get("desktopLive") is True and type(d.get("desktopGuide")) is bool
@@ -616,9 +646,15 @@ class Relay:
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
+            report=evidence.report_question(prompt) if mode=="docx" else None
+            if report:
+                check(origin=="desktop" and project==projects.OWNER and self.desktop_session(actor)
+                      and len(files)==1 and Path(files[0]).suffix.lower() in (".csv",".xlsx")
+                      and not (links or targets or branch or d.get("due") or search or research_from),
+                      "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
-                   and (text_ratios.calculate(prompt) is not None or checked_planning.calculate(prompt) is not None))
-            check(model or setting or automatic or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+                   and self.checked_answer(prompt) is not None)
+            check(model or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -637,6 +673,8 @@ class Relay:
                       and not (files or links or targets or branch or search or d.get("due")),
                       "Change Relay settings directly in Personal.")
                 meta["relaySetting"]=session.get("_version",0)
+                if capabilities:
+                    meta["capabilities"]=True
                 private=True
             if automatic:
                 check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
@@ -648,11 +686,22 @@ class Relay:
                     meta["videoSeconds"]=seconds
             if paper:
                 meta["paper"]=True
+            if question:
+                meta["question"]=question
+                private=True
+            if routed_key is not None and mode=="chat" and not setting:
+                meta["personalAuto"]=True
             if search or research_from:
                 check(session and not named and not paired and not self.offline and mode in ("chat","docx","pptx","xlsx"),
                       "Start web research in Personal on this PC.")
+                if deep:
+                    meta["deepResearch"]=True
+                if related:
+                    meta["relatedTopic"]=related
                 if research_from:
                     meta["researchFrom"]=research_from
+                    if source_request:
+                        meta["sourceRequest"]=source_request
                 else:
                     meta["webQuery"]=search
                     if article:
@@ -664,6 +713,10 @@ class Relay:
                 meta["memoryOff"]=True
             if calculation:
                 meta["printLogSha256"]=inputs[0]["sha256"] if named else hashlib.sha256(raw).hexdigest()
+            if report:
+                meta["printLogReport"]=dict(name=files[0],sha256=hashlib.sha256(raw).hexdigest())
+                private=True
+                model=""
             if ratio:
                 meta["textRatio"]=True
                 model=""
@@ -716,11 +769,17 @@ class Relay:
                 if access and (access.roots or access.auto):
                     meta.update(owner=owner,**access.snapshot(targets))
                     private=True
+            if coding is not None:
+                import repository_coding
+                check(private and access and mode=="code","Reconnect the repository in this chat.")
+                meta["repository"]=repository_coding.prepare(self,session,coding)
+                if not model_handoff.declined(prompt):
+                    meta["handoff"]="Programming task"
             marker=assistant_profiles.prepare(self,session,project,(session or {}).get("_version",0),d,meta)
             if marker:
                 meta["assistantProfile"]=marker
                 private=True
-            if mode in documents.FORMATS and d.get("saveCopy") is False:
+            if mode in (*documents.FORMATS,"xlsx") and d.get("saveCopy") is False:
                 meta["draftOnly"]=True
             if (origin=="desktop" and mode=="chat" and len(files)==1 and not retrying and not d.get("due")
                     and not (calculation or links or targets or branch or document or "revision" in meta)
@@ -736,9 +795,13 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
-                        if (not self.offline and not named and not setting and not ratio and not calculation
-                                and not d.get("due") and not marker and not branch and want_open is None):
-                            reason=model_handoff.reason(prompt,mode,len(files))
+                        if (not self.offline and not named and not setting and not ratio and not calculation and not report
+                                and not d.get("due") and not marker and not branch and want_open is None
+                                and not source_request and not any(Path(f).suffix.lower() in IMAGE_TYPES for f in files)):
+                            reason=model_handoff.reason(prompt,mode,len(files),research=bool(search or research_from))
+                            if (not reason and planned_reasoning and mode in ("chat","docx","pptx","xlsx")
+                                    and not model_handoff.declined(prompt)):
+                                reason="Local task planning"
                             if reason:
                                 meta["handoff"]=reason
                         if mode=="desktop" and not is_live and not meta.get("memoryOff"):
@@ -749,6 +812,8 @@ class Relay:
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
+                            if routed_key is not None and mode=="chat" and not (self.offline or named or "handoff" in meta):
+                                meta.update(orchestrator.auto_context(self,actor,topic,prompt))
                             if topic==jid and not meta.get("memoryOff") and review.plan(prompt).kinds:
                                 scope=learning.review_scope(self,session,project,session.get("_version",0))
                                 if scope:
@@ -774,6 +839,8 @@ class Relay:
         return dict(topic=topic,id=jid)
 
     def start(self):
+        if not self.offline and isinstance(self.studio,Studio):
+            self.planner=task_planning.decide
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
 
@@ -925,6 +992,17 @@ class Relay:
                 if practice and not task.review:
                     practice.complete()
 
+    def _print_log_source(self,job):
+        """Recheck the original print log for both a saved report and a review draft."""
+        source=job["context"]["printLogReport"]
+        check(job["origin"]=="desktop" and job["project"]==projects.OWNER and self.desktop_session(job["actor"])
+              and job["mode"]=="docx" and job["files"]==[source["name"]],
+              "Check the print log and send the request from the original PC session.")
+        try:
+            return projects.ProjectDesk(self,projects.OWNER,inputs=[source]).read(source["name"])
+        except (OSError,BadZipFile):
+            raise ValueError("The print log changed or is unavailable. Check the attachment.") from None
+
     def check_workbook(self,job):
         spec=job["context"]["workbook"]
         check(job["origin"]=="desktop" and job["project"]==spec["project"]=="owner"
@@ -943,6 +1021,8 @@ class Relay:
             self.wake.clear()
             if not self.process_one():
                 learning.idle(self)
+                if self.improvements:
+                    self.improvements.idle()
                 self.wake.wait(1.5)
 
     def process_one(self):
@@ -998,7 +1078,11 @@ class Relay:
                     check(job["origin"]=="desktop" and job["project"]==projects.OWNER and job["mode"]=="chat",
                           "Change settings from Personal on the PC.")
                     actor={"id":job["actor"],"_version":job["context"]["relaySetting"]}
-                    saved=voice_settings.command(self,actor,job["prompt"])
+                    if job["context"].get("capabilities"):
+                        project_spaces.require_current(self,actor,projects.OWNER,actor["_version"])
+                        saved={"message":task_planning.CAPABILITIES}
+                    else:
+                        saved=voice_settings.command(self,actor,job["prompt"])
                     check(saved,"Check the available voice settings and try again.")
                     self.update(jid,state="done",answer=saved["message"],plan=None)
                 return True
@@ -1036,6 +1120,11 @@ class Relay:
             if job["mode"]=="desktop":
                 self.desktop_step(job,live,log,cancelled)
                 return True
+            if job["mode"]=="code":
+                import repository_coding
+                with self.gpu.reserve(jid,"agent",cancelled=cancelled,stage=live.status):
+                    repository_coding.execute(self,job,live.status,log,cancelled)
+                return True
             document="document" in job["context"]
             if document:
                 documents.validate(self,job)
@@ -1054,49 +1143,150 @@ class Relay:
                     finish_document(None)
                     return True
             meta=job["context"]
+            if "printLogReport" in meta:
+                live.status("Checking the print log and preparing the Word report")
+                source=meta["printLogReport"]
+                question=evidence.report_question(job["prompt"])
+                check(question,"Check the calculation and request a Word document again.")
+                result=evidence.verify_print_log(question,source["name"],self._print_log_source(job),
+                                                 expected_sha256=source["sha256"])
+                check(result and result.status in ("checked","corrected") and result.evidence,
+                      result.answer if result else "Could not verify the calculation.")
+                log(result.event)
+                content="# Print log calculation\n\n"+result.answer
+                plan=self.desk.proposal("write_file",dict(name=f"Relay-{jid[:8]}.docx",content=content))
+                if document:
+                    finish_document(plan)
+                else:
+                    with self.lock:
+                        if cancelled():
+                            raise Stopped()
+                        self._print_log_source(job)
+                        self.update(jid,answer=content,plan=json.dumps(plan),state="review")
+                return True
             if "webQuery" in meta or "researchFrom" in meta:
                 check(not self.offline and job["origin"]=="desktop" and job["project"]==projects.OWNER
                       and job["mode"] in ("chat","docx","pptx","xlsx") and self.desktop_session(job["actor"]),
                       "Start web research in Personal on this PC.")
                 wiki=meta.get("wikipedia")
+                trace=reservation.enter_context(web_lookup.diagnostics(live.status))
+                def web_cancelled():
+                    if cancelled():
+                        return True
+                    check(not self.offline and self.desktop_session(job["actor"]),
+                          "Public research stopped. Sign in on this PC and try again.")
+                    return False
+                previous=set()
+                action=""
                 if "researchFrom" in meta:
                     prior=self.job(meta["researchFrom"])
                     check(prior["actor"]==job["actor"] and prior["topic"]==job["topic"]
                           and prior["origin"]=="desktop" and prior["project"]==projects.OWNER
-                          and prior["state"]=="done" and prior["context"].get("webQuery"),
+                          and prior["state"]=="done",
                           "Please repeat the public search in this chat.")
+                    action,index=meta.get("sourceRequest",("",None))
+                    if action=="quote":
+                        check(prior["mode"]=="chat" and not prior["files"],"Please paste the public link.")
+                        answer=orchestrator.quoted_url(prior["answer"],index)
+                        with self.lock:
+                            if web_cancelled():
+                                raise Stopped()
+                            self.update(jid,state="done",answer=answer)
+                        return True
                     results=prior["context"].get("webEvidence")
+                    check(results and prior["context"].get("webQuery"),"Please repeat the public search in this chat.")
                     meta["webQuery"]=prior["context"]["webQuery"]
-                    log("Using the previous search excerpts in this chat")
-                else:
+                    if action:
+                        results=orchestrator.selected_sources(prior["context"],action,index)
+                    if action=="read":
+                        live.status("Reading the selected public page")
+                        results=web_research.gather(results[0]["url"],web_cancelled,live.status,question=job["prompt"])
+                    elif meta.get("deepResearch"):
+                        previous={row["url"] for row in results}
+                    else:
+                        log("Using the previous evidence in this chat")
+                    if prior["context"].get("wikipedia") and not meta.get("deepResearch"):
+                        meta["wikipedia"]=True
+                live.revisions=meta.get("researchUpdates",0)
+                live.research=bool(meta.get("personalAuto") and job["mode"]=="chat" and not wiki
+                                   and not (job["files"] or action or meta.get("researchFrom")
+                                            or "revision" in meta or meta.get("links")))
+                if live.research:
+                    live.begin(preparing_research=True)
+                if meta.get("researchUpdates"):
+                    results=meta["webEvidence"]
+                    log("Using the same research for your updated request")
+                elif meta.get("deepResearch"):
+                    log("Reading the requested public pages" if "://" in meta["webQuery"] else
+                        "Researching the public topic and checking sources")
+                    results=web_research.gather(meta["webQuery"],web_cancelled,live.status,
+                                                previous=previous,question=job["prompt"],related=meta.get("relatedTopic",""))
+                elif "researchFrom" not in meta:
                     live.status("Finding the Wikipedia article" if wiki else "Searching public sources")
                     log("Checking Wikipedia" if wiki else "Searching the web for public references")
                     lookup=web_lookup.wikipedia if wiki else web_lookup.search
-                    results=lookup(meta["webQuery"],cancelled)
-                if cancelled():
+                    results=lookup(meta["webQuery"],web_cancelled)
+                if web_cancelled():
                     raise Stopped()
-                if wiki:
-                    check(results,"I couldn't verify a matching Wikipedia article. Check the topic or connection.")
-                check(results,"I couldn't verify any relevant search results. Try a shorter public topic or check the connection.")
+                if not results:
+                    raise ValueError(trace.message(wikipedia=bool(wiki)))
+                one_article=(job["mode"]=="chat" and meta.get("deepResearch") and not wiki
+                             and not job["files"] and orchestrator.single_article(job["prompt"]))
+                if one_article:
+                    results=results[:1]
+                elif meta.get("deepResearch") and not meta.get("researchFrom"):
+                    results=orchestrator.requested_sources(job["prompt"],results)
                 job["_webResults"]=results
                 meta["webEvidence"]=results
                 with self.lock:
                     if cancelled():
                         raise Stopped()
                     self.update(jid,context=json.dumps(meta))
+                    # A spoken change can arrive after retrieval, while waiting
+                    # for the GPU or loading the reasoning model. Keep accepting
+                    # it until generation begins, or the task returns a link.
+                    redirect=live.research and bool(live.pending)
+                    if redirect or one_article:
+                        live.end()
+                    if one_article and not redirect:
+                        entry=results[0]
+                        read=entry.get("kind")=="page"
+                        log("Read the article" if read else "Found a search preview only")
+                        answer=("I found " if read else "I found a search preview for ")+entry["title"]+"."
+                        if not read:
+                            answer+=" I couldn't read the full page."
+                        answer+=f"\n\nSearch sources\n[1] {entry['title']} — {entry['url']}"
+                        self.update(jid,state="done",answer=answer)
+                        return True
+                    if action in ("show","open"):
+                        answer=("Select the link below to open it in your browser." if action=="open" else
+                                "Here is the link again." if len(results)==1 else "Here are the links again.")
+                        answer+="\n\nSearch sources\n"+"\n".join(
+                            f"[{i}] {s['title']} — {s['url']}" for i,s in enumerate(results,1))
+                        self.update(jid,state="done",answer=answer)
+                        return True
                     if wiki and job["mode"]=="chat" and not re.search(r"\b(?:summari[sz]e|summary|explain|compare|describe)\b",job["prompt"],re.I):
                         entry=results[0]
                         answer=(f"Wikipedia · {entry['title']}\n\n{entry['snippet']}"
                                 f"\n\nSearch sources\n[1] {entry['title']} — {entry['url']}")
                         self.update(jid,state="done",answer=answer)
                         return True
-                log(f"Found {len(results)} public search excerpts")
-                live.status("Checking the excerpts and preparing the result")
+                pages=sum(row.get("kind")=="page" for row in results)
+                log(f"Sources · {pages} pages read · {len(results)-pages} previews" if meta.get("deepResearch")
+                    else f"Using {len(results)} public sources")
+                live.status("Comparing sources and preparing the result")
+                if redirect:
+                    orchestrator.redirect_research(self,job,live,cancelled)
+                    return True
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
             vision=any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths)
             if job["mode"]!="launch" and not any(job["context"].get(k) for k in ("printLogSha256","textRatio")):
                 kind="vision" if vision else job["mode"] if job["mode"] in ("chat","agent") else "document"
                 reservation.enter_context(self.gpu.reserve(jid,kind,cancelled=cancelled,stage=live.status))
+                if live.research and live.pending:
+                    reservation.close()
+                    orchestrator.redirect_research(self,job,live,cancelled)
+                    return True
                 if document:
                     documents.validate(self,job)
             # Recheck both permissions and reference data after any wait.
@@ -1110,7 +1300,7 @@ class Relay:
             if job["context"].get("textRatio"):
                 check(job["mode"] in ("chat","agent") and not paths and not job["context"].get("links")
                       and not job["context"].get("branch"),"Check the calculation inputs and try again.")
-                answer=text_ratios.calculate(job["prompt"]) or checked_planning.calculate(job["prompt"])
+                answer=self.checked_answer(job["prompt"])
                 check(answer is not None,"Check the calculation or job dependencies.")
                 with self.lock:
                     if not cancelled():
@@ -1127,6 +1317,20 @@ class Relay:
                 AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created DESC LIMIT 8""",
                 job["topic"],project,project)
             hist=history_window(past)
+            if (job["mode"]=="chat" and job["origin"]=="desktop" and project==projects.OWNER
+                    and job["actor"] and not meta.get("memoryOff") and not meta.get("links")
+                    and not meta.get("recurrence") and not meta.get("webQuery") and not job["files"]):
+                recent=self.many("""SELECT mode,state,prompt,error,events FROM jobs
+                    WHERE topic=? AND actor=? AND origin='desktop' AND project=? AND created<?
+                    ORDER BY created DESC LIMIT 3""",job["topic"],job["actor"],project,job["created"])
+                for ix,row in enumerate(recent):
+                    if row["mode"]=="desktop" and row["state"]=="failed":
+                        outcome=task_planning.desktop_outcome(row["error"],json.loads(row["events"] or "[]"))
+                        job["_desktopOutcome"]=outcome
+                        hist.insert(max(0,len(hist)-ix),(row["prompt"][:500],outcome))
+                        break
+                    if row["mode"]!="chat" or row["state"]!="done":
+                        break
             if "recurrence" in job["context"]:
                 hist=[]
             work=self.work_for(job,cancelled)
@@ -1150,12 +1354,23 @@ class Relay:
                     job["model"]=chosen
                     self.update(jid,model=chosen)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
+            direct = None
             if job["context"].get("reviewDepth") in review.DEPTHS:
                 live.status("Checking the request and planning local checks")
                 checks=job["_checks"]=review.plan(job["prompt"])
                 if job["context"].get("reviewScope"):
-                    job["_hints"]=learning.review_hints(self,job,checks.kinds)
-            result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
+                    direct=learning.apply_approved(self,job,log)
+                    if direct is None:
+                        job["_hints"]=learning.review_hints(self,job,checks.kinds)
+            if direct is not None:
+                result,plan=direct,None
+            else:
+                try:
+                    result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
+                except orchestrator.ResearchUpdate:
+                    reservation.close()
+                    orchestrator.redirect_research(self,job,live,cancelled)
+                    return True
             if document:
                 finish_document(plan)
                 return True
@@ -1170,6 +1385,7 @@ class Relay:
             with self.lock:
                 if not cancelled():
                     recurrences.validate(self,job)
+                    approved_code.check_result(self,job,log)
                     if "_assistant" in job:
                         check(assistant_profiles.context(self,job)==job["_assistant"],
                               "Profile changed. Check references before sending again.")
@@ -1186,6 +1402,7 @@ class Relay:
         except Exception as e:
             with self.lock:
                 if not cancelled():
+                    approved_code.check_result(self,job,log,failed=True)
                     task=self.desktop.tasks.get(jid)
                     if task and task.automatic and not task.live:
                         # A failed task ends here. Keep the chat's whole-desktop
@@ -1204,8 +1421,8 @@ class Relay:
                 self.live=None
         if job["context"].get("learningProbe"):
             learning.completed(self,job)
-        if job.get("_repaired") and job["context"].get("reviewScope"):
-            learning.review_completed(self,job,job["_repaired"])
+        if job.get("_reviewFirst") and job["context"].get("reviewScope"):
+            learning.review_completed(self,job,job.get("_repaired",()))
         return True
 
     def interrupt(self):
@@ -1232,9 +1449,13 @@ class Relay:
                 desktop_talk.annotate(self,row,session)
             allowed=bool(live and live.accepting and live.revisions<6
                          and "recurrence" not in self.job(jid)["context"] and
+                         (not live.research or (pc and self.job(jid)["actor"]==session["id"])) and
                          (not owner or (pc and owner==session["id"])))
             if name=="steer":
                 check(allowed,"This response can no longer be steered. Send a follow-up message.")
+                if live.research:
+                    live.version=session.get("_version",0)
+                    live.copy_grant=documents._grant(self)
                 note=text(d.get("text"),2000)
                 updated=self.one("SELECT prompt FROM jobs WHERE id=?",jid)["prompt"]+"\n\nUpdated instruction: "+note
                 check(len(updated)<=12000,"Keep the combined request under 12,000 characters.")
@@ -1243,7 +1464,10 @@ class Relay:
                 live.revisions+=1
                 live.accepting=False
                 live.stage="Applying your instruction"
-                self.interrupt()
+                # Let an in-flight model load return its instance ID so borrow
+                # can release it. run_job checks for pending changes before use.
+                if not live.preparing_research:
+                    self.interrupt()
                 return {}
             row.update(events=json.loads(row["events"]),can_steer=allowed,
                        stage=live.stage if live else "",elapsed=int(time.monotonic()-live.started) if live else 0)
@@ -1308,6 +1532,13 @@ class Relay:
         if name=="library":
             check(pc,"Use the local library on the PC.")
             return library_index.dispatch(self,session,project,session.get("_version",0),d)
+        if name=="improvements":
+            check(pc and session and project==projects.OWNER and not self.offline and self.improvements,
+                  "Open Improve Relay in Personal on the installed PC.")
+            with self.lock:
+                result=self.improvements.dispatch(session,d)
+                result["improvementCount"]=learning.improvement_count(self,session,project,session.get("_version",0))
+                return result
         if name=="learning":
             check(pc,"Use project learning on the PC.")
             return learning.dispatch(self,session,project,session.get("_version",0),d)
@@ -1331,6 +1562,11 @@ class Relay:
             return preferences.dispatch(self,session,project,d)
         if name=="save_crop":
             return crop_sources.save(self,session,project,d.get("source"),d.get("sourceSha256"),d.get("crop"),d.get("name"))
+        if name=="repository":
+            check(pc and project==projects.OWNER and session and self.desktop_session(session.get("id"))
+                  and not self.offline and sys.platform=="win32","Use Code with Relay in Personal on the Windows PC.")
+            import repository_coding
+            return repository_coding.submit(self,session,d)
         if name=="crop_source":
             return {"details":crop_sources.lookup(self,project,text(d.get("name"),110))}
         if name=="connections":
@@ -1540,6 +1776,13 @@ class Relay:
                 check(bool(job["context"].get("offline"))==self.offline,
                       "Switch to the original Relay profile to continue this task.")
                 check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
+                if job["mode"]=="code":
+                    check(pc and session["id"]==job["actor"] and not d.get("allowChat")
+                          and op=="approve" and state=="review" and job["plan"],
+                          "Review this change in the original PC session or start a new coding task.")
+                    import repository_coding
+                    repository_coding.approve(self,job)
+                    return {}
                 if job["mode"]=="desktop":
                     check(op=="approve" and state=="review","Review the latest Desktop step first.")
                     task=self.desktop.tasks.get(jid)
@@ -1568,12 +1811,16 @@ class Relay:
                         check(last.get("id")==jid and not self.one("""SELECT 1 FROM jobs WHERE topic=?
                               AND state IN ('running','queued','review','applying')""",job["topic"]),
                               "This chat has newer or unfinished work. Check existing copies before starting a new request.")
+                        model=job["model"]
                         if "workbook" in job["context"]:
                             self.check_workbook(job)
                         else:
                             documents.validate(self,job)
+                            if job["context"].get("handoff") and not documents.has_receipt(self,jid):
+                                # The previous attempt's temporary instance may already be unloaded.
+                                model=job["context"]["roleMap"]["roles"]["chat"]["selected"]
                         check(self.running!=jid,"Wait for the previous task to stop.")
-                        self.update(jid,state="queued",due=time.time(),error="",plan=None)
+                        self.update(jid,state="queued",due=time.time(),error="",plan=None,model=model)
                         self.wake.set()
                         return {"id":jid,"topic":job["topic"]}
                     check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
@@ -1581,6 +1828,9 @@ class Relay:
                         **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,
                         paired=None if pc else session,retrying=True)
                 check(state=="review" and op=="approve" and job["plan"],"This request is no longer waiting for approval.")
+                if "printLogReport" in job["context"]:
+                    check(pc and session["id"]==job["actor"],"Approve this report in the original PC session.")
+                    self._print_log_source(job)
                 kind=job["plan"]["kind"]
                 check(not self.offline or kind in ("write_file","pc_write"),OFFLINE_LIMIT)
                 if kind=="comfy":
@@ -1696,7 +1946,12 @@ def make_app(core):
                 if path=="/" and r.headers.get("host")==f"127.0.0.1:{PORT}" and not (
                         r.headers.get("tailscale-user-login") or r.headers.get("x-forwarded-for")):
                     response.headers["X-Relay-Mode"]="offline" if core.offline else "online"
+                    if core.update_probe and r.headers.get("x-relay-probe")==core.update_probe:
+                        response.headers["X-Relay-Probe"]=core.update_probe
                 return response
+            if core.improvements and (core.improvements.handoff or
+                    core.update_probe and core.improvements.pending.exists()):
+                return JSONResponse({"error":"Relay is restarting. Reload in a moment."},503)
             if path=="/github-issues.js" and r.method=="GET" and core.github and not core.offline:
                 check(secure_scope(r)=="desktop","Use the PC browser.")
                 return Response((ROOT/"web"/"github-issues.js").read_bytes(),media_type="application/javascript")
@@ -1840,6 +2095,13 @@ if __name__=="__main__":
             sys.exit("Port 8765 is busy. Stop the running copy before starting the preview.")
         sys.exit("Port 8765 is busy. If Relay is already running, open "+LOCAL+" in your browser.")
     core=Relay(home)
+    if not core.offline and not sys.argv[1:] and os.name=="nt" and (ROOT/".git").exists():
+        try:
+            from source_improvements import Controller
+            core.improvements=Controller(core,ROOT,lambda:setattr(server,"should_exit",True))
+            core.update_probe=os.environ.pop("RELAY_UPDATE_PROBE","")
+        except Exception:
+            print("Improve Relay is unavailable. Check Git and the source installation.")
     core.start()
     print("\n    RELAY    |    Local assistant\n\nOpen "+LOCAL+"\nPC unlock code: "+core.pin+
           "\nKeep this window open. Ctrl+C stops Relay.\nLocal files: "+str(core.desk.files)+"\n")
@@ -1853,3 +2115,6 @@ if __name__=="__main__":
     finally:
         core.close()
         srv.close()
+    if core.improvements and core.improvements.handoff and not core.thread.is_alive():
+        from source_update import supervise
+        supervise(*core.improvements.handoff)

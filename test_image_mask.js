@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const {createHash,webcrypto}=require('node:crypto');
 const vm=require('node:vm');
-const code=readFileSync(join(__dirname,'web','image-mask.js'),'utf8');
+const code=['render-receipt.js','image-mask.js'].map(file=>readFileSync(join(__dirname,'web',file),'utf8')).join('\n');
 const id='a'.repeat(24),name='Relay-mask-'+id+'-'+'b'.repeat(24)+'.png';
 const pixels='synthetic input';
 const digest=createHash('sha256').update(pixels).digest('hex');
@@ -73,6 +73,14 @@ function fixture(){
   };
   return Object.assign(state,{$,dialog});
 }
+
+test('mask editor downloads the exact subject named by the verified source',async()=>{
+  const f=fixture();
+  f.source.source='Snowy mountains (2).png';
+  await f.open();
+  assert.deepEqual(f.calls.map(c=>c.body),[{op:'source',id},{name:'Snowy mountains (2).png'}]);
+  assert.equal(f.$('maskTools').hidden,false);
+});
 
 test('mask editor verifies the source, previews exact positions and saves only the signed-in request fields',async()=>{
   const f=fixture(),{$}=f;await f.open();

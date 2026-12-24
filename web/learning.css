@@ -1,3 +1,13 @@
+nav button[data-do="memory"] .count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--green);
+  color: white;
+  font-weight: 650;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
 #learningPanel:not(:empty) {margin-top: 18px}
 .learning-card {
   display: grid;
@@ -22,9 +32,49 @@
   border-radius: 20px;
 }
 .learning-score {font-variant-numeric: tabular-nums}
+.learning-progress {display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px}
+.learning-progress section {border-top: 1px solid var(--line); padding-block: 8px 2px}
+.learning-progress .learning-summary {justify-content: space-between; row-gap: 2px}
+.learning-progress p {margin: 0; line-height: 1.5}
+.learning-progress details {margin-block: 6px}
+.learning-progress summary {padding-block: 6px}
+.learning-progress .danger {color: var(--red); background: transparent}
+.learning-card pre {max-height: 22rem; border: 1px solid var(--line); background: var(--bg)}
+.learning-card pre:focus-visible {outline: 3px solid var(--green); outline-offset: 2px}
+.learning-card pre code {padding: 0; background: transparent}
+.source-review p {line-height: 1.5}
+.source-review textarea {resize: vertical}
+.source-review .source-summary {white-space: pre-wrap}
+.learning-explanation {display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 6px 0}
+.learning-explanation dt {font-weight: 650; color: var(--green)}
+.learning-explanation dd {margin: 2px 0 0; line-height: 1.5; white-space: pre-wrap}
+.source-files ul {list-style: none; padding: 0; margin: 5px 0 0}
+.source-files li, .source-counts {display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px}
+.source-files li {justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line)}
+.source-files code {min-width: 0; overflow-wrap: anywhere}
+.source-counts {font-size: 13px; font-variant-numeric: tabular-nums}
+.source-counts span:first-child {color: var(--green)}
+.source-counts span:last-child {color: var(--red)}
+.source-review pre {overflow: auto; max-height: min(32rem, 55vh)}
+.source-review pre code {white-space: pre; tab-size: 4}
+.source-review .danger {color: var(--red)}
+.source-auto {padding-top: 12px; border-top: 1px solid var(--line)}
+.source-auto > div {flex: 1 1 180px}
+.learning-idea {
+  margin-top: 8px;
+  padding: 12px 14px 6px;
+  background: var(--side);
+  border-radius: 12px;
+}
+.learning-idea p + p {margin-top: 4px}
+.learning-idea summary {cursor: pointer; padding-block: 10px; margin: 0; color: var(--green); font-weight: 600}
+.learning-idea details[open] {padding-bottom: 6px}
+.learning-idea details p {white-space: pre-wrap}
+.learning-idea button {margin-bottom: 8px}
 .learning-actions {padding-block-start: 4px}
 .learning-confirm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   border-radius: 12px;
   padding: 14px;

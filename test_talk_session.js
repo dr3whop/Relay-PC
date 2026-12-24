@@ -417,11 +417,117 @@ test('standalone Talk immediately revokes access and discards stale transcriptio
   await c.speak('Open another tab');
   await c.talk.setDesktop(false);
   assert.deepEqual(c.sent('talk_access').map(x=>x.body.desktop),[true,false]);
+  assert.equal(c.sent('transcribe')[0].signal.aborted,true);
+  assert.equal(c.sent('talk_status')[0].signal.aborted,false);
+  // Only the heartbeat watchdog remains, not the old recognition timeout.
+  assert.equal([...c.timers.values()].filter(ms=>ms===15000).length,1);
   pendingClip.resolve({text:'Open an app'});
   await settle();
   assert.equal(c.sent('talk_turn').length,0);
   await c.speak('Are you there?');
   assert.equal(c.sent('talk_turn')[0].body.desktop,false);
+  c.talk.stop();
+});
+
+test('revoking desktop drops a clip still crossing the audio port, even after a new grant',async()=>{
+  for(const regrant of [false,true]){
+    const c=fixture();
+    await c.start();
+    await c.talk.setDesktop(true);
+    c.holdClip=true;
+    await c.speak('Write a report.');
+    await c.talk.setDesktop(false);
+    if(regrant)await c.talk.setDesktop(true);
+    c.holdClip=false;
+    c.deliver();
+    await settle();
+    assert.equal(c.sent('transcribe').length,0);
+    await c.speak('How is the research going?');
+    assert.deepEqual(c.sent('talk_turn').map(x=>x.body),[
+      {id:'session',text:'How is the research going?',desktop:regrant}
+    ]);
+    c.talk.stop();
+  }
+});
+
+async function finishDuringAcknowledgement(){
+  const c=fixture();
+  await c.start();
+  await c.talk.setDesktop(true);
+  c.server.talk_turn={message:'Looking it up.',job:'one',audio:'UklGRg=='};
+  await c.speak('Research Hubble.');
+  c.server.talk_status={active:true,state:'result',job:'one'};
+  c.server.talk_result={message:'Hubble orbits Earth.',topic:'one',audio:'UklGRg==',desktopTask:false};
+  await c.poll();
+  c.sample(-.4,.3);
+  c.players[0].onended();
+  await settle();
+  assert.deepEqual(c.events.filter(e=>e.reply).map(e=>e.reply),['Looking it up.','Hubble orbits Earth.']);
+  assert.equal(c.players.length,1);
+  return c;
+}
+
+test('a fast task result speaks once after the acknowledgement and its echo have finished',async()=>{
+  const c=await finishDuringAcknowledgement();
+  c.sample(0,.2);
+  assert.equal(c.players.length,1);
+  c.sample(0,.15);
+  await settle();
+  assert.equal(c.players.length,2);
+  assert.ok(c.players[1].playing);
+  await c.poll();
+  c.sample(-.4,.4);
+  c.players[1].onended();
+  c.sample(0,.4);
+  await settle();
+  assert.equal(c.sent('talk_result').length,1);
+  assert.equal(c.sent('transcribe').length,1);
+  assert.equal(c.events.at(-1).status,'listening');
+  c.talk.stop();
+  assert.equal(c.timers.size,0);
+});
+
+test('a waiting announcement yields to overlap, pause, mute, revocation and end',async()=>{
+  for(const action of ['overlap','pause','mute','revoke','timeout','end']){
+    const c=await finishDuringAcknowledgement();
+    if(action==='overlap')c.sample(.35,.25);
+    if(action==='pause'){c.talk.setPaused(true);c.talk.setPaused(false)}
+    if(action==='mute'){c.talk.setSpoken(false);c.talk.setSpoken(true)}
+    if(action==='revoke')await c.talk.setDesktop(false);
+    if(action==='timeout')await c.fire(1500);
+    if(action==='end')c.talk.stop();
+    c.sample(0,.5);
+    await settle();
+    assert.equal(c.players.length,1,action);
+    assert.equal(c.sent('transcribe').length,1);
+    if(action==='overlap')assert.match(c.events.at(-1).message,/please repeat/);
+    if(action!=='end'){
+      c.server.talk_turn={message:'I heard your direction.'};
+      await c.speak('Include the launch date.');
+      assert.equal(c.sent('talk_turn')[1].body.text,'Include the launch date.');
+    }
+    c.talk.stop();
+    assert.equal(c.timers.size,0);
+  }
+});
+
+test('a queued spoken direction survives completion during a slow acknowledgement',async()=>{
+  const c=fixture(),ack=pending();
+  await c.start();
+  c.server.talk_turn=ack.promise;
+  await c.speak('Research Hubble.');
+  await c.speak('Use those findings for a paper.');
+  c.server.talk_status={active:true,state:'result',job:'research'};
+  c.server.talk_result={message:'Sources ready.',topic:'one',audio:'UklGRg=='};
+  await c.poll();
+  c.server.talk_turn={message:'Writing the paper.'};
+  ack.resolve({message:'Checking the sources.',audio:'UklGRg==',job:'research'});
+  await settle();
+  assert.deepEqual(c.sent('talk_turn').map(x=>x.body.text),['Research Hubble.','Use those findings for a paper.']);
+  assert.equal(c.sent('talk_result').length,1);
+  assert.equal(c.players.length,0);
+  assert.deepEqual(c.events.filter(x=>x.reply).map(x=>x.reply),
+    ['Checking the sources.','Sources ready.','Writing the paper.']);
   c.talk.stop();
 });
 
@@ -477,6 +583,32 @@ test('Talk displays a previous result once and keeps a newer completion when the
   assert.equal(c.players.length,0);
   assert.ok(c.talk.active);
   c.talk.stop();
+});
+
+test('revoking desktop preserves only completed non-desktop results, without late audio or settings',async()=>{
+  for(const route of ['talk_result','talk_turn'])for(const desktopTask of [false,true]){
+    const c=fixture();
+    await c.start();
+    await c.talk.setDesktop(true);
+    const completion=pending();
+    c.server[route]=completion.promise;
+    if(route==='talk_result'){
+      c.server.talk_status={active:true,state:'result',job:'first'};
+      await c.poll();
+    }else await c.speak('What did you find?');
+    assert.equal(c.sent(route).length,1);
+    await c.talk.setDesktop(false);
+    const saved={message:'Task complete.',desktopTask,topic:'first',audio:'UklGRg==',voiceSettings:{spoken:false}};
+    completion.resolve(route==='talk_result'?saved:{message:'New reply.',previous:saved});
+    await settle();
+    await c.poll();
+    assert.deepEqual(c.events.filter(e=>e.reply).map(e=>e.reply),desktopTask?[]:['Task complete.']);
+    assert.equal(c.sent(route).length,1);
+    assert.equal(c.players.length,0);
+    assert.equal(c.events.some(e=>e.voiceSettings),false);
+    assert.ok(c.talk.active);
+    c.talk.stop();
+  }
 });
 
 test('native Escape ends standalone Talk in a hidden tab even while playing a reply',async()=>{

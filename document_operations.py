@@ -14,7 +14,8 @@ from pathlib import Path
 import re
 import tempfile
 
-from desk import SIZES, check, clean, make_file, verify_zip
+from desk import SIZES, check, clean, make_file, safe_name, slide_sections, verify_zip
+from output_names import available_name, descriptive_name, matches_name
 import operations
 import projects
 import workspace_files as files
@@ -114,29 +115,40 @@ def has_receipt(core, jid):
 def _reserve(core, job, plan):
     jid, mode = job["id"], job["mode"]
     check(re.fullmatch("[0-9a-f]{24}", jid), "Invalid document ID.")
-    output = f"Relay-{jid}.{mode}"
     spec = job["context"]["document"]
     binding = sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
-    identity = (job["actor"], job["project"], job["request_id"], binding, output)
+    identity = (job["actor"], job["project"], job["request_id"], binding)
+    op = _receipt(core, jid)
     if plan is not None:
         check(isinstance(plan,dict) and set(plan) == {"kind","name","content"}
               and plan["kind"] == "write_file" and plan["name"] == f"Relay-{jid[:8]}.{mode}"
               and isinstance(plan["content"],str) and 0 < len(plan["content"].strip()) <= 50000,
               "Only a complete Word, PDF or Slides draft can be saved as a new copy.")
+    if not op and plan is not None:
+        title = descriptive_name(plan["content"], mode, "Presentation" if mode=="pptx" else "Document")
+        with files._folder(core.desk.files) as folder:
+            existing = {p.name.casefold() for p in folder.iterdir()}
+        existing.update(row["output"].casefold() for row in core.many("SELECT output FROM document_operations"))
+        existing.update(row["normalized"] for row in core.many("SELECT normalized FROM artifacts"))
+        output = available_name(title, lambda name: name.casefold() in existing)
         # Store the first complete draft before staging. A failed save never
         # needs another generation, which could produce different text.
         core.sql("""INSERT INTO document_operations
             (job_id,actor,project,request_id,binding,output,content,state)
             VALUES(?,?,?,?,?,?,?,'prepared') ON CONFLICT(job_id) DO NOTHING""",
-            jid, *identity, plan["content"])
+            jid, *identity, output, plan["content"])
     op = _receipt(core, jid)
-    check(op and tuple(op[k] for k in ("actor","project","request_id","binding","output")) == identity
+    check(op and tuple(op[k] for k in ("actor","project","request_id","binding")) == identity
           and (plan is None or op["content"] == plan["content"]),
           "The original document receipt is missing or changed. Check Relay Files.")
+    safe_name(op["output"], {"."+mode})
+    base = descriptive_name(op["content"], mode, "Presentation" if mode=="pptx" else "Document")
+    check(op["output"] == f"Relay-{jid}.{mode}" or matches_name(base, op["output"]),
+          "The reserved document name changed. Check Relay Files.")
     return op
 
 
-def _verify(raw, mode, content):
+def _verify(raw, mode, content, pictures=(), sources=(), legacy=False):
     """Compare the reopened paragraphs or slide text with the complete source draft."""
     if mode == "pdf":
         import pdf_copy
@@ -154,7 +166,10 @@ def _verify(raw, mode, content):
     else:
         from pptx import Presentation
         deck = Presentation(BytesIO(raw))
-        parts = [s.strip() for s in re.split(r"(?m)^\s*---\s*$", body) if s.strip()]
+        if not legacy:
+            from presentation_export import verify
+            return verify(deck, body, pictures, sources)
+        parts = slide_sections(body)
         check(len(deck.slides) == len(parts) > 0, "The slide count changed.")
         for n, (slide, part) in enumerate(zip(deck.slides, parts), 1):
             lines = [line.strip().lstrip("#*- ") for line in part.splitlines() if line.strip()]
@@ -163,12 +178,13 @@ def _verify(raw, mode, content):
                   f"Slide {n} failed verification.")
 
 
-def _publish(core, job, folder, op, guard):
+def _publish(core, job, folder, op, guard, media):
     if job["mode"] == "pdf":
         import pdf_copy
         data = pdf_copy.build(op["content"])
     else:
-        data = make_file(op["output"], op["content"])
+        data = make_file(op["output"], op["content"]) if not media else make_file(
+            op["output"], op["content"], pictures=media[0], sources=media[1])
     dest = folder / op["output"]
     with core.lock:
         guard()
@@ -183,7 +199,7 @@ def _publish(core, job, folder, op, guard):
             files._write(stream, data)
         staged = files._read(temp, SIZES, full=True)[0]
         check(staged == data, "The staged document changed.")
-        _verify(staged, job["mode"], op["content"])
+        _verify(staged, job["mode"], op["content"], *media)
         with core.lock:
             validate(core, job)
             check(files._read(temp, SIZES, full=True)[0] == data, "The staged document changed.")
@@ -200,18 +216,18 @@ def _publish(core, job, folder, op, guard):
                     core.sql("""UPDATE document_operations SET state='prepared',output_sha256=NULL,file_id=NULL
                                 WHERE job_id=? AND state='publishing'""", job["id"])
                 raise
-            _record(core, job, folder, _receipt(core, job["id"]))
+            _record(core, job, folder, _receipt(core, job["id"]), media)
     finally:
         temp.unlink(missing_ok=True)
 
 
-def _record(core, job, folder, op):
+def _record(core, job, folder, op, media):
     path = folder / op["output"]
     check(path.exists(), "The document copy is missing. Check Relay Files before sending a new request.")
     raw = files._read(path, SIZES, full=True)[0]
     check(sha256(raw).hexdigest() == op["output_sha256"] and operations._file_id(path) == op["file_id"],
           "The document copy changed. Relay will not overwrite it.")
-    _verify(raw, job["mode"], op["content"])
+    _verify(raw, job["mode"], op["content"], *media)
     if op["state"] == "publishing":
         with core.db:
             core.sql("BEGIN IMMEDIATE")
@@ -228,15 +244,21 @@ def execute(core, job, plan, guard, log, stage):
         validate(core, job)
         op = _reserve(core, job, plan)
     stage("Saving and verifying the document")
+    media = ()
+    if job["mode"] == "pptx":
+        from presentation_media import resolve
+        from orchestrator import source_links
+        legacy = op["output"] == f"Relay-{job['id']}.pptx" and op["state"] != "prepared"
+        media = (resolve(core, job), source_links(job["context"]), legacy)
     with files._folder(core.desk.files) as folder:
         if op["state"] == "prepared":
-            _publish(core, job, folder, op, guard)
+            _publish(core, job, folder, op, guard, media)
         with core.lock:
             guard()
             validate(core, job)
             current = _receipt(core, job["id"])
             if op["state"] != "prepared" or current["state"] != "saved":
-                _record(core, job, folder, current)
+                _record(core, job, folder, current, media)
     status = f"Saved and verified {op['output']} in Relay Files."
     log(status)
     return op["content"] + "\n\n" + status, op["output"]

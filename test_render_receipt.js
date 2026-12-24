@@ -110,11 +110,23 @@ test('only a matching completed output gets a preview and a download with the ex
   }
 });
 
+test('subject names get exact previews and downloads only when both records agree',()=>{
+  for(const name of ['Snowy mountains.png','Café in Paris (2).jpg','星空 (10).webp']){
+    const f=fixture();saved(f);
+    f.job.output=f.receipt.output=name;
+    assert.match(f.render(f.job),/Image verified/);
+    assert.deepEqual(f.previews,[name]);
+    assert.deepEqual(f.actions,[{action:'download',target:name}]);
+  }
+});
+
 test('mismatched, missing, pending and unsafe outputs cannot produce an image card',()=>{
   for(const mutate of [
     f=>f.job.output=null,f=>f.receipt.output='different.png',f=>f.receipt.promptId=null,
     f=>f.job.output=f.receipt.output='Relay-render-'+'b'.repeat(24)+'.png',
     f=>f.job.output=f.receipt.output='../'+output,f=>f.job.output=f.receipt.output=output+'.svg',
+    f=>f.job.output=f.receipt.output='..\\Images\\Dogs.png',f=>f.job.output=f.receipt.output='C:dogs.png',
+    f=>f.job.output=f.receipt.output='NUL.png',f=>f.job.output=f.receipt.output='Dogs (0).png',
     f=>f.receipt.workflowVersion='untrusted',f=>f.receipt.workflow='<img src="//outside">.json',
     f=>f.receipt.seed='18446744073709551616',f=>f.receipt.seed=12,
     f=>f.receipt.state='publishing',f=>f.job.state='running',f=>f.job.branched=true

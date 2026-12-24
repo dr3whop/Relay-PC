@@ -1,9 +1,10 @@
 "use strict";
 
 // PC-only settings. Export content is inert text, never chat HTML or a URL.
-function setupConnections(){
+function setupConnections(ready=()=>true){
   let generation=0;
   const scope=()=>({topic:current||'',draft:current?'':pcFiles.request().draft||''});
+  const coding=()=>data?.pc&&!data.offline&&data.repositoryCoding===true&&data.workspace?.project==='owner'&&ready();
   const action=(op,label,icon,cls='secondary mini',index='')=>
     `<button type="button" class="${cls}" data-connection="${op}" data-index="${index}">${I(icon)}${esc(label)}</button>`;
   const stamp=t=>Number.isFinite(t)?esc(when(t)):'Unavailable';
@@ -28,14 +29,25 @@ function setupConnections(){
     </section>`;
   }
 
-  function folders(rows,context){
+  function folders(rows,context,codeOnly){
     const hasChat=context.topic||context.draft;
+    const places=rows.map((r,i)=>codeOnly&&(r.full||!r.write)?'':`<div><p><bdi>${esc(r.path)}</bdi></p>
+      <div class="row wrap"><small>${r.full?'Entire drive · ':''}${r.write?'Read &amp; write':'Read only'}</small>
+        ${r.full===false?action('git','Inspect Git','Code2','secondary mini',i):''}</div></div>`).join('');
+    if(codeOnly)return `<p class="sub">Choose a local Git repository. Relay can write Python, test a copy and try fixes. It leaves changes in the working folder without committing or pushing.</p>
+      ${places?`<section class="card stack"><h3>Writable folders in this chat</h3>${places}</section>`:''}
+      <section class="card stack">
+        <label>Repository folder<input id="repoRoot" autocomplete="off" spellcheck="false" placeholder="C:\\Projects\\example"></label>
+        <div class="row wrap">${data.repositoryCopy?action('self','Use Relay copy','Code2'):''}
+          ${action('pick','Choose folder','FolderOpen')}${action('grant','Grant read & write','Plus','primary mini')}</div>
+        <p class="small">Choose a trusted clone. This gives the chat access to the entire folder and turns off automatic saves. To edit Relay itself, use a separate clone.</p>
+        ${btn('accessPicker','Manage access','FolderOpen','secondary mini')}
+      </section>`;
     return `<section class="card stack">
       <div class="row wrap"><h3 class="grow">Folders &amp; Git</h3>
         ${hasChat?btn('accessPicker','Manage access','FolderOpen','secondary mini'):''}</div>
-      ${rows.map((r,i)=>`<div><p><bdi>${esc(r.path)}</bdi></p>
-        <div class="row wrap"><small>${r.full?'Entire drive · ':''}${r.write?'Read &amp; write':'Read only'}</small>
-          ${r.full===false?action('git','Inspect Git','Code2','secondary mini',i):''}</div></div>`).join('')}
+      ${places}
+      ${hasChat&&coding()?btn('connections','Code with Relay','Code2','secondary mini','code'):''}
       <p class="small">${!hasChat?'Open a chat to manage folder access.':rows.length?
         'These grants apply to this chat until revoked, sign-out or restart. Inspect Git reads local branch pointers in a selected folder only.':
         'No folders shared with this chat. Grant a repository folder to inspect its local branches.'}</p>
@@ -81,30 +93,54 @@ function setupConnections(){
       ${s.entries.map((r,i)=>entry(r,s.kind==='calendar',i)).join('')}`;
   }
 
-  function repository(r){
-    return `<div>${back()}</div>
+  function codeForm(){
+    return `<fieldset class="card stack" id="repoForm">
+      <legend>Code with Relay</legend>
+      <label>What should change?<textarea id="repoGoal" rows="3" maxlength="2000" placeholder="Fix rounding when the invoice contains a discount."></textarea></label>
+      <label>Python file to edit or create<input id="repoPath" maxlength="180" spellcheck="false" autocomplete="off" placeholder="billing.py"></label>
+      <p class="small">Enter paths relative to the repository. Use existing folders and UTF-8 files. To edit Relay itself, use a separate clone.</p>
+      <label>Test file (optional)<input id="repoTest" maxlength="180" spellcheck="false" autocomplete="off" placeholder="tests/test_billing.py"></label>
+      <p class="small">Choose a unittest file that imports your code. Relay tries up to three versions in isolation. Leave this blank to check syntax only and review before saving.</p>
+      <details><summary>Focus on a function or include other files</summary><div class="stack">
+        <label>Function, method or class<input id="repoSymbol" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Invoice.round"></label>
+        <p class="small">Select a symbol for a large file. The selected code can contain up to 12,000 characters.</p>
+        <label>Other Python files<textarea id="repoSupport" maxlength="730" rows="3" spellcheck="false" placeholder="tax.py"></textarea></label>
+        <p class="small">Add up to four dependencies, one path per line. Tests can use the selected files and part of the Python standard library.</p>
+      </div></details>
+      <label class="row"><input type="checkbox" id="repoSave" disabled><span>Save without review if the selected tests pass</span></label>
+      <p class="small">Only skip review for trusted changes. Tests can miss bugs and unsafe behavior.</p>
+      <button type="button" class="primary" data-connection="code" id="repoRun">Check &amp; review</button>
+    </fieldset>`;
+  }
+
+  function repository(r,editable,codeOnly){
+    return `<div>${codeOnly?action('back','Folders','ArrowLeft','mini'):back()}</div>
       <div><p><strong>Local Git · <bdi>${esc(r.target)}</bdi></strong></p>
-        <p class="small">Read only · Checked ${stamp(r.last_access)}</p></div>
-      <div class="card stack"><p>${r.detached?'Detached HEAD':`Branch · <bdi>${esc(r.branch)}</bdi>`}</p>
-        ${r.commit?`<code>${esc(r.commit)}</code>`:'<p class="small">No local commit ID for this branch.</p>'}
+        <p class="small">${editable?'Working files writable':'Read only'} · Checked ${stamp(r.last_access)}</p>
+        <p>${r.detached?'Detached HEAD':`Branch · <bdi>${esc(r.branch)}</bdi>`}</p>
+        ${r.commit?`<p><code>${esc(r.commit)}</code></p>`:'<p class="small">No local commit ID for this branch.</p>'}
       </div>
+      ${editable?codeForm():coding()?'<p class="hint">To code here, grant read and write access to a repository on a branch with at least one commit.</p>':''}
       <p class="small">Local pointers only. Relay did not fetch remotes, verify objects or check unsaved changes.</p>
-      ${r.refs.length?`<details open><summary>Local branches${r.truncated?' · First '+r.refs.length:''}</summary>
+      ${r.refs.length?`<details ${editable?'':'open'}><summary>Local branches${r.truncated?' · First '+r.refs.length:''}</summary>
         ${r.refs.map(ref=>`<p><bdi>${esc(ref.name)}</bdi> · <code>${esc(ref.commit.slice(0,12))}</code></p>`).join('')}</details>`:''}`;
   }
 
-  async function open(){
+  async function open(codeOnly=false){
     if(!ticket||!data?.pc)return;
-    const seq=++generation, session=ticket, context=scope();
-    popup('Connections','<div class="stack" id="connectionPanel" tabindex="-1"></div>','connections');
+    const session=ticket, context=scope(), version=data.workspace?.version, project=data.workspace?.project;
+    if(codeOnly&&(!coding()||!(context.topic||context.draft)))return;
+    const seq=++generation;
+    popup(codeOnly?'Code with Relay':'Connections','<div class="stack" id="connectionPanel" tabindex="-1"></div>','connections');
     const panel=$('connectionPanel');
-    let rows=[], roots=[], pending=false;
-    function active(){
-      if(seq!==generation||session!==ticket||!data?.pc||liveDialog!=='connections'||
-         !$('dialog').open||panel!==$('connectionPanel')||!panel.isConnected)return false;
+    let rows=[], roots=[], pending=false, inspected=null, submission=null;
+    function sameChat(){
+      if(seq!==generation||session!==ticket||!data?.pc||
+         version!==data.workspace?.version||project!==data.workspace?.project)return false;
       const now=scope();
       return now.topic===context.topic&&now.draft===context.draft;
     }
+    const active=()=>sameChat()&&liveDialog==='connections'&&$('dialog').open&&panel===$('connectionPanel')&&panel.isConnected;
     function show(html){
       panel.innerHTML=html;
       $('dialog').scrollTop=0;
@@ -115,14 +151,65 @@ function setupConnections(){
       if(!active())return;
       rows=result.snapshots;
       roots=result.folders;
+      if(codeOnly)return show(`${message?`<p class="hint" role="status">${esc(message)}</p>`:''}${folders(roots,context,true)}`);
       show(`<div class="split">${btn('settings','Settings','ArrowLeft','mini')}${action('back','Refresh','RefreshCw')}</div>
         <p class="small">Owner workspace · This PC${data.offline?' · Offline':''}</p>
         ${message?`<p class="hint" role="status">${esc(message)}</p>`:''}
         ${imports(rows)}${folders(roots,context)}${outputs()}`);
     }
 
+    async function connect(op){
+      if(!codeOnly||!coding())return;
+      const input=$('repoRoot'),path=input.value.trim();
+      if(op==='self'){
+        if(data.repositoryCopy)input.value=data.repositoryCopy;
+        return;
+      }
+      if(op==='grant'&&!path)return notify('Choose a repository folder first.');
+      pending=true;
+      input.disabled=true;
+      $('msg').textContent='';
+      try{
+        if(op==='pick'){
+          const result=await api('access',{op,...context});
+          if(active()&&result.path)input.value=result.path;
+        }else{
+          const access=await api('access',{op:'add',...context,path,write:true});
+          if(sameChat())pcFiles.restore(access);
+          if(active())await list('Folder shared with this chat. Choose Inspect Git to start.');
+        }
+      }catch(error){if(active())notify(error.message)}
+      finally{pending=false;input.disabled=false}
+    }
+
+    async function startCode(){
+      if(!inspected||!coding())return;
+      const form=$('repoForm'),prompt=$('repoGoal').value.trim(),path=$('repoPath').value.trim();
+      const symbol=$('repoSymbol').value.trim(),test=$('repoTest').value.trim();
+      const support=$('repoSupport').value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      if(!prompt||!path)return notify('Enter the change and a relative Python file path.');
+      if(support.length>4)return notify('Choose up to four other Python files.');
+      const save=!!test&&!$('repoSave').disabled&&$('repoSave').checked;
+      const body={...context,...inspected,prompt,path,symbol,test,support,save};
+      const signature=JSON.stringify(body);
+      if(submission?.signature!==signature)submission={signature,
+        requestId:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
+      pending=true;
+      form.disabled=true;
+      $('msg').textContent='';
+      try{
+        const job=await api('repository',{...body,requestId:submission.requestId});
+        if(active()&&coding())await showRepositoryJob(job);
+      }catch(error){
+        if(active())notify(error.name==='TypeError'?'Could not confirm the request. Check Tasks before trying again.':error.message);
+      }
+      finally{pending=false;form.disabled=false}
+    }
+
     async function run(op,index,file){
       if(!active()||pending)return;
+      if(op==='pick'||op==='grant'||op==='self')return connect(op);
+      if(op==='code')return startCode();
       const row=rows[index],root=roots[index];
       if(op==='import')return $('connectionFile').click();
       if(op==='upload'){
@@ -133,6 +220,7 @@ function setupConnections(){
       if((op==='preview'||op==='disconnect')&&!row)return;
       if(op==='git'&&root?.full!==false)return;
       pending=true;
+      inspected=submission=null;
       $('msg').textContent='';
       show('<p class="sub" role="status">'+(op==='upload'?'Importing snapshot…':'Checking local connections…')+'</p>');
       try{
@@ -143,7 +231,9 @@ function setupConnections(){
           const result=await api('connections',{op,root:root.id,...context});
           if(!active())return;
           if(result.id!==root.id)throw Error('Folder access changed. Refresh Connections.');
-          show(repository(result));
+          if(coding()&&root.write===true&&result.branch&&!result.detached&&result.commit)
+            inspected={root:root.id,branch:result.branch,commit:result.commit};
+          show(repository(result,!!inspected,codeOnly));
         }else if(op==='preview'||op==='disconnect'){
           const result=await api('connections',{op,id:row.id,revision:row.revision});
           if(!active())return;
@@ -164,6 +254,13 @@ function setupConnections(){
       const button=event.target.closest('button[data-connection]');
       if(button&&panel.contains(button))return run(button.dataset.connection,button.dataset.index);
     });
+    panel.addEventListener('input',event=>{
+      if(!active()||!inspected)return;
+      const save=$('repoSave');
+      if(event.target!==save)save.checked=false;
+      save.disabled=!$('repoTest').value.trim();
+      $('repoRun').textContent=save.checked?'Test & save':'Check & review';
+    });
     panel.addEventListener('change',event=>{
       if(event.target!==$('connectionFile'))return;
       const file=event.target.files?.[0];
@@ -172,5 +269,5 @@ function setupConnections(){
     });
     await run('back');
   }
-  return {open};
+  return {open,coding};
 }

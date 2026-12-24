@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
-const app = ['drafts.js','project-spaces.js','temporary-chat.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
+const app = ['drafts.js','project-spaces.js','temporary-chat.js','connections.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
 const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
 const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const profiles = readFileSync(join(__dirname, 'web', 'assistant-profiles.js'), 'utf8');
@@ -97,6 +97,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       dispatchEvent(event){this.lastEvent=event.type},
       value: '', textContent: '', innerHTML: '', classList: { add(){}, toggle(){}, remove(){} },
       appendChild(){}, replaceWith(){}, focus(){server.focus=id}, insertAdjacentHTML(where,html){ this.innerHTML+=html }, replaceChildren(){ this.innerHTML = '' },
+      contains(node){return !!node},
       setAttribute(key,value){this[key]=value},
       addEventListener(name, fn){ this['on'+name] = fn },
       showModal(){ this.open = true },
@@ -114,6 +115,12 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     if (path === '/api/home' && server.homeError)return {ok:false,json:async()=>({error:server.homeError})};
     if (path === '/api/login') body = {token:'new-login'};
     else if (path === '/api/home') body = home;
+    else if(path==='/api/connections'){
+      body=JSON.parse(options.body).op==='list'?
+        {snapshots:[],folders:[{id:'git',full:false,write:true,path:'C:\\Example'}]}:
+        {id:'git',target:'Example',branch:'main',commit:'a'.repeat(40),refs:[],last_access:100};
+    }
+    else if(path==='/api/repository')body={id:'job',topic:'one'};
     else if (path === '/api/logout') body={};
     else if (path === '/api/spaces') body=home.workspace=server.nextWorkspace;
     else if (path === '/api/temporary_chat') {
@@ -250,6 +257,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     glyphs: { Check: '<check/>' },
     ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
     ...(launch.preview?{setupVoicePreview:()=>launch.preview}:{}),
+    ...(launch.learning?{setupLearning:launch.learning}:{}),
     setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
     setupAccess: () => ({ reset(){ targets.length=0 }, restore(){}, request:()=>({targets,...launch.picker}), chips:()=>'',
       hasGrant:!!launch.hasGrant,auto:!!launch.auto })
@@ -281,12 +289,120 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
 }
 
 const projectId='space-'+'a'.repeat(24);
+test('Code with Relay opens the dedicated connection tool, queues once and preserves the unsent composer',async()=>{
+  const {el,click,calls,server,sent}=await browser(new Map(),[],false,true,
+    {picker:{draft:'abc'},home:{...projectHome('owner'),autoRoute:true,repositoryCoding:true}});
+  el('prompt').value='Unsent notes';
+  await click('modes');
+  assert.match(el('dialogbody').innerHTML,/Code with Relay/);
+  assert.doesNotMatch(el('dialogbody').innerHTML,/data-do="choose" data-id="code"/);
+  await click('connections','code');
+  const tool=el('connectionPanel');
+  const run=(connection,index='')=>tool.onclick({target:{closest:()=>({dataset:{connection,index}})}});
+  await run('git','0');
+  el('repoGoal').value='Diagnose totals';
+  el('repoPath').value='totals.py';
+  server.job={mode:'code',id:'job',state:'running',can_steer:true};
+  await run('code');
+  assert.equal(calls.filter(c=>c.path==='/api/repository').length,1);
+  assert.equal(sent.length,0);
+  assert.equal(el('prompt').value,'Unsent notes');
+  assert.match(el('page').innerHTML,/data-do="cancel"/);
+  assert.match(el('page').innerHTML,/data-do="steer" data-id="job" hidden/);
+});
+
+test('Repository review escapes source and diff, offers one save and never enables generic retry',async()=>{
+  const {el,click,server,calls}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),repositoryCoding:true}});
+  server.job={mode:'code',id:'job',state:'review',answer:'Passed two tests',plan:{
+    kind:'repository',operation:'Edit',path:'<file>.py',test:'<test>.py',
+    diff:'+<button data-do="allowChat">danger</button>',content:'</pre><script>bad</script>'}};
+  await click('chat','one');
+  const html=()=>el('page').innerHTML;
+  assert.match(html(),/Code with Relay/);
+  assert.match(html(),/\+&lt;button/);
+  assert.match(html(),/&lt;script&gt;/);
+  assert.match(html(),/&lt;file&gt;\.py/);
+  assert.match(html(),/data-do="approve"/);
+  assert.match(html(),/data-do="decline"/);
+  assert.doesNotMatch(html(),/<file>|<script>|<test>|data-do="allowChat"/);
+  server.job={mode:'code',id:'job',state:'done',codeDiff:'-<tag>\n+highlight'};
+  await click('approve','job');
+  assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{id:'job',action:'approve',allowChat:false});
+  assert.match(html(),/<details><summary>Saved changes<\/summary>/);
+  assert.match(html(),/-&lt;tag&gt;/);
+  assert.doesNotMatch(html(),/<tag>/);
+  server.job={mode:'code',id:'job',state:'review'};
+  await click('chat','one');
+  assert.doesNotMatch(html(),/data-do="approve"|Copy preview/);
+  for(const state of ['failed','cancelled']){
+    server.job={mode:'code',id:'job',state};
+    await click('chat','one');
+    assert.doesNotMatch(html(),/data-do="retry"/);
+  }
+});
+
 function projectHome(project=projectId,version=1){
   return {draftSession:'s'.repeat(64),draftScope:(project==='owner'?'p':'a').repeat(64),
     workspace:{project,version,memory:true,memoryRevision:0,spaces:[
       {id:'owner',name:'Personal'},{id:projectId,name:'Workshop'}]},
     files:[{name:'shared.txt',id:'f'.repeat(24),ts:30,size:44}]};
 }
+
+test('Memory badge shows only valid PC review counts and preserves task counts and drafts',async()=>{
+  const {home,el,calls,poll}=await browser(new Map(),[],false,true,
+    {home:{...projectHome(),items:[{state:'running'}],improvementCount:1}});
+  const nav=()=>el('nav').innerHTML;
+  assert.match(nav(),/aria-label="Memory, 1 improvement waiting for review"/);
+  assert.match(nav(),/Memory<span class="count">1<\/span>/);
+  assert.match(nav(),/Tasks<span class="count">1<\/span>/);
+  el('prompt').value='Unsent question';
+  const start=calls.length;
+  home.improvementCount=11;
+  await poll().run();
+  assert.match(nav(),/aria-label="Memory, 11 improvements waiting for review"/);
+  assert.match(nav(),/Memory<span class="count">11<\/span>/);
+  assert.equal(el('prompt').value,'Unsent question');
+  assert.deepEqual(calls.slice(start).map(c=>c.path),['/api/home']);
+  for(const invalid of [0,-1,1.5,12,true,'2','<img>',null,undefined]){
+    home.improvementCount=invalid;
+    await poll().run();
+    assert.doesNotMatch(nav(),/Memory<span|waiting for review|<img>/);
+    assert.match(nav(),/Tasks<span class="count">1<\/span>/);
+  }
+  const paired=await browser(new Map(),[],false,false,{home:{improvementCount:3}});
+  assert.doesNotMatch(paired.el('nav').innerHTML,/Memory<span|waiting for review/);
+});
+
+test('Memory badge updates ignore late polls and refresh open reviews without remounting',async()=>{
+  let watch,mounts=0,syncs=0;
+  const {home,el,click,poll}=await browser(new Map(),[],false,true,{
+    home:{...projectHome('owner'),improvementCount:0},
+    learning:callback=>{
+      watch=callback;
+      return {mount(){mounts++},cleanup(){},sync(){syncs++}};
+    }
+  });
+  await click('memory');
+  assert.equal(mounts,1);
+  home.improvementCount=2;
+  await poll().run();
+  await poll().run();
+  assert.equal(syncs,1);
+  assert.equal(mounts,1);
+  assert.match(el('nav').innerHTML,/Memory<span class="count">2/);
+  const old=watch(),polling=poll().run();
+  watch()(0);
+  old(3);
+  await polling;
+  assert.doesNotMatch(el('nav').innerHTML,/Memory<span/);
+  assert.equal(syncs,1);
+  const stale=watch();
+  home.improvementCount=1;
+  await poll().run();
+  stale(5);
+  assert.match(el('nav').innerHTML,/Memory<span class="count">1/);
+  assert.equal(mounts,1);
+});
 
 test('named projects limit the composer to Chat and scope JSON, binary upload and download requests',async()=>{
   const storage=new Map([['relay.mode','desktop']]);
@@ -977,6 +1093,7 @@ test('Chat auto-routing supports existing Relay Files and draft receipts without
   const {el,click,sent}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),...autoHome}});
   assert.match(el('prompt').placeholder,/search the web.*image or video/);
   assert.match(el('below').textContent,/Bing or Wikipedia.*Relay Files.*drafts.*ComfyUI.*GB/);
+  assert.match(el('below').textContent,/Auto can send public queries to Bing or Wikipedia and read public HTTPS pages.*Deep research on/);
   await click('use','still.JPEG');
   await click('close');
   el('prompt').value='Animate this image';
@@ -1812,6 +1929,42 @@ test('Chat links only structured HTTPS results and removes only an exact duplica
   assert.doesNotMatch(page(),/<a href=|web-sources|unsafe/);
 });
 
+test('Research shows numbered links and locally expandable page excerpts and search previews',async()=>{
+  const {server,click,el}=await browser();
+  const sources=[
+    {...hubble,kind:'page',accessed:'2026-12-23',excerpt:'Hubble & Webb. </p><img src=x> [click](https://other.org/)'},
+    {title:'Mission',url:'https://science.nasa.gov/hubble/',kind:'preview',excerpt:'An observatory in space.'}
+  ];
+  const list=sources.map(({title,url},i)=>`[${i+1}] ${title} — ${url}`).join('\n');
+  server.job={sources,answer:'Summary [1] [2]\n\n## Search sources\n'+list};
+  await click('chat','topic');
+  const html=el('page').innerHTML;
+  assert.match(html,/Summary \[1\] \[2\]/);
+  assert.match(html,/\[1\].*Hubble Space Telescope/);
+  assert.match(html,/\[2\].*Mission/);
+  assert.equal(html.match(/<a href=/g).length,2);
+  assert.equal(html.match(/<details>/g).length,2);
+  assert.match(html,/<summary>Page excerpt.*Accessed 2026-12-23 UTC.*<\/summary>/);
+  assert.match(html,/<summary>Search preview<\/summary>.*An observatory in space\./s);
+  assert.match(html,/Hubble &amp; Webb\. &lt;\/p&gt;&lt;img src=x&gt;/);
+  assert.doesNotMatch(html,/## Search sources|<img src=x|href="https:\/\/other/);
+  assert.ok(server.traffic.every(r=>r.path.startsWith('/api/')));
+});
+
+test('Research preserves citation numbers after a rejected link and ignores malformed source metadata',async()=>{
+  const {server,click,el}=await browser();
+  server.job={answer:'Evidence [2]',sources:[
+    {title:'Unsafe',url:'http://127.0.0.1/',kind:'page',excerpt:'Secret'},
+    {...hubble,kind:'preview',accessed:'<img src=x>',excerpt:'On orbit.'},
+    {...hubble,kind:'<img src=x>',excerpt:'Untrusted'}
+  ]};
+  await click('chat','topic');
+  const html=el('page').innerHTML;
+  assert.match(html,/\[2\].*Hubble Space Telescope/);
+  assert.match(html,/<summary>Search preview<\/summary>/);
+  assert.doesNotMatch(html,/Unsafe|Secret|Untrusted|img src=x|Accessed /);
+});
+
 test('Talk opens saved task chats and downloads in place or popped out, leaving source links to the browser',async()=>{
   for(const popped of [false,true]){
     let focused=false;
@@ -1826,7 +1979,8 @@ test('Talk opens saved task chats and downloads in place or popped out, leaving 
     if(popped)await el('talkPop').onclick();
     await server.say('Can you pull me up a wiki article of it?');
     server.status={active:true,state:'result',job:'saved'};
-    server.result={message:'Here is the article.',topic:'wiki',sources:[hubble],output:'Summary & notes.docx'};
+    const article=popped?{...hubble,kind:'page',excerpt:'Space telescope in orbit.'}:hubble;
+    server.result={message:'Here is the article.',topic:'wiki',sources:[article],output:'Summary & notes.docx'};
     const [poll]=[...timers].find(([,ms])=>ms===600);
     timers.delete(poll);
     await poll();
@@ -1835,6 +1989,8 @@ test('Talk opens saved task chats and downloads in place or popped out, leaving 
     assert.match(log.innerHTML,/Here is the article\./);
     assert.match(log.innerHTML,/href="https:\/\/en\.wikipedia\.org\/wiki\/Hubble_Space_Telescope" target="_blank" rel="noopener noreferrer"/);
     assert.match(log.innerHTML,/Hubble Space Telescope<\/bdi> <small>en\.wikipedia\.org/);
+    if(popped)assert.match(log.innerHTML,/<details><summary>Page excerpt<\/summary>.*Space telescope in orbit\./);
+    else assert.doesNotMatch(log.innerHTML,/<details>/);
     assert.match(log.innerHTML,/data-do="chat" data-id="wiki".*Open chat/);
     assert.match(log.innerHTML,/data-do="download" data-id="Summary &amp; notes\.docx"/);
     assert.equal(log.scrollTop,log.lastElementChild.offsetTop);

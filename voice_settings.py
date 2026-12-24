@@ -6,6 +6,7 @@ import os
 from threading import Event
 
 from desk import check
+import learning
 import local_speech
 import neural_voice
 import preferences
@@ -15,9 +16,8 @@ import relay_commands
 
 
 _SPEEDS = [.85,1,1.15]
-_NAMES = ("Heart","Michael","Bella","Adam")
 _KEY = "personal_voice"
-_PREVIEW = "Hi, I'm Relay. This is how I'll sound when we're working together."
+_PREVIEW = "Hey, I'm Relay. Would you like the short version, or should we go through it together?"
 _DENIED = "Change voice settings in Personal on this PC."
 
 
@@ -34,10 +34,17 @@ def _windows():
 
 
 def settings(core):
-    names=list(_NAMES) if neural_voice.available() and not core.offline else []
-    names.extend(_windows())
-    voices=[dict(name=n,id=n.lower(),description=("Natural" if n in _NAMES else "Windows")+" · US English")
-            for n in names or ["David"]]
+    voices=[]
+    if not core.offline and neural_voice.available():
+        british=neural_voice.british_available()
+        for key in neural_voice.SPEAKERS:
+            if key in neural_voice.BRITISH and not british:
+                continue
+            region="UK" if key in neural_voice.BRITISH else "US"
+            voices.append(dict(name=key.title(),id=key,description=f"Natural · {region} English"))
+    voices.extend(dict(name=n,id=n.lower(),description="Windows · US English") for n in _windows())
+    if not voices:
+        voices.append(dict(name="David",id="david",description="Windows · US English"))
     try:
         saved=json.loads(core.pref(_KEY) or "{}")
     except (TypeError,ValueError):
@@ -79,8 +86,41 @@ def recognize(core,text):
     return relay_commands.parse(text,settings(core)["voices"])
 
 
-def command(core,actor,text):
-    """Apply a single supported setting or give a factual explanation of available controls."""
+_SITE_TIP = "Say “Open Firefox and go to” followed by the site address."
+_ANSWERS = {
+    "overview": "I can research public topics, analyze files, draft Office documents and ask a local reasoning model for help. "
+                "I can use desktop controls with permission and make images or videos with ComfyUI set up.",
+    "web": "I can search the public web, read public pages and show sources. "
+           "Try “Research black holes.” I can do that without controlling your desktop.",
+    "google": "I can search Google in a supported browser. Try “Search Google for black holes.”",
+    "website": "I can open a website in a new tab. " + _SITE_TIP,
+    "browser_enter": "I won’t press Enter in a field I can’t verify. I can open a new tab directly. " + _SITE_TIP,
+    "desktop": "I can check the screen, open apps and click buttons I can verify. Try “What’s on my screen?” or “Open Firefox.”",
+    "media": "With a local ComfyUI setup, I can generate images and short videos or animate a picture. "
+             "Try “Create an image of a lighthouse.”",
+    "documents": "I can draft Word documents, Excel spreadsheets and PowerPoint slides. "
+                 "Try “Write a paper about black holes.” Saving a copy may need your approval.",
+    "files": "I can read and summarize supported files you share, including PDFs and spreadsheets. "
+             "Attach one in Chat and tell me what to check.",
+    "handoff": "I can pass public research to a local reasoning model for writing or analysis. "
+               "If it’s unavailable, I use the current model. "
+               "Try “Research Saturn and write a Word document” or “Think deeply about the trade-offs.”",
+}
+
+
+def _capability_answer(category, desktop_allowed):
+    message = _ANSWERS[category]
+    if category not in ("overview", "desktop", "google", "website", "browser_enter"):
+        return message
+    if desktop_allowed is True:
+        return message + " Desktop actions are enabled for this turn."
+    if desktop_allowed is False:
+        return message + " Desktop actions are off for this turn. Check Talk settings to allow them."
+    return message if category == "overview" else message + " Desktop permission is required."
+
+
+def command(core,actor,text,*,desktop_allowed=None):
+    """Apply a supported setting or explain Relay's controls and capabilities."""
     with core.lock:
         _authorized(core,actor)
         current=settings(core)
@@ -90,9 +130,15 @@ def command(core,actor,text):
             return None
         action,value=intent
         index=next(i for i,item in enumerate(choices) if item["id"]==current["voice"])
-        if action=="help":
+        if action=="capability":
+            message=_capability_answer(value, desktop_allowed)
+        elif action=="improvement":
+            message=learning.improvement_reply(core,actor,projects.OWNER,actor.get("_version",0))
+        elif action=="help":
             message=("I can change my voice, speaking speed, spoken replies and answer length. "
-                     "Try “List voices” or “Keep your answers short.” Changes to my code need a Relay update.")
+                     "Try “List voices” or “Keep your answers short.” For suggestions, ask "
+                     "“How can you improve yourself?” Review and approve supported code changes in Memory. "
+                     "Other changes need a Relay update.")
         elif action=="list":
             message=("My current voice is "+choices[index]["name"]+". You can choose "
                      +", ".join(v["name"] for v in choices)+".")

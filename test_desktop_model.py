@@ -3,6 +3,7 @@ import json
 from unittest import TestCase, mock
 
 from desktop_model import propose, describe, _parse
+from desktop_plan import InvalidDecision
 from model import Stopped, Studio
 
 
@@ -84,6 +85,29 @@ class DesktopModelTests(TestCase):
         with self.assertRaises(Stopped):
             self.plan(step)
         self.assertEqual((self.studio.fast, self.studio.budget), (False, 2048))
+
+    def test_navigation_offers_only_populated_choices(self):
+        selection = dict(current="", windows=["Note"], apps=[], browser=False)
+        reply = '{"action":"blocked","explanation":"Unsure."}'
+        self.studio.generate.return_value = ({"content":reply}, "stop")
+        for nav, allowed in (
+            (selection, {"switch"}),
+            (selection | dict(windows=[], apps=["Editor"]), {"open"}),
+            (selection | dict(apps=["Editor"]), {"open", "switch"}),
+            (selection | dict(current="Note", windows=[]), set()),
+        ):
+            with self.subTest(nav=nav):
+                step = propose(self.studio, "vision", "Read the note", self.image if nav["current"] else None,
+                               [], lambda: False, navigation=nav)
+                self.assertEqual(step["action"], "blocked")
+                rules = self.studio.generate.call_args.args[1][0]["content"]
+                self.assertIn('"action":"blocked"', rules)
+                for kind in ("open", "switch"):
+                    self.assertEqual(f'"action":"{kind}"' in rules, kind in allowed)
+        for bad in (dict(action="open", index=1), dict(action="switch", index=2),
+                    dict(action="switch", index=True), dict(action="done")):
+            with self.subTest(bad=bad), self.assertRaises(InvalidDecision):
+                _parse(json.dumps(bad | dict(explanation="Invalid.")), navigation=selection)
 
     def test_never_retype_the_same_text_on_the_next_frame(self):
         step = dict(action="type", text="Example", explanation="Fill the field.")

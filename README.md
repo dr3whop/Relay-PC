@@ -4,11 +4,11 @@
 
 **Relay is a Windows assistant that runs AI models on your PC through LM Studio.** Type or speak in a browser. Ask Relay to check a spreadsheet, turn research into a Word draft or show you where to click in a Windows app.
 
-[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Talk and desktop controls](#talk-with-relay) · [In development](#development-build-only) · [Change history](CHANGELOG.md)
+[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Research and writing](#from-research-to-a-finished-file) · [Voice](#talk-with-relay) · [Coding](#code-with-relay) · [Change history](CHANGELOG.md)
 
-**Latest on GitHub · December 24, 2026**
+**Windows source · December 24, 2026**
 
-Personal chats now start in Auto. Pop Talk into a separate window, choose a voice or turn search results into a paper. You can also animate a chat image and remove saved media from Files. See the [Windows test results and remaining checks](docs/STATUS.md#implementation-checkpoint).
+Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
 ## First run on Windows
 
@@ -19,7 +19,7 @@ Personal chats now start in Auto. Pop Talk into a separate window, choose a voic
 3. **Open Relay.** Run `Start.cmd` as a regular user. First setup downloads Python packages from PyPI. Keep the window open and enter the displayed code at [Relay on this PC](http://127.0.0.1:8765/).
 4. **Choose the model.** In **Settings**, click **Refresh**, select the loaded model under **Chat & documents** and click **Save model selection**. If the list is empty, [check the server and port](docs/FIRST_BUILD.md#baseline).
 
-Use `Start.cmd` for most setups. The optional `Start with Qwen.cmd` shortcut targets Qwen4 35B unless the saved model ID is `qwen3.5-9b`.
+For later starts, `Start with Qwen.cmd` can preload your saved Qwen3.5 9B or Qwen4 35B Heretic v3 preset. A new profile defaults to Heretic with this shortcut. For a custom model such as Ora, load it in LM Studio yourself. [Startup and model selection](docs/WINDOWS_BUILD.md#implementation-and-failure-handling)
 
 ## Check a spreadsheet
 
@@ -29,33 +29,48 @@ The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, sub
 
 To save a checked copy, enable **Settings → Verified workbook copies**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Files**. Check for 12, 66 and 12 g. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
 
-## From a question to a Word draft
+## From research to a finished file
 
-Start a new **Personal → Auto** chat without attachments. Describe the result you want. Relay chooses a tool and can use a larger local model for complex requests. Check the activity log to see which model ran. To pick a tool yourself, open **Auto → Choose a tool for this chat**.
-
-Try these requests in the same conversation, waiting for each answer.
+Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these questions in order. You can leave desktop access off.
 
 | Ask | What to check |
 | --- | --- |
-| “Look up the planet Mars and summarize it.” | Read the summary and open a source link. The summary uses search snippets. Check the full article yourself. |
-| “Can you pull up a wiki article of it?” | Check that the link points to Mars. If the topic is unclear, name it again. |
-| “Write the paper.” | If Talk asks for confirmation, say “Yes, please” within two minutes. Open the Word draft and check the claims against its source. |
+| “Research the polar ice on Mars. Give me a short summary with sources.” | The summary stays in chat. Expand a numbered source. **Page excerpt** shows text Relay read on the site. **Search preview** shows what the search provider returned. |
+| “Dig deeper.” | Relay looks for more sources on the same topic. Open the links and check the dates. |
+| “Turn that research into a Word paper with citations.” | Relay can reuse the pages it found. Check the references, claims and length in the draft. |
+| “Make a five-slide presentation from that research, with presenter notes.” | Check the slide count, notes and links. Ask for a preview before saving if you want to review it first. |
 
-**Public search sends the query to Bing or Wikipedia.** Keep private details out of searches. For private material, choose manual Chat and attach local files. [Research and writing controls](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
+**Change direction.** Use **Steer** during a search or speak the new instruction in Talk. Relay can keep the sources and change the output. A related question can refer to the previous subject. Say “Let’s change the subject” to clear it. [Research and follow-ups](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
+
+**Choose a model or tool.** Auto can send a complex request to a local reasoning model. Check the activity log to see which model ran. For a recent question try “Hand that off to the reasoning model.” Choose **Auto → Choose a tool for this chat** to select a tool yourself.
+
+**Keep private information local.** Auto and Talk can recognize requests for current information. Online research sends the public query to Bing or Wikipedia and can visit public pages. For private material use manual Chat with local files, say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
+
+### What can go in the file?
+
+| Format | Supported examples |
+| --- | --- |
+| Word | Headings, lists, page numbers and linked references |
+| PowerPoint | Attached pictures, bullets, editable charts, tables, source links and presenter notes |
+| Excel | Dates, filters, frozen headings and single-series charts |
+
+New Office files and generated media get readable names. Duplicate names get a number. Relay can reopen supported copies to check their contents. Check the facts and formatting yourself before sharing. [Office examples and checks](docs/BUILD.md#powerpoint-planning-and-verification)
 
 ## Talk with Relay
 
 For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) in the cloned folder’s `AI Model` directory. Refresh Relay on the PC. Open **Personal → Talk with Relay**, allow the microphone and wait for **Listening**. You can ask questions with desktop access off.
 
-- **Pop out** moves Talk to a separate window. Keep the original tab open. **Dock** brings the conversation back.
-- Use the gear to choose a voice or change how long Relay waits during a pause. Try “Talk slower.” Uncheck **Voice on** for text replies while the microphone keeps listening.
-- **Pause** silences the microphone and playback. Submitted tasks continue. **Esc** ends Talk and stops its work. [Voice controls and privacy](docs/LIVE_DESKTOP.md#start-a-conversation)
+- **Pop out** moves Talk to a separate window. Keep the original tab open. **Dock** brings it back.
+- Use the gear to change the voice, speed or wait for silence. Uncheck **Voice on** for text replies while the microphone keeps listening. **Pause** stops listening and playback while submitted tasks continue. Press **Esc** to end Talk and stop its work.
+- Try “Use Emma” or “Talk slower.” The [optional local voice pack](docs/BUILD.md#voice-choices-and-floating-talk) offers Heart, Michael, Bella, Adam, Nicole, Sarah, Fenrir, Puck, Emma and George. End Talk to compare them in **Local settings → Voice → Preview voice**. [Voice controls and privacy](docs/LIVE_DESKTOP.md#start-a-conversation)
 
 ## Guide or control the desktop
 
 For one task, choose **Personal → Live Desktop** with a local vision model loaded. Select a single window, choose **Guide me** and ask “Show me the middle of Notepad’s editing area.” Relay points without typing. **Act for me** allows clicks and typing in the selected scope. **Entire desktop** also allows switching apps.
 
-In standalone Talk, **Allow desktop actions for this conversation** gives access to the entire desktop until revoked or the conversation ends. Close sensitive windows first. During Live Desktop, a click, scroll or keypress stops the task. Use **Stop** or **Ctrl+Shift+F8** to interrupt automatic control. Press **Esc** to end Talk too. Check what the app already received before retrying. [Stop controls and limits](docs/LIVE_UI.md)
+In standalone Talk, **Allow desktop actions for this conversation** gives access to the entire desktop until revoked or the conversation ends. Close sensitive windows first. Try “Open Firefox and go to example.org.” Check that the right page opened.
+
+During Live Desktop, a click, scroll or keypress stops the task. Use **Stop** or **Ctrl+Shift+F8** to interrupt automatic control. Press **Esc** to end Talk too. Check what the app already received before retrying. [Stop controls and limits](docs/LIVE_UI.md)
 
 ## More to try
 
@@ -69,14 +84,17 @@ In standalone Talk, **Allow desktop actions for this conversation** gives access
 | Repeat a report | [Schedule a Chat or print-log workbook](docs/WORKSPACE.md#project-profiles-and-schedules). The PC must be awake and Relay running. **Catch up once** handles the latest missed run. |
 | Connect local data | [Inspect a Git branch or import a read-only mail or calendar snapshot](docs/APPS.md#available-in-settings--connections). The optional [GitHub issue reader](docs/GITHUB_READER.md) needs separate setup. Live sign-in remains untested. |
 
-## Development build only
+## Code with Relay
 
-**These features are being tested in a separate Windows checkout. They are unavailable on GitHub’s `main` branch as of December 24, 2026.**
+In **Personal → Auto → Code with Relay**, select a trusted local Git folder and grant access for the chat. Choose **Inspect Git** to check the branch before editing. Pick a Python file, optionally name a function or method, and describe the change.
 
-- **Research and follow-ups.** Relay can read public pages, label page excerpts separately from search previews, remember a subject through pauses and reuse sources for a paper, slides or spreadsheet. You can change the requested output while research runs.
-- **Talk.** Updates address numbers skipped in spoken replies, opening a named website and keeping Talk open when you decline a writing offer.
-- **Code with Relay.** Give a chat access to a trusted local Git folder, try Python changes against selected tests in a copy and review the diff before saving. You handle commits and pushes.
-- **Improve Relay.** A count beside **Memory** shows pending suggestions. Review the proposed source changes and explanation before authorizing tests and installation. Approved code runs with your Windows account’s access.
+Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
+
+## Review improvements
+
+Ask “How can you improve yourself?” or open **Memory → What improved** to see first attempts, corrections and repeated errors. The number beside **Memory** counts suggestions waiting for review.
+
+In **Personal → Memory → Improve Relay**, choose **Find an improvement** or give Relay a focus. Review the explanation and every changed line. **Approve, test & install** runs the approved code with your Windows account’s access. Read the [testing and rollback guide](docs/LEARNING.md#improve-relays-source) before authorizing a change.
 
 ## Offline use and verification
 

@@ -1,4 +1,4 @@
-"""Local review reminders and shadow evaluation of one fixed print-log pattern.
+"""Local review reminders, measured outcomes and one fixed print-log trial.
 
 Only an internal release evaluator can supply a Gate. No request payload can
 promote a rule. A routing gap says nothing about the correctness of an LLM.
@@ -14,18 +14,22 @@ import time
 from zipfile import BadZipFile
 
 from desk import check
+import approved_code
 import desktop_learning
 import evidence
 from gpu_queue import Busy, Cancelled
 import project_spaces
 import projects
+import role_registry
 import space_files
 
 
 METHOD = 1
 CHECK = "print-log.total-excess.fraction"
 _REVIEW_METHOD = 2
-_REMINDERS = frozenset(("arithmetic", "bullets", "json", "words"))
+_CHECK_NAMES = {"arithmetic":"arithmetic", "expression":"multi-step arithmetic", "bullets":"bullet count",
+                "json":"JSON syntax", "words":"word count"}
+_REMINDERS = frozenset(_CHECK_NAMES)
 TRIAL_SECONDS = 2
 LIFETIME = 90 * 86400
 MAX_CASES = 64
@@ -37,6 +41,7 @@ _PATTERN = re.compile(r"what fraction of the combined overrun came from (?:the )
 def migrate(db):
     """Within projects.migrate. Deleting a source job also removes its dependent trial."""
     desktop_learning.migrate(db)
+    approved_code.migrate(db)
     db.execute("""CREATE TABLE IF NOT EXISTS learning_controls(
         project TEXT PRIMARY KEY REFERENCES project_spaces(id) ON DELETE CASCADE,
         paused INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0,
@@ -49,6 +54,14 @@ def migrate(db):
         first TEXT NOT NULL, final TEXT NOT NULL, elapsed INTEGER NOT NULL,
         created REAL NOT NULL, expires REAL NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS learning_source ON learning_outcomes(project,source_tag)")
+    # An attempt is evidence for the owner, never a source of new instructions.
+    db.execute("""CREATE TABLE IF NOT EXISTS review_attempts(
+        job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        project TEXT NOT NULL REFERENCES project_spaces(id) ON DELETE CASCADE,
+        profile TEXT NOT NULL, config INTEGER NOT NULL, method INTEGER NOT NULL,
+        kind TEXT NOT NULL, result TEXT NOT NULL, reminded INTEGER NOT NULL,
+        created REAL NOT NULL, PRIMARY KEY(job,kind))""")
+    db.execute("CREATE INDEX IF NOT EXISTS attempts_by_project ON review_attempts(project,created)")
     db.execute("""CREATE TABLE IF NOT EXISTS learning_rules(
         id TEXT PRIMARY KEY, support TEXT NOT NULL UNIQUE REFERENCES learning_outcomes(job) ON DELETE CASCADE,
         previous TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, passed INTEGER NOT NULL DEFAULT 0,
@@ -155,9 +168,48 @@ def review_hints(core, job, kinds):
     return ()
 
 
+def apply_approved(core, job, log):
+    """Recheck the queued scope after model selection and before any new behavior."""
+    try:
+        with core.lock:
+            scope = _review_source(core, job, "running")
+            if scope and not core.stopping.is_set() and core.running == job["id"]:
+                return approved_code.prepare(core, job, scope, log,
+                    lambda: core.running == job["id"] and not core.stopping.is_set()
+                    and _review_source(core, job, "running") == scope)
+    except Exception:
+        with core.lock:
+            core.practice_errors.add(job["project"])
+        for key in ("_formatRepair", "_formatInstructions", "_codeRevisions"):
+            job.pop(key, None)
+        log("Code check unavailable · using original behavior")
+
+
+def _record_attempts(core, job, scope, repaired, now):
+    """A checked first draft can miss one constraint and satisfy another."""
+    first = job.get("_reviewFirst")
+    if not first or set(first) != set(job["_checks"].kinds) or not _REMINDERS.issuperset(first):
+        return
+    project = job["project"]
+    core.sql("DELETE FROM review_attempts WHERE project=? AND created<=?", project, now-LIFETIME)
+    for kind, result in first.items():
+        if result not in ("passed", "unresolved", "unknown"):
+            continue
+        if kind in repaired and result == "unresolved":
+            result = "corrected"
+        core.sql("""INSERT INTO review_attempts VALUES(?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(job,kind) DO NOTHING""",
+                 job["id"], project, scope["profile"], scope["config"], _REVIEW_METHOD, kind, result,
+                 int(kind in job.get("_hints", ())), now)
+    # Evict whole jobs, even if a request had several independent constraints.
+    core.sql("""DELETE FROM review_attempts WHERE project=? AND job IN (
+                SELECT job FROM review_attempts WHERE project=? GROUP BY job
+                ORDER BY max(created) DESC, max(rowid) DESC LIMIT -1 OFFSET ?)""", project, project, MAX_CASES)
+
+
 def review_completed(core, job, kinds):
-    """Internal only. The caller supplies misses after every final check passed."""
-    if not kinds or not isinstance(kinds, (tuple, list, set, frozenset)):
+    """Record eligible attempts. Only the independently corrected kinds teach reminders."""
+    if not isinstance(kinds, (tuple, list, set, frozenset)) or not (kinds or job.get("_reviewFirst")):
         return
     try:
         if not _REMINDERS.issuperset(kinds):
@@ -168,6 +220,9 @@ def review_completed(core, job, kinds):
             if not scope:
                 return
             project, now = job["project"], time.time()
+            _record_attempts(core, job, scope, kinds, now)
+            if not kinds:
+                return
             core.sql("DELETE FROM learning_outcomes WHERE project=? AND expires<=?", project, now)
             # Leave room for calculator cases. Repeated successes need no new copy.
             if set(kinds).issubset(_review_skills(core, project, scope, job["model"])):
@@ -183,6 +238,168 @@ def review_completed(core, job, kinds):
         # A failed optional write must never invalidate or retry a completed answer.
         with core.lock:
             core.practice_errors.add(job["project"])
+
+
+# Synthetic examples. The PC owner must approve a specific function before testing.
+_PROPOSALS = {
+    "arithmetic": (
+        "I’d handle simple integer calculations locally.",
+        "I’d return the calculator result directly and skip drafting a model answer.",
+        "That would avoid a wrong first draft and save a model call.",
+        "What is 17 × 12? Reply with only a number.",
+        "Return 204 without a model call. Keep questions with units on the normal path."),
+    "expression": (
+        "I’d use the calculator for supported multi-step questions asking for a number alone.",
+        "I’d calculate the expression before drafting and return the result directly. Explanations would still use the model.",
+        "This would keep parentheses and operation order consistent and avoid an extra correction.",
+        "Calculate (9 + 3) × 4. Return only a number.",
+        "Return 48 without a model call. Remove the parentheses and expect 21. Leave explanations alone."),
+    "bullets": (
+        "I’d help the writer follow your requested bullet count.",
+        "I’d supply one slot per bullet and convert correctly numbered lists to bullets after checking the count.",
+        "You’d get the requested layout with fewer rewrites and the same item text.",
+        "Give three bullets about the Moon.",
+        "Check for three nonempty bullets and no introduction. Change the request to two and check the facts separately."),
+    "json": (
+        "I’d keep JSON-only answers ready for a parser.",
+        "I’d ask for the value directly and strip a standard introduction only if the rest passes the JSON check.",
+        "That would help other programs read the answer without you removing extra prose.",
+        "List two colors. Return only JSON.",
+        "Parse a value containing two colors without Markdown fences. Keep ordinary prose for a question about JSON."),
+    "words": (
+        "I’d help the writer plan length before composing the answer.",
+        "I’d split the requested word count across sections or bullets and give the writer a target for each.",
+        "That would reduce length corrections without cutting off part of the answer.",
+        "Describe a lighthouse in exactly eight words.",
+        "Count eight words, then retry with six. Check that both descriptions still make sense.")
+}
+
+
+def _review_progress(core, project, state):
+    """Newest first, including only jobs bound to this profile and role revision."""
+    if not state["memory"] or not state["config"]:
+        return []
+    rows = core.many("""SELECT a.kind,j.mode,a.result,a.reminded FROM review_attempts a
+        JOIN jobs j ON j.id=a.job AND j.project=a.project
+        WHERE a.project=? AND a.profile=? AND a.config=? AND a.method=? AND a.created>?
+        AND j.state='done' AND j.mode IN ('chat','agent')
+        ORDER BY a.created DESC, a.rowid DESC""",
+        project, state["profile"], state["config"], _REVIEW_METHOD, time.time()-LIFETIME)
+    groups = {}
+    for row in rows:
+        if row["kind"] in _REMINDERS:
+            groups.setdefault((row["kind"], row["mode"]), []).append(row)
+    progress = []
+    for (kind, mode), attempts in groups.items():
+        graded = [a for a in attempts if a["result"] != "unknown"]
+        reminded = [a for a in graded if a["reminded"]]
+        misses = [a["result"] != "passed" for a in graded[:5]]
+        suggestion = None
+        if sum(misses) >= 2 and any(misses[:3]):
+            action, change, purpose, example, expected = _PROPOSALS[kind]
+            suggestion = dict(action=action,change=change,purpose=purpose,example=example,expected=expected)
+        progress.append(dict(kind=kind, mode=mode,
+            firstPass=sum(a["result"] == "passed" for a in graded),
+            corrected=sum(a["result"] == "corrected" for a in graded),
+            unresolved=sum(a["result"] == "unresolved" for a in graded),
+            unknown=len(attempts)-len(graded), reminded=len(reminded),
+            passedWithReminder=sum(a["result"] == "passed" for a in reminded),
+            recentMisses=sum(misses), recentChecked=len(misses), suggestion=suggestion))
+    # Break ties by recency. Surface recurring problems that still affect final answers first.
+    return sorted(progress, key=lambda p: (bool(p["suggestion"]), p["unresolved"], p["recentMisses"]),
+                  reverse=True)
+
+
+def improvement_count(core, session, project, version, *, state=None, progress=None, changes=None):
+    """Count distinct review choices, without scheduling practice or exposing a draft."""
+    with core.lock:
+        if state is None:
+            state = _state(core, session, project, version)
+        source = getattr(core,"improvements",None)
+        pending = int(project=="owner" and not core.offline and
+                      getattr(source,"state",None)=="proposed")
+        if not state["enabled"] or not state["config"] or project in core.practice_errors:
+            return pending
+        if progress is None:
+            progress = _review_progress(core,project,state)
+        ideas = {(row["mode"],row["kind"]) for row in progress if row["suggestion"]}
+        if not ideas:
+            return pending
+        active = (approved_code.active_checks(core,project,state) if changes is None else
+                  {(row["mode"],row["kind"]) for row in changes if row["state"]=="active"})
+        return pending + len(ideas-active)
+
+
+def improvement_reply(core, session, project, version):
+    """A short, read-only answer for personal Chat or Talk. No practice or model request."""
+    with core.lock:
+        state = _state(core, session, project, version)
+        source = getattr(core,"improvements",None) if project=="owner" else None
+        if source and source.state=="proposed":
+            info = source.proposal["explanation"]
+            names = ", ".join(item["path"] for item in info["files"])
+            sentences = " ".join(s if s.endswith((".","?","!")) else s+"."
+                                 for s in (info["action"],info["change"],info["purpose"]))
+            return (f"I have a proposal for {names}. {sentences} Nothing has been installed. "
+                    "Open Memory → Improve Relay to review the edits.")
+        if not state["memory"]:
+            return "Project memory is off. I can still check an answer, but I’m not collecting or using lessons."
+        if state["paused"]:
+            return "Learning is paused. Open Memory → What improved to review earlier results or resume learning."
+        if project in core.practice_errors:
+            return "Some learning results are unavailable. Open Memory → What improved to review what was saved."
+        progress = _review_progress(core, project, state)
+        changes = approved_code.summary(core, session, project, version, state, progress, _REVIEW_METHOD, LIFETIME)
+        installed = {(c["mode"], c["kind"]) for c in changes if c["state"] == "active"}
+        if installed:
+            pending = [p for p in progress if p["suggestion"] and (p["mode"],p["kind"]) not in installed]
+            if not pending:
+                labels = ", ".join(f"{mode.title()} {_CHECK_NAMES[k]}" for mode,k in sorted(installed))
+                return (f"Your approved code is active for {labels}. I check it before use and restore the "
+                        "original behavior if a check fails. Open Memory → What improved to review or roll it back.")
+            progress = pending
+        model = None
+        if progress:
+            role = "chat" if progress[0]["mode"] == "chat" else "tools"
+            model = role_registry.at(core, state["config"])["roles"][role]["effective"]
+        skills = _review_skills(core, project, state, model) if state["config"] else []
+    if not progress:
+        if source:
+            return ("I can look through my source for improvements. In Memory → Improve Relay, choose "
+                    "Find an improvement or give me a focus. I’ll show you the edits before running them.")
+        if skills:
+            return ("I saved reminders for " + ", ".join(_CHECK_NAMES[k] for k in skills) +
+                    ". I don’t have recent first attempts to compare yet.")
+        return ("I can learn from checked arithmetic and formatting corrections in new chats. "
+                "I don’t have enough results here to suggest a program change yet. See Memory → What improved.")
+    item = progress[0]
+    label = _CHECK_NAMES[item["kind"]]
+    mode = item["mode"].title()
+    if item["suggestion"]:
+        proposal = item["suggestion"]
+        return (f"My {mode} drafts missed the {label} check on {item['recentMisses']} of "
+                f"{item['recentChecked']} recent first attempts. {proposal['action']} "
+                f"{proposal['change']} {proposal['purpose']} "
+                f"One test is “{proposal['example']}” {proposal['expected']} "
+                "Open Memory → What improved to review the code and approve testing.")
+    checked = item["recentChecked"]
+    if not checked:
+        return f"I couldn’t grade the first {mode} drafts for {label}. I need more evidence to suggest a change."
+    report = ""
+    if item["kind"] in skills:
+        report = {
+            "arithmetic": "I now use the calculator’s result when drafting simple arithmetic answers. ",
+            "expression": "I now use the calculator’s result when drafting answers to multi-step expressions. ",
+            "bullets": "I now remind the writer to use the requested number of bullets with one item per line. ",
+            "words": "I now remind the writer of the current word limit before drafting. ",
+            "json": "I now remind the writer to leave out Markdown fences and use unique JSON keys. ",
+        }[item["kind"]]
+    report += (f"For {label} in {mode}, {checked-item['recentMisses']} of {checked} recent "
+               f"{'draft' if checked == 1 else 'drafts'} passed on the first try. ")
+    if item["reminded"]:
+        report += (f"Across saved attempts with a reminder, {item['passedWithReminder']} of "
+                   f"{item['reminded']} passed on the first try. ")
+    return report + "See Memory → What improved for the full breakdown."
 
 
 def prepare(core, session, project, version, prompt, name, digest):
@@ -447,13 +664,19 @@ def dispatch(core, session, project, version, data):
     if op in ("desktop_status","desktop_clear"):
         return desktop_learning.dispatch(core,session,project,version,data)
     check((op in ("status", "pause", "resume", "reset") and data.keys() == {"op"})
-          or (op in ("undo", "forget") and data.keys() == {"op","id"}), _INVALID)
+          or (op in ("undo", "forget", "approve_code", "rollback_code") and data.keys() == {"op","id"}), _INVALID)
     with core.lock, core.db:
         core.sql("BEGIN IMMEDIATE")
         state = _state(core, session, project, version)
+        if op in ("approve_code", "rollback_code"):
+            check(op != "approve_code" or project not in core.practice_errors, _INVALID)
+            approved_code.decide(core, session, project, version, state, _review_progress(core, project, state),
+                                 _REVIEW_METHOD, LIFETIME, data)
         if op in ("pause", "resume", "reset"):
             if op == "reset":
                 core.sql("DELETE FROM learning_outcomes WHERE project=?", project)
+                core.sql("DELETE FROM review_attempts WHERE project=?", project)
+                core.sql("DELETE FROM approved_changes WHERE project=?", project)
                 desktop_learning.reset(core,project)
             paused = state["paused"] if op == "reset" else int(op == "pause")
             core.sql("""INSERT INTO learning_controls(project,paused,epoch) VALUES(?,?,1)
@@ -472,6 +695,7 @@ def dispatch(core, session, project, version, data):
         rule = _rule(core, project, state) if state["memory"] else None
         core.sql("DELETE FROM learning_outcomes WHERE project=? AND method=? AND expires<=?",
                  project, _REVIEW_METHOD, time.time())
+        core.sql("DELETE FROM review_attempts WHERE project=? AND created<=?", project, time.time()-LIFETIME)
         skills = _review_skills(core, project, state) if state["memory"] and state["config"] else []
         summary = {k:rule[k] for k in ("id","state","reason","passed","total","elapsed","previous")} if rule else None
         if op=="reset":
@@ -480,10 +704,14 @@ def dispatch(core, session, project, version, data):
         if rule and rule["state"]=="pending" and state["enabled"] and op in ("status","resume"):
             core.practice_pending[project]=(session["id"],version)
             core.wake.set()
+        progress = _review_progress(core, project, state)
+        changes = approved_code.summary(core, session, project, version, state, progress, _REVIEW_METHOD, LIFETIME)
         return dict(paused=bool(state["paused"]), memory=bool(state["memory"]), blocked=state["blocked"] == METHOD,
+                    improvementCount=improvement_count(core,session,project,version,state=state,
+                                                       progress=progress,changes=changes),
                     unavailable=project in core.practice_errors, epoch=state["epoch"],
                     profile=state["profile"], config=state["config"], method=METHOD, rule=summary,
-                    reviewSkills=skills)
+                    reviewSkills=skills, reviewProgress=progress, codeChanges=changes)
 
 def completed(core, job):
     """Observe eligible completed Chat only. Never replace, fail or replay the user's job."""

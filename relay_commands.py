@@ -5,6 +5,73 @@ import re
 _LEAD = re.compile(
     r"^(?:(?:hey |ok |okay )?relay )?(?:please |go ahead and |from now on |(?:can|could|would|will) (?:you|we) "
     r"|(?:i'd like|i would like|i want|i need) (?:you )?to )*")
+_OVERVIEW = re.compile(
+    r"(?:do you know )?what (?:else )?can (?:you|relay|the orchestrator) (?:do(?: for me)?|help me with)"
+    r"|what (?:are your (?:capabilities|tools|skills)|are you capable of|can i ask you to do)"
+    r"|(?:what|which) (?:tools(?: and capabilities)?|capabilities|skills|features) (?:do you have|can you use|are available)"
+    r"|what (?:kinds? of )?tasks can you (?:do|handle|perform)"
+    r"|do you know your (?:own )?capabilities")
+_ABILITY = re.compile(
+    r"(?:can (?:you|relay|the orchestrator)|could you|are you able to|do you know how to"
+    r"|do you have(?: access to| the ability to)?) (.+)")
+_IN_BROWSER = r"(?: (?:in|on|using) (?:(?:my|the|a) )?(?:(?:web )?browser|firefox|chrome|edge|brave))?"
+_SITE = r"(?:(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}/?|(?:the |that |this )?(?:website|site|web page|url|address))"
+_MISSED_SITE = re.compile(rf"you (?:never|didn't|did not) (?:open(?:ed)?|visit(?:ed)?|go to|went to) {_SITE}{_IN_BROWSER}")
+_MISSED_ENTER = re.compile(
+    rf"you (?:typed|entered) {_SITE}{_IN_BROWSER} (?:but |and )?(?:you )?(?:didn't|did not|never) "
+    r"(?:press|push|hit) enter")
+_MEDIA = r"(?:an? )?(?:images?|pictures?|photos?|videos?|animations?|logos?)"
+_WRITE = (r"(?:create|write|make|draft|generate) (?:an? )?(?:(?:word|excel|powerpoint) )?"
+          r"(?:documents?|docs?|papers?|essays?|spreadsheets?|workbooks?|slides?|slide decks?|presentations?|powerpoints?)")
+_CAPABILITIES = {
+    "google": r"(?:use |search (?:on )?)?google(?: search|(?: for)? (?:something|things))?",
+    "website": rf"(?:open|visit|go to) (?:a )?(?:websites?|sites?|web pages?){_IN_BROWSER}",
+    "web": r"(?:(?:use|access|search|browse|surf) )?(?:the )?(?:web|internet)(?: access)?"
+           r"|(?:search|browse|look things up) online|(?:do |perform )?(?:deep |online |web )?research"
+           r"|(?:search|use) wikipedia|read (?:web pages|websites|links)",
+    "desktop": r"(?:(?:see|read|view|access|control|use|operate) )?(?:(?:my|the|this) )?"
+               r"(?:screen|computer|pc|desktop)(?: access)?|(?:open|launch|switch between) (?:apps|applications|programs)"
+               r"|click (?:on )?buttons(?: on (?:my|the) screen)?",
+    "media": rf"(?:make|generate|create|render|animate|draw) {_MEDIA}(?: (?:and|or) {_MEDIA})?",
+    "documents": _WRITE,
+    "files": r"(?:(?:read|access|open|analy[sz]e|work with|summari[sz]e) )?(?:(?:my|attached) )?(?:files|pdfs)",
+    "handoff": r"(?:use|ask|switch to|choose between) (?:a |the |your )?(?:strongest|stronger|best|larger|bigger|"
+               r"reasoning|advanced|other|different|multiple) (?:local )?models?"
+               r"|(?:delegate|hand off|pass|hand|route) (?:a )?(?:complex )?(?:work|tasks?|questions?|research)(?: off)?"
+               r"(?: to (?:(?:another|other|different|a reasoning) (?:local |ai )?models?|writing))?"
+               rf"|(?:do (?:some )?)?(?:deep )?research(?: a topic)? and (?:then )?{_WRITE}",
+}
+
+
+def _words(text):
+    if type(text) is not str or not 0 < len(text) <= 512:
+        return ""
+    return " ".join(text.casefold().replace("’","'").replace(","," ").split()).strip(" .?!")
+
+
+def _capability(words):
+    # Match the whole question before stripping "can you". A concrete subject belongs to the task router.
+    words = re.sub(r"^(?:(?:ok|okay|yeah|well|so|um|uh) ){0,4}(?:hey )?(?:relay )?(?:please )?", "", words)
+    words = words.removesuffix(" please").removesuffix(" for me")
+    if _OVERVIEW.fullmatch(words):
+        return "overview"
+    # A report of missed input is feedback, never a command to submit the focused field.
+    if _MISSED_SITE.fullmatch(words):
+        return "website"
+    if _MISSED_ENTER.fullmatch(words):
+        return "browser_enter"
+    match = _ABILITY.fullmatch(words)
+    if match:
+        target = match[1].removeprefix("please ")
+        return next((key for key, pattern in _CAPABILITIES.items() if re.fullmatch(pattern, target)), None)
+    return None
+
+
+def capability(text):
+    """Identify a capability question or browser feedback without consulting models or permissions."""
+    return _capability(_words(text))
+
+
 _VOICE = r"(?:(?:your|the|relay's) (?:own )?)?(?:(?:speaking|assistant|default) )?voice"
 _CHANGE = r"(?:change|switch|modify|alter|adjust|update|set|replace)"
 _SPEED = r"(?:(?:your|the) )?(?:speaking (?:speed|rate)|speech (?:speed|rate)|voice speed|reading speed)"
@@ -17,6 +84,17 @@ _OPTIONS = re.compile(
     r"|(?:can i|how (?:can|do) i) (?:change|choose|switch|pick) (?:a |another |different |a different )?" + _VOICE +
     r"|(?:do you have|are there) (?:any )?(?:other |different |more )?(?:voices|voice (?:options|choices))(?: available)?"
     r"|voice (?:options|choices|settings)")
+_SKILL = r"your (?:own )?(?:reasoning|program|programming|(?:source )?code)"
+_IMPROVEMENT = re.compile(
+    r"what have you (?:learned|learnt)(?: from your mistakes| so far)?"
+    r"|(?:are you|how are you) learning(?: from your mistakes)?"
+    r"|(?:how do you )?learn from your mistakes|(?:how do you )?self[- ]improve"
+    r"|improve yourself|what can you do to improve(?: yourself)?"
+    r"|how (?:have you improved|are you improving)(?: your reasoning)?"
+    r"|how (?:can|could) you (?:reason better|get better at reasoning)"
+    rf"|(?:how (?:can|could) you|give me a suggestion on how you can) improve(?: yourself| {_SKILL})?"
+    rf"|what (?:can|could) you improve about (?:yourself|{_SKILL})"
+    rf"|suggest an improvement(?: (?:to|for) (?:relay|{_SKILL}))?")
 _SELF = re.compile(
     r"(?:what(?: else)? can you|how can you) (?:change|modify|customize|improve) (?:about )?yourself"
     r"|what(?: else)? can (?:i|we) (?:change|modify|customize) about (?:you|relay)"
@@ -31,8 +109,8 @@ _SOUND = r"(?:(?:a|the) )?(?:(?:little|bit|much) )?"
 _NATURAL = (r"(?:(?:more )?(?:natural(?:ly)?|human(?:[- ]like)?|realistic|lifelike)|"
             r"less (?:robotic|like a robot)|(?:more )?like a (?:real )?(?:human|person))")
 _GENDER = {
-    "male": ("michael", "adam", "mark", "david"),
-    "female": ("heart", "bella", "zira"),
+    "male": ("michael", "adam", "puck", "fenrir", "george", "mark", "david"),
+    "female": ("heart", "bella", "sarah", "nicole", "emma", "zira"),
 }
 _SPEECH = r"(?:your voice|(?:your )?(?:spoken (?:replies|responses|answers)|voice (?:replies|responses|answers|output)|speech output))"
 _MUTE = re.compile(
@@ -86,7 +164,7 @@ def _match_voice(choice, voices, *, named_only=False):
     if name in names:
         return "voice", names[name]
     if re.fullmatch(_NATURAL, choice.removesuffix(" voice")):
-        candidates = ("heart", "bella", "michael", "adam")
+        candidates = ("sarah", "heart", "bella", "michael", "adam", "puck", "emma", "fenrir", "george", "nicole")
     elif name in ("male","masculine","man","man's"):
         candidates = _GENDER["male"]
     elif name in ("female","feminine","woman","woman's"):
@@ -151,9 +229,10 @@ def _voice(words, voices):
 
 def parse(text, voices):
     """Return (action, value) for a supported request, or None for the usual routing."""
-    if type(text) is not str or not 0 < len(text) <= 512:
-        return None
-    words = " ".join(text.casefold().replace("’","'").replace(","," ").split()).strip(" .?!")
+    words = _words(text)
+    category = _capability(words)
+    if category:
+        return "capability", category
     words = _LEAD.sub("",words,count=1).removesuffix(" please")
     if words in ("don't talk back text only","don't speak just text","don't speak text only"):
         return "spoken",False
@@ -169,6 +248,8 @@ def parse(text, voices):
     speed = _speed(words)
     if speed:
         return "speed", speed
+    if _IMPROVEMENT.fullmatch(words):
+        return "improvement", None
     if _SELF.fullmatch(words):
         return "help", None
     return _voice(words, voices)

@@ -8,7 +8,7 @@ import desktop_model
 import desktop_plan
 from desktop_sequences import split_commands
 import window_control as windows
-from desktop_browser import browser_search, game_options, game_plan, open_game
+from desktop_browser import browser_search, desktop_website, game_options, game_plan, open_game, open_website
 from vision_models import select_vision
 
 
@@ -21,6 +21,19 @@ _ALIASES = {"mozilla firefox":"firefox", "edge":"microsoft edge", "chrome":"goog
 def _name(value):
     value = value.strip().strip('."“”').casefold()
     return _ALIASES.get(value, value)
+
+
+# A conversation has no authority to enumerate the installed programs. Bind a
+# literal mention to the fixed GUI names first, then check installation at use.
+_APP_NAMES={_name(name):name for name in (*apps._SYSTEM,*apps._OFFICE.values(),
+                                           *(row[0] for row in apps._BROWSERS.values()))}
+_APP_MENTION=re.compile(r"(?<![\w.\\/-])(?:"+"|".join(map(re.escape,sorted(
+    _APP_NAMES.keys()|_ALIASES.keys(),key=len,reverse=True)))+r")(?![\w\\/-]|\.\w)",re.I|re.ASCII)
+
+
+def literal_app(prompt):
+    names={_name(m[0]) for m in _APP_MENTION.finditer(prompt)}
+    return _APP_NAMES.get(next(iter(names))) if len(names)==1 else None
 
 
 def _rank(items, query, label, limit):
@@ -211,11 +224,15 @@ class Navigator:
             match = re.fullmatch(r"(?:please\s+)?(open|launch|start|switch (?:back )?to|focus|bring up)\s+(.{1,90})", part.strip(),re.I)
             if not match:
                 return None
-            op, name = match[1].lower(), _name(match[2])
-            candidate = next((a for a in self.apps if _name(a.name) == name), None)
-            if not candidate:
+            op, name = match[1].lower(), _name(match[2].rstrip("?!"))
+            matches=[a for a in self.apps if _name(a.name)==name]
+            if not matches and name.startswith("the "):
+                matches=[a for a in self.apps if _name(a.name)==_name(name[4:])]
+            if len(matches)>1 or (not matches and literal_app(name) and _name(literal_app(name))==name):
+                raise ValueError("I couldn't identify one installed copy of that app.")
+            if not matches:
                 return None
-            instructions.append((op, candidate))
+            instructions.append((op, matches[0]))
         for op, app in instructions:
             self.open(app, require_open=op.startswith(("switch","focus")))
         return f"{instructions[-1][1].name} is in front."
@@ -476,7 +493,10 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
         task.action = task.frame = None
         parts = [prompt]
     else:
-        simple = nav.simple(prompt)
+        # Keep a named browser attached to its destination before splitting on "and".
+        planner = job["context"].get("desktop_planner") or job["model"]
+        site = desktop_website(prompt, studio, planner, cancelled, guard)
+        simple = open_website(nav, site or prompt) or nav.simple(prompt)
         if simple:
             return simple
         parts = split_commands(prompt)

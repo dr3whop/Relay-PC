@@ -158,13 +158,13 @@ def _named(prompt, available):
             or any(apps.matches(app,item) for app in aliases)]
 
 
-def _choose_window(studio, model, prompt, cancelled, available):
+def _choose_window(studio, model, prompt, cancelled, available, feedback=""):
     """The model can choose an enumerated target, never a handle or executable path."""
     from desktop_navigation import _rank
     candidates = _rank(available, prompt, lambda w:w.name, 32)
     check(candidates, "No available window. Open the application and try again.")
     navigation = dict(current="", current_part=prompt, windows=[w.name for w in candidates],
-                      apps=[], browser=False)
+                      apps=[], browser=False, feedback=feedback)
     answer = desktop_model.propose(studio, model, prompt, None, [], cancelled, navigation=navigation)
     check(answer["action"] == "switch", "Could not identify an open app. Name the intended window.")
     return candidates[answer["index"] - 1]
@@ -304,10 +304,12 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
             selected = named[0]
             guidance.retarget(selected)
         else:
-            # Exact app commands may only open applications from Relay's local catalog.
-            if re.match(r"^(?:please\s+)?(?:open|launch|start|switch (?:back )?to|focus|bring up)\s+",prompt,re.I):
+            # Resolve complete browser commands before a split can lose the browser name.
+            from desktop_browser import browser_search, desktop_website, GOOGLE_SEARCH, open_website, parse_website
+            site = desktop_website(prompt, studio, model, cancelled, guard)
+            if (site or parse_website(prompt) or GOOGLE_SEARCH.fullmatch(prompt.strip()) or
+                    re.match(r"^(?:please\s+)?(?:open(?:ing)?|launch|start|switch (?:back )?to|focus|bring up)\s+",prompt,re.I)):
                 from desktop_navigation import Navigator
-                from desktop_browser import browser_search
                 def limited(send):
                     check(task.count < _FIRST_LIMIT, "Stopped at the desktop action limit.")
                     return commit(send)
@@ -317,7 +319,7 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                         super().select(target, reason)
                         guidance.retarget(self.selected)
                 nav = LiveNavigator(task, stage, log, guard, limited)
-                result = browser_search(nav,prompt) or nav.simple(prompt)
+                result = open_website(nav,site or prompt) or browser_search(nav,prompt) or nav.simple(prompt)
                 guard()
                 if result:
                     return result
@@ -331,11 +333,15 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
             while True:
                 multi = len(named) != 1
                 try:
-                    selected = (_choose_window(studio, model, prompt, cancelled, named or available)
+                    selected = (_choose_window(studio, model, prompt, cancelled, named or available,
+                                               progress.feedback)
                                 if multi else named[0])
+                    progress.feedback = ""
                     break
                 except desktop_plan.InvalidDecision:
-                    progress.recheck("The window choice was invalid. Check open windows again.")
+                    progress.recheck("Could not select a window. Check that the intended app is open.",
+                                     f"Choice {progress.retries + 1} was invalid. Use switch with an integer "
+                                     "index from the refreshed windows list or blocked if unsure.")
                     available = windows.desktop_windows()
                     named = _named(prompt, available)
                     guard()
@@ -470,8 +476,8 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
             check(previous and previous["action"] == "click" and frame.focus and re.search(literal,prompt),
                   "Click the intended field first and include the exact text in your request.")
         if kind == "key":
-            check(action["key"] not in ("enter", "space") and frame.focus,
-                  "Live Desktop stopped before a possible submission. Check the window yourself.")
+            from desktop_browser import SUBMISSION_BLOCKED
+            check(action["key"] not in ("enter", "space") and frame.focus, SUBMISSION_BLOCKED)
         signature = (selected.handle, tuple(sorted((k,v) for k,v in action.items() if k != "explanation")))
         signatures = {signature}
         if kind in ("click", "double_click"):

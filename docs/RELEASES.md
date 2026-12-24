@@ -63,6 +63,29 @@ Before writing a profile, Relay checks the SQLite version. If the database has a
 3. For a tested build, choose the exact commit, version and compatibility notes. Draft a [GitHub Release](https://github.com/dr3whop/Relay-PC/releases) with the user-visible changes, setup requirements, checks, remaining gaps and rollback. Inspect files and distribution rights before publishing. Use a pre-release for a test build.
 4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#get-updates).
 
+## Verify the Windows copy against GitHub
+
+Finish each tested change by checking the active PC folder against the merged public branch. Recheck setup, examples and links in the README whenever behavior changes. If another session is developing a separate feature, coordinate the merge and leave its unfinished files intact.
+
+Run these read-only comparisons in PowerShell from the active project folder. Fetch refreshes the GitHub reference without changing working files.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+if ((git remote get-url origin) -ne 'https://github.com/dr3whop/Relay-PC.git') { throw 'Verify the Relay remote' }
+git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+if ($LASTEXITCODE) { throw 'GitHub main could not be refreshed' }
+$pending = git status --porcelain --untracked-files=all
+if ($LASTEXITCODE -or $pending) { throw 'Review local changes' }
+git diff --exit-code --stat origin/main HEAD
+if ($LASTEXITCODE) { throw 'Compare the two revisions before updating' }
+git rev-list --left-right --count origin/main...HEAD
+if ($LASTEXITCODE) { throw 'Could not compare history' }
+```
+
+Expect no file differences. Two zero counts mean identical history as well. A squash merge may leave the files identical with different commit IDs. Check the files first. If the folder is clean and only behind, use a fast-forward after following [the backup procedure](#back-up-and-recover) for an installed app. Keep an older branch available when switching to the verified public revision. Recheck after switching. Never reset over uncommitted work.
+
+A modified tracked file must stop the check, even if the two commits are identical. An ignored private report must leave the check unchanged. If validation fails, compare the affected paths, repair the change on a branch and repeat the tests. Roll back a published problem through a reviewed revert and [recover the matching stopped app and profile](#back-up-and-recover).
+
 ## References
 
 - [Clone a repository](https://docs.github.com/en/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop)

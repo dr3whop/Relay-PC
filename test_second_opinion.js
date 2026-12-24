@@ -72,6 +72,30 @@ test('Reasoning is offered only for a separate explicitly selected model',()=>{
   assert.match(ui.slot({...job,reasoningModel:'"><svg>'}),/&quot;&gt;&lt;svg&gt;/);
 });
 
+test('a handoff keeps the answering instance separate from the available review roles',()=>{
+  const {job,ui,mount,calls}=fixture();
+  job.model='reasoner-instance';
+  job.reviewChatModel='original-chat';
+  delete job.reasoningModel;
+  const root=mount();
+  assert.match(root.html,/Review this exchange with original-chat/);
+  assert.doesNotMatch(root.html,/reasoner-instance|data-opinion="reasoning"/);
+  root.click('chat');
+  assert.equal(calls[0].body.role,'chat');
+  job.reviewChatModel='';
+  ui.sync();
+  assert.equal(calls[0].signal.aborted,true);
+  assert.equal(ui.slot(job),'');
+  job.reasoningModel='second';
+  const alternate=mount();
+  assert.doesNotMatch(alternate.html,/data-opinion="chat"/);
+  alternate.click('chat');
+  assert.equal(calls.length,1);
+  alternate.click('reasoning');
+  assert.equal(calls[1].body.role,'reasoning');
+  ui.cleanup();
+});
+
 test('one explicit request, escaped result and model, no writes, no automatic repeat',async()=>{
   const {job,root,ui,calls,env,document}=fixture();
   const original=structuredClone(job);

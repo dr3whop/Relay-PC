@@ -9,6 +9,29 @@ from tests import test_space_routes as routes
 
 
 class CheckPlanTests(TestCase):
+    def test_expression_requires_a_bounded_calculation_and_numeric_reply(self):
+        for prompt, value in (
+            ('Calculate (8 + 4) * 3. Return only a number.', '36'),
+            ('What is 2 + 3 * 4? Reply with only a number.', '14'),
+            ('Compute 3 × (2 - 5) + 9. Number only.', '0'),
+            ('Compute 10 - (3 + 2) * 4. Return only the number.', '-10'),
+        ):
+            checks = review.plan(prompt)
+            self.assertEqual(checks.kinds, ('expression',), prompt)
+            self.assertEqual(checks.arithmetic, value)
+        pair = review.plan('Calculate -3 + 2. Return only a number.')
+        self.assertEqual(pair.kinds, ('arithmetic',))
+        for expr in ('2026-12-23', '123-456-7890', '2 + 3 * 4 kg', '2 ** 3 + 4',
+                     '2 ×× 3 + 4', '5 / 2 + 3', '2.5 * 3 + 2', '(-3) + 2',
+                     '2 + (3 * 4', '2 + 3 4', '2 + 3 * 4. Save it', '2 + 3 + 10000000000',
+                     '9999999999 * 9999999999 * 9999999999', '2 + ' * 12 + '1',
+                     '(' * 200 + '2 + 3 * 4' + ')' * 200):
+            prompt = f'Calculate {expr}. Return only a number.'
+            self.assertFalse(review.plan(prompt).kinds, prompt)
+        for prompt in ('Calculate 2 + 3 * 4.', '2 + 3 * 4. Return only a number.',
+                       'Calculate 2 + 3 * 4. Return only a number. Then save it.'):
+            self.assertFalse(review.plan(prompt).kinds, prompt)
+
     def test_word_repair_gets_the_measured_gap_without_copying_content_into_system_rules(self):
         for prompt, draft, direction in (
             ("Use exactly 4 words.", "My private text", "Add 1 word"),
@@ -125,6 +148,20 @@ class ReviewJobs(TestCase):
         self.assertEqual(self.call('learning', op='status')['reviewSkills'], [])
         for question in ('What is 3 / 7?', 'What is 2 + 2 kg?', 'What is 17 + 4? Then save.', '2024-2025'):
             self.assertEqual(self.run_task(question, 'original')['answer'], 'original')
+
+    def test_expression_reminder_uses_fresh_result_and_skips_simple_pairs(self):
+        job = self.run_task('Calculate (8 + 4) * 3. Return only a number.', '20')
+        self.assertEqual(job['answer'], '36')
+        self.assertEqual(self.call('learning', op='status')['reviewSkills'], ['expression'])
+        job = self.run_task('What is 2 + 3 * 4? Reply with only a number.', '14')
+        self.assertEqual(job['answer'], '14')
+        instruction = self.model.requests[-1][0][0]['content']
+        self.assertIn('Project reminder', instruction)
+        self.assertIn('current expression is 14', instruction)
+        self.assertNotIn('36', instruction)
+        self.run_task('What is 7 + 3?', '10')
+        self.assertNotIn('Project reminder', self.model.requests[-1][0][0]['content'])
+        self.assertEqual(len(self.model.requests), 3)
 
     def test_invalid_repair_or_tool_request_keeps_original_and_never_learns(self):
         for repair in (('open_app', {'app':'calculator'}), 'Invalid', '', ('write_file', {'name':'x.txt','content':'bad'})):

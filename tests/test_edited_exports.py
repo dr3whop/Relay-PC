@@ -67,7 +67,7 @@ class EditedExportTests(TestCase):
                 answer, output = self.save(ticket)
                 perform.assert_not_called()
             self.assertTrue(answer.startswith(content))
-            self.assertEqual(output, f"Relay-{ticket['id']}.{mode}")
+            self.assertEqual(output, f"Edited café.{mode}")
             self.assertIn("Edited café", extract(self.core.desk.read(output), "."+mode))
             self.core.update(ticket["id"], state="done", answer=answer)
             self.assertEqual(self.core.job(self.source), original)

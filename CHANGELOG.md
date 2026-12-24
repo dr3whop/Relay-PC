@@ -1,5 +1,83 @@
 # Relay change history
 
+## Request planning and model selection · December 24, 2026
+
+- Personal Auto and Talk can turn a recent question into a document, workbook or presentation when planning is unavailable. A fresh typed search can supply its verified links. Missing or expired questions need clarification.
+- Requests for titles, prompts and text formats stay in Chat. Relay retains named file inputs and explicit exports, separates summary directions from the search topic and holds review requests for approval.
+- Automatic reasoning skips a larger file for an equivalent model variant. The Windows launcher avoids loading an unrelated preset for custom Chat selections.
+- Compared Qwen4 Ora 2.6 bpw and Qwen3.5 9B locally on 56 planning requests, 12 app and website requests and two sample images. [Results and limits](docs/STATUS.md#personal-auto-and-talk-planning--december-24)
+
+## Spoken research continuity · December 24, 2026
+
+- The planner can recognize an indirect public question even if dictation changes its opening words. When the previous answer has no sources, Talk can offer to research the specific question for a cited paper. The user can confirm, decline or give a different subject.
+
+## More conversational voices · December 24, 2026
+
+- Added Sarah, Nicole, Puck and Fenrir in US English and Emma and George in British English to the existing local pack. Voice and speed selections are preserved.
+- Relay keeps more of a sentence together and gives pauses more room. Fixed skipped names and common contractions in spoken replies. Preview now asks the same conversational question in every voice.
+
+## Conversation intent and Office exports · December 24, 2026
+
+- Chat and Talk distinguish a requested file from opening an application, returning to a window, asking for advice or declining an action. The local planner can use saved research when the user changes the deliverable. A failed desktop step stays available for a scoped follow-up.
+- PowerPoint exports support attached pictures, bullets, editable charts, tables, linked evidence and presenter notes. Word adds structured headings, lists, page numbers and linked references. Excel adds typed dates, filters, frozen headings and single-series charts.
+- New Office files, generated images and edited copies use readable names with numbered duplicates. Existing downloads retain their names. Search recovery favors the named subject and a mix of sources.
+
+## Talk playback and research continuity · December 24, 2026
+
+- Natural voices read numbers in spoken answers. Fast task results can play after the acknowledgement. Turning off desktop permission discards unfinished recognition and stale audio.
+- A status check during research leaves the assignment intact. A new direction at completion can use the finished sources. If sources are missing for a cited paper, Relay asks for a topic before writing.
+- Confirmed microphone input, audible numbers and a mid-task change from research to a paper, followed by a presentation. Fixed steering during model loading, declining a writing offer and removing spoken introductions from research presentations.
+
+## Conversation handoffs in Personal Auto and Talk · December 23, 2026
+
+- Relay can infer the intended result from a description of the assignment and hand research to a local writer, presentation or spreadsheet workflow. It can explain its capabilities and use another model for a recent question.
+- A direction given during research can change the output of the same job. The writer reuses retrieved sources, respects review settings and retries a missing citation once before saving a paper.
+- Fixed unrelated file reuse, model switches routed to desktop actions, stale model choices on retry, chat-only requests producing files, and completed Talk results disappearing after a desktop permission change.
+- A research summary stays in Chat. Asking the writing workflow to take over after that summary reuses the sources and creates the requested paper.
+- Verified the installed handoff with local 9B and 35B models. All 1,615 Python and 441 JavaScript tests passed. The [checkpoint](docs/STATUS.md#implementation-checkpoint) separates simulated checks, live Windows results and remaining device tests.
+
+## Conversation subjects · December 23, 2026
+
+- Talk and Personal Auto now remember the subject through pauses and related questions. Ask for the Wikipedia article or a saved link later in the conversation. Changing subjects replaces the reference.
+
+## Public research follow-ups · December 23, 2026
+
+- Personal Auto and Talk recognize conversational research requests and separate the topic from article instructions and repeated dictation labels.
+- Related questions can reuse the public research context. A request for one article returns a direct link with a page excerpt or a labeled preview.
+- Relay can reword unsuccessful searches and report which provider timed out, was unavailable or returned no usable results.
+
+## Choosing tools and reasoning models · December 23, 2026
+
+- Talk and Personal Auto can route a decision, constrained plan or researched document to the local reasoning model. Simple questions stay on the chat model. Supported schedule and pack-price questions use checked calculations.
+- Relay can save a verified print-log calculation in Word, reuse the current public sources for another document, and check a requested slide count before saving. [Examples and limits](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
+
+## Memory notifications · December 23, 2026
+
+- A small number on the right of **Memory** shows how many improvements are waiting for review. It updates as suggestions arrive or are handled and disappears at zero.
+
+## Open a website in Talk · December 23, 2026
+
+- With desktop actions enabled, say “Open Firefox and go to example.org.” Relay passes the home page directly to the browser. It checks the new title and tells you when it cannot confirm the tab. [Supported browsers and examples](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images).
+- If you report that Relay missed a site or stopped before Enter, it explains how to request a new tab. Feedback alone sends no input.
+
+## Wikipedia article requests · December 23, 2026
+
+- After you name one subject in Talk or Personal Auto, ask for “an article from Wikipedia.” Relay searches that subject and asks for clarification if it’s unclear.
+- A correction such as “I asked you to pull up an article from Wikipedia about Futurama” goes directly to Wikipedia, even when the chat model is busy.
+
+## Improve Relay · December 23, 2026
+
+- Every suggestion explains what Relay proposes to do, what would change and why it should help. Source proposals show files and line counts alongside the explanation. Ask about a pending change in Personal Auto or Talk.
+- The local model can inspect source across the app and propose original changes. Give it a focus or let it choose. Enable periodic suggestions in **Personal → Memory → Improve Relay**.
+- Review the diff before authorizing execution. Relay tests a copy, backs up the stopped installation and verifies startup. A failed start triggers recovery. A manual rollback restores the earlier profile and keeps newer data separately.
+
+## Talk with Relay and Google searches · December 23, 2026
+
+- With desktop permission, “Search Google for black holes” now uses the supported Windows default browser. If Relay cannot match the default, it asks you to name a browser. [Build and recovery](docs/BUILD.md#google-searches-and-window-selection-in-talk)
+- Live Desktop now offers the model only available window and app choices and explains why it rejected a choice on retry.
+- Ask what Relay can do without starting a task. Talk reports desktop access for the current turn and recognizes more spoken Google searches and app names.
+- Say “Hand that off to the reasoning model” immediately after a short general question to submit the original question as a separate Chat job. [Handoff details](docs/BUILD.md#capability-questions-and-task-handoffs)
+
 ## Windows quick start · December 24, 2026
 
 - Documentation only. The [README](README.md) now walks through setup, a sample spreadsheet and a public search that becomes a Word draft. It explains Talk and desktop permissions, which actions use the network and which features still require the development build.
@@ -8,11 +86,38 @@
 
 - Use **Pop out** directly on the Talk bar. Choose **Dock** to move back into Relay with the same conversation, microphone, pause state and caption visibility. If always-on-top fails, click **Pop out** again for an ordinary browser window.
 
+## Wikipedia and link follow-ups · December 23, 2026
+
+- Personal Auto and Talk now look up “pull Wikipedia up about black holes” directly. “Search for it” keeps the public topic and “like I asked” can show the result again.
+- Ask for a saved link, read a numbered source or ask what a page says. Relay keeps the source through related questions. It asks for a number if the requested page is unclear. URLs written by the model alone stay unverified.
+
+## Owner-approved code changes · December 23, 2026
+
+- Review the exact Python function suggested for repeated mistakes in arithmetic, multi-step calculations, bullet counts, word counts or JSON. Choose **Approve & test** on the PC to let Relay write it, test it and activate it on matching requests.
+- See test counts and recovery messages in **Memory → What improved**. Relay checks each installed function before use. A failed check restores built-in behavior. You can also choose **Roll back**.
+
 ## Compact Talk and paper follow-ups · December 23, 2026
 
 - Move a small Talk bar, show or hide floating captions and open the gear for voice, timing and access controls. Pause turns off listening and playback while tasks continue.
 - Talk waits two seconds after speech by default. Choose 1, 2, 3 or 5 seconds. A single turn can now last up to a minute.
 - Confirm a paper offer with “Yes, please” to start a Word job. A request for research uses the named public topic. Relay checks the draft for command suggestions and retries once before reporting failure.
+
+## Code with Relay · December 23, 2026
+
+- In Personal, choose **Auto → Code with Relay** to create or edit Python in a local Git folder. Target a whole module, class, method or function. See [the walkthrough](docs/APPS.md#code-with-relay).
+- Try up to three versions against a fixed unittest file in a disposable Windows worker. Review the diff or opt into saving after tests pass. Syntax-only checks always require review. Relay backs up the original and leaves Git commits and pushes to the owner. [Build and recovery](docs/BUILD.md#write-and-test-code-in-a-local-repository) · [Evidence](docs/STATUS.md#implementation-checkpoint).
+
+## Public web research · December 23, 2026
+
+- [Personal Auto and Talk](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images) can recognize current questions, research a public topic, read direct HTTPS links and look for additional sources on “Dig deeper.” Ask for Google explicitly using “Search Google for…” to use desktop controls.
+- Check numbered links and expand dated page excerpts or search previews. The local model compares evidence. Check its claims against the source, especially if a page is blocked or the evidence is incomplete.
+- Use “don’t search,” manual Chat or the offline launcher to keep a question local. Web research requires internet access. [Build and recovery](docs/BUILD.md#deep-web-research-on-the-pc) · [Windows checks](docs/STATUS.md#implementation-checkpoint)
+
+## Local learning and suggestions · December 23, 2026
+
+- Ask “How can you improve yourself?” in Personal Auto or Talk. Relay reports measured results and suggests a program change with a test when a check fails repeatedly.
+- See [Memory → What improved](docs/LEARNING.md#what-relay-learns-today) for first tries, corrections and unresolved or unknown results. Pause learning or reset this project's history.
+- Added checked reminders for number-only multi-step calculations. Relay uses the new numbers each time. Program changes still go through review and testing. See the [small comparison](docs/EVALUATION.md#multi-step-arithmetic-comparison).
 
 ## Delete images and videos in Files · December 23, 2026
 

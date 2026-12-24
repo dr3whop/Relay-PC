@@ -1,0 +1,133 @@
+"""Reopen in-memory XLSX exports and check both the visible sheet and the package."""
+from datetime import date
+from io import BytesIO
+from unittest import TestCase
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+from openpyxl.chart import BarChart, LineChart
+
+import desk
+from edits import replace_text
+from workbook import inspect_log
+
+
+class SpreadsheetExportTests(TestCase):
+    def export(self, body):
+        raw = desk.make_file("report.xlsx", body)
+        desk.verify_zip(raw)
+        book = load_workbook(BytesIO(raw), data_only=False)
+        self.assertEqual(book.sheetnames, ["Report"])
+        self.assertEqual(book.active.freeze_panes, "A2")
+        return raw, book.active
+
+    def test_table_freezes_filters_formats_and_wraps_without_shifting_rows(self):
+        long = "Review the next step. " * 7
+        raw, sheet = self.export('```csv\nItem,Cost,Notes\n"Tray, small",1420.50,"One\nTwo"\n'
+                                 'Mat,-12.05,' + long + '\n```')
+        table = sheet.tables["ReportData"]
+        self.assertEqual(table.autoFilter.ref, "A1:C3")
+        self.assertTrue(table.tableStyleInfo.showRowStripes)
+        self.assertIsNone(sheet.auto_filter.ref)
+        self.assertTrue(sheet["A1"].font.bold)
+        self.assertEqual(sheet["A2"].value, "Tray, small")
+        self.assertEqual(sheet["B2"].number_format, "#,##0.00")
+        self.assertEqual(sheet["B3"].alignment.horizontal, "right")
+        self.assertTrue(sheet["C3"].alignment.wrap_text)
+        self.assertGreater(sheet.row_dimensions[3].height, sheet.row_dimensions[2].height)
+        self.assertLessEqual(sheet.column_dimensions["C"].width, 56)
+        self.assertEqual(desk.table_summary(raw, ".xlsx")["columns"][1]["sum"], "1408.45")
+        self.assertFalse(sheet._charts)
+
+    def test_preserve_identifiers_precision_percent_and_dates_on_read_back(self):
+        data = ("Order ID,SKU,ID,Zip,Code,Date,Year,Rate,Measure,Quantity\n"
+                "123,654,777,00301,0009,2024-02-29,2024,12.50%,1234567890123456,0.0230\n"
+                "456,998,010,45210,A9,2023-02-29,2023,-1%,0.12345678901234567,0\n"
+                "1234,99,012,19000,B0,1800-01-01,1800,2%,not available,-5")
+        raw, sheet = self.export(data)
+        self.assertTrue(all(cell.data_type == "s" for cell in sheet[2][:5]))
+        self.assertEqual(sheet["F2"].value, date(2024, 2, 29))
+        self.assertEqual(sheet["F2"].number_format, "yyyy-mm-dd")
+        self.assertEqual(sheet["F3"].value, "2023-02-29")
+        self.assertEqual(sheet["F4"].value, "1800-01-01")
+        self.assertEqual(sheet["G2"].number_format, "0")
+        self.assertEqual(sheet["H2"].value, "12.50%")
+        self.assertEqual(sheet["I2"].value, "1234567890123456")
+        self.assertEqual(sheet["I3"].value, "0.12345678901234567")
+        self.assertEqual(sheet["J2"].number_format, "#,##0.0000")
+        expected = data.splitlines()[1].replace("0.0230", "0.023").split(",")
+        self.assertEqual(list(desk.rows_of(raw, ".xlsx"))[1], expected)
+
+    def test_untrusted_formulas_errors_and_urls_stay_literal(self):
+        values = ["=1+2", "=SUM(B2:B8)", "-2+3", "+4+5", "@function", "#REF!",
+                  "https://example.org/path", "file:///C:/example", "=cmd|' /C echo'!A0"]
+        raw, sheet = self.export("Entry,Count\n" + "\n".join(f"{item},1" for item in values))
+        self.assertEqual([c.value for c in sheet["A"][1:]], values)
+        self.assertTrue(all(c.data_type == "s" and c.hyperlink is None for c in sheet["A"]))
+        with ZipFile(BytesIO(raw)) as package:
+            self.assertNotIn(b"<f>", package.read("xl/worksheets/sheet1.xml"))
+            for name in package.namelist():
+                if name.endswith(".rels"):
+                    self.assertNotIn(b'TargetMode="External"', package.read(name))
+
+    def test_filtered_range_retains_unsuitable_headers_and_ragged_rows(self):
+        for body in ("A,a\n1,2", ",B\n3,4", "A,B\n5", "A,B", "=formula,B\n6,7", "A\n1,2"):
+            with self.subTest(body=body):
+                raw, sheet = self.export(body)
+                self.assertFalse(sheet.tables)
+                self.assertEqual(sheet.auto_filter.ref, sheet.dimensions)
+                header = body.splitlines()[0].split(",")
+                self.assertEqual(next(desk.rows_of(raw, ".xlsx")), header + [""] * (sheet.max_column - len(header)))
+
+    def test_print_log_remains_compatible_with_verified_operations(self):
+        raw, _ = self.export("Part,Planned_g,Used_g\n123,12.25,13\nTray,30,34.567")
+        log = inspect_log(raw)
+        self.assertEqual([r.part for r in log], ["123", "Tray"])
+        self.assertEqual(str(log[1].used), "34.567")
+
+    def test_chart_is_opt_in_editable_and_bound_only_to_the_actual_rows(self):
+        for kind in ("bar", "column", "line"):
+            with self.subTest(kind=kind):
+                raw, sheet = self.export(f"# relay-chart: {kind}\nPart,Quantity\nPlate,7\nLid,10")
+                chart, = sheet._charts
+                self.assertIsInstance(chart, LineChart if kind == "line" else BarChart)
+                self.assertIs(chart.x_axis.delete, False)
+                self.assertIs(chart.y_axis.delete, False)
+                self.assertIs(chart.title.overlay, False)
+                if kind != "line":
+                    self.assertEqual(chart.type, "col" if kind == "column" else "bar")
+                series, = chart.series
+                self.assertEqual(series.cat.strRef.f, "'Report'!$A$2:$A$3")
+                self.assertEqual(series.val.numRef.f, "'Report'!$B$2:$B$3")
+                self.assertIsNone(series.val.numRef.numCache)
+                self.assertIsNone(series.cat.strRef.strCache)
+                edited = replace_text(raw, ".xlsx", "10", "-30")
+                reopened = load_workbook(BytesIO(edited)).active
+                self.assertEqual(reopened["B3"].value, -30)
+                self.assertEqual(reopened._charts[0].series[0].val.numRef.f, series.val.numRef.f)
+                self.assertIsNone(reopened._charts[0].y_axis.scaling.min)
+
+    def test_reject_charts_with_missing_or_unsuitable_data(self):
+        for body in ("A,B\nX,1", "A,B\nX,1\nY,=2", "A,B\nX,1\nY,", "A,B\nX,1\nx,2",
+                     "A,A\nX,1\nY,2", "A,B,C\nX,1,2\nY,2,3", "A,B\nX,1\nY,12%",
+                     "A,B\nX,1\nY,10000000000000000", "A,B\n" + "\n".join(f"{i},1" for i in range(31))):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "chart"):
+                desk.make_file("chart.xlsx", "# relay-chart: bar\n" + body)
+        with self.assertRaisesRegex(ValueError, "chart"):
+            desk.make_file("chart.xlsx", "# relay-chart: =1+1\nA,B\nX,1\nY,2")
+
+    def test_guard_limits_and_reject_truncation(self):
+        for body in (("X\n" * 1001), ("X," * 50), ('X\n"unterminated'), ("X\n" + "a" * 32768),
+                     ('X\n"' + ("a\n" * 254) + 'a"'), ("X\n" + "a" * 50000)):
+            with self.subTest(length=len(body)), self.assertRaises(ValueError):
+                desk.make_file("report.xlsx", body)
+
+    def test_only_supported_edits_leave_table_headers_and_dates_intact(self):
+        raw, _ = self.export("Item,Due date\nPlate,2024-02-29")
+        with self.assertRaisesRegex(ValueError, "header"):
+            replace_text(raw, ".xlsx", "Item", "Project")
+        with self.assertRaisesRegex(ValueError, "valid date"):
+            replace_text(raw, ".xlsx", "2024-02-29", "2023-02-29")
+        updated = replace_text(raw, ".xlsx", "2024-02-29", "2025-03-01")
+        updated = replace_text(updated, ".xlsx", "Plate", "Saucer")
+        self.assertEqual(list(desk.rows_of(updated, ".xlsx"))[1], ["Saucer", "2025-03-01"])

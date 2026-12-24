@@ -24,8 +24,31 @@ language. Recalculate arithmetic and compare with the stated result before judgi
 Start with exactly one verdict in the same language as the question. Use "Correction needed"
 when any claim is wrong, "Looks sound" only if every claim is sound, or "Insufficient
 information" if the texts are insufficient. Then give the correction or one supporting sentence.
+Relay can launch installed applications and open public websites through its authorized Desktop mode.
+Correct blanket claims to the contrary. Without a task result, the cause of a desktop failure is unknown.
 You have no tools, files or additional context. Never claim to have verified
 facts or taken actions. Give only the assessment, without internal reasoning or analysis."""
+
+
+_DENIAL = re.compile(
+    r"\b(?:i|relay) (?:cannot|can't|can not|(?:am|is) unable to|"
+    r"(?:don't|doesn't|do not|does not) have the ability to) (?:directly )?"
+    r"(?:launch|run|start|open|access|visit) (?:any |installed |external |desktop |local )*"
+    r"(?:apps|applications|programs|software|websites|web pages|browsers)"
+    r"(?: (?:or|and) (?:(?:launch|open|visit) )?(?:apps|applications|programs|websites))?"
+    r"(?: on (?:your|the) (?:pc|computer|desktop|device))?(?: directly)?(?=[,.!?]|$)"
+)
+
+
+def _check_desktop_verdict(answer, verdict):
+    """A text-only review cannot infer a missing permission or diagnose a failed task."""
+    if re.match(r"[\W_]*(?:verdict[\W_]+)?looks\s+sound\b", verdict, re.I):
+        plain = " ".join(answer.casefold().replace("’", "'").replace("**", "").split())
+        if any(_DENIAL.search(sentence) and not re.search(r"\b(?:chat|without|unless|permission|right now)\b", sentence)
+               for sentence in re.split(r"(?<=[.!?])\s+", plain)):
+            return ("Insufficient information. Relay can launch installed apps and open public websites "
+                    "with Desktop permission. This exchange alone cannot establish what happened on the PC.")
+    return verdict
 
 
 def eligible(core, row, meta):
@@ -45,6 +68,35 @@ def source_digest(row):
     return hashlib.sha256(json.dumps(source, ensure_ascii=True).encode("ascii")).hexdigest()
 
 
+def _original_chat(row, meta):
+    # A handoff replaces the answering instance on the job. The original
+    # selection survives in the role map bound by the server at submission.
+    if not meta.get("handoff"):
+        return row["model"]
+    try:
+        selected = meta["roleMap"]["roles"]["chat"]["selected"]
+    except (KeyError, TypeError):
+        return ""
+    return selected if isinstance(selected, str) else ""
+
+
+def controls(core, row, meta):
+    """Expose only usable review choices to the original PC session."""
+    if not eligible(core, row, meta):
+        return {}
+    original = _original_chat(row, meta)
+    chat = original if original == core.pref("model") else ""
+    other = core.pref("reasoning_model")
+    if other in (original, row["model"]):
+        other = ""
+    if not (chat or other):
+        return {}
+    fields = dict(canReview=True, reviewDigest=source_digest(row), reviewChatModel=chat)
+    if other:
+        fields["reasoningModel"] = other
+    return fields
+
+
 def _capture(core, session, data):
     with core.lock:
         check(session and core.desktop_session(session.get("id")), "Unlock Relay on this PC to review an answer.")
@@ -55,7 +107,8 @@ def _capture(core, session, data):
         check(source_digest(row) == data["digest"], "The answer changed. Refresh this chat before reviewing.")
         if data.get("role", "chat") == "chat":
             selected = core.pref("model")
-            check(selected == row["model"], "Select the original Chat model in Settings to review this answer.")
+            check(selected and selected == _original_chat(row, row["context"]),
+                  "Select the original Chat model in Settings to review this answer.")
         else:
             selected = core.pref("reasoning_model")
             check(selected, "Choose a specific Reasoning model in Settings first.")
@@ -106,7 +159,7 @@ def _generate(client, model, source, cancelled):
                 and not message.get("tool_calls") and not message.get("function_call")
                 and 0 < len(text) <= 3000
                 and not re.search(r"[\ud800-\udfff]|<(?:/?(?:think|analysis|reasoning|tool_call)\b|\|)", text, re.I)):
-            return text
+            return _check_desktop_verdict(source["answer"], text)
     except Exception:
         # Backend errors may quote private prompt text or tokens.
         pass

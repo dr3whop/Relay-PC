@@ -97,7 +97,8 @@ _SMALL = "zero one two three four five six seven eight nine ten eleven twelve th
 _SPOKEN = {word: str(i) for i, word in enumerate(_SMALL)}
 _SPOKEN.update({word: str(10*i) for i,word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(),2)})
 _COUNT = rf"(?:{_NUM}|[a-z]+(?: point [a-z]+)?)"
-_PRICE = re.compile(rf"use (?P<mass>{_COUNT}) *(?:kg|kilograms?) at "
+_PRICE = re.compile(rf"(?:use|what (?:is|was) the (?:cost|price) of|how much (?:is|was)) "
+                    rf"(?P<mass>{_COUNT}) *(?:kg|kilograms?) at "
                     rf"(?:\$(?P<price>{_NUM})|(?P<spoken>{_COUNT}) dollars?) "
                     rf"(?:a|per) (?:kg|kilo|kilogram)[.?]?")
 

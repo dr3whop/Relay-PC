@@ -1,4 +1,4 @@
-"""Check short, explicit worker/dependency questions, with no task execution."""
+"""Check short, explicit scheduling and pack-price questions without taking actions."""
 import re
 
 _NAMES = r"[a-z][a-z0-9_-]{0,15}"
@@ -77,7 +77,80 @@ def _valid(plan, workers, jobs):
     return True
 
 
+_PACK_REQUEST = re.compile(
+    r"i need (exactly )?([1-9]\d{0,3}) (pieces|parts)\. (.+)\. "
+    r"(?:find the lowest cost\.?|which mix minimi[sz]es the (?:price|cost)\?)"
+    r"(?: show the quantities and total\.?| (?:return|give) only the total\.?)?")
+_OFFER = re.compile(r"(?:singles|packs of ([1-9]\d{0,3})|([1-9]\d{0,3})[- ]packs) "
+                    r"cost \$((?:0|[1-9]\d{0,5})(?:\.\d{1,2})?)")
+
+
+def _pack_price(text):
+    request = _PACK_REQUEST.fullmatch(text)
+    if not request:
+        return None
+    exact, amount, unit, offers = request.groups()
+    prices = {}
+    for offer in re.split(r", (?:and )?| and ", offers):
+        match = _OFFER.fullmatch(offer)
+        if not match:
+            return None
+        size = int(match[1] or match[2] or 1)
+        dollars, _, cents = match[3].partition(".")
+        price = int(dollars) * 100 + int(cents.ljust(2, "0"))
+        if not price or size in prices:
+            return None
+        prices[size] = price
+    if not 2 <= len(prices) <= 8:
+        return None
+
+    # Unbounded whole packs. For every quantity, try every possible last purchase.
+    target = int(amount)
+    costs = [0] + [float("inf")] * target
+    last = {}
+    for n in range(1, target + 1):
+        for size, price in prices.items():
+            if size <= n and costs[n-size] + price < costs[n]:
+                costs[n] = costs[n-size] + price
+                last[n] = size
+    # Every purchase must increase this lower bound by at most its price.
+    # If surplus was unspecified, decline a cheaper overbuy rather than assume.
+    for size, price in prices.items():
+        for n in range(target):
+            if n + size > target:
+                if not exact and costs[n] + price < costs[target]:
+                    return None
+            elif costs[n+size] > costs[n] + price:
+                raise ValueError("Could not verify the lowest price.")
+    if target not in last:
+        return f"No combination of whole packs supplies exactly {target} {unit}."
+    counts = dict.fromkeys(prices, 0)
+    remaining = target
+    while remaining:
+        size = last[remaining]
+        counts[size] += 1
+        remaining -= size
+    if (sum(k*v for k,v in counts.items()) != target or
+            sum(prices[k]*v for k,v in counts.items()) != costs[target]):
+        raise ValueError("Could not verify the pack quantities and total.")
+    dollars, cents = divmod(costs[target], 100)
+    total = "$" + str(dollars) + (f".{cents:02d}" if cents else "")
+    if text.rstrip(".").endswith("only the total"):
+        return total
+    parts = []
+    for size, count in sorted(counts.items(), reverse=True):
+        if count:
+            plural = "" if count == 1 else "s"
+            label = "single" + plural if size == 1 else f"pack{plural} of {size}"
+            parts.append(f"{count} {label}")
+    return f"Lowest cost for exactly {target} {unit} is {total}. " + " + ".join(parts) + "."
+
+
 def calculate(question):
+    if type(question) is str and len(question) <= 1200 and question.isascii():
+        text = " ".join(question.lower().split())
+        if text.startswith("i need "):
+            return _pack_price(text)
     parsed = _parse(question)
     if not parsed:
         return None

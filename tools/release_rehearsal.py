@@ -39,7 +39,7 @@ _REQUIRED = frozenset({
 # In addition to the exact reviewed exceptions in the committed .gitignore,
 # reject runtime folders, logs, profiles and arbitrary new binary assets.
 _PUBLIC = re.compile(
-    r"(?:\.gitattributes|\.gitignore|Lucide-LICENSE\.txt|requirements\.txt|"
+    r"(?:\.gitattributes|\.gitignore|Lucide-LICENSE\.txt|requirements\.txt|voice_en\.txt|"
     r"[\w -]+\.(?:md|py|cmd|html)|test_[\w-]+\.js|"
     r"(?:tests|tools)/[\w-]+\.py|tools/required_tests\.json|"
     r"noca_win/(?:[\w-]+\.(?:md|py)|LICENSE|NOTICE)|"

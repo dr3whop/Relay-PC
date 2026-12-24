@@ -9,6 +9,15 @@
 
 For every new goal, document existing files and functions, proposed interfaces and dependencies, the sequence of changes, tests, remaining questions and recovery. Follow [the same checklist](../CONTRIBUTING.md#plan-every-change) when the approach changes. Milestones describe product outcomes. Use the build guide for dependency order.
 
+## Priority · Continuous improvement
+
+Make [learning from verified mistakes](LEARNING.md) a standing part of every milestone. For each new reasoning task, define an independent check, record the first attempt separately from the final result, and try fresh examples after a correction. Show repeated failures and a proposed program change in **Memory → What improved**. Keep code changes in the tested update process. See [issue #22](https://github.com/dr3whop/Relay-PC/issues/22) and [build steps](BUILD.md#learning-from-repeated-mistakes).
+
+- [x] Track arithmetic and format checks, reuse verified corrections locally and answer “How can you improve yourself?” in Personal Auto and Talk.
+- [x] Let the local model discover [source-wide changes](LEARNING.md#improve-relays-source), submit an original diff for owner review, test the approved version and recover the previous installation.
+- [x] Let the PC owner [review a Python change](LEARNING.md#approve-a-change-to-relays-code) for a recurring miss. Have Relay write and test it, activate the passing version and restore built-in behavior automatically or on request.
+- [ ] Extend coverage to verified source selection and multi-step plans. Compare first attempts on changed inputs, preserve unknowns and check for regressions before adopting a new method.
+
 ## First desktop session · December 23
 
 The [Windows build notes](WINDOWS_BUILD.md) describe the first implementation. See the [current checkpoint](STATUS.md#implementation-checkpoint) for remaining work. The longer feature plan below is a backlog.
@@ -18,7 +27,7 @@ The [Windows build notes](WINDOWS_BUILD.md) describe the first implementation. S
 - [x] Check the original tests and the Windows application suite. Keep simulations and live Windows results separate.
 - [x] Run text and [image samples](samples/README.md) through Relay and try the images directly in LM Studio. Record first answers, timings and observed GPU memory in [private reports](MEASURE.md).
 - [x] Record model IDs, files, runtime and settings privately. Keep the synthetic workbook as a [recovery example](WINDOWS_BUILD.md) for future upgrades.
-- [x] Record the original [print-log questions](EVALUATION.md#learning-drills) and checked results separately, including a fresh example. Automatic learning is still planned.
+- [x] Record the original [print-log questions](EVALUATION.md#learning-drills) and checked results separately, including a fresh example. Automatic promotion of the practice rule remains disabled.
 - [x] Prove the first [owner](https://github.com/dr3whop/Relay-PC/issues/19) and [local app](https://github.com/dr3whop/Relay-PC/issues/17) workflow. Save a separate print-log workbook, verify it, open it in Excel and test stopping before save and retrying after restart.
 - [x] Complete a [disconnected cold process restart](DISCONNECTED.md) and audit attempted connections for the installer, Relay and the native inference server in the Windows test job.
 - [ ] Repeat the [offline check](OFFLINE.md) with the target release browser, desktop provider and any enabled adapters.
@@ -99,13 +108,13 @@ The middle column describes existing code and test coverage. The last column lis
 | --- | --- | --- |
 | Conversation | [Search and branch](../conversations.py), [link chats](../web/links.js) and steer a running task. | Revise a request mid-task and confirm the original branch stays intact. |
 | [Image inputs](https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq) | [The composer](../web/app.js) accepts a file picker, pasted screenshot or dropped image. A [direct public image URL](../image_drop.py) can supply verified pixels in Personal. | Drag a real PNG from Explorer into Chat and Agent. Check the thumbnail and ask about a visible detail. |
-| [Web search](https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt) | [Public lookup](../web_lookup.py) returns excerpts, source links and Wikipedia articles. Reuse the latest public topic to write a paper. | Open the linked citation in the undocked browser panel. Check that the right chat and Word copy open. |
+| [Web search](https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt) | [Public research](../web_research.py) compares search results and public page passages in Auto and Talk. Inspect the excerpt, ask for deeper research or reuse the evidence for a paper. | Check each claim against its source. Test changing news, limited page access and the undocked Talk panel. |
 | Research | [Local passages](../source_passages.py) identify pages, slides and cells. | Reconcile conflicting sources across multiple steps. Link each claim to its evidence and flag missing coverage. |
 | Hands-free voice | [Talk](../talk_session.py) listens without an opening prompt and supports spoken or text replies. | Test a physical microphone, voice changes, steering during work and Escape with the panel undocked. |
 | [Complex requests](https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt) | [Auto routing](../orchestrator.py), [on-demand reasoning models](../model_handoff.py), review depth and a [manual second opinion](../second_opinion.py). | Compare automatic handoff against the default on matched problems. Measure accuracy and delay. |
 | Documents | [Office copies](../document_operations.py) and [PDF export](../pdf_copy.py) have separate output checks. | Reopen a sourced report, its slides and its workbook. Verify citations and totals survive. |
 | Canvas-style editing | [Edit draft](../web/workpanel.js) keeps revisions in the browser tab and exports a new copy. | Add selection-based rewrites with a visible diff and verify undo before saving. |
-| Data and code | [Table analysis](../table_service.py) supports checked charts. [Code checks](../code_worker.py) cover restricted integer expressions. | Test broader analysis in an isolated worker with cancellation and reproducible results. |
+| Data and code | [Table analysis](../table_service.py) supports checked charts. [Code with Relay](APPS.md#code-with-relay) writes one Python file, tests copies and retries failed edits in a local Git folder. | Compare fixes on unseen modules. Check supported dependencies before broadening the isolated runtime. |
 | Memory and projects | [Project notes](../project_spaces.py), [assistant profiles](../assistant_profiles.py) and [temporary text chat](../temporary_chat.py) have separate scopes. | Switch projects, forget a note and restart. Check that temporary details and deleted notes stay absent. |
 | Media | [ComfyUI](../comfy_auto.py) builds stills, previews and 5- or 10-second clips. Reuse a chat image or choose a new source. [Frame selection](../web/video-frame.js) supplies individual images for analysis. | Compare subject consistency and motion quality on several source photos. |
 | Multi-step actions | [Desktop plans](../desktop_plan.py) and [local connections](../connections.py) use granted access. | Check each step across two apps. Revoke access mid-task and confirm no duplicate write on resume. |

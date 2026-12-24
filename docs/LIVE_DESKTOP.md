@@ -14,6 +14,47 @@ New chats on the regular Personal PC page start in **Auto**. Type the goal direc
 
 ### Ask for research and use images
 
+In Personal Auto or Talk with Relay, start with “Research the polar ice on Mars.” Then describe what you need to hand in, such as “My astronomy class needs a finished piece with a thesis, supporting paragraphs and a conclusion.” Relay can use the same sources to write a paper without another lookup. While research is running, use **Steer** or say the new direction in Talk. For a different subject, start a new request. Check the citations and length before submitting the paper.
+
+Ask “Can you hand research to another model?” for an explanation. Choose a manual mode to keep control of the destination. If the local planner is unavailable, use an explicit request such as “Turn those findings into a Word document.”
+
+Ask “What can you do?” or “Can you search Google?” for a description of the tools and current desktop permission. To start a search, include the topic. “Can you read my screen?” explains access. “Read my screen” asks for a read-only inspection.
+
+Describe the task and what you want back. For example, “Research Hubble vs Webb, compare their observing wavelengths, then save a Word document with citations.” Relay looks up the public topic, supplies the results to the local model and prepares the document. With verified copies enabled, check the file in Relay Files. Otherwise open the preview to review it. To use the same sources again, try “Turn that research into slides.”
+
+For decisions with constraints and research summaries in Office files, Relay can borrow the configured reasoning model. Check the task steps for the model actually used. If the larger model is unavailable, the current model can answer. “Stick with the current model” skips a handoff. Supported exact calculations use a calculator. Try “I need exactly 53 pieces. Packs of 8 cost $19, packs of 5 cost $13, and singles cost $4. Which mix minimizes the price? Show the quantities and total.”
+
+For a longer answer to a short question, try “Why are black holes dark?” followed by “Hand that off to the reasoning model.” Use the next turn within two minutes. Relay sends the question to a new saved Chat task. If the question is unavailable, repeat it with “Think deeply about…”
+
+In **Personal → Auto** or **Talk**, Relay recognizes common questions about current facts, releases, prices, news and app instructions. The choice uses wording and can miss a request. Say “Deep research on…” to request it explicitly. Use a public topic without private details.
+
+You can also say “I'd like to do some deep research on Mars.” When a reply discusses moons, ask for an explanation and then “Find an article online about moons.” Relay can search with the earlier public topic to narrow the results. Your explanation stays local. A simple article request returns one link. Expand the source to check whether Relay read a passage or only found a preview. If the search fails, check which provider timed out, returned no results or had no suitable links.
+
+| Try this | What happens |
+| --- | --- |
+| “What is the latest stable Python release?” | Relay searches for public references before asking the local model. |
+| “Deep research on Hubble vs James Webb telescope” | Relay looks for information on the comparison and each telescope. Expand **Page excerpt** or **Search preview** to check the text and date. The date is when Relay retrieved it. |
+| “Dig deeper” | Relay repeats the last successful public topic in this conversation and gives new links priority. Results can overlap. |
+| “Can you pull Wikipedia up about black holes?” | Relay looks up the article and returns its link. “Search for it” repeats that lookup. |
+| “Are you familiar with Futurama?” then “Can you pull me up an article from Wikipedia?” | Relay looks up **Futurama**. If the previous question named two shows, it asks which topic to use. You can always say “Find the Wikipedia article about Futurama.” |
+| “Show me that URL again” | Relay displays the saved link. Select it to open your browser. A URL from ordinary model text can be repeated as unverified text. Paste it yourself to request a public page read. |
+| “Read that link” or “What does the second link say about gravity?” | Relay fetches the selected public page and uses a passage to answer. If several links match, specify the number. |
+| “What’s an event horizon?” followed by “Show me the Wikipedia link again” | Related follow-ups can keep the source available. Name the topic again after switching subjects or ending Talk. |
+| “Research the Hubble Space Telescope site:nasa.gov” | Only results at that domain or its subdomains qualify. The search provider still receives the query. |
+| “Read https://docs.python.org/3/library/html.parser.html and summarize it” | Relay requests that page directly without submitting the address to search. |
+| “Search Google for black holes” | With desktop access, Relay opens a tab in your supported Windows default browser, submits the topic and checks the results title. To choose a browser, say “Open Firefox and search Google for black holes.” Firefox, Chrome, Edge and Brave are supported when available in Relay. |
+| “Open Firefox and go to example.org” | With whole-desktop access, Relay gives the browser the HTTPS home page directly. “Visit example.org” uses the supported Windows default. Use a single domain without a path, query or login details. |
+
+**Check the tab.** Relay checks for a changed browser title that matches the site name. Titles can be misleading and redirects can change the address. If Relay cannot confirm it, check the tab before trying again. Saying that Relay missed Enter gives guidance without sending a key to the focused window.
+
+**What leaves the PC.** Regular research sends short queries to Bing or Wikipedia and requests pages from the selected sites. Public sites can see the request and your IP address. The background reader has no signed-in browser session. For an interactive page, ask for a desktop task explicitly. Browser activity uses the chosen browser’s own cookies and history. The local model and saved chat retain their usual scope. A source link lets you check a claim, which can still be wrong. Relay does not train its model on web pages.
+
+**Staying on a subject.** Talk and Personal Auto keep the current subject through pauses, related questions and replies such as “Thanks.” Try “Are you familiar with Futurama?”, ask about the characters and then say “Pull up an article from Wikipedia.” Only the subject goes to the search provider. The local model gets recent messages and a short subject reminder when needed.
+
+Say “Let’s talk about The Simpsons” to switch. “Let’s change the subject” drops the reference. If the topic is unclear, name it in the request. A new chat, a different PC session or ending Talk starts fresh. Talk’s microphone and session limits still apply.
+
+**Stay local.** Include “don’t search” in your question or switch from Auto to manual Chat. The offline launcher disables live research. Saved passages are dated copies. Research filters cannot identify every private detail.
+
 In Personal, start **Talk with Relay** or type in Chat. Try “Look up the Hubble telescope and summarize it.” Then ask “Can you pull up a wiki article of it?” Open the article link in the reply. Say “Write the paper” to use the research in a Word draft. If Relay asks for a subject, name it. A completed search can supply the same public topic to Wikipedia. After a topic change, repeat the subject. Search excerpts and source links stay with the saved task.
 
 Drag an image onto the prompt and wait for the attachment thumbnail. Local images, pasted screenshots and compatible browser images provide pixels for analysis. When a browser gives only an address, Personal can download a direct public HTTPS image up to 8 MB. A protected page, redirect or unsupported format needs an actual image file or copied bitmap.
@@ -34,7 +75,7 @@ Inside Relay, drag the bar or focus its heading and use the arrow keys. Hold Shi
 
 Uncheck **Voice on** to stop playback and get text replies while the microphone keeps listening. Say “Turn your voice back on” to hear Relay again. You can also use the selector and speed control, or say “List voices,” “Use Bella,” “Talk slower” or “Keep your answers short.” To compare voices, end Talk and use **Local settings → Preview voice**. The preview plays only when clicked, even with text-only replies selected.
 
-The [optional local voice pack](BUILD.md#voice-choices-and-floating-talk) adds Heart, Michael, Bella and Adam. Heart is the initial choice when the pack is present. Installed Windows voices remain available. Your choices persist after restart. Only direct, supported settings requests can change Relay. A request to rewrite the program gets a description of available controls.
+The [optional local voice pack](BUILD.md#voice-choices-and-floating-talk) starts with Heart and remembers your choice after restart. For a conversational voice try “Use Sarah” or “Use Puck.” Nicole has a soft, whispery delivery. Other US choices are Michael, Bella, Adam and Fenrir. For British English, try Emma or George. Installed Windows voices remain available. Say “Sound less robotic” to select Sarah when available. Only a direct settings request can change your voice.
 
 ### Start a conversation
 
@@ -45,7 +86,7 @@ The [optional local voice pack](BUILD.md#voice-choices-and-floating-talk) adds H
 
 **Press Esc to end the conversation and stop its work**, even when another app is in front. You can also choose **×** or say **“stop”** while Relay is listening. It ignores the mic during playback, and speech recognition can take a few seconds or miss words. Esc can also reach the foreground app. Check the screen before starting again because Windows may have already accepted an action.
 
-Keep the Relay page open. The microphone can stay on in the background. Others nearby can give commands and hear replies. Speech recognition and playback run on the PC. The conversation panel is temporary. Task requests and results can be saved in chat. Web searches send search text to Bing and may use Wikipedia as a fallback. Avoid saying private details. Closing the panel, losing contact with Relay or reaching the 45-minute limit ends the session. Check the browser’s microphone indicator after closing it.
+Keep the Relay page open. The microphone can stay on in the background. Others nearby can give commands and hear replies. Speech recognition and playback run on the PC. The conversation panel is temporary. Task requests and results can be saved in chat. [Web research](#ask-for-research-and-use-images) can send public queries to Bing or Wikipedia and visit sites. Avoid saying private details. Closing the panel, losing contact with Relay or reaching the 45-minute limit ends the session. Check the browser’s microphone indicator after closing it.
 
 If the button is missing, check that you are using the normal PC launcher in **Personal**, with local speech recognition installed. Talk is unavailable in the restricted offline profile, named projects and paired phones. For general questions, load a model in LM Studio and select it under **Chat & documents**. If you prefer to review a draft, use the dictation microphone instead.
 

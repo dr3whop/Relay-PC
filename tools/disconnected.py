@@ -106,17 +106,17 @@ def _stage(source, root):
     for wheel in (source/"wheelhouse").iterdir():
         _copy(source/"wheelhouse",wheel.name,kit/"wheelhouse"/wheel.name)
     (kit/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-    modules = ("access bootstrap comfy_jobs comfy_receipts comfy_runtime comfy_auto comfy_assets web_lookup connections crop_sources git_connection gpu_queue snapshots desk desktop desktop_apps desktop_browser desktop_model "
+    modules = ("access bootstrap comfy_jobs comfy_receipts comfy_runtime comfy_auto comfy_assets web_lookup web_pages web_research connections crop_sources git_connection gpu_queue snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "live_desktop live_overlay live_game live_game_control tile_advisor tile_reader tile_capture desktop_talk talk_session orchestrator model_handoff image_drop paper_dialog "
                "desktop_learning desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
                "conversations document_operations edited_exports edits evidence evidence_store model model_choices model_results operations preferences projects profile_preflight relay role_registry second_opinion speech status text_ratios "
-               "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison learning review vision_images vision_models voice_service window_capture_fallback window_control "
+               "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison learning review approved_code patch_sources vision_images vision_models voice_service window_capture_fallback window_control "
                "table_analysis analysis_exports code_worker table_service pdf_copy "
                "local_form form_control "
                "local_speech neural_voice speech_service voice_settings relay_commands "
                "assistant_profiles recurrences "
                "image_mask media_files "
-               "checked_planning "
+               "checked_planning task_planning paper_export presentation_media presentation_export output_names spreadsheet_export "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
     for name in [*(x+".py" for x in modules.split()), "requirements.txt",
