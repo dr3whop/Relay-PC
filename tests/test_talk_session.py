@@ -79,6 +79,29 @@ class ResearchTurnTests(TestCase):
                       self.studio.requests[-1][0][-1]["content"])
         self.gather.assert_called_once()
 
+    def test_unpunctuated_assignment_and_shushing_do_not_lose_the_active_job(self):
+        topic="how astronauts could find water on Mars"
+        self.core.planner=mock.Mock(return_value=Plan("paper","new_lookup",topic,False,False))
+        prompt="Look into how astronauts could find water on Mars and give me a thesis and a bibliography."
+        reply=self.say(prompt)
+        job=self.core.job(reply["job"])
+        self.assertEqual((job["mode"],job["context"]["webQuery"]),("docx","Research "+topic))
+        self.assertEqual(self.core.planner.call_args.args[2]["public_subject"],topic)
+        for sound in ("Shh.","SHHH! Shh!", "shhhh"):
+            quiet=self.say(sound)
+            self.assertEqual(quiet["message"],"")
+            self.assertNotIn("audio",quiet)
+            self.assertEqual(self.session.job,job["id"])
+        self.core.planner.assert_called_once()
+        self.studio.steps.append("# Water\nThe poles have ice [1].")
+        self.assertTrue(self.core.process_one())
+        self.assertEqual(self.say("Shh.")["message"],"")
+        self.assertTrue(self.session.result(job["id"])["output"].endswith(".docx"))
+        self.assertEqual(self.say("Shh.")["message"],"")
+        self.core.planner.assert_called_once()
+        self.ask.assert_not_called()
+        self.gather.assert_called_once()
+
     def test_local_question_needs_confirmation_before_it_becomes_a_search(self):
         self.core.planner=mock.Mock(side_effect=[None,Plan("paper","current","",False,False)])
         self.assertNotIn("job",self.say("looking to how people could live on Mars."))

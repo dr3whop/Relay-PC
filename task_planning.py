@@ -246,6 +246,11 @@ def decide(core,model,inputs,cancelled):
             fields=dict(_FIELDS,basis=dict(type="string",enum=options),result=dict(type="string",enum=results))
             fmt=dict(_FORMAT,json_schema=dict(_FORMAT["json_schema"],schema=dict(schema,properties=fields)))
             rules=_RULES+_APP_RULES if apps else _RULES
+            if "new_lookup" in options and inputs.get("public_subject"):
+                fields["topic"]=dict(type="string",enum=[inputs["public_subject"],""])
+                rules+=("\nThe public_subject field is the only eligible research question. Decide whether "
+                        "the user wants research. For new_lookup copy public_subject exactly into topic. "
+                        "Otherwise leave topic empty.")
             plan=parse(_request(client,model,inputs,cancelled,rules,fmt),results)
             return plan if plan and plan.basis in options else abstain if apps else None
     except _UNAVAILABLE:

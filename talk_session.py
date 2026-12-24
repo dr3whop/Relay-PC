@@ -305,6 +305,10 @@ class Session:
     def handle(self,actor,text,desktop,cancelled):
         with self.core.lock:
             check(not cancelled(),_GONE)
+            # A standalone shushing sound is not a new instruction. Do not
+            # consume a pending result, grant, or writing confirmation.
+            if re.fullmatch(r"(?:s+h+[\s,!.?…]*)+",text,re.I):
+                return _reply("")
             # Drain a finished result and choose the busy or idle path in one critical
             # section. A completed job has no live stage and cannot accept steering.
             status=self.status() if self.job else None

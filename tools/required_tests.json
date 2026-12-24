@@ -1498,6 +1498,7 @@
     "tests.test_talk_session.ResearchTurnTests.test_spoken_indirect_lookup_and_cited_assignment_share_one_subject",
     "tests.test_talk_session.ResearchTurnTests.test_spoken_picture_goes_only_to_the_requested_presentation",
     "tests.test_talk_session.ResearchTurnTests.test_status_questions_leave_research_available_for_actual_steering",
+    "tests.test_talk_session.ResearchTurnTests.test_unpunctuated_assignment_and_shushing_do_not_lose_the_active_job",
     "tests.test_talk_session.TalkSessionTests.test_both_conversation_grant_and_current_turn_are_required_for_desktop",
     "tests.test_talk_session.TalkSessionTests.test_browser_failure_is_spoken_without_replaying_or_reading_screen_text",
     "tests.test_talk_session.TalkSessionTests.test_complex_voice_question_uses_queued_handoff_instead_of_short_reply",
