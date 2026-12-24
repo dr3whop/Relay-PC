@@ -648,12 +648,37 @@ def _deck_body(text):
         r"[^\n]{0,400}\n+(?:---\s*)?(?=[^\s*-]|\*\*)","",text,count=1)
 
 
+def _cited_publishers(text, publishers):
+    """Count inline support, never a sources list, a URL or an exhibit instruction."""
+    cited=set()
+    for line in text.splitlines():
+        line=line.strip().lstrip("#* ").strip()
+        if re.fullmatch(r"(?:search sources|sources|bibliography|references|works cited)[:* ]*",line,re.I):
+            break
+        line=re.sub(r"^(?:(?:speaker |presenter )?notes):\s*","",line,flags=re.I)
+        if re.match(r"(?:picture:|chart:|trend:|(?:search )?sources?\b|references\b|bibliography\b|\[\d+\])",line,re.I) or "://" in line:
+            continue
+        if len(re.findall(r"[^\W\d_]+",line))>=2:
+            cited.update(publishers[n] for n in re.findall(r"\[(\d{1,2})\]",line) if n in publishers)
+    return cited
+
+
+def _reference_title(source):
+    if (source.get("pmcid") and source.get("doi") and source.get("authors")
+            and source.get("year") and source.get("journal")):
+        return (f"{source['authors']} ({source['year']}). {source['title']}. "
+                f"{source['journal']}. DOI {source['doi']}")
+    return source["title"]
+
+
 def _deck_sources(sources,slide_count):
     """Distinguish pages from the same publisher without adding extra requested slides."""
     labels=[]
     for i,source in enumerate(sources,1):
         site=urlsplit(source["url"]).hostname
         title=" ".join(source["title"].split())
+        if source.get("journal") and source.get("year") and not slide_count:
+            title=f"{source['journal']} ({source['year']}) · {title}"
         if len(title)>60:
             title=title[:57].rstrip()+"…"
         label=site if slide_count or title==site else title+" — "+site
@@ -850,6 +875,14 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         messages[0]["content"]+=("\nFor a price comparison, show the totals and the difference as a simple "
                                  "equation like $120 - $90 = $30. Check that the conclusion agrees with it.")
     paper=mode=="docx" and job["context"].get("paper")
+    publishers={}
+    if (sources and (paper or mode=="pptx") and job["context"].get("document")
+            and any(s.get("independent") for s in sources)):
+        from web_research import publisher_groups
+        publishers=publisher_groups(sources)
+        check(len(set(publishers.values()))>=2,
+              "I couldn't read relevant passages from two independent institutions or journals. "
+              "No file was saved. Try a broader topic or give me the specific public pages to use.")
     synthesis=(mode in ("docx","pptx") and not paper and (sources or
                (job["context"].get("handoff") and re.search(
                    r"\b(?:analy[sz]e|compare|evaluate|research|recommend|decision|weigh|"
@@ -999,6 +1032,17 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 "Avoid substituting an argument about why the goal is desirable. Separate proposals "
                 "from demonstrated facts and identify what the supplied material cannot establish. "
                 "Respect any more recent change of subject.")
+    if publishers:
+        labels=["/".join("["+n+"]" for n,p in publishers.items() if p==key)
+                for key in dict.fromkeys(publishers.values())]
+        q+=("\nDevelop specific findings from at least two different publishers. Each group here "
+            "counts once: "+", ".join(labels)+". Explain how the findings complement or qualify one "
+            "another. Cite each immediately after its own supporting statement in "+
+            ("the speaker notes." if mode=="pptx" else "the paragraphs of the paper.")+
+            " Use separate bracketed numbers like [1] and [2]. Do not supply a source list.")
+        if mode=="pptx":
+            import presentation_design
+            q+=presentation_design.guide(job["prompt"],sources,job.get("_publicPictures"))
     messages.append({"role":"user","content":[{"type":"text","text":q},*images] if images else q})
     tools=schemas([f["name"] for f in desk.listing(True)][:20],roots,permissions["auto"]) if agent else []
     if getattr(desk,"offline",False) is True:
@@ -1016,6 +1060,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     retried_pixels=False
     limit=12 if roots or permissions["auto"] else 6
     step=retries=continuations=duplicates=0
+    evidence_retry=False
     retry_kind=None
     correction=""
     repeated_tool=None
@@ -1263,6 +1308,16 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 text=deck
             references=""
             if sources:
+                if publishers and len(_cited_publishers(text,publishers))<2:
+                    progress("",True)
+                    check(not evidence_retry and not continuations,
+                          "The draft still lacked inline support from two independent publishers. No file was saved.")
+                    evidence_retry=True
+                    layout_error="Support separate findings with two different publishers in the notes."
+                    retries+=1
+                    retry_kind="layout" if mode=="pptx" else "paper"
+                    log("The draft relied on one publisher or omitted citations. Retrying with the verified passages.")
+                    continue
                 if mode=="pptx" and not any(f"[{i}]" in text for i in range(1,len(sources)+1)):
                     progress("",True)
                     check(not retries and not continuations,
@@ -1286,17 +1341,26 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     # cannot establish whether a passage supports a given claim.
                     text=re.sub(r"(?<!\w)\[(\d{1,3})\]",lambda m: m[0] if 1<=int(m[1])<=len(sources)
                                 else "[unverified citation]",text)
-                references="\n".join(f"[{i}] {item['title']} — {item['url']}" for i,item in enumerate(sources,1))
-                if mode=="pptx":
+                references="\n".join(f"[{i}] {_reference_title(item) if paper else item['title']} — {item['url']}"
+                                     for i,item in enumerate(sources,1))
+                if mode=="pptx" and not publishers:
                     text+=_deck_sources(sources,slide_count)
-                elif mode!="xlsx":
+                elif mode not in ("xlsx","pptx"):
                     heading="## References" if paper else "## Search sources" if mode=="docx" else "Search sources"
                     text+="\n\n"+heading+"\n"+references
             if mode=="pptx" or (mode=="xlsx" and "# relay-chart:" in text):
                 try:
                     if mode=="pptx":
                         from presentation_export import check_draft
-                        check_draft(text, len(images) if job["context"].get("document") else 0,slide_rows)
+                        photos=job.get("_publicPictures",())
+                        if publishers:
+                            text,used=presentation_design.arrange(text,job["prompt"],sources,photos,slide_rows,log)
+                            text+=_deck_sources(sources,slide_count)
+                        else:
+                            used=()
+                        check_draft(text, len(used) or (len(images) if job["context"].get("document") else 0),slide_rows)
+                        if photos:
+                            job["_publicPictures"]=used
                     else:
                         from desk import make_file
                         make_file("Report.xlsx",text)

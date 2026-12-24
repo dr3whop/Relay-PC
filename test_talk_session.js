@@ -695,14 +695,33 @@ test('native Escape ends standalone Talk in a hidden tab even while playing a re
   assert.equal(c.ends.length,1);
 });
 
+test('a slow planner keeps Talk heartbeats running without replaying the request',async()=>{
+  const c=fixture(),turn=pending();
+  c.server.talk_turn=turn.promise;
+  await c.start();
+  await c.speak('I need to present these findings to my class.');
+  await c.poll();
+  assert.ok([...c.timers.values()].includes(70000));
+  assert.ok(![...c.timers.values()].includes(25000));
+  assert.equal(c.sent('talk_turn').length,1);
+  assert.equal(c.sent('talk_turn')[0].signal.aborted,false);
+  turn.resolve({message:'I will prepare the presentation.',job:'slides'});
+  await settle();
+  assert.equal(c.events.filter(x=>x.reply==='I will prepare the presentation.').length,1);
+  assert.ok(![...c.timers.values()].includes(70000));
+  assert.equal(c.sent('talk_turn').length,1);
+  c.talk.stop();
+});
+
 test('standalone Talk disconnect and heartbeat expiry cancel in-flight turns and release the device',async()=>{
-  for(const event of ['pagehide','freeze','ended','watchdog','lost']){
+  for(const event of ['pagehide','freeze','ended','watchdog','replyTimeout','lost']){
     const c=fixture(),turn=pending();
     c.server.talk_turn=turn.promise;
     await c.start();
     await c.speak('Please explain');
     if(event==='ended')c.track.ended();
     else if(event==='watchdog')await c.fire(15000);
+    else if(event==='replyTimeout')await c.fire(70000);
     else if(event==='lost'){c.server.talk_status=async()=>{throw Error('Offline')};await c.poll()}
     else c[event]();
     turn.resolve({message:'Late answer.',audio:'UklGRg=='});

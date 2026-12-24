@@ -1762,7 +1762,34 @@
     "tests.test_workspace_jobs.WorkspaceJobTests.test_paired_clients_cannot_spoof_workspace_and_revoked_pairing_cannot_run",
     "tests.test_workspace_jobs.WorkspaceJobTests.test_stop_and_retry_do_not_create_a_branch_without_its_original_context",
     "tests.test_workspace_jobs.WorkspaceJobTests.test_stop_during_export_then_retry_uses_original_text",
-    "tests.test_workspace_jobs.WorkspaceJobTests.test_untrusted_branch_fields_do_not_authorize_any_action"
+    "tests.test_workspace_jobs.WorkspaceJobTests.test_untrusted_branch_fields_do_not_authorize_any_action",
+    "tests.test_presentation_design.ResearchDesignTests.test_chart_requires_same_range_units_and_source_or_uses_a_concept_diagram",
+    "tests.test_presentation_design.ResearchDesignTests.test_correction_then_slide_handoff_embeds_credited_pixels_and_verified_native_chart",
+    "tests.test_presentation_design.ResearchDesignTests.test_listed_references_and_duplicate_publishers_cannot_satisfy_inline_support",
+    "tests.test_presentation_design.ResearchDesignTests.test_missing_independent_pages_stop_before_generation",
+    "tests.test_presentation_design.ResearchDesignTests.test_prepared_copy_reuses_exact_photo_without_requery_and_rejects_changed_bytes",
+    "tests.test_presentation_design.ResearchDesignTests.test_scoped_evidence_and_media_opt_out_prevent_extra_lookups",
+    "tests.test_presentation_export.PowerPointTests.test_concept_diagram_keeps_editable_peers_notes_and_sources",
+    "tests.test_presentation_export.PowerPointTests.test_concept_diagram_rejects_invalid_or_changed_structure",
+    "tests.test_public_pictures.PublicPictureTests.test_bad_image_or_catalog_falls_back_without_a_placeholder",
+    "tests.test_public_pictures.PublicPictureTests.test_bad_origins_paths_and_forged_metadata_never_reach_image_decoder",
+    "tests.test_public_pictures.PublicPictureTests.test_cancel_before_lookup_and_while_fetching",
+    "tests.test_public_pictures.PublicPictureTests.test_cc_by_credit_and_duplicate_avoidance",
+    "tests.test_public_pictures.PublicPictureTests.test_no_unknown_licenses_restrictions_illustrations_or_unrelated_photos",
+    "tests.test_public_pictures.PublicPictureTests.test_only_screened_terms_go_to_fixed_hosts_and_metadata_is_stripped",
+    "tests.test_public_pictures.PublicPictureTests.test_reuse_requires_matching_evidence_for_a_public_subject",
+    "tests.test_public_pictures.PublicPictureTests.test_topic_is_general_and_cc0_requires_a_recognized_license_url",
+    "tests.test_talk_session.ResearchTurnTests.test_planner_timeout_keeps_talk_sources_question_and_previous_result_for_retry",
+    "tests.test_task_planning.PlanningTests.test_busy_queue_waits_for_owner_then_plans_exactly_once",
+    "tests.test_task_planning.PlanningTests.test_cancelling_a_blocked_request_releases_only_its_planner_client",
+    "tests.test_task_planning.PlanningTests.test_catalog_disconnect_never_answers_in_place_of_the_requested_task",
+    "tests.test_task_planning.PlanningTests.test_delayed_two_stage_handoff_shares_budget_and_queues_one_copy",
+    "tests.test_task_planning.PlanningTests.test_socket_timeout_on_second_stage_leaves_request_id_available_for_retry",
+    "tests.test_task_planning.PlanningTests.test_timed_out_or_late_command_never_falls_through_or_replays",
+    "tests.test_web_lookup.PublicSearchTests.test_relevant_agency_and_journal_survive_keyword_stuffed_first_page",
+    "tests.test_web_research.ResearchTests.test_agency_aliases_previews_blogs_short_and_lookalike_sources_do_not_inflate_coverage",
+    "tests.test_web_research.ResearchTests.test_independent_fallback_respects_scope_and_marks_partial_coverage",
+    "tests.test_web_research.ResearchTests.test_independent_research_uses_substantial_agency_and_distinct_published_articles"
   ],
   "node": [
     "2048 mic denial or late permission cannot submit a task, and rejected starts release the mic",
@@ -2215,6 +2242,7 @@
     "verified workbook suggestion preserves drafts and a retry keeps the same request ID",
     "version errors preserve unsaved controls until the owner chooses reload",
     "xlsx stays checked across sends, chats, PC actions and reloads",
-    "zero weights do not invent a minimum bar or divide by zero"
+    "zero weights do not invent a minimum bar or divide by zero",
+    "a slow planner keeps Talk heartbeats running without replaying the request"
   ]
 }

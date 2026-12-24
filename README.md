@@ -46,6 +46,10 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 
 **Ask in one turn.** Try “How could people live on Mars? Write a paper about it with citations.” You can also join the requests without a pause, as in “Look into how plants grow in space and give me a paper with a bibliography.” If Relay needs the subject or permission to look it up, answer its question before proceeding.
 
+**Check the evidence.** For a broad public research paper or slide deck, Relay looks for substantial passages from different institutions or journal publishers. Saving a new copy requires inline citations to at least two of them. A bibliography alone cannot pass. You can still specify a single page or site. Check that the cited passages support what the writer says.
+
+**Present the findings.** Ask “I have six minutes in front of my class. Give me something to project and cues for what to say.” When saving a broad research deck, Relay can use public topic words to look for up to two reusable Wikimedia photos. Credits appear in the notes. It can turn a cited measurement range into an editable chart, or group related ideas in a diagram when numbers are unavailable. Some topics have no suitable photo or comparison. Say “no pictures” to skip the photo search or “text only” to skip automatic visuals.
+
 **Change direction.** Use **Steer** during a search or speak the new instruction in Talk. Relay can keep the sources and change the output. A related question can refer to the previous subject. Say “Let’s change the subject” to clear it. [Research and follow-ups](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
 
 **Choose a model or tool.** Auto can send a complex request to a local reasoning model. Check the activity log to see which model ran. [Compare local model trials](docs/STATUS.md#personal-auto-and-talk-planning--december-24). For a recent question try “Hand that off to the reasoning model.” Choose **Auto → Choose a tool for this chat** to select a tool yourself.
@@ -59,7 +63,7 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 | Format | Supported examples |
 | --- | --- |
 | Word | Headings, lists, page numbers and linked references |
-| PowerPoint | Attached pictures, bullets, editable charts, tables, source links and presenter notes |
+| PowerPoint | Attached pictures, credited research photos, bullets, editable charts and diagrams, tables, source links and presenter notes |
 | Excel | Dates, filters, frozen headings and single-series charts |
 
 New Office files and generated media get readable names. Duplicate names get a number. Relay can reopen supported copies to check their contents. Check the facts and formatting yourself before sharing. [Office examples and checks](docs/BUILD.md#powerpoint-planning-and-verification)

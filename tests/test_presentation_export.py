@@ -15,6 +15,65 @@ from test_vision_images import raster
 
 
 class PowerPointTests(TestCase):
+    def test_concept_diagram_keeps_editable_peers_notes_and_sources(self):
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+        from presentation_export import check_draft,parse
+        points=["Reliable water supply","Shelter from radiation","Air circulation",
+                "AAAA BBBBB AAAA BBBBB AAAA BBBBB AAAA BBBBB AAAA"]
+        links=[dict(title="Habitat design",url="https://example.org/habitat")]
+        for count in (2,3,4):
+            with self.subTest(count=count):
+                section="Habitat requirements\n"+"\n".join("- "+p for p in points[:count])
+                section+="\nDiagram: concepts\nNotes: Discuss each requirement [1].\nSources · [1] Habitat design"
+                draft="Life on Mars\nThe research question\n---\n"+section+"\n---\nSummary\n- Light\n- Water"
+                self.assertEqual(parse(section).diagram,"concepts")
+                check_draft(draft,0)
+                raw=make_file("Habitat.pptx",draft,sources=links)
+                _verify(raw,"pptx",draft,sources=links)
+                deck=Presentation(BytesIO(raw))
+                cover,slide,summary=deck.slides
+                self.assertEqual(cover.shapes[2].name,"Subtitle")
+                self.assertEqual(summary.shapes[2].name,"Body")
+                self.assertEqual(slide.shapes.title.text,"Habitat requirements")
+                labels=[s for s in slide.shapes if s.has_text_frame]
+                peers=[s for s in labels if s.name.startswith("Concept ")]
+                self.assertEqual([s.text for s in peers],points[:count])
+                self.assertEqual(len({(s.top,s.width,s.height) for s in peers}),1)
+                branches=[s for s in slide.shapes if s.shape_type==MSO_SHAPE_TYPE.LINE]
+                self.assertEqual(len(branches),count+2)
+                self.assertFalse(any(s.has_chart or s.has_table for s in slide.shapes))
+                for i,a in enumerate(labels):
+                    self.assertTrue(0<=a.left and a.left+a.width<=deck.slide_width)
+                    self.assertTrue(0<=a.top and a.top+a.height<=deck.slide_height)
+                    for b in labels[i+1:]:
+                        self.assertTrue(a.left+a.width<=b.left or b.left+b.width<=a.left or
+                                        a.top+a.height<=b.top or b.top+b.height<=a.top,(a.name,b.name))
+                self.assertNotIn("Diagram: concepts",extract(raw,".pptx"))
+                self.assertIn("Discuss each requirement",slide.notes_slide.notes_text_frame.text)
+                self.assertIn(links[0]["url"],slide.notes_slide.notes_text_frame.text)
+
+    def test_concept_diagram_rejects_invalid_or_changed_structure(self):
+        from presentation_export import check_draft,parse,verify
+        marker="\nDiagram: concepts"
+        text="Plants\n- Light\n- Water"
+        for invalid in ("Plants\n- Light","Plants\n- Light\n- "+"a"*49,
+                        text+"\n- Soil\n- Air\n- Warmth", text+marker,
+                        text+"\nTable: A | B\nRow: C | D",text+"\nChart: Sun | A=1 | B=2",
+                        text+"\nPicture: 1 | Sunlight"):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                check_draft(invalid+marker,1)
+        self.assertFalse(parse(text+"\nNotes: Explain this."+marker).diagram)
+        draft=text+marker
+        raw=make_file("Plants.pptx",draft)
+        for changed in (draft.replace("Light","Heat"),text):
+            with self.assertRaisesRegex(ValueError,"verification"):
+                _verify(raw,"pptx",changed)
+        deck=Presentation(BytesIO(raw))
+        line=deck.slides[0].shapes[-1]
+        line.end_y-=1000
+        with self.assertRaisesRegex(ValueError,"verification"):
+            verify(deck,draft)
+
     def test_checked_values_build_editable_exhibits_and_preserve_subsets(self):
         from presentation_export import supplied_series,series_guide,from_plan,check_draft
         rows=supplied_series("For 4 slides, compare Oak 12, Ash 18, Pine 7 and Elm 3.")

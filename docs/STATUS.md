@@ -17,6 +17,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Research papers and visual presentations · December 24
+
+- **Windows and local model.** In a disposable profile, Talk transcripts asked how people could live on Mars, requested a thesis with supporting paragraphs and a bibliography, then asked for material to project and cues for a six-minute class talk. Qwen4 35B Ora used one research pass for both documents. A deliberately occupied queue delayed the first decision to 10.8 seconds. Each file cited NASA, MethodsX and Frontiers in Physiology before the references.
+- **Office checks.** Word opened four pages with three reference links. PowerPoint opened nine slides with notes, two credited images, a comparison table and an editable chart of the study's 8–12 month simulation range. The first replay missed the chart because the adjective used the singular unit. Two subsequent runs produced it. No text overflow was detected by the Office bounds check.
+- **Simulations.** 1,790 Python checks, 452 JavaScript checks and dependency checks passed. Coverage includes interrupted requests, canceled turns, unavailable photos, duplicate publishers, fabricated charts, missing inline citations and retrying a save with the original picture bytes. [Build, limits and recovery](BUILD.md#research-evidence-automatic-slide-visuals-and-planning-deadlines)
+- **Next check.** Refresh the installed page, repeat the handoff with the room microphone and speakers, and change the assignment during the search. Transcript replay does not verify recognition or playback. Source and license screening depends on publisher and catalog metadata. Check claims against the linked passages before relying on them.
+
 ### Qwen4 Ora with a 9B fallback · December 24
 
 - **Try it.** Select Qwen4 35B Ora in **Chat & documents**. Use [Start with Qwen](WINDOWS_BUILD.md#implementation-and-failure-handling) on the next start. If Ora is unavailable and the verified local 9B is loaded, Talk and eligible Personal jobs can use it while keeping Ora selected. The next turn checks again. The shortcut leaves other workloads alone.

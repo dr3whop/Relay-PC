@@ -254,6 +254,8 @@ class Jobs(TestCase):
         self.owner=self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"])
         self.core.persist("model","synthetic")
         self.pages=self.enterContext(mock.patch("web_pages.read",return_value={}))
+        self.enterContext(mock.patch("web_research._papers",return_value=[]))
+        self.enterContext(mock.patch("public_pictures.acquire",return_value=()))
         self.real_search=web_lookup.search
         self.web=self.enterContext(mock.patch("web_lookup.search",return_value=[
             dict(title="Mars",url="https://science.nasa.gov/mars/",
@@ -268,6 +270,17 @@ class Jobs(TestCase):
         row=self.core.job(ticket["id"])
         self.assertNotEqual(row["state"],"failed",row["error"])
         return row
+
+    def mars_pages(self):
+        sources=[
+            dict(title="Mars and its surface",url="https://science.nasa.gov/mars/",
+                 snippet="Mars appears red because iron oxides color the dust on the surface of the planet. "
+                         "Winds lift this fine dust and redistribute it across wide areas."),
+            dict(title="Martian dust",url="https://www.esa.int/mars/dust",
+                 snippet="The fine dust covering Mars contains iron oxides that give the planet its red color. "
+                         "Dust suspended in the thin atmosphere also changes the color of the sky.")]
+        self.web.return_value=sources
+        self.pages.return_value={s["url"]:dict(title=s["title"],snippet=s["snippet"]) for s in sources}
 
     def test_wikipedia_article_uses_the_last_auto_question_only_for_wikipedia(self):
         first=self.submit("Are you familiar with Futurama?")
@@ -577,9 +590,18 @@ class Jobs(TestCase):
         self.assertEqual(self.finish(self.submit(text),"Comparison [1].")["mode"],"docx")
         self.assertEqual([call.args[0] for call in self.web.call_args_list],
                          ["Hubble vs Webb site:nasa.gov","Hubble site:nasa.gov","Webb site:nasa.gov"])
+        self.web.return_value=[
+            dict(title=title,url=url,snippet="Hubble observes visible and ultraviolet light. "
+                 "The Hubble Space Telescope also records some near infrared light from distant galaxies."),
+            dict(title="Webb and Hubble",url="https://www.esa.int/webb/observing",
+                 snippet="The James Webb Space Telescope specializes in infrared observations. "
+                         "It can detect more distant galaxies than Hubble at longer wavelengths.")]
+        self.pages.return_value={s["url"]:dict(title=s["title"],snippet=s["snippet"]) for s in self.web.return_value}
         prompt = "Compare Hubble and Webb with sources, then put the comparison into a PowerPoint."
-        slides = self.finish(self.submit(prompt),"Observations\n- Wavelengths [1]")
+        slides = self.finish(self.submit(prompt),"Observations\n- Hubble observes ultraviolet light [1].\n"
+                             "- Webb specializes in infrared observations [2].")
         self.assertEqual((slides["mode"],slides["context"]["webQuery"]),("pptx","Compare Hubble and Webb with sources"))
+        self.assertEqual(len(slides["context"]["webEvidence"]),2)
         for request,subject in (
                 ("Research Jupiter vs Saturn, compare their atmospheres and put the comparison into Word.",
                  "Research Jupiter vs Saturn"),
@@ -614,20 +636,25 @@ class Jobs(TestCase):
     def test_research_retry_keeps_requested_slide_count_and_single_source_list(self):
         from io import BytesIO
         from pptx import Presentation
+        self.mars_pages()
         task=self.submit("Research Mars, then create two slides.")
-        self.studio.steps.append("Only one slide\nMars is red [1].")
-        row=self.finish(task,"Mars\nRed [1]\n---\nColor\nRed [1]")
+        self.studio.steps.append("Only one slide\nMars is red [1]. Dust colors its sky [2].")
+        row=self.finish(task,"Mars\nIron oxides color the surface red [1].\n---\n"
+                        "Color\nFine dust also changes the color of the sky [2].")
         deck=Presentation(BytesIO(self.core.desk.read(row["output"])))
         self.assertEqual(len(deck.slides),2)
         self.assertIn("science.nasa.gov",deck.slides[-1].shapes[-1].text)
         self.assertEqual(len(self.studio.requests),2)
         self.pages.assert_called_once()
         followup=self.submit("Put the findings in a Word document.",topic=task["topic"])
-        row=self.finish(followup,"Mars is red [1].\n\n## Sources\n\n[1] Duplicate reference")
+        row=self.finish(followup,"Mars is red [1]. Fine dust changes the color of its sky [2]."
+                        "\n\n## Sources\n\n[1] Duplicate reference")
         body=extract(self.core.desk.read(row["output"]),".docx")
         self.assertNotIn("Duplicate reference",body)
         self.assertIn("red [1]",body)
+        self.assertIn("sky [2]",body)
         self.assertEqual(body.count("https://science.nasa.gov/mars/"),1)
+        self.assertEqual(body.count("https://www.esa.int/mars/dust"),1)
         self.pages.assert_called_once()
 
     def test_analysis_rechecks_dollar_sums_before_any_save(self):
@@ -846,10 +873,11 @@ class Jobs(TestCase):
         self.assertFalse(self.core.desktop.tasks)
 
     def test_spoken_research_and_paper_routes_only_public_subject_with_or_without_punctuation(self):
+        self.mars_pages()
         for separator in [". ",", "," "]:
             text="I need to write a paper on Mars"+separator+"can you pull up some research and open Word to write the paper?"
             task=self.submit(text)
-            row=self.finish(task,"# Mars\nMars is red [1].")
+            row=self.finish(task,"# Mars\nMars is red [1]. Suspended dust changes the color of its sky [2].")
             self.assertTrue(row["context"]["paper"])
             self.assertEqual(row["mode"],"docx")
             self.assertTrue(row["context"]["deepResearch"])
@@ -870,13 +898,15 @@ class Jobs(TestCase):
         self.assertFalse(self.core.process_one())
 
     def test_paper_retry_preserves_sources_without_replaying_a_fake_command(self):
+        self.mars_pages()
         lookup=self.submit("Research Mars")
-        self.finish(lookup,"Mars is red [1].")
+        self.finish(lookup,"Mars is red [1]. Dust also changes the color of the sky [2].")
         searched=self.web.call_count
         self.assertGreater(searched,0)
         task=self.submit("Make the paper.",topic=lookup["topic"])
         self.studio.steps.append("On your desktop, please run `write-paper --topic Mars --format docx`.")
-        row=self.finish(task,"# Iron on Mars\nIron oxides give Mars its red color [1].")
+        row=self.finish(task,"# Iron on Mars\nIron oxides give Mars its red color [1]. "
+                        "Fine dust in the atmosphere affects the color of the sky [2].")
         self.assertEqual(row["state"],"done")
         self.assertEqual(len(self.studio.requests),3)
         self.assertEqual(self.web.call_count,searched)
@@ -888,6 +918,7 @@ class Jobs(TestCase):
         reopened=extract(self.core.desk.read(row["output"]),".docx")
         self.assertIn("Iron oxides",reopened)
         self.assertEqual(reopened.count("https://science.nasa.gov/mars/"),1)
+        self.assertEqual(reopened.count("https://www.esa.int/mars/dust"),1)
         self.assertNotIn("write-paper",reopened)
         self.assertEqual(len(self.core.desk.listing()),1)
 

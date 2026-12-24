@@ -15,6 +15,8 @@ def result(host, path="hubble"):
 class ResearchTests(TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, RELAY_OFFLINE="0"))
+        self.index=self.enterContext(mock.patch("academic_search._search",return_value=[]))
+        self.paper=self.enterContext(mock.patch("academic_search._paper",return_value=None))
         self.real_search = web_lookup.search
         self.search = self.enterContext(mock.patch("web_lookup.search"))
         self.read = self.enterContext(mock.patch("web_pages.read", return_value={}))
@@ -97,6 +99,68 @@ class ResearchTests(TestCase):
         rows = self.gather(previous={self.left["url"]})
         self.assertEqual(rows[0]["url"], self.right["url"])
         self.assertGreaterEqual(self.search.call_count, 2)
+
+    def test_independent_research_uses_substantial_agency_and_distinct_published_articles(self):
+        title="Human travel in Antarctica"
+        snippet="Researchers measured travel conditions in Antarctica and published the data for comparison. "*3
+        agency=dict(title=title,snippet=snippet,url="https://www.survey.gov/research")
+        blog=dict(agency,url="https://student.edu/blog/post")
+        wiki=dict(agency,url="https://en.wikipedia.org/wiki/Travel")
+        self.search.side_effect=[[wiki],[blog,agency]]
+        self.read.return_value={r["url"]:r for r in (agency,blog,wiki)}
+        def study(number,prefix):
+            pmcid="PMC"+str(number)
+            return dict(title=title,pmcid=pmcid,kind="page",authors="J Smith",journal="Polar Studies",
+                        doi="10."+prefix+"/study"+str(number),snippet=snippet*8,accessed="2026-01-01",
+                        url="https://pmc.ncbi.nlm.nih.gov/articles/"+pmcid+"/")
+        papers=[study(11,"1234"),study(12,"1234"),study(13,"5678")]
+        self.index.return_value=papers
+        self.paper.side_effect=lambda record,*args:dict(record)
+        rows=self.gather("Research how people can travel in Antarctica",independent=True)
+        self.assertEqual([c.args[0] for c in self.search.call_args_list],
+                         ["how people can travel in Antarctica","can humans travel in Antarctica"])
+        self.assertEqual([web_research.credible_publisher(r) for r in rows],
+                         ["survey.gov","doi:10.1234","doi:10.5678"])
+        self.assertTrue(all(r["independent"] and len(r["snippet"])<=1250 for r in rows))
+        self.assertNotIn("published",self.index.call_args.args[0])
+        self.assertIn('TITLE:"Antarctica"',self.index.call_args.args[0])
+        self.assertEqual(self.paper.call_count,3)
+        self.assertEqual({c.args[-1] for c in self.paper.call_args_list},{self.index.call_args.args[-1]})
+
+    def test_agency_aliases_previews_blogs_short_and_lookalike_sources_do_not_inflate_coverage(self):
+        page=dict(self.left,kind="page",snippet="Observations of the Hubble telescope measured a range of wavelengths. "*3)
+        self.assertEqual(web_research.publisher(page),"nasa.gov")
+        self.assertEqual(web_research.credible_publisher(dict(page,url="https://www.nasa.gov/research")),"nasa.gov")
+        for host in ("www.nasa.gov.example.org","www.facebook.com","blogs.university.edu","en.wikipedia.org"):
+            self.assertFalse(web_research.credible_publisher(dict(page,url="https://"+host+"/research")))
+        self.assertFalse(web_research.credible_publisher(dict(page,kind="preview")))
+        self.assertFalse(web_research.credible_publisher(dict(page,url="https://pmc.ncbi.nlm.nih.gov/articles/PMC42/")))
+        mirror=dict(page,url=self.right["url"])
+        self.assertEqual(len(set(web_research.publisher_groups([page,mirror]).values())),1)
+        self.assertFalse(web_research.credible_publisher(dict(page,snippet="Too short.")))
+        self.search.return_value=[self.left,self.right]
+        self.read.return_value={self.left["url"]:page,self.right["url"]:dict(mirror,snippet="Independent data. "+page["snippet"])}
+        rows=self.gather(independent=True)
+        self.assertEqual([web_research.credible_publisher(r) for r in rows],["nasa.gov","esa.int"])
+        self.index.assert_not_called()
+
+    def test_independent_fallback_respects_scope_and_marks_partial_coverage(self):
+        self.search.return_value=[self.left]
+        self.read.return_value={self.left["url"]:self.left}
+        for query,opts in (("Hubble telescope",{}), ("Hubble telescope site:nasa.gov",dict(independent=True)),
+                           (self.left["url"],dict(independent=True)), ('"Hubble telescope"',dict(independent=True)),
+                           ("Hubble",dict(related="telescope",independent=True))):
+            rows=self.gather(query,**opts)
+            self.assertTrue(all("independent" not in row for row in rows))
+        self.index.assert_not_called()
+        self.index.side_effect=ValueError("No matching open full text")
+        rows=self.gather(independent=True)
+        self.assertEqual(len(rows),1)
+        self.assertTrue(rows[0]["independent"])
+        self.assertFalse(web_research.credible_publisher(rows[0]))
+        self.index.side_effect=Stopped()
+        with self.assertRaises(Stopped):
+            self.gather(independent=True)
 
     def test_application_manual_and_comparison_relevance(self):
         self.search.return_value = []

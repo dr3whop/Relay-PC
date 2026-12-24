@@ -21,9 +21,13 @@
 !/output_names.py
 !/tests/test_output_names.py
 !/presentation_media.py
+!/public_pictures.py
+!/presentation_design.py
 !/presentation_export.py
 !/tests/test_paper_export.py
 !/tests/test_presentation_media.py
+!/tests/test_public_pictures.py
+!/tests/test_presentation_design.py
 !/tests/test_presentation_export.py
 !/model.py
 !/task_planning.py

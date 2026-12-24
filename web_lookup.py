@@ -333,13 +333,31 @@ def _article_results(provider, rows, topic):
     return [item for _,item in matches[:1]]
 
 
+_JOURNALS = ("nature.com","science.org","pnas.org","nejm.org","thelancet.com","bmj.com",
+             "plos.org","frontiersin.org","cell.com","sciencedirect.com","springer.com",
+             "agu.org","iop.org","aps.org","acs.org","ieee.org","pubs.rsc.org","oup.com")
+_SOCIAL = ("facebook.com","instagram.com","youtube.com","reddit.com","tiktok.com","quora.com",
+           "pinterest.com","x.com","twitter.com","linkedin.com","medium.com")
+
+
+def _institution(host):
+    """Group an agency, academic institution or journal platform across subdomains."""
+    institution = re.search(r"(?:^|\.)([^.]+\.(?:gov|edu|int|(?:ac|gov|edu|gouv)\.[a-z]{2}))$",host)
+    if institution:
+        return institution[1]
+    return next((domain for domain in _JOURNALS if host==domain or host.endswith("."+domain)),"")
+
+
 def _publisher(host):
     """Ranking hints only. A domain cannot establish that a source is authoritative."""
-    institution = re.search(r"(?:^|\.)([^.]+\.(?:gov|edu|int|(?:ac|gov|edu)\.[a-z]{2}))$",host)
+    institution = _institution(host)
     if institution:
-        return 0,institution[1]
+        return 0,institution
     if host=="wikipedia.org" or host.endswith(".wikipedia.org"):
         return 2,"wikipedia.org"
+    for domain in _SOCIAL:
+        if host==domain or host.endswith("."+domain):
+            return 3,domain
     return (0 if host.startswith(("docs.","developer.")) else 1),host.removeprefix("www.")
 
 
@@ -366,9 +384,13 @@ def _results(rows, topic):
         if site and host!=site and not host.endswith("."+site):
             continue
         priority,publisher = _publisher(host)
-        repeat = (score,publisher) in publishers
-        publishers.add((score,publisher))
-        matches.append((-score,priority,repeat,dict(title=title,url=url,snippet=date+snippet)))
+        # A keyword-stuffed headline must not push a matching primary source off the shortlist.
+        matches.append((priority,-score,publisher,dict(title=title,url=url,snippet=date+snippet)))
+    matches.sort(key=lambda row:row[:2])
+    for index,(priority,score,publisher,row) in enumerate(matches):
+        repeat = publisher in publishers
+        publishers.add(publisher)
+        matches[index] = (priority,repeat,score,row)
     matches.sort(key=lambda row:row[:3])
     return [row[-1] for row in matches[:5]]
 

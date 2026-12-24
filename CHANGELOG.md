@@ -1,5 +1,11 @@
 # Relay change history
 
+## Research papers, slide visuals and slow model handoffs · December 24, 2026
+
+- Broad public research papers and presentations now check for two publishers in the body or notes before saving a copy. Journal citations include available publication details.
+- Public research decks can place credited photos and editable charts automatically. Qualitative material can use a concept diagram. Interrupted saves reuse the original images.
+- Chat and Talk can wait for a busy planner. A timed-out plan returns a retry message without submitting an action or losing the previous Talk question. [Checks and limitations](docs/STATUS.md#implementation-checkpoint)
+
 ## Ora and the local 9B fallback · December 24, 2026
 
 - The Windows shortcut can load Qwen4 35B Ora or use Qwen3.5 9B as a fallback. Talk and eligible Personal tasks can use the loaded fallback without changing the saved Chat choice or replaying a request.

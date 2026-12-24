@@ -553,7 +553,7 @@ function setupGameTalk(){
     clearTimeout(s.commandTimeout);
     s.commandTimeout=setTimeout(()=>{
       if(current===s)stop('Microphone off. Reply timed out.');
-    },25000);
+    },route==='talk_turn'?70000:25000); // Allow the 65 s server turn. Heartbeats still detect disconnects.
     try{
       const result=await api(route,{id:session.id,...body},null,s.controller.signal);
       if(!ready(s))return;
