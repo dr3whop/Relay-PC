@@ -47,13 +47,27 @@ def _subject(subject, sources):
             or not isinstance(sources, (list, tuple))):
         return "", set()
     evidence = set()
+    support = []
     for row in sources[:10]:
         if isinstance(row, dict) and web_pages.allowed(row.get("url")):
+            passage = set()
             for key in ("title", "snippet"):
                 if isinstance(row.get(key), str):
-                    evidence.update(web_lookup._terms(row[key][:1800]))
+                    passage.update(web_lookup._terms(row[key][:1800]))
+            evidence.update(passage)
+            if row.get("kind")=="page":
+                support.append(passage)
     words = [word for word in topic.split() if len(word) > 2 and word.casefold() not in _FILLER
              and web_lookup._terms(word) & evidence]
+    # A whole question often names no gallery. Keep a shared subject phrase
+    # when both sources support its leading words but only one uses the tail.
+    # No new term can come from an excerpt. Preserve qualifiers and numbers.
+    if len(words)>=3 and len(support)>=2 and topic.lower().startswith("how ") and words[-1].isalpha():
+        prefix=web_lookup._terms(" ".join(words[:-1]))
+        tail=web_lookup._terms(words[-1])
+        if (len(prefix)>=2 and sum(prefix<=terms for terms in support)>=2
+                and sum(bool(tail & terms) for terms in support)==1):
+            words.pop()
     return " ".join(words[:4]), evidence
 
 
