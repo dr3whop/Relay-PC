@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import time
 
+import ace_music
 import comfy_jobs
 import comfy_receipts
 import comfy_runtime
@@ -80,6 +81,9 @@ def auto_narrator(prompt):
 
 
 def soundtrack_choice(core, prompt, choice, attached):
+    if choice in ("ace", "ace-narrated"):
+        check(not attached, "Use ACE Music or your attached soundtrack.")
+        return dict(movieAce=True, movieNarration=choice == "ace-narrated")
     if choice == "narrated":
         check(not attached, "Use local narration or your attached soundtrack.")
         return dict(movieNarration=True)
@@ -116,6 +120,8 @@ def inputs(names, frames):
 def _soundtrack(core, job):
     meta = job["context"]
     sound = inputs(job["files"], meta["shotFrames"])
+    if meta.get("movieAce"):
+        check(meta["movieAce"] is True and not sound and not meta.get("movieScore"), _CHANGED)
     audio = None
     if meta.get("movieScore"):
         audio = _score(core, meta["movieScore"])
@@ -129,6 +135,21 @@ def _soundtrack(core, job):
             movie_edit.validate_wav(raw)
             audio = raw
     return audio
+
+
+def _ace_score(movie, stopped, stage):
+    """Request only an instrumental. The director's brief or fixed premise stays local."""
+    plan = movie["plan"]
+    brief = (movie["direction"]["music"] if "direction" in movie
+             else f'{plan["title"]}. {plan["premise"]}')
+    caption = "Cinematic instrumental, no vocals. Build to a closing title and resolve cleanly. " + brief
+    stage("Preparing ACE Music after the final shot")
+    comfy_runtime.release_idle()
+    check(not stopped(), _STOP)
+    raw = ace_music.generate(caption, 30, "", stopped, stage, seed=movie["aceSeed"])
+    check(not stopped(), _STOP)
+    check(movie_edit.validate_wav(raw) >= 28, "ACE Music returned less than 28 seconds. Resume the movie to retry.")
+    return raw
 
 
 def story_source(core, topic, actor, prompt):
@@ -353,7 +374,9 @@ def execute(core, job, cancelled, log, stage):
             current = core.job(jid)
             meta = current["context"]
             check(all(current[k] == job[k] for k in ("actor", "project", "mode", "option", "prompt", "files"))
-                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound", "directMovie", "movieNarration", "movieQuality", "movieVoice"))
+                  and all(meta.get(k) == job["context"].get(k) for k in (
+                      "shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound",
+                      "directMovie", "movieNarration", "movieQuality", "movieVoice", "movieAce"))
                   and meta.get("movie") == previous, _CHANGED)
             meta["movie"] = movie
             core.update(jid, context=json.dumps(meta))
@@ -365,10 +388,13 @@ def execute(core, job, cancelled, log, stage):
     check(quality in (None,"wan","wan-full","ltx"), _CHANGED)
     fps = 24 if quality == "ltx" else 16
     narrate = job["context"].get("movieNarration")
+    ace = job["context"].get("movieAce")
+    seed = int(jid[:8], 16) % (2**31-1) + 1 if ace else None
     check(not job["context"].get("movieSound"), "Online Sound was retired. Start a new movie with Local narration + music.")
     if previous:
         movie = json.loads(json.dumps(previous))
         movie_plan.validate(movie["plan"])
+        check(movie.get("aceSeed") == seed and not (ace and "localScore" in movie), _CHANGED)
         check(len(movie["shots"]) <= len(movie["plan"]["shots"]) and movie["port"] == comfy_runtime.port(), _CHANGED)
     else:
         stage("Planning five shots and a title")
@@ -379,6 +405,8 @@ def execute(core, job, cancelled, log, stage):
             request = dict(job, prompt=job["prompt"]+"\nStory material from this chat\n"+source)
         board = movie_plan.storyboard(job["prompt"])
         movie = dict(shots=[], port=comfy_runtime.port())
+        if ace:
+            movie["aceSeed"] = seed
         if job["context"].get("directMovie"):
             direction = movie_plan.direct(core, request, stopped)
             movie.update(plan=direction["plan"], direction=direction, stills={})
@@ -394,7 +422,7 @@ def execute(core, job, cancelled, log, stage):
         voice = job["context"].get("movieVoice", "qwen")
         check(voice in tuple(movie_sound.VOICES) and movie.get("voice",voice)==voice, _CHANGED)
         movie["voice"] = voice
-        if "localScore" not in movie:
+        if not ace and "localScore" not in movie:
             choices = score_choices(core)
             mood = movie.get("direction", {}).get("mood")
             choice = soundtrack_choice(core, plan["title"]+" "+plan["premise"],
@@ -402,8 +430,9 @@ def execute(core, job, cancelled, log, stage):
             if not choice and choices:
                 choice = soundtrack_choice(core, "", choices[0], None)
             movie["localScore"] = choice
+        if movie != previous:
             save()
-        if movie["localScore"]:
+        if movie.get("localScore"):
             audio = _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
     count = len(plan["shots"])
     check(len(job["context"]["shotFrames"]) == count, _CHANGED)
@@ -418,6 +447,10 @@ def execute(core, job, cancelled, log, stage):
     if "output" in movie:
         name = _publish(core, job, movie, save, guard)
     else:
+        if ace:
+            stage("Checking the local ACE Music setup")
+            ace_music.preflight()
+            guard()
         python = comfy_runtime.interpreter(comfy_runtime.root())
         movie_edit.preflight(python)
         if quality == "ltx":
@@ -458,6 +491,10 @@ def execute(core, job, cancelled, log, stage):
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
             guard()
+            if ace:
+                track = root / "soundtrack.wav"
+                track.write_bytes(_ace_score(movie, stopped, stage))
+                guard()
             if narrate:
                 track = movie_sound.create(python, root, movie, track, guard, stage, stopped)
             stage("Editing the shots, animating the title and checking playback")
@@ -465,13 +502,15 @@ def execute(core, job, cancelled, log, stage):
             movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped, fps=fps)
             guard()
             _soundtrack(core, job)
-            if narrate and movie["localScore"]:
+            if narrate and movie.get("localScore"):
                 _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
     score = movie.get("localScore", job["context"]).get("movieScore")
     sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
+    if ace:
+        sound = "ACE Music instrumental"
     if narrate:
-        sound = movie_sound.VOICES[voice] + " narration" + (" + " + sound if score else "")
+        sound = movie_sound.VOICES[voice] + " narration" + (" + " + sound if score or ace else "")
     model = {"ltx":"LTX-2.3 · 1280 × 704", "wan":"Wan 2.2 · 720p",
              "wan-full":"Wan 2.2 · 720p · 20 steps"}.get(quality,"Wan 2.2 · 480p")
     summary = (f'{plan["title"]}\n\n{plan["premise"]}\n\n30 seconds · {count} shots and a title · '

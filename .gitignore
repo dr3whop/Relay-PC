@@ -445,6 +445,10 @@
 !/movie_plan.py
 !/movie_edit.py
 !/movie_jobs.py
+!/ace_music.py
+!/music_jobs.py
+!/tests/test_ace_music.py
+!/tests/test_music_jobs.py
 !/movie_sound.py
 !/ltx_auto.py
 !/tests/test_ltx_auto.py

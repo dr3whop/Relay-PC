@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 
 from desk import check, safe_name, RENDER_TYPES, SIZES
+import music_jobs
 import project_spaces
 import projects
 from vision_images import IMAGE_TYPES
@@ -19,8 +20,8 @@ _BUSY="A task is using this file. Finish or stop the task before deleting it."
 
 def _version(core,actor,name,path):
     info=path.lstat()
-    check(files._regular(info) and info.st_size<=SIZES,_STALE)
     record=core.one("SELECT id,name,revision,project,sha256 FROM artifacts WHERE normalized=?",name.casefold())
+    check(files._regular(info) and info.st_size<=music_jobs.file_limit(record),_STALE)
     check(not record or (record["name"]==name and projects.allowed(projects.OWNER,record["project"])),_STALE)
     # Hash unregistered copies as bytes. Listing must not unpack Office documents.
     digest=record.get("sha256")
@@ -132,7 +133,7 @@ def remove(core,session,version,data):
         with _opened(path) as stream:
             opened=os.fstat(stream.fileno())
             check(files._regular(opened) and os.path.samestat(info,opened)
-                  and sha256(stream.read(SIZES+1)).hexdigest()==digest,_STALE)
+                  and sha256(stream.read(info.st_size+1)).hexdigest()==digest,_STALE)
             _unlink_references(core,name)
             project_spaces.require_current(core,session,projects.OWNER,version)
             _delete(stream,path,info)

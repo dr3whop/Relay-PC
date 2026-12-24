@@ -132,8 +132,8 @@ def create(python, root, movie, track, guard, stage, stopped):
     guard()
     if track is None:
         return voice
-    stage("Balancing local narration with the installed score")
+    stage("Balancing local narration with the movie score")
     mixed = root / "mix.wav"
-    movie_edit.mix(python, voice, track, mixed, stopped=stopped)
+    movie_edit.mix(python, voice, track, mixed, generated="aceSeed" in movie, stopped=stopped)
     guard()
     return mixed

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Local music and cinematic scores · December 24, 2026
+
+- **Create music** in Personal makes an instrumental or song with supplied lyrics, with playback and WAV download. Only registered music outputs can exceed the usual 8 MiB attachment limit.
+- **Cinematic clip** can request a new [ACE Music](https://acemusic.ai) score with or without the local narrator. Existing defaults, installed scores, custom WAVs and silence remain available. [Setup and recovery](docs/BUILD.md#ace-music)
+
 ## Default cinematic model and length guidance · December 24, 2026
 
 - New cinematic jobs choose LTX-2.3 when the two pinned model files are present. The composer keeps manual Wan selections, and existing jobs retain their original model. Standalone video controls are unchanged.

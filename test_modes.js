@@ -955,6 +955,167 @@ const autoHome={autoRoute:true,autoComfy:true,desktopEpoch:'first',files:[
   {name:'frame & sky.png',size:42,ts:100},{name:'still.JPEG',size:50,ts:200},
   {name:'first.webp',size:20,ts:90},{name:'report.txt',size:25,ts:95}]};
 
+test('Create music submits a local instrumental without a chat model and previews the authenticated WAV',async()=>{
+  const {click,el,server,sent,calls}=await browser(new Map(),[],false,true,
+    {home:{aceMusic:true,model:'',autoRoute:true},picker:{draft:'unused'}});
+  assert.match(el('page').innerHTML,/data-do="music"[^]+Create music/);
+  await click('music');
+  assert.equal(el('setup').innerHTML,'');
+  assert.equal(el('linkChats').disabled,true);
+  assert.equal(el('clock').disabled,true);
+  assert.match(el('chips').innerHTML,/href="https:\/\/acemusic.ai"[^>]*>ACE Music</);
+  assert.match(el('chips').innerHTML,/local library/);
+  const id='a'.repeat(24),output='Relay-music-'+id+'.wav';
+  server.job={id,mode:'music',state:'done',output};
+  el('prompt').value='A quiet instrumental';
+  await click('send');
+  const {requestId,...body}=sent[0];
+  assert.match(requestId,/^[a-f0-9]{32}$/);
+  assert.deepEqual(body,{mode:'music',topic:'',prompt:'A quiet instrumental',musicLyrics:'',musicSeconds:30});
+  assert.match(el('page').innerHTML,/data-do="playMusic"[^]+Download WAV/);
+  await click('playMusic','Relay-music-'+'b'.repeat(24)+'.wav');
+  assert.ok(!calls.some(c=>c.path==='/api/download'));
+  await click('playMusic',output);
+  assert.deepEqual(calls.find(c=>c.path==='/api/download').body,{name:output});
+  assert.match(el('dialogbody').innerHTML,/<audio [^>]*controls/);
+  assert.match(el('dialogbody').innerHTML,/>ACE Music</);
+  assert.equal(el('renderAudio').src,server.urls[0]);
+  await click('close');
+  assert.deepEqual(server.revoked,server.urls);
+  server.job.removedMedia=true;
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/data-do="playMusic"|Download WAV/);
+  server.job={id,mode:'music',state:'failed'};
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/Retry music/);
+  server.job.canRetryMusic=true;
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Retry music/);
+  await click('retry',id);
+  assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{action:'retry',allowChat:false,id});
+});
+
+test('Music lyrics stay out of drafts and changed lyrics or duration get a new request ID',async()=>{
+  const storage=new Map(),home={...autoHome,aceMusic:true,draftScope:'local-music-abc123'};
+  const {el,click,sent,server}=await browser(storage,[],false,true,{home});
+  await click('choose','music');
+  const type=(id,value)=>{el(id).value=value;el(id).oninput()};
+  const lyrics='[Verse]\nText with <markup> & punctuation';
+  el('prompt').value='Acoustic pop';
+  type('musicLyrics',lyrics);
+  type('musicSeconds','600');
+  server.submitError='Reply lost';
+  await click('send');await click('send');
+  assert.deepEqual(sent[0],sent[1]);
+  assert.equal(sent[0].musicSeconds,600);
+  assert.equal(sent[0].musicLyrics,lyrics);
+  assert.doesNotMatch([...storage.values()].join(' '),/markup/);
+  assert.doesNotMatch(el('chips').innerHTML,/markup/);
+  assert.equal(el('musicLyrics').value,lyrics);
+  type('musicLyrics','');
+  await click('send');
+  assert.notEqual(sent[1].requestId,sent[2].requestId);
+  type('musicSeconds','5');
+  server.submitError='';
+  await click('send');
+  assert.notEqual(sent[2].requestId,sent[3].requestId);
+  assert.equal(el('musicLyrics').value,'');
+  assert.equal(el('musicSeconds').value,'30');
+  await click('choose','agent');
+  el('prompt').value='Other work';
+  await click('send');
+  assert.equal(sent[4].musicSeconds,undefined);
+  assert.equal(sent[4].musicLyrics,undefined);
+});
+
+test('Music is Personal PC only and rejects missing setup, attachments, invalid lengths and oversized inputs',async()=>{
+  for(const [pc,home] of [[false,{}],[true,{offline:true}],[true,{workspace:{project:projectId,version:1}}]]){
+    const {el,click}=await browser(new Map(),[],false,pc,{home:{...home,aceMusic:true}});
+    assert.doesNotMatch(el('page').innerHTML,/data-do="music"/);
+    await click('choose','music');
+    assert.doesNotMatch(el('chips').innerHTML,/musicLyrics/);
+  }
+  const {el,click,sent,home,poll,uploads,paste}=await browser(new Map(),[],false,true,{home:{...autoHome}});
+  await click('use','still.JPEG');await click('close');
+  await click('music');
+  assert.doesNotMatch(el('chips').innerHTML,/musicLyrics/);
+  await click('detach','0');await click('music');
+  el('prompt').value='Piano';
+  assert.match(el('chips').innerHTML,/Setup guide/);
+  assert.equal(el('send').disabled,true);
+  await click('send');
+  await paste({files:[{name:'shot.png',size:20}]});
+  assert.equal(uploads.length,0);
+  home.aceMusic=true;
+  await poll().run();
+  assert.equal(el('send').disabled,false);
+  for(const value of ['','4','601','5.5']){
+    el('musicSeconds').value=value;el('musicSeconds').oninput();
+    await click('send');
+    assert.match(el('snack').textContent,/5 to 600/);
+  }
+  el('musicSeconds').value='30';el('musicSeconds').oninput();
+  el('prompt').value='a'.repeat(2001);
+  await click('send');
+  assert.match(el('snack').textContent,/2,000/);
+  el('prompt').value='Piano';
+  el('musicLyrics').value='b'.repeat(6001);el('musicLyrics').oninput();
+  await click('send');
+  assert.match(el('snack').textContent,/6,000/);
+  assert.equal(sent.length,0);
+});
+
+test('Long music exports stay downloadable without offering an oversized movie attachment',async()=>{
+  const name='Relay-music-'+'f'.repeat(24)+'.wav';
+  const {el,click}=await browser(new Map(),[],false,true,
+    {home:{...autoHome,files:[{...mediaRow(name),size:8388609}]}});
+  await click('files');
+  assert.match(el('page').innerHTML,/Download only[^]*data-do="download"/);
+  assert.doesNotMatch(el('page').innerHTML,/data-do="use"/);
+  await click('new');await click('comfy');await click('renderType','auto-movie');
+  assert.ok(!el('chips').innerHTML.includes(name));
+});
+
+test('ACE cinematic scores are opt-in, keep the selected narrator and never replace an attached WAV silently',async()=>{
+  const {el,click,server,sent,home,poll}=await browser(new Map(),[],false,true,
+    {home:{...autoHome,aceMusic:true,movieNarrator:'af_heart',files:[{name:'my.wav',size:400}]}});
+  await click('comfy');await click('renderType','auto-movie');
+  const pick=(id,value)=>{el(id).value=value;el(id).onchange()};
+  assert.match(el('chips').innerHTML,/value="narrated" selected/);
+  pick('renderSoundtrack','ace-narrated');pick('renderMovieVoice','am_adam');
+  assert.match(el('chips').innerHTML,/generated score under the narration/);
+  el('prompt').value='The ferry comes home.';
+  server.submitError='Reply lost';
+  await click('send');
+  assert.equal(sent[0].movieScore,'ace-narrated');
+  assert.equal(sent[0].movieVoice,'am_adam');
+  home.aceMusic=false;
+  await poll().run();
+  assert.equal(el('send').disabled,true);
+  assert.match(el('chips').innerHTML,/Setup guide/);
+  await click('send');
+  assert.equal(sent.length,1);
+  home.aceMusic=true;
+  await poll().run();await click('send');
+  assert.deepEqual(sent[1],sent[0]);
+  pick('renderSoundtrack','my.wav');
+  await click('send');
+  assert.deepEqual(sent[2].files,['my.wav']);
+  assert.equal(sent[2].movieScore,undefined);
+  pick('renderSoundtrack','ace');
+  assert.doesNotMatch(el('chips').innerHTML,/renderMovieVoice/);
+  server.submitError='';
+  const id='c'.repeat(24),output='Relay-render-'+id+'.mp4';
+  server.job={id,mode:'comfy',option:'auto-movie',state:'done',output,movieAce:true};
+  await click('send');
+  assert.equal(sent[3].movieScore,'ace');
+  assert.deepEqual(sent[3].files,[]);
+  assert.equal(sent[3].movieVoice,undefined);
+  assert.notEqual(sent[3].requestId,sent[0].requestId);
+  await click('playRender',output);
+  assert.match(el('dialogbody').innerHTML,/>ACE Music</);
+});
+
 test('Personal image edits explain public lookup with an attachment and show a local copy with credit',async()=>{
   for(const [mode,home] of [['chat',autoHome],['agent',autoHome],['chat',{...autoHome,autoRoute:false}]]){
     const {el,click,sent,server,calls}=await browser(new Map(),[],false,true,{home});
