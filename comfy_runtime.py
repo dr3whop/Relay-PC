@@ -240,12 +240,31 @@ def prepare(core,job,guard,stage,cancelled):
         check(ext in IMAGE_TYPES,"Choose an image as the starting frame.")
         guard()
         source = _source(raw,ext)
+    return _compile(kind,job["prompt"],source,seconds,guard,stage,cancelled)
+
+
+def prepare_still(core,prompt,guard,stage,stopped):
+    """Prepare one landscape Wan reference. Only the movie worker can request this kind."""
+    ready(guard,stage)
+    return _compile("keyframe",prompt,None,None,guard,stage,stopped)
+
+
+def prepare_motion(core,prompt,png_bytes,guard,stage,stopped):
+    """Animate the movie worker's verified frame without adding it to Relay Files."""
+    check(isinstance(png_bytes,bytes),"The movie starting frame must be a PNG.")
+    ready(guard,stage)
+    guard()
+    source = _source(png_bytes,".png")
+    return _compile("animate",prompt,source,5,guard,stage,stopped)
+
+
+def _compile(kind,prompt,source,seconds,guard,stage,cancelled):
     seed = secrets.randbits(53)
     for attempt in range(2):
         guard()
         info = _metadata("/object_info",timeout=20)
         try:
-            graph = comfy_auto.build(info,kind,job["prompt"],seed,source,video_seconds=seconds)
+            graph = comfy_auto.build(info,kind,prompt,seed,source,video_seconds=seconds)
             guard()
             return graph,seed
         except comfy_auto.MissingModels as exc:

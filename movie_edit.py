@@ -14,6 +14,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+import wave
 
 _LIMIT = 8 * 1024 * 1024
 _FPS, _SIZE, _RATE = 16, (1280, 720), 48000
@@ -106,6 +107,10 @@ def _run(python, request, stopped):
     _require(not stopped(), _STOP)
     if request.get("preflight"):
         _require(report == {"ready":True}, _CHECK)
+    elif request.get("voice"):
+        _require(report == {"samples":30*_RATE}, _CHECK)
+    elif request.get("continuity"):
+        _require(type(report.get("frame")) is int and 60 <= report["frame"] <= 76, _CHECK)
     elif request.get("shot"):
         value = report.get("motion")
         _require(isinstance(value, float) and math.isfinite(value) and value > 0, _CHECK)
@@ -146,21 +151,36 @@ def assemble(python, shots, title, target, *, soundtrack=None, stopped=lambda:Fa
     _require(1 <= len(shots) <= 6, _TIMING)
     _require(isinstance(title, str) and 0 < len(title.strip()) <= 80 and title.isprintable(),
              "Use a one-line movie title up to 80 characters.")
-    target = Path(target).absolute()
-    _require(not target.exists() and not str(target).startswith("\\\\"), "Choose a new local movie file.")
     request = dict(shots=[_source(p) for p in shots], title=title.strip(), count=len(shots),
                    audio=soundtrack is not None, wav=_source(soundtrack) if soundtrack is not None else None)
+    return _stage(python, request, target, "cut.mp4", stopped)
+
+
+def mix(python, voice, music, target, *, stopped=lambda:False):
+    """Balance a supplied voice recording over an instrumental for a thirty-second movie."""
+    return _stage(python, dict(voice=_source(voice), music=_source(music)), target, "mix.wav", stopped)
+
+
+def continuity_frame(python, shot, target, *, stopped=lambda:False):
+    """Carry the visible subject forward using a clear frame from late in a checked shot."""
+    return _stage(python, dict(continuity=_source(shot)), target, "reference.png", stopped)
+
+
+def _stage(python, request, target, name, stopped):
+    target = Path(target).absolute()
+    _require(not os.path.lexists(target) and not str(target).startswith("\\\\"), "Choose a new local movie file.")
     try:
         with TemporaryDirectory(dir=target.parent) as folder:
-            movie = Path(folder) / "cut.mp4"
-            report = _run(python, dict(request, path=str(movie)), stopped)
-            os.link(movie, target)
+            result = Path(folder) / name
+            report = _run(python, dict(request, path=str(result)), stopped)
+            _source(result)
+            os.link(result, target)
             return report
     except OSError:
         raise ValueError("Could not stage the movie. Check local storage and the destination.") from None
 
 
-def _sound(wav, samples):
+def _sound(wav, samples, *, full=False):
     """Read only the caller's WAV, resample to the movie clock and fade its edges."""
     with open(wav, "rb") as stream:
         raw = stream.read(_LIMIT+1)
@@ -179,6 +199,7 @@ def _sound(wav, samples):
                 break
     peak = float(np.max(np.abs(mix)))
     _require(np.isfinite(peak) and peak > .0001, "The attached WAV is silent or damaged.")
+    _require(not full or pos >= samples-_RATE//20, "Choose an instrumental covering the full 30 seconds.")
     mix *= min(1, .94/peak)
     attack, release = min(_RATE//40, pos//2), min(_RATE//2, pos//2)
     mix[:,:attack] *= np.linspace(0, 1, attack)
@@ -186,9 +207,66 @@ def _sound(wav, samples):
     return mix
 
 
+def _mixdown(voice, music):
+    """Use active 20 ms levels so dramatic pauses do not inflate the dialogue gain."""
+    block = _RATE//50
+    def levels(track):
+        rms = np.sqrt(np.mean(track.reshape(2,-1,block)**2, axis=(0,2)))
+        loud = rms[rms > .035*rms.max()]
+        _require(len(loud) >= 10, "A soundtrack recording has too little audible sound.")
+        return rms, float(np.percentile(loud, 85))
+
+    speaking, voice_level = levels(voice)
+    _, music_level = levels(music)
+    # Look ahead by 140 ms, hold between syllables, and ease back over 400 ms.
+    active = (speaking > voice_level*.055).astype(float)
+    held = np.minimum(1, np.convolve(active, np.ones(24), mode="full")[7:7+len(active)])
+    release = np.linspace(1,0,20)**2
+    envelope = np.convolve(held, release/release.sum(), mode="full")[:len(active)]
+    t = np.arange(len(active))/50
+    # Open at full strength and lift the score under the closing title.
+    level = np.interp(t, [0, .9, 2, 24, 25, 30], [.095,.095,.070,.070,.105,.105])
+    gain = (level*(1-envelope) + .022*envelope) / music_level
+    bed = np.interp(np.arange(voice.shape[1]), np.arange(len(active))*block, gain)
+    mixed = voice*(.1/voice_level) + music*bed
+    peak = float(np.max(np.abs(mixed)))
+    _require(np.isfinite(peak) and peak > .001, "The mixed audio is silent or damaged.")
+    mixed *= min(1, .90/peak)
+    return mixed
+
+
+def _mix(voice, music, target):
+    samples = 30*_RATE
+    mixed = _mixdown(_sound(voice, samples), _sound(music, samples, full=True))
+    with wave.open(target, "wb") as output:
+        output.setparams((2,2,_RATE,0,"NONE","raw"))
+        output.writeframes(np.rint(mixed.T*32767).astype("<i2").tobytes())
+    validate_wav(Path(target).read_bytes())
+    return {"samples":samples}
+
+
 def _sample(picture):
     gray = picture.convert("L").resize((160,90), Image.Resampling.BOX)
     return np.asarray(gray, dtype=np.int16)
+
+
+def _continuity(path, target):
+    """Rank late frames by resolved midtone detail, discounting clipping and blank frames."""
+    best, selected, index = 0, None, None
+    for i, picture in enumerate(_read(path)):
+        if 60 <= i <= 76:
+            gray = np.asarray(picture.convert("L").resize((416,240), Image.Resampling.BOX), dtype=np.int16)
+            if gray.std() <= 3:
+                continue
+            center = gray[1:-1,1:-1]
+            edges = np.abs(4*center-gray[2:,1:-1]-gray[:-2,1:-1]-gray[1:-1,2:]-gray[1:-1,:-2])
+            detail = np.minimum(edges, 64) * ((center > 8) & (center < 248))
+            score = detail.mean()+detail[30:-30,80:-80].mean()
+            if score > best:
+                best, selected, index = score, picture, i
+    _require(selected is not None, "No clear late frame was available for the returning character.")
+    selected.save(target, format="PNG")
+    return {"frame":index}
 
 
 def _inspect(picture, samples, index, length=_FRAMES):
@@ -371,6 +449,10 @@ def _worker(request):
         for name in ("libx264", "aac"):
             av.Codec(name, "w")
         return {"ready":True}
+    if request.get("voice"):
+        return _mix(request["voice"], request["music"], request["path"])
+    if request.get("continuity"):
+        return _continuity(request["continuity"], request["path"])
     if request.get("shot"):
         motion = []
         for _ in _read(request["shot"], motion=motion):

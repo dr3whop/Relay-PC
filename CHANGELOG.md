@@ -1,5 +1,11 @@
 # Relay change history
 
+## Automatic trailer direction and Sound · December 24, 2026
+
+- A synopsis now supplies the cast, camera directions, five actions and a score brief. Relay creates opening frames and carries a returning lead forward from checked footage.
+- **Narration + original music · Sound (online)** records an English voice-over and a new instrumental through Sound. The editor lowers the music under speech and brings it back for the title. [Setup and privacy](docs/BUILD.md#cinematic-clips)
+- Local instrumental, silence, supplied WAV and fixed storyboard options remain available. A lost acknowledgment stops automatic resubmission.
+
 ## Cinematic clips · December 24, 2026
 
 - Personal can plan and render a 30-second teaser from a synopsis, screenplay or numbered storyboard. Each shot has its own prompt and optional starting frame. A sixth shot splits the closing scene into a montage.

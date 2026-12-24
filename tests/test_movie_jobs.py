@@ -30,6 +30,19 @@ class MovieJobTests(TestCase):
         self.core.persist("model", "local")
         self.posts, self.polls, self.requests = [], [], []
         self.plan = self.enterContext(mock.patch("movie_plan.plan", return_value=PLAN))
+        self.direction = dict(plan=PLAN, cast=[[] for _ in range(5)], mood="adventure",
+                              narration=["A quiet night in the harbor changes in seconds.",
+                                         "A single light shows the way back to shore.",
+                                         "Who will still be waiting on the pier?"],
+                              music="A sparse instrumental that builds to a bright finish.")
+        self.direct = self.enterContext(mock.patch("movie_plan.direct", return_value=self.direction))
+        self.still = self.enterContext(mock.patch("comfy_runtime.prepare_still", side_effect=self.make_still))
+        self.frames = []
+        self.motion = self.enterContext(mock.patch("comfy_runtime.prepare_motion", side_effect=self.make_motion))
+        self.continue_frame = self.enterContext(mock.patch("movie_edit.continuity_frame",
+            side_effect=lambda python, shot, target, **kw: target.write_bytes(b"actor-" + shot.read_bytes())))
+        self.connect = self.enterContext(mock.patch("movie_sound.preflight"))
+        self.sound = self.enterContext(mock.patch("movie_sound.create", return_value=self.root / "mix.wav"))
         self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
         self.enterContext(mock.patch("comfy_runtime.interpreter", return_value=self.root/"python.exe"))
         self.enterContext(mock.patch("comfy_runtime.prepare", side_effect=self.prepare))
@@ -69,24 +82,39 @@ class MovieJobTests(TestCase):
         self.assertEqual(port, 8197)
         self.assertFalse(self.core.lock._is_owned())
         self.posts.append(body)
-        row = self.core.job(self.jid)["context"]["movie"]["shots"][-1]
+        movie = self.core.job(self.jid)["context"]["movie"]
+        row = movie["shots"][-1] if movie["shots"] else list(movie["stills"].values())[-1]
         self.assertIsNone(row["promptId"])
         self.assertEqual(sha256(body).hexdigest(), row["graph"])
         return comfy_receipts.Receipt("pending", f"p{len(self.posts)-1}", "Accepted")
 
     def receive(self, pid, **kwargs):
-        self.assertTrue(kwargs["video"])
-        self.assertEqual(kwargs["seconds"], 5)
         self.polls.append(pid)
         i = int(pid[1:])
+        if kwargs["video"]:
+            self.assertEqual(kwargs["seconds"], 5)
+        else:
+            self.assertIn(b"SaveImage", self.posts[i])
         raw = pid.encode()
         image = comfy_receipts.RenderImage(pid+".mp4", "", "90", i, sha256(raw).hexdigest(),
                                            raw, sha256(self.posts[i]).hexdigest())
         return comfy_receipts.Receipt("verified", pid, "OK", image)
 
+    def make_still(self, core, prompt, guard, stage, stopped):
+        guard()
+        i = len(self.posts)
+        return {"90":{"class_type":"SaveImage", "inputs":{"index":i}}}, i
+
+    def make_motion(self, core, prompt, data, guard, stage, stopped):
+        guard()
+        self.frames.append(data)
+        i = len(self.posts)
+        return {"90":{"class_type":"SaveVideo", "inputs":{"index":i}}}, i
+
     def assemble(self, python, shots, title, path, **kwargs):
         self.assertEqual(title, PLAN["title"])
-        self.assertEqual([s.read_bytes() for s in shots], [f"p{i}".encode() for i in range(len(shots))])
+        start = self.still.call_count
+        self.assertEqual([s.read_bytes() for s in shots], [f"p{i+start}".encode() for i in range(len(shots))])
         path.write_bytes(b"checked movie")
 
     def test_five_bound_shots_one_download_and_no_post_on_duplicate_request(self):
@@ -104,7 +132,51 @@ class MovieJobTests(TestCase):
     def test_adapt_screenplay_instead_of_rendering_text_verbatim(self):
         self.submit(option="auto-video", prompt="EXT. SEA - DAY\nA boat.\nINT. CABIN - NIGHT\nA clock.")
         self.assertEqual(self.run_job()["option"], "auto-movie")
-        self.plan.assert_called_once()
+        self.direct.assert_called_once()
+        self.sound.assert_not_called()
+        self.connect.assert_not_called()
+
+    def test_directed_story_reuses_actual_footage_and_sound_after_reconnect(self):
+        shots = PLAN["shots"].copy()
+        for index in (1, 3):
+            shots[index] += " Ada is a sailor in a red coat."
+            self.direction["cast"][index] = ["Ada"]
+        self.direction["plan"] = dict(PLAN, shots=shots)
+        self.submit(prompt="An adventure off the coast.", movieScore="sound")
+        self.sound.side_effect = ValueError("sound unavailable")
+        first = self.run_job("failed")
+        self.assertIsNone(first["output"])
+        self.assertEqual(self.frames, [b"p0", b"p1", b"p2", b"actor-p5", b"p3"])
+        self.sound.side_effect = None
+        self.api("action", action="retry", id=self.jid)
+        job = self.run_job()
+        self.assertEqual((self.direct.call_count, self.still.call_count, self.motion.call_count, len(self.posts)),
+                         (1, 4, 5, 9))
+        self.assertIn("Original narration and music", job["answer"])
+        self.assertEqual(self.edit.call_args.kwargs["soundtrack"], self.sound.return_value)
+        self.assertEqual(self.sound.call_args.kwargs["archive"], self.root/"MovieAudio"/self.jid)
+
+    def test_sound_requires_story_and_stops_before_gpu_when_missing(self):
+        with self.assertRaisesRegex(ValueError,"fixed storyboard"):
+            self.submit(movieScore="sound")
+        name = self.core.upload("custom.wav", wav(), "owner")
+        with self.assertRaisesRegex(ValueError,"attached soundtrack"):
+            self.submit(movieScore="sound", files=[name], prompt="One day at sea.")
+        self.connect.side_effect = ValueError("Sound missing")
+        self.submit(movieScore="sound", prompt="One day at sea.")
+        self.run_job("failed")
+        self.still.assert_not_called()
+        self.sound.assert_not_called()
+
+    def test_unknown_still_submission_cannot_be_reissued(self):
+        self.post.side_effect = None
+        self.post.return_value = comfy_receipts.Receipt("unresolved",None,"unknown")
+        self.submit(prompt="A boat in a storm")
+        self.run_job("failed")
+        with self.assertRaisesRegex(ValueError, "not confirmed"):
+            self.api("action", action="retry", id=self.jid)
+        self.motion.assert_not_called()
+        self.post.assert_called_once()
 
     def test_default_single_shot_and_explicit_short_preview(self):
         for i, value in enumerate(({}, dict(videoSeconds=1), dict(videoSeconds=10))):
@@ -277,6 +349,6 @@ class MovieJobTests(TestCase):
         self.core.update(prior["id"],state="done",answer="The lighthouse keeper loses her map.")
         self.submit(topic=prior["topic"],prompt="Make a movie clip from that story.")
         self.run_job()
-        self.assertIn("lighthouse keeper",self.plan.call_args.args[1]["prompt"])
+        self.assertIn("lighthouse keeper",self.direct.call_args.args[1]["prompt"])
         with self.assertRaisesRegex(ValueError,"Paste"):
             self.submit(prompt="Make a movie clip from that story.",requestId="d"*32)

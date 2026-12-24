@@ -30,7 +30,8 @@ def resume(core, job, actor):
     check(core.running != job["id"] and not core.one(
         "SELECT 1 FROM jobs WHERE topic=? AND state IN ('queued','running','review','applying')",
         job["topic"]), "Wait for the current task to finish.")
-    check(all(s.get("promptId") for s in job["context"].get("movie", {}).get("shots", [])), _UNKNOWN)
+    movie = job["context"].get("movie", {})
+    check(all(s.get("promptId") for s in movie.get("shots", []) + list(movie.get("stills", {}).values())), _UNKNOWN)
     core.update(job["id"], state="queued", due=time.time(), error="")
     core.wake.set()
     return dict(id=job["id"], topic=job["topic"])
@@ -61,6 +62,9 @@ def _score(core, key):
 
 
 def soundtrack_choice(core, prompt, choice, attached):
+    if choice == "sound":
+        check(not attached, "Use Sound or your attached soundtrack.")
+        return dict(movieSound=True)
     if attached or choice == "silent":
         check(not attached or choice is None, "Use the attached WAV or a local score.")
         return {}
@@ -148,7 +152,7 @@ def previous_movie(core, topic, actor, jid):
 
 def _matching_shot(core, job, movie, index):
     meta = job["context"]
-    if not meta.get("reuseMovie"):
+    if not meta.get("reuseMovie") or "direction" in movie:
         return None
     prior = previous_movie(core, job["topic"], job["actor"], meta["reuseMovie"])
     source = prior["movie"]
@@ -163,7 +167,65 @@ def _matching_shot(core, job, movie, index):
     return None
 
 
-def _shot(core, job, movie, index, save, guard, stage, stopped, log):
+def _submit(core, movie, item, graph, seed, save, guard, log, label, kind):
+    body = json.dumps({"prompt": graph}, allow_nan=False).encode()
+    check(len(body) <= SIZES and graph["90"]["class_type"] == kind, _CHANGED)
+    item.update(seed=seed, graph=sha256(body).hexdigest(), promptId=None)
+    save()
+    guard()
+    port = movie["port"]
+    result = comfy_jobs._post(port, body)
+    check(result.state == "pending" and result.prompt_id, result.message)
+    rows = movie["shots"] + list(movie.get("stills", {}).values())
+    check(not any(r["promptId"] == result.prompt_id for r in rows)
+          and not core.one("SELECT 1 FROM comfy_jobs WHERE port=? AND prompt_id=?", port, result.prompt_id),
+          _CHANGED)
+    item["promptId"] = result.prompt_id
+    # Keep a late acknowledgment even after Stop. No other action is authorized by it.
+    save(ack=True)
+    log(label + " · accepted by ComfyUI · " + result.prompt_id)
+
+
+def _references(core, job, movie, save, guard, stage, stopped, log):
+    """Render each new composition once. Continue returning actors from verified footage."""
+    direction = movie["direction"]
+    frames, anchors = {}, {}
+    for index, cast in enumerate(direction["cast"]):
+        guard()
+        actor = cast[0].casefold() if len(cast) == 1 else None
+        anchor = anchors.setdefault(actor, index) if actor else index
+        if job["context"]["shotFrames"][index]:
+            continue
+        if anchor != index:
+            frames[index] = anchor
+            continue
+        label = f"Reference image for shot {index+1}"
+        stills, key = movie["stills"], str(index)
+        if key not in stills:
+            stage(label + " · composing the opening frame")
+            prompt = movie["plan"]["shots"][index]
+            graph, seed = comfy_runtime.prepare_still(core, prompt, guard, stage, stopped)
+            stills[key] = {}
+            _submit(core, movie, stills[key], graph, seed, save, guard, log, label, "SaveImage")
+        row = stills[key]
+        guard()
+        check(row["promptId"], _UNKNOWN)
+        stage(label + " · waiting for ComfyUI")
+        result = comfy_receipts.poll(row["promptId"], port=movie["port"], cancelled=stopped,
+                                     timeout=12 if "digest" in row else 1800, interval=2, video=False)
+        guard()
+        check(result.state == "verified", label + " · " + result.message)
+        image = result.image
+        check(image and image.node_id == "90" and image.seed == row["seed"]
+              and result.prompt_id == row["promptId"] and image.graph_hash == row["graph"]
+              and sha256(image.raw).hexdigest() == image.sha256 == row.get("digest", image.sha256), _CHANGED)
+        row["digest"] = image.sha256
+        save()
+        frames[index] = image.raw
+    return frames
+
+
+def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=None):
     """Commit intent before network I/O. Only a confirmed ID may enter polling."""
     rows = movie["shots"]
     label = f"Shot {index+1} of {len(movie['plan']['shots'])}"
@@ -180,22 +242,12 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log):
         if frame:
             request.update(option="auto-animate", files=[frame])
             request["context"]["initialFrame"] = job["context"]["movieInputs"][frame]
-        graph, seed = comfy_runtime.prepare(core, request, guard, stage, stopped)
-        body = json.dumps({"prompt": graph}, allow_nan=False).encode()
-        check(len(body) <= SIZES and graph["90"]["class_type"] == "SaveVideo", _CHANGED)
-        item = dict(seed=seed, graph=sha256(body).hexdigest(), promptId=None)
-        rows.append(item)
-        save()
-        guard()
-        result = comfy_jobs._post(port, body)
-        check(result.state == "pending" and result.prompt_id, result.message)
-        check(not any(r["promptId"] == result.prompt_id for r in rows)
-              and not core.one("SELECT 1 FROM comfy_jobs WHERE port=? AND prompt_id=?", port, result.prompt_id),
-              _CHANGED)
-        item["promptId"] = result.prompt_id
-        # Keep a late acknowledgment even after Stop. No other action is authorized by it.
-        save(ack=True)
-        log(label + " · accepted by ComfyUI · " + result.prompt_id)
+        if generated is None:
+            graph, seed = comfy_runtime.prepare(core, request, guard, stage, stopped)
+        else:
+            graph, seed = comfy_runtime.prepare_motion(core, request["prompt"], generated, guard, stage, stopped)
+        rows.append({})
+        _submit(core, movie, rows[-1], graph, seed, save, guard, log, label, "SaveVideo")
     guard()
     item = rows[index]
     pid = item["promptId"]
@@ -275,7 +327,7 @@ def execute(core, job, cancelled, log, stage):
             current = core.job(jid)
             meta = current["context"]
             check(all(current[k] == job[k] for k in ("actor", "project", "mode", "option", "prompt", "files"))
-                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie"))
+                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound", "directMovie"))
                   and meta.get("movie") == previous, _CHANGED)
             meta["movie"] = movie
             core.update(jid, context=json.dumps(meta))
@@ -294,10 +346,17 @@ def execute(core, job, cancelled, log, stage):
             source = _source_text(core, job["topic"], actor, job["context"]["movieSource"])
             check(sha256(source.encode()).hexdigest() == job["context"]["sourceHash"], _CHANGED)
             request = dict(job, prompt=job["prompt"]+"\nStory material from this chat\n"+source)
-        plan = movie_plan.storyboard(job["prompt"]) or movie_plan.plan(core, request, stopped)
-        movie = dict(plan=plan, shots=[], port=comfy_runtime.port())
+        board = movie_plan.storyboard(job["prompt"])
+        movie = dict(shots=[], port=comfy_runtime.port())
+        if job["context"].get("directMovie"):
+            direction = movie_plan.direct(core, request, stopped)
+            movie.update(plan=direction["plan"], direction=direction, stills={})
+        else:
+            movie["plan"] = board or movie_plan.plan(core, request, stopped)
         save()
     plan = movie["plan"]
+    if "direction" in movie:
+        check(movie_plan.validate_direction(movie["direction"])["plan"] == plan, _CHANGED)
     count = len(plan["shots"])
     check(len(job["context"]["shotFrames"]) == count, _CHANGED)
     if "output" in movie and not job.get("output"):
@@ -313,16 +372,28 @@ def execute(core, job, cancelled, log, stage):
     else:
         python = comfy_runtime.interpreter(comfy_runtime.root())
         movie_edit.preflight(python)
+        if job["context"].get("movieSound"):
+            import movie_sound
+            stage("Checking the Sound connection before rendering")
+            movie_sound.preflight(stopped)
         log(f"{count} shots and a title · " + plan["title"])
         with tempfile.TemporaryDirectory(prefix="relay-movie-") as directory:
             root = Path(directory)
             track = root / "soundtrack.wav" if audio else None
             if audio:
                 track.write_bytes(audio)
+            references = (_references(core, job, movie, save, guard, stage, stopped, log)
+                          if "direction" in movie else {})
             paths = []
             for index in range(count):
                 guard()
-                clip = _shot(core, job, movie, index, save, guard, stage, stopped, log)
+                generated = references.get(index)
+                if isinstance(generated, int):
+                    stage(f"Matching the returning character from shot {generated+1} for shot {index+1}")
+                    target = root / f"reference-{index}.png"
+                    movie_edit.continuity_frame(python, paths[generated], target, stopped=stopped)
+                    generated = files._read(target, SIZES, full=True)[0]
+                clip = _shot(core, job, movie, index, save, guard, stage, stopped, log, generated)
                 path = root / f"shot-{index}.mp4"
                 path.write_bytes(clip.raw)
                 stage(f"Checking motion and exposure in shot {index+1} of {count}")
@@ -335,6 +406,9 @@ def execute(core, job, cancelled, log, stage):
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
             guard()
+            if job["context"].get("movieSound"):
+                track = movie_sound.create(python, root, movie, save, guard, stage, stopped,
+                                           archive=core.desk.root / "MovieAudio" / jid)
             stage("Editing the shots, animating the title and checking playback")
             target = root / "movie.mp4"
             movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped)
@@ -343,6 +417,8 @@ def execute(core, job, cancelled, log, stage):
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
     score = job["context"].get("movieScore")
     sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
+    if job["context"].get("movieSound"):
+        sound = "Original narration and music · Sound"
     summary = (f'{plan["title"]}\n\n{plan["premise"]}\n\n30 seconds · {count} shots and a title · '
                f'1280 × 720 export · {sound}\nFrames and motion checked. Preview to judge the story and likenesses.')
     return summary, name

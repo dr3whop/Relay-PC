@@ -459,7 +459,10 @@ function chooseMode(next,workflow){
   }
   mode=next;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
-  if(!movieRender())reuseMovie='';
+  if(!movieRender()){
+    reuseMovie='';
+    if(movieScore==='sound')movieScore='';
+  }
   if(autoRoute())rememberOverride(current);
   else if(mode!=='live')preference(modeKey,mode);
   if(option)preference(workflowKey,option);
@@ -1389,8 +1392,9 @@ function movieOptions(){
   const track=files.find(soundtrack)||'';
   const scores=installedScores();
   const sound=scores.length?[['','Automatic score'],...scores.map(key=>[key,scoreLabels.get(key)]),['silent','Silent']]:[['','Silent']];
-  if(track||!scores.length)movieScore='';
-  else if(movieScore&&!scores.includes(movieScore))movieScore='silent';
+  sound.push(['sound','Narration + original music · Sound (online)']);
+  if(track)movieScore='';
+  else if(!sound.some(([key])=>key===movieScore))movieScore=scores.length?'silent':'';
   const select=(id,label,selected,allowed,choices)=>`<label class="render-frame">${label}
     <select id="${id}" ${busy?'disabled':''}>
       ${[...choices,...names.filter(allowed).map(name=>[name,name])].map(([value,text])=>
@@ -1398,11 +1402,12 @@ function movieOptions(){
     </select></label>`;
   $('chips').insertAdjacentHTML('beforeend',`
     ${select('renderSoundtrack','Soundtrack',track||movieScore,soundtrack,sound)}
+    ${movieScore==='sound'?'<p class="small">Relay sends three narration lines and a music brief to the online Sound plugin in Codex. They may include story details. Sound may keep recordings in your private history. Video stays on this PC.</p>':''}
     <details id="movieShots" class="talk-video" ${moviePanelOpen?'open':''}>
       <summary>Shot references (${shotFrames.filter(Boolean).length}/6) and storyboard</summary>
       ${previous?`<label class="speak-check"><input type="checkbox" id="reuseMovie" ${reuseMovie?'checked':''} ${busy?'disabled':''}>
         Reuse matching shots from the previous movie in this chat</label>`:''}
-      <p class="small">Choose a starting image for any shot. You can reuse an image or leave the shot to the prompt.</p>
+      <p class="small">From a story, Relay creates starting images and carries a returning character forward from earlier footage. Choose an image to override a shot.</p>
       ${shotFrames.map((name,i)=>select('movieShot'+i,i===5?'Shot 6 (optional)':'Shot '+(i+1),name,frameImage,[['','Use prompt']])).join('')}
       <p class="small">To skip automatic planning and set the exact shot order, write one line per field. Use
         <code>Title: …</code>, <code>Premise: …</code> and <code>Shot 1: …</code> through <code>Shot 5: …</code>.</p>
@@ -1540,7 +1545,8 @@ function renderComposer(){
     $('clock').disabled=true;
     $('linkChats').disabled=!chatLinks.ids().length;
     const movie=option==='auto-movie';
-    const guidance=movie?'Paste a story or screenplay for five shots and a title card. '+
+    const guidance=movie&&movieScore==='sound'?'Paste a synopsis or screenplay. Relay directs, narrates and scores the trailer. Use a local score or WAV for a numbered storyboard. ':
+      movie?'Paste a story or screenplay for five shots and a title card. Select Sound for narration and original music. '+
       (installedScores().length?'Automatic score uses the local library. You can also choose Silent or attach one WAV up to 8 MB. ':
         'For sound, attach one WAV up to 8 MB. '):
       videoRender()?'For a single silent shot, describe one scene and one movement. ':'';
@@ -2561,6 +2567,8 @@ async function submit(options={}){
     if(option==='auto-movie'){
       const problem=syncMovieFiles();
       if(problem)throw Error(problem);
+      if(movieScore==='sound'&&/^\s*title\s*:/i.test(p)&&/^[ \t]*shot\s*1\s*:/im.test(p))
+        throw Error('Use Sound with a story or screenplay. Choose a WAV or local score for a fixed storyboard.');
       if(shotFrames[5]&&!/^[ \t]*shot 6[ \t]*:[ \t]*\S/im.test(p))
         throw Error('Add a Shot 6: line to your storyboard or remove the sixth reference.');
     }else if(option==='auto-animate'){

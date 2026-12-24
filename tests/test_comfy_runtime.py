@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
+import comfy_receipts
 import comfy_runtime as runtime
 from comfy_auto import FILES
 from relay import Relay
@@ -355,6 +356,42 @@ class AutomaticComfyTests(TestCase):
         self.ensure.assert_not_called()
         with self.assertRaises(ValueError):
             self.api("action",action="retry",id=self.jid)
+
+    def test_movie_frame_and_motion_keep_receipt_bindings_without_publishing_intermediates(self):
+        args = (lambda:None,lambda stage:None,lambda:False)
+        with self.core.gpu.reserve("test-movie","render",cancelled=args[2]):
+            still = runtime.prepare_still(self.core,PROMPT,*args)
+            motion = runtime.prepare_motion(self.core,PROMPT,PNG,*args)
+            self.assertEqual(self.calls,["/system_stats","/object_info","/system_stats","/upload/image",
+                                         "/object_info"])
+            self.assertEqual(_inputs(motion[0],"LoadImage"),[{"image":self.upload}])
+            self.assertEqual(_inputs(motion[0],"WanImageToVideo")[0]["length"],81)
+            for (graph,seed),seconds in ((still,None),(motion,5)):
+                video = seconds is not None
+                raw = structure(frames=80) if video else PNG
+                output = {"images":[dict(filename="Relay_00001_"+(".mp4" if video else ".png"),
+                                         subfolder="",type="output")]}
+                if video:
+                    output["animated"] = [True]
+                entry = dict(prompt=[0,PROMPT_ID,graph,{},["90"]],outputs={"90":output},
+                             status=dict(status_str="success",completed=True))
+                with mock.patch.object(self,"reply",side_effect=[{PROMPT_ID:entry},raw]):
+                    receipt = comfy_receipts.check_once(PROMPT_ID,port=8197,video=video,seconds=seconds)
+                self.assertEqual(receipt.state,"verified")
+                self.assertEqual((receipt.image.node_id,receipt.image.seed),("90",seed))
+                self.assertEqual(receipt.image.graph_hash,sha256(json.dumps({"prompt":graph}).encode()).hexdigest())
+        self.assertFalse(self.core.desk.listing())
+        self.ensure.assert_not_called()
+        self.launch.Popen.assert_not_called()
+
+    def test_movie_reference_rejects_bad_png_and_checks_stop_before_upload(self):
+        with self.core.gpu.reserve("test-movie","render",cancelled=lambda:False):
+            with self.assertRaises(ValueError):
+                runtime.prepare_motion(self.core,PROMPT,PNG[:-2],lambda:None,mock.Mock(),lambda:False)
+            guard = mock.Mock(side_effect=[None,None,ValueError("stopped")])
+            with self.assertRaisesRegex(ValueError,"stopped"):
+                runtime.prepare_motion(self.core,PROMPT,PNG,guard,mock.Mock(),lambda:True)
+        self.assertEqual(self.calls,["/system_stats","/system_stats"])
 
     def test_named_auto_image_supports_thumbnail_and_verified_mask_without_another_render(self):
         self.submit()
