@@ -4,6 +4,13 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Keep the Windows quick start current
+
+1. Compare the [README](../README.md) with the latest merged changes to [Windows startup](RELEASES.md#start-from-the-repository) and [Talk](LIVE_DESKTOP.md#talk-with-relay). Check `bootstrap.main` and `prefers_compact` in [bootstrap.py](../bootstrap.py), then match model and voice controls to `modelPicker` and `mountTalk` in [web/app.js](../web/app.js). Keep development-only features separate until they merge.
+2. Check the [sample workbook](samples/README.md) against [workbook.py](../workbook.py) functions `compute_differences` and `verify_copy`. Trace the Mars follow-up through [orchestrator.submit](../orchestrator.py) and [Session.handle](../talk_session.py). On this revision, [public search](../web_lookup.py) returns snippets and links. Avoid promising a full page read.
+3. Run `python -m unittest tests.test_workbook tests.test_orchestrator tests.test_talk_session` and `node --test test_modes.js test_talk_session.js`. Expect 66 of 90 g, the source link in the Word draft and no source reuse after a failed search. Check links and heading targets in the rendered README. Keep live speech and device checks in [status](STATUS.md#implementation-checkpoint).
+4. This update changes documentation only. Revert the documentation commit if a step points to an unavailable feature. No installation, dependency or data migration is involved.
+
 ## Pop out from the Talk bar
 
 1. [mountTalk](../web/app.js) places the Pop out button beside captions in [the compact header](../web/desktop.css). A click opens [Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture/) where supported or a same-origin [browser window](https://developer.mozilla.org/en-US/docs/Web/API/Window/open). If the first API rejects, use the next user click to open a normal window. A blocked popup leaves the original panel active and explains how to retry.
