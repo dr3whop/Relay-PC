@@ -29,20 +29,35 @@ function voicePCM(mono,rate){
 
 // Also loaded as a same-origin AudioWorklet. Count audio frames, not DOM timers,
 // so switching to another app doesn't stretch a phrase into a long recording.
+const talkPhraseSeconds=60;
+const validTalkPause=seconds=>[1,2,3,5].includes(seconds);
 if(typeof AudioWorkletProcessor!=='undefined'){
   registerProcessor('relay-game-voice',class extends AudioWorkletProcessor{
     constructor({processorOptions}={}){
       super();
       this.desktop=processorOptions?.desktop===true;
-      this.ring=new Float32Array((this.desktop?12:5)*sampleRate);
+      this.standalone=processorOptions?.standalone===true;
+      const pause=processorOptions?.pauseSeconds;
+      this.endPause=(this.standalone?(validTalkPause(pause)?pause:2):0.42)*sampleRate;
+      // Leave room for pre-roll and the final quiet interval. Standalone
+      // requests can contain clauses and natural pauses between them.
+      this.ring=new Float32Array((this.standalone?talkPhraseSeconds+6:this.desktop?12:5)*sampleRate);
       this.at=this.length=this.voiced=this.quiet=0;
+      this.captureEpoch=0;
       this.port.onmessage=({data}={})=>{
+        if(typeof data==='object'){
+          if(this.standalone&&validTalkPause(data?.pauseSeconds))this.endPause=data.pauseSeconds*sampleRate;
+          if(this.standalone&&typeof data?.micPaused==='boolean'){
+            this.micPaused=data.micPaused;
+            this.captureEpoch=data.captureEpoch;
+            if(this.micPaused)this.clearCapture();
+          }
+          return;
+        }
         if(data==='discard'){
           // Revocation must discard partial words, queued clips and pre-roll.
-          this.waiting=null;
-          this.pending=false;
-          this.voiced=this.length=this.quiet=this.at=0;
-          this.ring.fill(0);
+          this.clearCapture();
+          this.rearming=false;
           this.changing=this.muted=true;
           return;
         }
@@ -53,7 +68,7 @@ if(typeof AudioWorkletProcessor!=='undefined'){
         if(data==='speak'||data==='announce'||data==='grant'){
           // Give an overlapping question or a quick "stop" priority. Acknowledge
           // the gate on the audio thread *before* the speaker can start.
-          if(this.voiced||(this.waiting&&currentTime<this.waiting.expires)||(data!=='speak'&&this.pending)){
+          if(this.rearming||this.voiced||(this.waiting&&currentTime<this.waiting.expires)||(data!=='speak'&&this.pending)){
             this.port.postMessage(data==='grant'?'occupied':'busy');
             return;
           }
@@ -65,40 +80,70 @@ if(typeof AudioWorkletProcessor!=='undefined'){
           return;
         }
         if(data==='listen'){
-          if(this.muted)this.tail=true;
+          if(this.muted){
+            this.tail=true;
+            this.rearming=this.standalone;
+            this.overlap=0;
+          }
           this.muted=false;
           return;
         }
+        if(data!=='next')return;
         this.pending=false;
         const next=this.waiting;
         this.waiting=null;
         if(next&&currentTime<next.expires)this.send(next.clip);
       };
     }
+    clearCapture(){
+      this.voicing=false;
+      this.waiting=null;
+      this.pending=false;
+      this.voiced=this.length=this.quiet=this.at=0;
+      this.ring.fill(0);
+    }
     send(clip){
       this.pending=true;
-      this.port.postMessage(clip,[clip.buffer]);
+      // A clip already crossing the port when Pause was clicked must never
+      // become a new command after a quick Resume.
+      this.port.postMessage(this.standalone?{clip,captureEpoch:this.captureEpoch}:clip,[clip.buffer]);
     }
     process([input]){
+      if(this.micPaused)return true;
       // Keep segmenting through recognition. Resuming mid-sentence could turn
       // "don't move left" into "left". Queue only one fresh, complete follow-up.
       if(this.waiting&&currentTime>=this.waiting.expires)this.waiting=null;
       const frame=input?.[0];
-      if(!frame||(this.muted&&!this.changing))return true;
+      if(!frame||(this.muted&&!this.changing&&!this.standalone))return true;
       let power=0;
       for(const sample of frame){
         power+=sample*sample;
-        if(this.tail||this.changing)continue;
+        if(this.muted||this.tail||this.changing)continue;
         this.ring[this.at++]=sample;
         if(this.at===this.ring.length)this.at=0;
       }
       const loud=power>frame.length*0.012**2;
+      if(this.muted&&!this.changing){
+        // Never save playback samples. Count at most 200 ms of continuous
+        // quiet before playback ends. At least 100 ms must still follow it.
+        this.quiet=loud?0:Math.min(this.quiet+frame.length,sampleRate*0.2);
+        return true;
+      }
       if(this.changing||this.tail){
         // Discard the speaker's trailing echo. Don't turn the tail of a
         // sentence that started during playback into a new command.
-        if(loud)this.tail=true;
+        if(loud){
+          this.tail=true;
+          if(this.rearming)this.overlap+=frame.length;
+        }
         this.quiet=loud?0:this.quiet+frame.length;
-        if(this.quiet>=sampleRate*0.3)this.tail=false;
+        if(this.quiet>=sampleRate*0.3){
+          this.tail=false;
+          if(this.rearming){
+            this.rearming=false;
+            this.port.postMessage(this.overlap>=sampleRate*0.08?'repeat':'rearmed');
+          }
+        }
         return true;
       }
       if(loud){
@@ -107,19 +152,33 @@ if(typeof AudioWorkletProcessor!=='undefined'){
       }else this.quiet+=frame.length;
       if(!this.voiced)return true;
       this.length+=frame.length;
-      if(this.quiet<sampleRate*0.42)return true;
+      // Show speech activity while keeping partial words on the audio thread.
+      if(this.standalone&&this.voiced>=sampleRate*0.08){
+        const voicing=this.quiet<sampleRate*0.32;
+        if(voicing!==this.voicing){
+          this.voicing=voicing;
+          this.port.postMessage({voicing,captureEpoch:this.captureEpoch});
+        }
+      }
+      if(this.quiet<this.endPause)return true;
       // Reject clicks and long conversations. Never split a sentence at a
       // timeout and accidentally execute a word from the middle of it.
-      const size=this.length+Math.round(sampleRate*0.18);
-      if(this.voiced>=sampleRate*0.08&&(this.desktop?size<=this.ring.length:this.length<=sampleRate*4.5)){
+      // A longer wait should not add seconds of silence to Whisper's input.
+      // Retain every internal pause, with the original pre-roll and trailing pad.
+      const trim=this.standalone?this.quiet-Math.round(sampleRate*0.42):0;
+      const size=this.length+Math.round(sampleRate*0.18)-trim;
+      const tooLong=this.standalone?this.length-this.quiet>sampleRate*talkPhraseSeconds:
+        this.desktop?size>this.ring.length:this.length>sampleRate*4.5;
+      if(this.voiced>=sampleRate*0.08&&!tooLong){
         const clip=new Float32Array(size);
-        const start=this.at-clip.length;
+        const end=(this.at+this.ring.length-trim)%this.ring.length;
+        const start=end-clip.length;
         if(start<0)clip.set(this.ring.subarray(start));
-        clip.set(this.ring.subarray(Math.max(0,start),this.at),Math.max(0,-start));
+        clip.set(this.ring.subarray(Math.max(0,start),end),Math.max(0,-start));
         // A model reply can take longer than a legacy game command.
         if(this.pending)this.waiting={clip,expires:currentTime+(this.desktop?10:3)};
         else this.send(clip);
-      }else if(this.desktop&&!this.pending&&size>this.ring.length)this.port.postMessage('long');
+      }else if(this.desktop&&!this.pending&&tooLong)this.port.postMessage('long');
       this.length=this.voiced=this.quiet=0;
       return true;
     }
@@ -139,6 +198,42 @@ function gameVoiceCommand(text){
 
 function setupGameTalk(){
   let current=null;
+  function setPauseSeconds(seconds){
+    const s=current;
+    if(!s?.session||!validTalkPause(seconds))return false;
+    s.session.pauseSeconds=seconds;
+    s.node?.port.postMessage({pauseSeconds:seconds});
+    return true;
+  }
+  function setPaused(paused){
+    const s=current,session=s?.session;
+    if(!session?.id||!s.listening||typeof paused!=='boolean'||!ready(s))return false;
+    if(session.micPaused===paused)return true;
+    session.micPaused=paused;
+    s.audioRevision++;
+    if(paused){
+      // Leave the session, tasks, results and heartbeat running. Cancel only
+      // recognition that has not yet submitted a turn and silence playback.
+      session.captureEpoch++;
+      session.clip=null;
+      for(const track of s.stream.getTracks())track.enabled=false;
+      s.source.disconnect();
+      if(s.recognition){
+        clearTimeout(s.commandTimeout);
+        s.recognition.abort();
+      }
+      s.finishReply?.();
+    }
+    s.node.port.postMessage({micPaused:paused,captureEpoch:session.captureEpoch});
+    if(paused)show(s,'Microphone and speech paused.','paused');
+    else{
+      s.source.connect(s.node);
+      for(const track of s.stream.getTracks())track.enabled=true;
+      if(s.rearming)show(s,'Wait for Listening before speaking.','rearming');
+      else show(s,'');
+    }
+    return true;
+  }
   function setSpoken(enabled){
     const s=current;
     if(!s||typeof enabled!=='boolean'||s.spoken===enabled)return;
@@ -147,7 +242,7 @@ function setupGameTalk(){
     if(!enabled)s.finishReply?.();
   }
   function show(s,message,status='listening'){
-    if(current!==s)return;
+    if(current!==s||(s.session?.micPaused&&status!=='paused'))return;
     s.message=message;
     if(s.session)return s.session.onUpdate({status,message});
     const state=$('gameTalkState');
@@ -168,6 +263,7 @@ function setupGameTalk(){
     clearTimeout(s.accessTimeout);
     s.accessGate?.(false);
     s.controller.abort();
+    s.recognition?.abort();
     s.finishReply?.();
     s.stream?.getTracks().forEach(track=>track.stop());
     s.source?.disconnect();
@@ -203,7 +299,7 @@ function setupGameTalk(){
   async function speak(s,audio,message,announcement=false){
     // Local speech returns a 44-byte WAV header and at most 90s of 16kHz mono.
     const maxBase64=Math.ceil((44+90*16000*2)/3)*4;
-    if(!s.spoken||typeof audio!=='string'||!audio||audio.length>maxBase64)return false;
+    if(s.session?.micPaused||!s.spoken||typeof audio!=='string'||!audio||audio.length>maxBase64)return false;
     const audioRevision=s.audioRevision;
     const revision=s.session?.revision;
     let buffer;
@@ -233,6 +329,7 @@ function setupGameTalk(){
         s.startReply=null;
         if(!quiet)return finish();
         if(!ready(s))return;
+        if(s.session)s.rearming=true;
         clearTimeout(timer);
         timer=setTimeout(finish,buffer.duration*1000+2000);
         try{
@@ -268,25 +365,29 @@ function setupGameTalk(){
     if(ready(s))show(s,(result.paused?'Paused · ':'')+'Listening · '+message+(played?'':' · Text only'));
   }
   async function heard(s,clip){
-    if(!ready(s))return;
-    const signal=s.controller.signal;
-    const revision=s.session?.revision;
+    if(!ready(s)||s.session?.micPaused)return;
+    const recognition=s.session?new AbortController():null;
+    s.recognition=recognition;
+    const signal=recognition?.signal||s.controller.signal;
+    const revision=s.session?.revision,capture=s.session?.captureEpoch;
+    const sameCapture=()=>current===s&&s.session?.revision===revision&&s.session?.captureEpoch===capture;
     show(s,'Transcribing on this PC…','transcribing');
     // A hung recognition request must not keep the mic busy or issue a much
     // later command after the user has assumed it was missed.
+    const recognitionMs=s.session?Math.max(15000,10000+Math.ceil(1000*clip.length/s.context.sampleRate)):15000;
     s.commandTimeout=setTimeout(()=>{
       if(current===s)stop('Microphone off. Voice control timed out.');
-    },15000);
+    },recognitionMs);
     try{
       const {text}=await api('transcribe',{},voicePCM(clip,s.context.sampleRate),signal);
-      if(!ready(s))return;
+      s.recognition=null;
+      if(!sameCapture()||!ready(s))return;
       if(s.session){
         const phrase=text.trim();
-        if(s.session.revision!==revision)return;
-        if(!phrase||Array.from(phrase).length>500)return show(s,'Please use a shorter phrase.');
+        if(!phrase||Array.from(phrase).length>2000)return show(s,'Please use a shorter phrase.');
         s.session.onUpdate({user:phrase});
         if(s.session.result)await completeTask(s);
-        if(ready(s)&&s.session.revision===revision)
+        if(sameCapture()&&ready(s))
           await sessionTurn(s,'talk_turn',{text:phrase,desktop:s.session.desktop,...s.session.videoChanges?.()});
         return;
       }
@@ -298,13 +399,14 @@ function setupGameTalk(){
       if(command==='stop')return stop(heard+' · '+result.message+' Microphone off.');
       show(s,(result.paused?'Paused · ':'')+'Listening · '+heard+' · '+result.message);
     }catch(error){
-      if(current!==s||s.session?.revision!==revision)return;
+      if(!sameCapture())return;
       if(/^(No (speech|sound) detected|Relay is still transcribing)/.test(error.message))
         show(s,'Listening · Please repeat the command.');
       else stop('Microphone off. '+error.message);
     }finally{
+      s.recognition=null;
       clearTimeout(s.commandTimeout);
-      if(current===s&&s.session?.revision===revision)s.node.port.postMessage('next');
+      if(sameCapture())s.node.port.postMessage('next');
     }
   }
   async function prepare({desktop=false,session=null}={}){
@@ -330,16 +432,25 @@ function setupGameTalk(){
       await Promise.race([aborted,Promise.all([mic,s.context.resume(),s.context.audioWorklet.addModule('/dictation.js')])]);
       if(!ready(s))throw Error();
       s.node=new window.AudioWorkletNode(s.context,'relay-game-voice',{numberOfOutputs:0,channelCount:1,
-        channelCountMode:'explicit',processorOptions:{desktop}});
+        channelCountMode:'explicit',processorOptions:{desktop,standalone:!!session,pauseSeconds:session?.pauseSeconds}});
       s.node.onprocessorerror=()=>{if(current===s)stop('Microphone off. Audio processing stopped.')};
       s.node.port.onmessage=({data})=>{
         if(!s.listening||!ready(s))return;
         if(data==='idle'||data==='occupied')return s.accessGate?.(data==='idle');
         if(data==='quiet'||data==='busy')return s.startReply?.(data==='quiet');
-        if(data==='long')return show(s,'Listening · Keep each phrase under 12 seconds.');
+        if(data==='long')return show(s,'Listening · Keep each phrase under '+(s.session?talkPhraseSeconds:12)+' seconds.');
+        if(data==='repeat'||data==='rearmed'){
+          if(s.rearming){
+            s.rearming=false;
+            if(!s.session.changing)show(s,data==='repeat'?'If you spoke while I was finishing, please repeat that.':'');
+          }
+          return;
+        }
         if(s.session){
+          if(s.session.micPaused||s.session.captureEpoch!==data.captureEpoch)return;
+          if(typeof data.voicing==='boolean')return s.session.onUpdate({voicing:data.voicing});
           if(s.session.changing)return s.node.port.postMessage('next');
-          s.session.clip=data;
+          s.session.clip=data.clip;
           return drain(s);
         }
         return heard(s,data);
@@ -354,8 +465,9 @@ function setupGameTalk(){
   }
   // Standalone voice has its own session identifier. It is never a thread job
   // ID. Poll even while the Relay tab is hidden, decoding or playing a reply.
-  async function startSession({onUpdate,onEnd,spoken=true,videoChanges}){
-    const session={onUpdate,onEnd,spoken,desktop:false,revision:0,videoChanges};
+  async function startSession({onUpdate,onEnd,spoken=true,videoChanges,pauseSeconds=2}){
+    const session={onUpdate,onEnd,spoken,desktop:false,revision:0,videoChanges,micPaused:false,captureEpoch:0,
+      pauseSeconds:validTalkPause(pauseSeconds)?pauseSeconds:2};
     const s=await prepare({desktop:true,session});
     try{
       if(!ready(s))return;
@@ -422,7 +534,10 @@ function setupGameTalk(){
         if(result.message)session.onUpdate({reply:result.message});
       }
       const played=fresh&&await speak(s,result.audio,result.message,route==='talk_result');
-      if(ready(s)&&session.revision===revision)show(s,played||!result.message?'':'Text only');
+      if(ready(s)&&session.revision===revision){
+        if(s.rearming)show(s,'Wait for Listening before speaking.','rearming');
+        else show(s,played||!result.message?'':'Text only');
+      }
     }finally{
       clearTimeout(s.commandTimeout);
     }
@@ -458,7 +573,7 @@ function setupGameTalk(){
       throw Error('Wait until Relay is listening.');
     if(session.desktop===desktop)return {desktop};
     const wait='Wait for a quiet moment, then enable desktop control again.';
-    if(desktop&&(session.working||session.clip))throw Error(wait);
+    if(desktop&&(session.micPaused||session.working||session.clip))throw Error(wait);
     session.changing=true;
     let sent=false;
     try{
@@ -474,6 +589,7 @@ function setupGameTalk(){
       }else{
         // Revocation never waits for the end of a reply or for silence.
         s.finishReply?.();
+        s.rearming=false;
         session.clip=null;
         session.desktop=false;
         s.node.port.postMessage('discard');
@@ -518,7 +634,7 @@ function setupGameTalk(){
     s.listening=true;
     show(s,s.desktop?'Listening · Ask Relay about this task.':'Listening for a command…');
   }
-  return {prepare,stop,sync,startSession,setDesktop,setSpoken,bind(id){if(current&&!current.session&&id)current.id=id},
+  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setPauseSeconds,setPaused,bind(id){if(current&&!current.session&&id)current.id=id},
     get standalone(){return !!current?.session},
     get active(){return !!current},get id(){return current?.id},get message(){return current?.message}};
 }

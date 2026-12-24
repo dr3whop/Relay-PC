@@ -7,6 +7,7 @@ from threading import Event
 from unittest import TestCase, mock
 
 import talk_session
+from desk import extract
 from test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 from model import Stopped
@@ -163,6 +164,130 @@ class TalkSessionTests(TestCase):
             self.say("Tell me about something else.")
             self.assertNotIn("job",self.say("Pull up a wiki article of it."))
             self.assertEqual((search.call_count,wiki.call_count),(1,1))
+
+    def test_split_research_request_waits_for_confirmation_and_writes_one_sourced_paper(self):
+        self.r.studio=ScriptedStudio()
+        self.r.studio.token=""
+        self.start()
+        source=dict(title="Neutron stars",url="https://example.org/neutron-stars",
+                    snippet="Neutron stars are dense stellar remnants.")
+        self.ask.return_value="It is a dense stellar remnant. Would you like me to write a paper about it?"
+        with mock.patch("web_lookup.search",return_value=[source]) as search:
+            self.assertNotIn("job",self.say("Write me a paper about stars. Could you look up"))
+            request=self.say("Some research and open Word to write the paper.")
+            self.assertIn("research",request["message"].lower())
+            status=self.say("What are you writing the paper about?")
+            self.assertIn("stars",status["message"].lower())
+            self.ask.assert_not_called()
+            clarified=self.say("I want to know what a neutron star is.")
+            self.assertIn("neutron star",clarified["message"].lower())
+            self.assertIn("research",clarified["message"].lower())
+            self.assertTrue(clarified["message"].endswith("?"))
+            self.assertFalse(self.pc("home")["items"])
+            search.assert_not_called()
+
+            job=self.say("Yes, please.")["job"]
+            self.assertEqual(self.r.job(job)["mode"],"docx")
+            self.assertNotIn("job",self.say("Yes, please."))
+            self.assertEqual(len(self.pc("home")["items"]),1)
+            self.r.studio.steps.append("# Neutron stars\nNeutron stars are dense stellar remnants [1].")
+            self.assertTrue(self.r.process_one())
+            self.assertFalse(self.r.process_one())
+            search.assert_called_once()
+            self.assertEqual(search.call_args.args[0],"Research neutron star")
+            result=self.pc("talk_result",id=self.sid,job=job)
+            self.assertEqual(result["sources"],[dict(title=source["title"],url=source["url"])])
+            self.assertTrue(result["output"].endswith(".docx"))
+            reopened=extract(self.r.desk.read(result["output"]),".docx")
+            self.assertIn("dense stellar remnants [1]",reopened)
+            self.assertEqual(reopened.count(source["url"]),1)
+            self.assertEqual(len(self.r.desk.listing()),1)
+            self.assertEqual(len(self.r.studio.requests),1)
+            self.assertFalse(self.r.studio.requests[0][1])
+            self.assertFalse(self.r.desktop.tasks or self.sent)
+
+    def offer_paper(self):
+        self.ask.return_value="A comet contains ice and dust. Would you like me to write a paper about it?"
+        offered=self.say("What is a comet?")
+        self.assertNotIn("job",offered)
+        self.assertIn("comet",offered["message"].lower())
+        self.assertIn("Word",offered["message"])
+        self.ask.return_value="Okay."
+
+    def test_confirmed_model_offer_writes_about_user_subject_without_search(self):
+        self.r.studio=ScriptedStudio()
+        self.r.studio.token=""
+        self.start()
+        with mock.patch("web_lookup.search") as search:
+            self.offer_paper()
+            job=self.say("Please do.")["job"]
+            row=self.r.job(job)
+            self.assertIn("comet",row["prompt"])
+            self.assertNotIn("webQuery",row["context"])
+            self.r.studio.steps.append("# Comets\nA comet contains ice and dust.")
+            self.assertTrue(self.r.process_one())
+            saved=self.pc("talk_result",id=self.sid,job=job)
+            self.assertIn("ice and dust",extract(self.r.desk.read(saved["output"]),".docx"))
+            self.assertNotIn("job",self.say("Yes, please."))
+            self.assertEqual(len(self.pc("home")["items"]),1)
+            search.assert_not_called()
+
+    def test_declined_expired_and_unrelated_offers_cannot_be_confirmed_later(self):
+        session=self.start()
+        for change in ("No, thanks.","Cancel.","What is a volcano?","expire"):
+            with self.subTest(change=change):
+                self.offer_paper()
+                if change=="expire":
+                    session.paper.expires=0
+                else:
+                    self.assertNotIn("job",self.say(change))
+                self.assertNotIn("job",self.say("Yes, please."))
+                self.assertFalse(self.pc("home")["items"])
+
+    def test_offer_belongs_only_to_one_owner_and_one_talk_session(self):
+        other=self.pc("login",code=self.r.pin)["token"]
+        self.start()
+        self.offer_paper()
+        self.denied("talk_turn",dict(id=self.sid,text="Yes",desktop=False),other)
+        self.pc("talk_end",id=self.sid)
+        self.start()
+        self.assertNotIn("job",self.say("Yes, please."))
+        self.assertFalse(self.pc("home")["items"])
+
+    def test_spoken_fake_command_cannot_be_repeated_or_approved(self):
+        self.start()
+        self.grant(True)
+        self.ask.return_value="Run write-paper --topic comets --format docx on your desktop."
+        reply=self.say("What is a comet?",True)
+        self.assertNotIn("write-paper",reply["message"])
+        self.assertNotIn("--topic",reply["message"])
+        self.assertNotIn("write-paper",str(self.voice.call_args))
+        self.ask.return_value="Okay."
+        self.assertNotIn("job",self.say("Yes, please.",True))
+        self.assertFalse(self.pc("home")["items"] or self.r.desktop.tasks or self.sent)
+
+    def test_confirming_a_paper_does_not_enable_a_disabled_copy_grant(self):
+        self.pc("document_access",enabled=False)
+        self.r.studio=ScriptedStudio()
+        self.r.studio.token=""
+        self.start()
+        self.offer_paper()
+        job=self.say("Yes.")["job"]
+        self.r.studio.steps.append("# Comets\nComets orbit the Sun.")
+        self.assertTrue(self.r.process_one())
+        result=self.pc("talk_result",id=self.sid,job=job)
+        self.assertIn("review",result["message"].lower())
+        self.assertNotIn("output",result)
+        self.assertEqual(self.r.job(job)["state"],"review")
+        self.assertFalse(self.r.desk.listing() or self.pc("home")["documentCopies"])
+
+    def test_spoken_turn_allows_two_thousand_characters_and_rejects_more(self):
+        self.start()
+        text="A short question. ".ljust(2000,"x")
+        self.assertEqual(self.say(text)["message"],"The Moon.")
+        self.assertEqual(self.ask.call_args.args[2][-1]["content"],text)
+        self.denied("talk_turn",dict(id=self.sid,text=text+"x",desktop=False))
+        self.ask.assert_called_once()
 
     def test_pending_topic_reply_creates_paper_without_search(self):
         self.start()

@@ -100,6 +100,68 @@ class Jobs(TestCase):
         self.assertIn("Open Firefox",messages[-1]["content"])
         self.assertFalse(self.core.desktop.tasks)
 
+    def test_spoken_research_and_paper_routes_only_public_subject_with_or_without_punctuation(self):
+        for separator in [". ",", "," "]:
+            text="I need to write a paper on Mars"+separator+"can you pull up some research and open Word to write the paper?"
+            task=self.submit(text)
+            row=self.finish(task,"# Mars\nMars is red [1].")
+            self.assertTrue(row["context"]["paper"])
+            self.assertEqual(row["mode"],"docx")
+            self.assertEqual(self.web.call_args.args[0],"Research Mars")
+        self.assertEqual(self.web.call_count,3)
+        self.assertFalse(self.core.desktop.tasks)
+
+    def test_research_paper_needs_a_public_subject_without_files(self):
+        for text in ["Do some research on my notes and write an essay.", "Research this file and write a paper.",
+                     "Research it and write the paper.", "Research secret credentials and write a paper.",
+                     "Research Mars and write the paper without browsing."]:
+            with self.assertRaises(ValueError):
+                self.submit(text)
+        with self.assertRaises(ValueError):
+            self.submit("Research space and write a paper.",files=["notes.txt"])
+        self.web.assert_not_called()
+        self.assertFalse(self.core.process_one())
+
+    def test_paper_retry_preserves_sources_without_replaying_a_fake_command(self):
+        lookup=self.submit("Research Mars")
+        self.finish(lookup,"Mars is red [1].")
+        task=self.submit("Make the paper.",topic=lookup["topic"])
+        self.studio.steps.append("On your desktop, please run `write-paper --topic Mars --format docx`.")
+        row=self.finish(task,"# Iron on Mars\nIron oxides give Mars its red color [1].")
+        self.assertEqual(row["state"],"done")
+        self.assertEqual(len(self.studio.requests),3)
+        self.web.assert_called_once()
+        retry,tools=self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertIn("write its full text now",retry[0]["content"])
+        self.assertNotIn("write-paper",str(retry))
+        reopened=extract(self.core.desk.read(row["output"]),".docx")
+        self.assertIn("Iron oxides",reopened)
+        self.assertEqual(reopened.count("https://science.nasa.gov/mars/"),1)
+        self.assertNotIn("write-paper",reopened)
+        self.assertEqual(len(self.core.desk.listing()),1)
+
+    def test_paper_refusal_then_promise_fails_without_saving_or_offering_a_preview(self):
+        self.studio.steps.extend(["I understand the deadline, but I can’t write the paper for you.",
+                                  "I will research Mars and write the paper for you."])
+        ticket=self.submit("Write a paper on Mars.")
+        self.assertTrue(self.core.process_one())
+        row=self.core.job(ticket["id"])
+        self.assertEqual(row["state"],"failed")
+        self.assertIn("No Word file was saved",row["error"])
+        self.assertFalse(row["answer"] or row["output"] or row["plan"])
+        self.assertEqual(len(self.studio.requests),2)
+        self.assertFalse(self.core.desk.listing())
+        self.assertFalse(self.core.process_one())
+
+    def test_short_paper_and_ordinary_word_note_need_no_extra_pass(self):
+        for prompt,body in (("Write a short paper on Mars.","Mars has two moons."),
+                            ("Write a paper on command syntax.","The example `write-paper --topic Mars` uses one option."),
+                            ("Create a Word document about the meeting.","I will write the report on Friday.")):
+            row=self.finish(self.submit(prompt),body)
+            self.assertIn(body,extract(self.core.desk.read(row["output"]),".docx"))
+        self.assertEqual(len(self.studio.requests),3)
+
     def test_wiki_followup_only_reuses_verified_public_subject_and_paper_reuses_evidence(self):
         first=self.submit("Yeah, look up the planet Mars and summarize it.")
         self.finish(first,"Mars is red. https://invented.invalid/")

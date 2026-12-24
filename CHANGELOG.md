@@ -1,5 +1,11 @@
 # Relay change history
 
+## Compact Talk and paper follow-ups · December 23, 2026
+
+- Move a small Talk bar, show or hide floating captions and open the gear for voice, timing and access controls. Pause turns off listening and playback while tasks continue.
+- Talk waits two seconds after speech by default. Choose 1, 2, 3 or 5 seconds. A single turn can now last up to a minute.
+- Confirm a paper offer with “Yes, please” to start a Word job. A request for research uses the named public topic. Relay checks the draft for command suggestions and retries once before reporting failure.
+
 ## Delete images and videos in Files · December 23, 2026
 
 - In Personal on the PC, use the trash button beside an image or MP4. Check the filename and choose **Delete permanently**. This removes the selected Relay Files copy, including its preview and chat download controls. Other copies and chat text stay in place.

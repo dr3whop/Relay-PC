@@ -58,7 +58,7 @@ function fakeAudio(server) {
       server.say=async text=>{
         server.transcript=text;
         server.sound(0.2,0.24);
-        server.sound(0,0.5);
+        server.sound(0,options.processorOptions.standalone?5.1:0.5);
         await settle();
       };
     }
@@ -1905,6 +1905,67 @@ test('Talk moves, clamps, minimizes and stays alive while typing or navigating w
   assert.equal(server.track.stopped,true);
 });
 
+test('Compact Talk keeps captions separate and Pause drops unfinished speech without ending Talk',async()=>{
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome});
+  await click('talk');
+  assert.equal(el('talkSettings').hidden,true);
+  assert.equal(el('talkNotice').hidden,true);
+  assert.equal(el('talkPhase').textContent,'Listening');
+  el('talkOptions').onclick();
+  assert.equal(el('talkSettings').hidden,false);
+  assert.equal(el('talkOptions')['aria-expanded'],'true');
+  el('talkOptions').onclick();
+  server.sound(.2,.35);
+  assert.equal(el('talkIcon')['data-voicing'],'true');
+  server.sound(0,.5);
+  assert.equal(el('talkIcon')['data-voicing'],'false');
+  server.sound(.2,.3);
+  el('talkPause').onclick();
+  assert.equal(el('talkIcon')['data-voicing'],'false');
+  assert.equal(server.track.enabled,false);
+  assert.equal(el('talkPhase').textContent,'Paused');
+  assert.equal(el('talkPause')['aria-label'],'Resume microphone and speech');
+  el('talkPause').onclick();
+  assert.equal(server.track.enabled,true);
+  server.sound(0,3);
+  await settle();
+  assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+  await server.say('One clean turn');
+  assert.match(el('talkTurns').innerHTML,/talk-caption from-user.*One clean turn.*talk-caption from-relay.*This is a reply/s);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_turn').length,1);
+  assert.ok(!calls.some(c=>c.path==='/api/talk_access'));
+  await click('endTalk');
+});
+
+test('Talk silence preference changes the active recorder, persists locally and rejects unknown values',async()=>{
+  const storage=new Map([['relay.talkPauseSeconds','0']]);
+  for(const initial of ['2','5']){
+    const {el,server,click,calls}=await browser(storage,[],true,true,{home:standaloneHome});
+    await click('talk');
+    el('talkOptions').onclick();
+    const delay=el('talkDelay');
+    assert.equal(delay.value,initial);
+    delay.value='5';
+    delay.onchange();
+    delay.value='9';
+    delay.onchange();
+    assert.equal(delay.value,'5');
+    server.transcript='A single thought';
+    server.sound(.2,.3);
+    server.sound(0,3);
+    await settle();
+    assert.ok(!calls.some(c=>c.path==='/api/transcribe'));
+    server.sound(.2,.3);
+    server.sound(0,5.1);
+    await settle();
+    assert.equal(calls.filter(c=>c.path==='/api/talk_turn').length,1);
+    assert.equal(storage.get('relay.talkPauseSeconds'),'5');
+    assert.doesNotMatch(JSON.stringify([...storage]),/single thought/);
+    await click('endTalk');
+  }
+});
+
 test('Pop out and Dock move the same conversation, and closing the floating window releases access',async()=>{
   const styles=[],events={};
   const win={
@@ -1941,7 +2002,7 @@ test('browsers without Document Picture-in-Picture use a separate window and one
   server.window.open=(url,target,features)=>{
     assert.equal(url,'about:blank');
     assert.equal(target,'_blank');
-    assert.match(features,/popup,width=376/);
+    assert.match(features,/popup,width=336,height=218/);
     return win;
   };
   await click('talk');

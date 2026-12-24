@@ -48,14 +48,20 @@
 #nav [data-do=talk] svg{color:currentColor}
 #nav [data-do=talk]:hover{box-shadow:inset 0 0 0 1px currentColor}
 #talkWidget{
-  position:fixed;z-index:3;top:76px;right:18px;width:min(372px,calc(100vw - 16px));
-  display:flex;flex-direction:column;max-height:calc(100dvh - 16px);overflow:hidden;
-  border-radius:18px;border:1px solid var(--line);background:var(--panel,#fff);
-  box-shadow:0 10px 40px #102e2726,0 1px 5px #102e2712;container-type:inline-size
+  position:fixed;z-index:3;top:76px;right:18px;width:min(326px,calc(100vw - 16px));
+  display:flex;flex-direction:column;max-height:calc(100dvh - 16px);container-type:inline-size;
+  pointer-events:none;filter:drop-shadow(0 5px 12px #102e271a)
 }
-#talkWidget.popped{position:static;width:100%;max-height:100dvh;border:0;border-radius:0;box-shadow:none}
-.talk-head{display:flex;align-items:center;flex:none;gap:4px;padding:8px 10px;background:var(--soft);color:var(--green)}
-.talk-head button{flex:none;min-height:32px;padding:5px 7px}
+#talkWidget.popped{position:static;width:100%;max-height:100dvh;filter:none;padding:4px}
+.talk-head,#talkSettings,#talkNotice,#talkTask,.talk-caption{
+  pointer-events:auto;background:var(--panel,#fff);border:1px solid var(--line);border-radius:16px
+}
+.talk-head{display:flex;align-items:center;flex:none;gap:2px;padding:6px 8px;color:var(--green);border-radius:28px}
+.talk-head button.icon{flex:none;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;color:inherit}
+.talk-head button.icon svg{width:17px;height:17px}
+.talk-head button[aria-expanded=true],.talk-head button:hover{background:var(--soft)}
+.talk-head #talkPause{background:var(--green);color:var(--panel,#fff)}
+.talk-head #talkEnd{color:var(--red)}
 .talk-head .grow,.talk-head .talk-drag{min-width:0}
 .talk-drag{display:flex;align-items:center;gap:7px;flex:1;cursor:grab;touch-action:none;user-select:none;border-radius:6px}
 .talk-drag:active{cursor:grabbing}
@@ -64,21 +70,28 @@
 .popped .talk-drag{cursor:auto;touch-action:auto}
 .popped .talk-drag::before{display:none}
 .talk-head strong,.talk-head small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.talk-head small{color:inherit;font-size:12px}
-.talk-head strong{font-size:14px}
-#talkFold[aria-expanded=false] svg{transform:rotate(180deg)}
-#talkIcon{color:var(--panel,#fff);background:var(--green);border-radius:50%;height:30px;width:30px;display:grid;place-items:center;flex:none}
+.talk-head small{color:var(--muted);font-size:11px;line-height:1.25}
+.talk-head strong{font-size:14px;line-height:1.3}
+#talkIcon{color:var(--green);background:var(--soft);border-radius:50%;height:30px;width:30px;display:grid;place-items:center;flex:none}
 #talkIcon svg{width:17px;height:17px}
-#talkIcon[data-state=listening]{outline:3px solid color-mix(in srgb,var(--green) 25%,transparent);outline-offset:3px}
-#talkIcon[data-state=speaking]{background:var(--warm)}
-#talkBody{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;padding:10px 13px;gap:8px}
-#talkBody>*{flex:none}
-#talkBody .small{line-height:1.4;font-size:12px}
-#talkBody summary{font-size:13px;margin-bottom:0}
-#talkBody details[open] summary{margin-bottom:6px}
-#talkTurns{position:relative;display:grid;gap:7px;max-height:116px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;font-size:14px}
-#talkTurns strong{display:block;color:var(--green);font-size:12px}
-#talkTurns:has(.talk-actions,.web-sources){max-height:clamp(168px,42dvh,300px)}
+#talkIcon[data-voicing=true]{background:var(--green);color:var(--panel,#fff);outline:3px solid var(--soft)}
+#talkIcon[data-state=paused]{background:var(--side);color:var(--muted)}
+#talkIcon[data-state=speaking]{background:var(--warm);color:var(--panel,#fff)}
+#talkSettings{display:flex;flex-direction:column;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 14px;gap:11px;margin-top:6px}
+#talkSettings>*{flex:none}
+#talkSettings .small{line-height:1.45;font-size:12px}
+#talkSettings summary{font-size:13px;margin-bottom:0}
+#talkSettings details[open] summary{margin-bottom:6px}
+.talk-delay{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+.talk-delay select{width:auto;min-width:0;padding:6px 9px;font-size:14px;margin:0}
+#talkBody{display:flex;flex-direction:column;min-height:0}
+#talkSettings:not([hidden])~#talkBody,#talkTurns:empty{display:none}
+#talkTurns{position:relative;display:flex;flex-direction:column;gap:6px;max-height:min(216px,45dvh);overflow:auto;
+  overflow-wrap:anywhere;overscroll-behavior:contain;font-size:14px;line-height:1.45;scrollbar-width:thin;margin-top:6px;pointer-events:auto}
+.popped #talkTurns{max-height:none}
+.talk-caption{align-self:flex-start;max-width:98%;flex:none;padding:9px 13px;border-top-left-radius:5px}
+.talk-caption.from-user{align-self:flex-end;max-width:91%;background:var(--soft);border-radius:16px 5px 16px 16px}
+#talkTurns strong{display:block;color:var(--green);font-size:11px;margin-bottom:2px}
 .web-sources{display:grid;gap:6px;list-style:none;padding:0;margin:10px 0 0;overflow-wrap:anywhere}
 .web-sources a{display:block;border-left:3px solid var(--green);padding:5px 10px;background:var(--soft);text-decoration:none}
 .web-sources bdi{text-decoration:underline;text-underline-offset:3px}
@@ -88,14 +101,11 @@
 #talkTurns .talk-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 #talkTurns .talk-actions button{max-width:100%;overflow-wrap:anywhere}
 #talkTurns :focus-visible{outline-offset:-3px}
-.talk-example{color:var(--muted);font-size:14px;line-height:1.45}
-#talkTask{border-left:3px solid var(--green);padding-left:10px;font-weight:550;font-size:14px}
+#talkNotice,#talkTask{flex:none;padding:6px 12px;font-size:12px;line-height:1.4;margin-top:6px;max-height:15dvh;overflow:auto}
+#talkTask{font-weight:550;color:var(--green)}
 .talk-access{border:1px solid var(--line);display:grid;gap:5px;padding:10px;border-radius:12px}
 .talk-access label,.speak-check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:13px;cursor:pointer}
 .talk-access input,.speak-check input{margin:0;width:17px;height:17px;flex:none}
-.talk-head .speak-check{min-height:32px;flex:none;gap:4px;font-size:12px}
-.talk-head .speak-check input{width:15px;height:15px}
-.talk-head .speak-check span{min-width:48px}
 .talk-access:has(input:checked){border-color:var(--warm)}
 #talkIdeas{font-weight:550;color:var(--green)}
 .relay-speech{display:grid;gap:8px;min-width:0}
@@ -106,14 +116,11 @@
 .speech-choices{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,34%);gap:10px}
 .speech-choices label{min-width:0}
 .speech-choices select{font-size:14px;margin-top:4px;padding:7px 8px;text-overflow:ellipsis}
-@container (max-width:350px){
-  .talk-head{padding:9px 8px;gap:3px}
-  .talk-drag{gap:6px}
-  .talk-head button{padding-inline:6px}
+@container (max-width:294px){
   #talkIcon,.talk-drag::before{display:none}
   .speech-choices{grid-template-columns:1fr}
 }
-@container (max-width:298px){
+@container (max-width:237px){
   .talk-head{flex-wrap:wrap}
   .talk-drag{flex-basis:40%}
 }
