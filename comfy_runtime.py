@@ -58,25 +58,28 @@ def request(path,*,body=None,mime="application/json",timeout=8):
     check(os.getenv("RELAY_OFFLINE")!="1","ComfyUI is unavailable in offline mode.")
     conn = HTTPConnection("127.0.0.1",port(),timeout=timeout)
     try:
-        conn.request("POST" if body is not None else "GET",path,body,{"Content-Type":mime})
-        with conn.getresponse() as r:
-            check(r.status==200,"ComfyUI could not handle the request. Check its local server.")
-            raw = r.read(16_000_001)
-            check(len(raw)<=16_000_000,"ComfyUI returned too much metadata.")
-            try:
-                value = json.loads(raw)
-            except (ValueError,RecursionError):
-                raise ValueError("Invalid response from local ComfyUI. Check the automatic port.") from None
-            check(type(value) is dict,"ComfyUI did not return a valid response.")
-            return value
+        return _exchange(conn,path,body,mime)
     finally:
         conn.close()
 
 
-def _probe(timeout):
-    # Reject accidental port collisions before uploading a starting frame. This
-    # checks ComfyUI's reported configuration, not the process's identity.
-    stats = request("/system_stats",timeout=timeout)
+def _exchange(conn,path,body=None,mime="application/json"):
+    conn.request("POST" if body is not None else "GET",path,body,{"Content-Type":mime})
+    with conn.getresponse() as r:
+        check(r.status==200,"ComfyUI could not handle the request. Check its local server.")
+        raw = r.read(16_000_001)
+        check(len(raw)<=16_000_000,"ComfyUI returned too much metadata.")
+        if path=="/free" and body is not None and not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except (ValueError,RecursionError):
+            raise ValueError("Invalid response from local ComfyUI. Check the automatic port.") from None
+        check(type(value) is dict,"ComfyUI did not return a valid response.")
+        return value
+
+
+def _worker_args(stats):
     system = stats.get("system")
     check(isinstance(system,dict) and isinstance(system.get("comfyui_version"),str),_OCCUPIED)
     args = system.get("argv")
@@ -86,6 +89,54 @@ def _probe(timeout):
     listeners = [a.partition("=")[2] if "=" in a else args[i+1] if i+1<len(args) else ""
                  for i,a in enumerate(args) if a=="--listen" or a.startswith("--listen=")]
     check(listeners==["127.0.0.1"],_OCCUPIED)
+    return args
+
+
+def _probe(timeout):
+    # Reject accidental port collisions before uploading a starting frame. This
+    # checks ComfyUI's reported configuration, not the process's identity.
+    _worker_args(request("/system_stats",timeout=timeout))
+
+
+def _runtime_args(number, *, create):
+    folder = home()/"ComfyRuntime"
+    check(not str(folder).startswith("\\\\"),"Choose a local ComfyUI workspace.")
+    args = ["main.py","--listen","127.0.0.1","--port",str(number),
+            "--disable-auto-launch","--disable-all-custom-nodes","--offline","--disable-metadata","--lowvram"]
+    for d in ("user","input","output","temp"):
+        path = folder/d
+        if create:
+            path.mkdir(exist_ok=True,parents=True)
+        check(path.is_dir() and path.resolve()==path,"Choose a local ComfyUI workspace without links.")
+        args.extend(["--"+d+"-directory",str(path)])
+    return args
+
+
+def release_idle():
+    """Request asynchronous cache release only from Relay's idle, dedicated worker."""
+    if os.getenv("RELAY_OFFLINE")=="1" or not _STARTING.acquire(blocking=False):
+        return False
+    try:
+        number = port()
+        expected = _runtime_args(number,create=False)
+        conn = HTTPConnection("127.0.0.1",number,timeout=.6)
+        try:
+            # A replacement server on the same port must never receive the POST.
+            conn.connect()
+            conn.auto_open = 0
+            if _worker_args(_exchange(conn,"/system_stats"))!=expected:
+                return False
+            queue = _exchange(conn,"/prompt").get("exec_info")
+            remaining = queue.get("queue_remaining") if isinstance(queue,dict) else None
+            if type(remaining) is not int or remaining!=0 or os.getenv("RELAY_OFFLINE")=="1":
+                return False
+            return _exchange(conn,"/free",b'{"unload_models":true,"free_memory":true}')=={}
+        finally:
+            conn.close()
+    except (OSError,HTTPException,ValueError,RuntimeError):
+        return False
+    finally:
+        _STARTING.release()
 
 
 def _launch(guard,stage):
@@ -94,14 +145,7 @@ def _launch(guard,stage):
     if not python.is_file():
         python = app/".venv"/"Scripts"/"python.exe"
     check(python.is_file() and os.name=="nt","Check the Windows ComfyUI environment.")
-    folder = home()/"ComfyRuntime"
-    args = [str(python),"-E","-s","-B","main.py","--listen","127.0.0.1","--port",str(port()),
-            "--disable-auto-launch","--disable-all-custom-nodes","--offline","--disable-metadata","--lowvram"]
-    for d in ("user","input","output","temp"):
-        path = folder/d
-        path.mkdir(exist_ok=True,parents=True)
-        check(path.resolve()==path,"Choose a local ComfyUI workspace without links.")
-        args.extend(["--"+d+"-directory",str(path)])
+    args = [str(python),"-E","-s","-B",*_runtime_args(port(),create=True)]
     stage("Starting local ComfyUI")
     guard()
     env = dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",HF_HUB_DISABLE_TELEMETRY="1")
@@ -177,6 +221,7 @@ def _source(raw,ext):
 
 def prepare(core,job,guard,stage,cancelled):
     kind = OPTIONS[job["option"]]
+    seconds = comfy_auto.validate_video_seconds(kind,job["context"].get("videoSeconds"))
     ready(guard,stage)
     guard()
     stage("Matching installed models and built-in ComfyUI nodes")
@@ -195,7 +240,7 @@ def prepare(core,job,guard,stage,cancelled):
         guard()
         info = _metadata("/object_info",timeout=20)
         try:
-            graph = comfy_auto.build(info,kind,job["prompt"],seed,source)
+            graph = comfy_auto.build(info,kind,job["prompt"],seed,source,video_seconds=seconds)
             guard()
             return graph,seed
         except comfy_auto.MissingModels as exc:

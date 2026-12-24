@@ -7,6 +7,8 @@ from threading import Event
 from unittest import TestCase, mock
 
 import talk_session
+from test_access import ScriptedStudio
+from tests.test_comfy_jobs import PNG
 from model import Stopped
 from tests import test_desktop_talk as fixtures
 
@@ -125,6 +127,78 @@ class TalkSessionTests(TestCase):
                 self.assertIn("desktop actions", reply["message"])
         self.assertFalse(self.pc("home")["items"])
         self.assertFalse(self.r.desktop.tasks or self.r.desktop.grants or self.sent)
+        self.ask.assert_not_called()
+
+    def test_paper_clarification_spoken_search_and_followup_before_poll(self):
+        self.r.studio=ScriptedStudio()
+        self.r.studio.token=""
+        session=self.start()
+        self.assertIn("about",self.say("I'm not trying to learn anything I just need to make the paper")["message"])
+        self.assertIn("topic",self.say("Yeah.")["message"])
+        self.assertFalse(self.pc("home")["items"])
+        article=dict(title="Saturn",url="https://en.wikipedia.org/wiki/Saturn",snippet="Saturn has rings.")
+        with mock.patch("web_lookup.search",return_value=[article]) as search, \
+                mock.patch("web_lookup.wikipedia",return_value=[article]) as wiki:
+            self.r.studio.steps.append("Saturn has rings [1].")
+            first=self.say("Yeah, look up Saturn and summarize it.")
+            self.assertTrue(self.r.process_one())
+            second=self.say("Can you pull me up a wiki article of it?")
+            self.assertEqual(second["previous"]["message"],"Saturn has rings.")
+            self.assertEqual(search.call_args.args[0],"look up Saturn")
+            self.assertEqual(self.pc("talk_result",id=self.sid,job=first["job"])["message"],"")
+            self.assertEqual(self.status()["job"],second["job"])
+            self.assertTrue(self.r.process_one())
+            found=self.pc("talk_result",id=self.sid,job=second["job"])
+            self.assertEqual(found["sources"],[dict(title="Saturn",url=article["url"])])
+            self.assertEqual(wiki.call_args.args[0],"Saturn")
+            self.assertNotIn("https",found["message"])
+            self.assertEqual(found["topic"],session.topic)
+            self.say("How large is it?")
+            self.assertIn("Saturn has rings",str(self.ask.call_args.args[2]))
+            self.r.studio.steps.append("# Saturn\nSaturn has rings.")
+            task=self.say("Make the paper.")
+            self.assertTrue(self.r.process_one())
+            saved=self.pc("talk_result",id=self.sid,job=task["job"])
+            self.assertTrue(saved["output"].endswith(".docx"))
+            self.say("Tell me about something else.")
+            self.assertNotIn("job",self.say("Pull up a wiki article of it."))
+            self.assertEqual((search.call_count,wiki.call_count),(1,1))
+
+    def test_pending_topic_reply_creates_paper_without_search(self):
+        self.start()
+        self.assertNotIn("job",self.say("Write me a paper."))
+        job=self.r.job(self.say("The planet Mars.")["job"])
+        self.assertEqual(job["mode"],"docx")
+        self.assertIn("planet Mars",job["prompt"])
+        self.assertNotIn("webQuery",job["context"])
+        self.ask.assert_not_called()
+
+    def test_talk_can_use_the_visible_chat_image_and_update_a_selected_frame(self):
+        first=self.r.upload("first.png",PNG,"owner")
+        other=self.r.upload("other.png",PNG,"owner")
+        saved=self.pc("submit",mode="chat",files=[first],prompt="Describe")
+        self.r.update(saved["id"],state="done")
+        self.sid=self.pc("talk_start",desktop=False,topic=saved["topic"],videoSeconds=5)["id"]
+        question=self.say("What's in this picture?")
+        self.assertEqual(self.r.job(question["job"])["files"],[first])
+        self.r.update(question["job"],state="done",answer="A blue rectangle.")
+        turn=self.say("Do an image to video.")
+        job=self.r.job(turn["job"])
+        self.assertNotEqual(job["topic"],saved["topic"])
+        self.assertEqual(job["files"],[first])
+        self.assertEqual(job["context"]["videoSeconds"],5)
+        self.r.update(job["id"],state="cancelled")
+        turn=self.pc("talk_turn",text="Make it move for ten seconds.",id=self.sid,desktop=False,frame=other)
+        job=self.r.job(turn["job"])
+        self.assertEqual((job["files"],job["context"]["videoSeconds"]),([other],10))
+        self.assertFalse(self.r.desktop.tasks)
+        self.denied("talk_turn",dict(text="Hi",id=self.sid,desktop=False,frame="../not-an-image"))
+        self.denied("talk_turn",dict(text="Hi",id=self.sid,desktop=False,videoSeconds=True))
+
+    def test_complex_voice_question_uses_queued_handoff_instead_of_short_reply(self):
+        self.start()
+        job=self.r.job(self.say("Compare and contrast two common database designs.")["job"])
+        self.assertIn("handoff",job["context"])
         self.ask.assert_not_called()
 
     def test_live_status_pause_result_and_another_question_in_one_session(self):

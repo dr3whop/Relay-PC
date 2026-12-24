@@ -18,6 +18,7 @@ _PROVIDERS = {
     "web": ("www.bing.com", "/search"),
     "news": ("www.bing.com", "/news/search"),
     "wiki": ("en.wikipedia.org", "/w/api.php"),
+    "article": ("en.wikipedia.org", "/w/api.php"),
 }
 _LIMIT = 384 * 1024
 _PRIVATE = re.compile(
@@ -65,8 +66,16 @@ def _topic(query):
 def _fetch(provider, topic, cancelled, end):
     """Only these fixed HTTPS paths receive a query. No cookies, redirects or proxies."""
     host,path = _PROVIDERS[provider]
-    params = (dict(action="query",list="search",srsearch=topic,srlimit=6,format="json")
-              if provider=="wiki" else dict(q=topic,format="rss",setlang="en-US",mkt="en-US"))
+    if provider=="article":
+        params = dict(action="query",generator="search",gsrsearch=topic,gsrnamespace=0,gsrlimit=4,
+                      prop="extracts|info|pageprops",ppprop="disambiguation",inprop="url",
+                      exintro=1,explaintext=1,exlimit=4,exchars=900,formatversion=2,format="json")
+    elif provider=="wiki":
+        params = dict(action="query",list="search",srsearch=topic,srlimit=6,format="json")
+    else:
+        params = dict(q=topic,format="rss",setlang="en-US",mkt="en-US")
+    allowed = (("application/json",) if provider in ("wiki","article")
+               else ("application/rss+xml","application/xml","text/xml"))
     deadline = min(end,monotonic()+3)
     _guard(cancelled,deadline)
     conn = HTTPSConnection(host,timeout=max(.01,deadline-monotonic()))
@@ -76,13 +85,12 @@ def _fetch(provider, topic, cancelled, end):
         _guard(cancelled,deadline)
         conn.request("GET",path+"?"+urlencode(params,quote_via=quote),headers={
             "User-Agent":"RelayPC/1.0 (Desktop public search; +https://github.com/dr3whop/Relay-PC)",
-            "Accept":"application/json" if provider=="wiki" else "application/rss+xml, application/xml, text/xml",
+            "Accept":", ".join(allowed),
             "Accept-Encoding":"identity",
         })
         _guard(cancelled,deadline)
         response = conn.getresponse()
         mime = response.getheader("Content-Type","").split(";")[0].strip().lower()
-        allowed = ("application/json",) if provider=="wiki" else ("application/rss+xml","application/xml","text/xml")
         if (response.status!=200 or mime not in allowed or response.getheader("Content-Encoding","identity")!="identity"
                 or int(response.getheader("Content-Length","0")) > _LIMIT):
             return ""
@@ -185,6 +193,15 @@ def _link(raw):
 
 
 def _rows(provider, data):
+    if provider=="article":
+        pages = json.loads(data)["query"]["pages"]
+        # The generator's search rank is in index, not the order of pages.
+        ranked = [p for p in pages[:4] if isinstance(p,dict) and p.get("ns")==0
+                  and type(p.get("index")) is int and "missing" not in p
+                  and "disambiguation" not in p.get("pageprops",{})]
+        for page in sorted(ranked,key=lambda p:p["index"]):
+            yield page.get("title"),page.get("canonicalurl"),page.get("extract"),""
+        return
     if provider=="wiki":
         items = json.loads(data)["query"]["search"]
         for row in items[:12]:
@@ -204,11 +221,39 @@ def _rows(provider, data):
         yield item.findtext("title"),item.findtext("link"),item.findtext("description"),date
 
 
+def _terms(value):
+    words = set(re.findall(r"\w+",value.casefold())) - _IGNORE
+    return {w.removesuffix("s") if len(w)>4 and not w.endswith("ss") else w for w in words}
+
+
+def _article_results(provider, data, topic):
+    """Only accept an article URL and matching title returned together by a provider."""
+    terms = _terms(topic)
+    matches = []
+    for title,link,body,_ in _rows(provider,data):
+        url = _link(link)
+        parts = urlsplit(url)
+        if parts.netloc!="en.wikipedia.org" or not parts.path.startswith("/wiki/") or parts.query:
+            continue
+        title = _plain(title,255)
+        if provider=="web":
+            title = title.removesuffix(" - Wikipedia")
+        slug = unquote(parts.path[6:]).replace("_"," ")
+        if (not title or slug!=title or ":" in slug or "/" in slug
+                or slug.endswith(" (disambiguation)")):
+            continue
+        snippet = _plain(body,900)
+        name,lead = _terms(title),_terms(snippet)
+        if not terms & name or len(terms & lead)<min(2,len(terms)) or not terms <= (name | lead):
+            continue
+        score = (title.casefold()==topic.casefold(),len(name & terms))
+        matches.append((score,dict(title=title,url=url,snippet=snippet)))
+    matches.sort(key=lambda pair:pair[0],reverse=True)
+    return [item for _,item in matches[:1]]
+
+
 def _results(provider, data, topic):
-    def terms_of(value):
-        words = set(re.findall(r"\w+",value.casefold())) - _IGNORE
-        return {w.removesuffix("s") if len(w)>4 and not w.endswith("ss") else w for w in words}
-    terms = terms_of(topic)
+    terms = _terms(topic)
     matches = []
     seen = set()
     for title,link,body,date in _rows(provider,data):
@@ -218,7 +263,7 @@ def _results(provider, data, topic):
         title,snippet = _plain(title,140),_plain(body,275)
         if not title or not snippet:
             continue
-        words = terms_of(title+" "+snippet)
+        words = _terms(title+" "+snippet)
         score = len(terms & words)
         if terms and (score<min(2,len(terms)) or score*2<len(terms)):
             continue
@@ -230,19 +275,24 @@ def _results(provider, data, topic):
     return [item for _,_,item in matches[:5]]
 
 
-def search(query, cancelled):
-    """Return short, untrusted evidence. Empty means no provider gave a usable result."""
+def _lookup(query, cancelled, *, article):
     if os.getenv("RELAY_OFFLINE")=="1":
         raise ValueError("Web search is unavailable in offline mode.")
     topic = _topic(query)
     end = monotonic()+8
-    providers = ("news","web") if _NEWS.search(topic) else ("web","wiki")
+    if article:
+        providers = ("article","web")
+        parse = _article_results
+    else:
+        providers = ("news","web") if _NEWS.search(topic) else ("web","wiki")
+        parse = _results
     for provider in providers:
         try:
             _guard(cancelled,end)
-            data = _bounded_fetch(provider,topic,cancelled,end)
+            request = topic+" site:en.wikipedia.org" if article and provider=="web" else topic
+            data = _bounded_fetch(provider,request,cancelled,end)
             _guard(cancelled,end)
-            results = _results(provider,data,topic) if data else []
+            results = parse(provider,data,topic) if data else []
             if results:
                 return results
         except (OSError,HTTPException,ValueError,KeyError,TypeError,ElementTree.ParseError,RecursionError):
@@ -250,3 +300,13 @@ def search(query, cancelled):
     if cancelled():
         raise Stopped()
     return []
+
+
+def search(query, cancelled):
+    """Return short, untrusted evidence. Empty means no provider gave a usable result."""
+    return _lookup(query,cancelled,article=False)
+
+
+def wikipedia(query, cancelled):
+    """Return one matching English Wikipedia article and its untrusted lead or search excerpt."""
+    return _lookup(query,cancelled,article=True)

@@ -1,5 +1,6 @@
 """Authenticated Personal requests. No browser, desktop input, public search or GPU."""
 from pathlib import Path
+from hashlib import sha256
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
@@ -8,6 +9,7 @@ from desk import extract
 from orchestrator import route
 from relay import Relay
 from test_access import ScriptedStudio
+from tests.test_comfy_jobs import PNG
 
 
 class Routes(TestCase):
@@ -30,6 +32,14 @@ class Routes(TestCase):
             ("Make me a photo of a bird", "image"),
             ("Create a video about a rocket launch", "video"),
             ("Animate a picture of a boat", "animate"),
+            ("Yeah, do an image to video for five seconds.", "animate"),
+            ("Make a 10-second video using that photo", "animate"),
+            ("Turn it into a ten second video.", "animate"),
+            ("Okay, so look up Saturn and summarize it", "web"),
+            ("Can you pull me up a wiki article of it?", "web"),
+            ("Show me the Wikipedia entry for Mars.", "web"),
+            ("Could you write me a paper on Jupiter?", "docx"),
+            ("I just need to make the paper", "docx"),
             ("Turn this image into a video", "animate"),
         ):
             with self.subTest(text=text):
@@ -43,7 +53,9 @@ class Routes(TestCase):
                      "What's the latest thing we discussed?", "Start with a rough outline for a letter",
                      "Find Jane's appointment in my calendar tomorrow", "What's currently in my inbox?",
                      "Write a story about a movie", "Make a review of this video",
-                     "Write a video script", "Make a list of video games", "Do not open Firefox"):
+                     "Write a video script", "Make a list of video games", "Do not open Firefox",
+                     "Yeah, don't open Firefox", "I need a paper topic", "How do I write an essay?",
+                     "Can you show me a Wikipedia page on my notes?", "Wikipedia is a website."):
             with self.subTest(text=text):
                 self.assertEqual(route(text)[0],"chat")
 
@@ -87,6 +99,90 @@ class Jobs(TestCase):
         self.assertNotIn("Open Firefox",messages[0]["content"])
         self.assertIn("Open Firefox",messages[-1]["content"])
         self.assertFalse(self.core.desktop.tasks)
+
+    def test_wiki_followup_only_reuses_verified_public_subject_and_paper_reuses_evidence(self):
+        first=self.submit("Yeah, look up the planet Mars and summarize it.")
+        self.finish(first,"Mars is red. https://invented.invalid/")
+        opts=dict(topic=first["topic"],requestId="b"*32)
+        prompt="Can you pull up a wiki article of it?"
+        entry=dict(title="Mars",url="https://en.wikipedia.org/wiki/Mars",snippet="Mars is the fourth planet.")
+        with mock.patch("web_lookup.wikipedia",return_value=[entry]) as wiki:
+            ticket=self.submit(prompt,**opts)
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(wiki.call_args.args[0],"planet Mars")
+            self.assertEqual(len(self.studio.requests),1)
+            row=self.core.thread_data(first["topic"],self.owner)[-1]
+            self.assertEqual(row["sources"],[dict(title="Mars",url=entry["url"])])
+            self.assertNotIn("context",row)
+            paper=self.submit("Make the paper.",topic=first["topic"])
+            final=self.finish(paper,"# Mars\nMars is the fourth planet [1].")
+            self.assertIn(entry["url"],extract(self.core.desk.read(final["output"]),".docx"))
+            self.assertIn("complete original paper",self.studio.requests[-1][0][0]["content"])
+            self.assertFalse(self.studio.requests[-1][1])
+            self.assertEqual(self.submit(prompt,**opts),ticket)
+            self.assertEqual((wiki.call_count,self.web.call_count),(1,1))
+
+    def test_no_reference_across_sessions_unrelated_questions_or_failed_search(self):
+        task=self.submit("Research Mars")
+        self.finish(task,"Mars.")
+        other=self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"])
+        ask=dict(mode="chat",autoRoute=True,prompt="Look it up on Wikipedia.",topic=task["topic"])
+        with self.assertRaisesRegex(ValueError,"public topic"):
+            self.core.dispatch("submit",ask,"desktop",other)
+        next_one=self.submit("Tell me about my calendar",topic=task["topic"])
+        self.finish(next_one,"Use my private appointment from last week.")
+        with self.assertRaisesRegex(ValueError,"public topic"):
+            self.core.dispatch("submit",ask,"desktop",self.owner)
+        self.web.return_value=[]
+        self.submit("Research Venus",topic=task["topic"])
+        self.core.process_one()
+        with self.assertRaisesRegex(ValueError,"public topic"):
+            self.core.dispatch("submit",ask,"desktop",self.owner)
+        self.assertEqual(self.web.call_count,2)
+
+    def test_reuse_the_actual_chat_image_for_both_comfy_and_routed_clip(self):
+        name=self.core.upload("frame.png",PNG,"owner")
+        first=self.submit("Describe the attached picture",files=[name])
+        self.core.update(first["id"],state="done")
+        topic=first["topic"]
+        for prompt,option,expected in (
+                ("Do an image to video for five seconds",{},5),
+                ("Sway in the wind",dict(mode="comfy",option="auto-animate",videoSeconds=10),10)):
+            ticket=self.core.dispatch("submit",dict(prompt=prompt,topic=topic,**(option or dict(mode="chat",autoRoute=True))),
+                                      "desktop",self.owner)
+            job=self.core.job(ticket["id"])
+            self.assertEqual((job["option"],job["files"]),("auto-animate",[name]))
+            self.assertEqual(job["context"]["initialFrame"],sha256(PNG).hexdigest())
+            self.assertEqual(job["context"]["videoSeconds"],expected)
+            self.core.update(job["id"],state="done")
+        fresh=self.core.dispatch("submit",dict(mode="comfy",option="auto-animate",prompt="Sway",topic=topic,
+                                generateFrame=True),"desktop",self.owner)
+        self.assertEqual(self.core.job(fresh["id"])["files"],[])
+        for prompt in ("Animate it for five seconds","Create a 45 second video"):
+            with self.assertRaises(ValueError):
+                self.submit(prompt)
+        for duration in (False,0,25,"5"):
+            with self.assertRaises(ValueError):
+                self.core.dispatch("submit",dict(mode="comfy",option="auto-video",prompt="Trees",
+                                    videoSeconds=duration),"desktop",self.owner)
+
+    def test_multiple_images_need_selection_and_unsupported_uri_drops_never_fetch(self):
+        names=[self.core.upload(n,PNG,"owner") for n in ("one.png","two.png")]
+        first=self.submit("Describe these",files=names)
+        self.core.update(first["id"],state="done")
+        with self.assertRaisesRegex(ValueError,"which image"):
+            self.submit("Animate this photo",topic=first["topic"])
+        with mock.patch("image_drop.fetch",return_value=("dropped.png",PNG)) as fetch:
+            data={"url":"https://images.example.com/abc"}
+            with self.assertRaises(ValueError):
+                self.core.dispatch("drop_image",data,"paired",dict(id="other"))
+            self.core.offline=True
+            with self.assertRaises(ValueError):
+                self.core.dispatch("drop_image",data,"desktop",self.owner)
+            self.core.offline=False
+            saved=self.core.dispatch("drop_image",data,"desktop",self.owner)
+            self.assertEqual(self.core.desk.read(saved["name"]),PNG)
+            fetch.assert_called_once_with(data["url"])
 
     def test_web_search_never_uses_chat_history_or_attachment_contents(self):
         first=self.submit("Remember the code name topaz")

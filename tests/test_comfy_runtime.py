@@ -143,6 +143,81 @@ class ComfyStartupTests(TestCase):
         self.launch.assert_not_called()
 
 
+class IdleComfyReleaseTests(TestCase):
+    """Use a mock connection even if the real PC has a running ComfyUI worker."""
+    def setUp(self):
+        base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ,LOCALAPPDATA=str(base),RELAY_OFFLINE="0",
+                                          RELAY_COMFY_AUTO_PORT="8197"))
+        self.open = self.enterContext(mock.patch.object(runtime,"HTTPConnection"))
+        self.conn = self.open.return_value
+        process = self.enterContext(mock.patch.object(runtime,"_launch"))
+        self.addCleanup(process.assert_not_called)
+        self.args = _ARGS.copy()
+        for name in ("user","input","output","temp"):
+            folder = base/"RelayDevelopment"/"ComfyRuntime"/name
+            folder.mkdir(parents=True)
+            self.args.extend(["--"+name+"-directory",str(folder)])
+        self.stats = {"system":{"comfyui_version":"0.45.0","argv":self.args}}
+        self.idle = {"exec_info":{"queue_remaining":0}}
+
+    def test_releases_only_after_both_checks_on_one_non_reconnecting_connection(self):
+        self.conn.getresponse.side_effect = [Reply(self.stats),Reply(self.idle),Reply(b"")]
+        self.assertTrue(runtime.release_idle())
+        self.open.assert_called_once_with("127.0.0.1",8197,timeout=mock.ANY)
+        self.conn.connect.assert_called_once_with()
+        self.assertEqual(self.conn.auto_open,0)
+        self.conn.close.assert_called_once()
+        calls = self.conn.request.call_args_list
+        self.assertEqual([c.args[:2] for c in calls],
+                         [("GET","/system_stats"),("GET","/prompt"),("POST","/free")])
+        self.assertEqual(json.loads(calls[-1].args[2]),{"unload_models":True,"free_memory":True})
+
+    def test_does_not_create_missing_folders_or_contact_an_offline_or_starting_worker(self):
+        with mock.patch.dict(os.environ,RELAY_OFFLINE="1"):
+            self.assertFalse(runtime.release_idle())
+        with runtime._STARTING:
+            self.assertFalse(runtime.release_idle())
+        missing = Path(self.args[-1])
+        missing.rmdir()
+        self.assertFalse(runtime.release_idle())
+        self.assertFalse(missing.exists())
+        self.open.assert_not_called()
+
+    def test_rejects_another_local_worker_or_modified_directory_or_flags(self):
+        for args in (_ARGS,self.args+["--whitelist-custom-nodes","Demo"],self.args[:-1]+["other"],
+                     [a for a in self.args if a!="--offline"],
+                     ["0.0.0.0" if a=="127.0.0.1" else a for a in self.args]):
+            self.conn.reset_mock()
+            self.conn.getresponse.side_effect = [Reply({"system":{"comfyui_version":"0.45.0","argv":args}})]
+            self.assertFalse(runtime.release_idle())
+            self.conn.request.assert_called_once()
+            self.assertEqual(self.conn.request.call_args.args[:2],("GET","/system_stats"))
+
+    def test_busy_or_unverifiable_queue_and_disconnect_never_trigger_a_release(self):
+        for reply in (Reply({}),Reply({"exec_info":None}),RemoteDisconnected(),
+                      *(Reply({"exec_info":{"queue_remaining":n}}) for n in (1,-1,None,False,"0",0.0))):
+            self.conn.reset_mock()
+            self.conn.getresponse.side_effect = [Reply(self.stats),reply]
+            self.assertFalse(runtime.release_idle())
+            self.assertEqual([c.args[0] for c in self.conn.request.call_args_list],["GET","GET"])
+            self.conn.close.assert_called_once()
+
+    def test_refusals_and_uncertain_release_are_not_retried(self):
+        self.conn.connect.side_effect = ConnectionRefusedError()
+        self.assertFalse(runtime.release_idle())
+        self.conn.request.assert_not_called()
+        self.conn.connect.side_effect = None
+        refused = Reply(b"")
+        refused.status = 403
+        for reply in (refused,Reply({"error":"busy"}),TimeoutError()):
+            self.conn.reset_mock()
+            self.conn.getresponse.side_effect = [Reply(self.stats),Reply(self.idle),reply]
+            self.assertFalse(runtime.release_idle())
+            self.assertEqual([c.args[0] for c in self.conn.request.call_args_list],["GET","GET","POST"])
+            self.conn.connect.assert_called_once()
+
+
 class AutomaticComfyTests(TestCase):
     def setUp(self):
         base = Path(self.enterContext(TemporaryDirectory()))
@@ -174,9 +249,12 @@ class AutomaticComfyTests(TestCase):
     def api(self,route,**args):
         return self.core.dispatch(route,args,"desktop",self.owner)
 
-    def submit(self,kind="image",files=None):
+    def submit(self,kind="image",files=None,seconds=None):
         self.option = "auto-"+kind
+        self.frames = seconds*16 if seconds in (5,10) else 17
         data = dict(mode="comfy",option=self.option,prompt=PROMPT,files=files or [],requestId="a"*32)
+        if seconds is not None:
+            data["videoSeconds"] = seconds
         self.req = self.api("submit",**data)
         self.assertEqual(self.api("submit",**data),self.req)
         self.jid = self.req["id"]
@@ -258,7 +336,7 @@ class AutomaticComfyTests(TestCase):
                              dict(prompt_id=PROMPT_ID))
             video = self.option!="auto-image"
             self.extension = ".mp4" if video else ".png"
-            self.result = structure() if video else PNG
+            self.result = structure(frames=self.frames) if video else PNG
             output = {"images":[dict(filename="Relay_00001_"+self.extension,type="output",subfolder="")]}
             if video:
                 output["animated"] = [True]
@@ -276,6 +354,37 @@ class AutomaticComfyTests(TestCase):
         self.ensure.assert_not_called()
         with self.assertRaises(ValueError):
             self.api("action",action="retry",id=self.jid)
+
+    def test_five_second_video_survives_restart_and_receipt_binds_timed_graph(self):
+        self.submit("video",seconds=5)
+        self.assertEqual(self.core.job(self.jid)["context"]["videoSeconds"],5)
+        self.restart()
+        row = self.process()
+        self.assertEqual(row["videoSeconds"],5)
+        self.assertEqual(_inputs(self.graph,"EmptyHunyuanLatentVideo")[0]["length"],81)
+        self.assertEqual(_inputs(self.graph,"ImageFromBatch")[0]["length"],80)
+        self.assertEqual(self.calls.count("/prompt"),1)
+        self.ensure.assert_not_called()
+
+    def test_ten_second_animation_keeps_uploaded_first_frame_and_duration(self):
+        name = self.core.upload("original.png",PNG,"owner")
+        self.submit("animate",[name],seconds=10)
+        row = self.process()
+        self.assertEqual(row["videoSeconds"],10)
+        self.assertEqual(_inputs(self.graph,"WanImageToVideo")[0]["length"],161)
+        self.assertEqual(_inputs(self.graph,"ImageFromBatch")[0]["length"],160)
+        self.assertEqual(_inputs(self.graph,"CreateVideo")[0]["fps"],16)
+        self.assertEqual(self.calls.count("/upload/image"),1)
+        self.assertEqual(self.calls.count("/prompt"),1)
+        self.assertEqual(self.core.desk.read(name),PNG)
+
+    def test_damaged_duration_stops_before_worker_probe_or_frame_upload(self):
+        job = {"option":"auto-animate","context":{"videoSeconds":True},"files":["image.png"]}
+        with self.assertRaisesRegex(ValueError,"seconds"):
+            runtime.prepare(self.core,job,lambda:None,lambda stage:None,lambda:False)
+        self.assertEqual(self.calls,[])
+        self.launch.Popen.assert_not_called()
+        self.ensure.assert_not_called()
 
     def test_metadata_disconnect_reports_comfyui_instead_of_a_drive_or_model_failure(self):
         self.submit()

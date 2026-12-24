@@ -24,14 +24,15 @@ function fixture(){
   return {registry:{profile:'online',revision:9,roles},models:['everyday','check','eye','older']};
 }
 
-test('only Reasoning adds a selector and explicitly limits a separate model to requested second passes',()=>{
+test('Reasoning explains complex tasks and automatic fallback without changing the selection',()=>{
   const args=fixture(),before=structuredClone(args),html=render(args);
   assert.equal((html.match(/<select /g)||[]).length,1);
   assert.match(html,/<label for="reasoningchoice">Reasoning<\/label>/);
   assert.match(html,/<select id="reasoningchoice" aria-describedby="reasoningchoiceGuide">/);
-  assert.match(html,/<option value="">Auto · Same as chat<\/option>/);
+  assert.match(html,/<option value="">Automatic<\/option>/);
   assert.match(html,/<option value="check" selected>check<\/option>/);
-  assert.match(html,/only when you explicitly request a second pass/);
+  assert.match(html,/complex text requests and second opinions/);
+  assert.match(html,/Automatic prefers a larger installed reasoning model.*falls back to the Chat model/);
   assert.equal((html.match(/ selected>/g)||[]).length,1);
   assert.deepEqual(args,before);
 });
@@ -55,10 +56,10 @@ test('saved roles distinguish profile, role revisions, effective models and repo
   assert.doesNotMatch(html,/verified|strongest|top pick/i);
 });
 
-test('an explicit rollback to shared Chat differs from no history or a named prior model',()=>{
+test('an explicit rollback to Automatic differs from no history or a named prior model',()=>{
   const args=fixture(),item=args.registry.roles.reasoning;
   const shared=render(args);
-  assert.match(shared,/data-do="restoreModel" data-id="reasoning_model">Restore Reasoning · Same as chat/);
+  assert.match(shared,/data-do="restoreModel" data-id="reasoning_model">Restore Reasoning · Automatic/);
   assert.equal((shared.match(/data-do="restoreModel"/g)||[]).length,1);
   item.previous=null;
   assert.doesNotMatch(render(args),/data-do=/);
@@ -73,8 +74,8 @@ test('automatic selection survives an unresolved role without guessing a loaded 
   const args=fixture(),item=args.registry.roles.reasoning;
   Object.assign(item,{selected:'',auto:true,effective:null,resolved:false,configId:null,reported:{},previous:null});
   const html=render(args);
-  assert.match(html,/<option value="" selected>Auto · Same as chat<\/option>/);
-  assert.match(html,/Same as chat · No model assigned/);
+  assert.match(html,/<option value="" selected>Automatic<\/option>/);
+  assert.match(html,/Automatic · No model assigned/);
   assert.doesNotMatch(html,/loaded|Unavailable/);
 });
 

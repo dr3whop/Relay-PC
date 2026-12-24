@@ -15,6 +15,15 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Auto routing, research and video · December 23
+
+- **Personal on Windows.** Start in **Auto** and describe the goal. Manual tool choices stay with a chat in the same browser. Desktop grants remain separate. [Talk and image examples](LIVE_DESKTOP.md#ask-for-research-and-use-images) cover follow-up questions, linked articles, papers, starting frames and video length.
+- **Live search and local model.** In a disposable profile, Talk processed transcribed requests with audio muted. It asked for the missing paper topic, found five public results about Hubble, returned the [matching Wikipedia article](https://en.wikipedia.org/wiki/Hubble_Space_Telescope), answered a related question and saved a Word file. Reopening it yielded 301 words including the source section. The explicit image import route downloaded the repository's sample PNG over HTTPS. Its 43,608 bytes matched the file and Qwen identified the print log.
+- **Model handoff.** A comparison request loaded the installed 35B model, used it to generate the answer and released it. The 9B everyday model stayed loaded. That run took about 26 seconds including loading. This is a function check. Compare quality on more tasks before drawing a ranking.
+- **Real ComfyUI renders.** Vision identified a disposable blue test image. Both an Auto follow-up and an explicit image-to-video task reused the same starting file digest. The saved MP4s decoded to 80 and 160 frames at 16 fps, exactly 5 and 10 seconds. This checks source selection and timing. Test motion quality separately on representative images.
+- **Regression checks.** 1,369 Python and 396 JavaScript tests passed, along with dependency checks. Simulations cover manual overrides, browser drops, stale Talk results, loading failures and receipt mismatches. [Build, retest and rollback](BUILD.md#follow-up-requests-model-selection-and-timed-video).
+- **Next checks.** Try physical drag from Explorer and a browser, speak a follow-up in the floating panel and check speaker playback. The [workflow checklist](PLAN.md#workflow-checklist) tracks further research, editing and automation work. No claim of complete feature equivalence.
+
 ### Voice choices and movable Talk
 
 - **Personal on Windows.** [Talk](LIVE_DESKTOP.md#move-the-conversation-and-choose-a-voice) now floats over the page. Drag, minimize, pop out or dock the panel. Select a voice and speed, or turn off spoken replies while continuing to speak into the microphone. Local settings includes a voice preview.

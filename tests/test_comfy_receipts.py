@@ -33,8 +33,16 @@ def video_history(graph=VIDEO_GRAPH):
                    outputs={"10":{"images":[VIDEO],"animated":[True]}})
 
 
-def structure(*, extra=b"", width=32, offset=32, samples=1, reference=1):
-    """Non-decodable box-layout test bytes. Zero-filled headers and dummy markers only."""
+def timed_graph(seconds):
+    return VIDEO_GRAPH | {
+        "3":{"class_type":"KSamplerAdvanced","inputs":{"noise_seed":123}},
+        "7":{"class_type":"VAEDecodeTiled","inputs":{"samples":["3",0]}},
+        "8":{"class_type":"ImageFromBatch","inputs":{"image":["7",0],"batch_index":0,"length":seconds*16}},
+    }
+
+
+def structure(*, extra=b"", width=32, offset=32, samples=None, reference=1, frames=1, fps=16):
+    """Non-decodable box-layout test bytes with one chunk of dummy markers."""
     def word(n):
         return struct.pack(">I",n)
     def box(tag,content):
@@ -42,16 +50,17 @@ def structure(*, extra=b"", width=32, offset=32, samples=1, reference=1):
     def row(tag,*values):
         return box(tag,word(0)+word(1)+b"".join(map(word,values)))
     ftyp = box(b"ftyp",b"isom"+bytes(4)+b"isomavc1")
-    data = box(b"mdat",word(2)+b"\x65\0")
+    data = box(b"mdat",(word(2)+b"\x65\0")*frames)
     avcc = box(b"avcC",b"\x01\0\0\0\xff\xe1\0\x02\x67\0\x01\0\x02\x68\0")
     avc1 = box(b"avc1",word(0)+word(1)+bytes(16)+struct.pack(">HH",width,32)+bytes(50)+avcc)
     stsd = box(b"stsd",word(0)+word(1)+avc1)
-    stbl = box(b"stbl",stsd+row(b"stts",1,1)+row(b"stco",offset)+row(b"stsc",1,1,1)
-               +box(b"stsz",word(0)+word(0)+word(samples)+word(6)))
+    stbl = box(b"stbl",stsd+row(b"stts",frames,1024)+row(b"stco",offset)+row(b"stsc",1,frames,1)
+               +box(b"stsz",word(0)+word(0)+word(frames if samples is None else samples)+word(6)*frames))
     dinf = box(b"dinf",box(b"dref",word(0)+word(1)+box(b"url ",word(reference))))
-    media = box(b"mdia",box(b"mdhd",bytes(24))+box(b"hdlr",bytes(8)+b"vide")+box(b"minf",dinf+stbl))
-    track = box(b"trak",box(b"tkhd",bytes(84))+media)
-    return ftyp+data+box(b"moov",box(b"mvhd",bytes(100))+track+extra)
+    clock = bytes(12)+word(fps*1024)+word(frames*1024)
+    media = box(b"mdia",box(b"mdhd",clock+bytes(4))+box(b"hdlr",bytes(8)+b"vide")+box(b"minf",dinf+stbl))
+    track = box(b"trak",box(b"tkhd",bytes(20)+word(frames*1024)+bytes(60))+media)
+    return ftyp+data+box(b"moov",box(b"mvhd",clock+bytes(80))+track+extra)
 
 
 def history(**fields):
@@ -144,6 +153,41 @@ class ComfyReceiptTests(TestCase):
             response[ID]["outputs"]["10"]["animated"]=flags
             self.assertEqual(self.once(response,video=True).state,"unresolved")
         self.assertTrue(all("/history/" in call[2] for call in self.calls))
+
+    def test_requested_duration_checks_the_trim_chain_and_mp4_playback(self):
+        preview = self.once(video_history(),structure(frames=17),video=True,seconds=1)
+        self.assertEqual(preview.state,"verified")
+        for seconds in (5,10):
+            graph = timed_graph(seconds)
+            result = self.once(video_history(graph),structure(frames=seconds*16),video=True,seconds=seconds)
+            self.assertEqual((result.state,result.image.seed),("verified",123))
+            for raw in (structure(frames=17),structure(frames=seconds*16+1),
+                        structure(frames=seconds*16,fps=8),structure(frames=seconds*8,fps=8)):
+                result = self.once(video_history(graph),raw,video=True,seconds=seconds)
+                self.assertEqual(result.state,"unresolved")
+                self.assertIn("duration",result.message)
+                self.assertIsNone(result.image)
+
+    def test_duration_must_match_history_before_downloading(self):
+        for options in (dict(seconds=5),dict(video=True,seconds=True),dict(video=True,seconds=7)):
+            self.assertEqual(receipts.poll(ID,**options).state,"unresolved")
+        self.assertFalse(self.calls)
+        for node,key,value in (("8","batch_index",1),("8","batch_index",False),("8","length",160),
+                               ("8","image",["7",1]),("9","fps",24),("9","images",["7",0])):
+            graph = timed_graph(5)
+            graph[node] = graph[node] | {"inputs":graph[node]["inputs"] | {key:value}}
+            self.assertEqual(self.once(video_history(graph),video=True,seconds=5).state,"unresolved")
+        self.assertEqual(self.once(video_history(),video=True,seconds=5).state,"unresolved")
+        self.assertTrue(all("/history/" in call[2] for call in self.calls))
+
+    def test_mp4_duration_requires_consistent_sample_media_track_and_movie_clocks(self):
+        raw = structure(frames=80)
+        for box,offset in ((b"stts",12),(b"mdhd",12),(b"mdhd",16),(b"tkhd",20),(b"mvhd",16)):
+            with self.subTest(box=box,offset=offset):
+                modified = bytearray(raw)
+                modified[raw.index(box)+4+offset+3] ^= 1
+                with self.assertRaisesRegex(ValueError,"duration"):
+                    receipts.validate_video(bytes(modified),seconds=5)
 
     def test_silent_video_checks_track_codec_references_and_sample_boundaries(self):
         raw=structure()

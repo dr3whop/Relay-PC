@@ -4,6 +4,16 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Conversation and media · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| A conversational lead-in sent a search, article or paper request to the short reply model. The next question lost its subject. | Recognize the request, keep a scoped public subject, attach sources and consume a finished job before the next turn. | Talk transcripts in an isolated profile reached live search, a Wikipedia article, a related local question and a sourced Word copy. Simulated a late poll, failed lookup and different session. |
+| A complex task used the everyday model even with a larger model installed. | Choose a local reasoner from the queue-time role or installed catalog. Release the idle dedicated render cache under memory pressure. | Real 9B to 35B handoff. Only the original model remained loaded afterward. Simulated failed loading and cancellation. |
+| A new chat could silently inherit a manual tool. | Use Auto in new Personal chats and retain manual choices per chat. | Browser simulation covers reload, switching and returning to Auto. |
+| An image drag inserted a URL. An image-to-video follow-up could create a new first frame. | Prefer actual bytes, verify public images before upload, carry a selected image or resolve the last eligible image in this chat. | Simulated file, HTML and URL drops, private address rejection, invalid images and source ambiguity. Live vision identified the test frame. Both local renders bound the same file digest. |
+| All clips used the short preview length. | Add 5- and 10-second options and verify saved MP4 timing. | Decoded real 80- and 160-frame outputs. Tested incorrect lengths with synthetic receipts. |
+
 ## Voice choices · December 23, 2026
 
 | Symptom | Resolution | Retest |
