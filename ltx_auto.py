@@ -6,6 +6,10 @@ import comfy_auto
 
 CHECKPOINT = "ltx-2.3-22b-distilled-fp8.safetensors"
 ENCODER = "gemma_3_12B_it_fp4_mixed.safetensors"
+# Byte counts of the two pinned downloads in the build guide. The UI only
+# inspects metadata. The render worker still checks the live node inventory.
+DEFAULT_FILES = (("checkpoints", CHECKPOINT, 29_531_884_062),
+                 ("text_encoders", ENCODER, 9_447_702_218))
 _SIGMAS = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
 _MODULES = {
     "LTXAVTextEncoderLoader": "comfy_extras.nodes_lt_audio",

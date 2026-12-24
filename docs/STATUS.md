@@ -17,6 +17,14 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Default LTX cinematic clips · December 24
+
+- **Selection.** New [cinematic clips](../README.md#make-a-cinematic-clip) and Personal Auto movies prefer LTX-2.3 when both pinned files match the expected sizes. Manual Wan settings, previous job models and standalone video modes are preserved. [Build and rollback](BUILD.md#duration-and-default-selection-checks)
+- **Windows check.** A disposable profile detected the installed LTX pair and queued Personal Auto, screenplay and cinematic requests with LTX. Verified the two Wan overrides and ordinary single-shot behavior. Canceled these checks before GPU submission. The previous six-reference LTX test took 495 seconds from submission through publication, including 402 seconds of ComfyUI motion work. Creating new reference images takes additional time.
+- **Length.** The maximum remains 30 seconds including a five-second title. For a longer edit, two or three separate cuts with one final title yield 55 or 80 seconds. No minute-long render was tested.
+- **Checks.** All 1,919 Python tests, 478 JavaScript simulations and dependency checks passed. Covered incomplete model files, manual selection, retry identity, prior shot reuse and the new duration hint.
+- **Next check.** Run a new story with automatically generated references and inspect returning characters and browser recovery.
+
 ### Cinematic picture and local narration · December 24
 
 - **Installed on Windows.** The dedicated ComfyUI worker lists LTX-2.3 distilled FP8 and the Gemma encoder. A separate speech environment contains the Geeky Kokoro node and the Qwen3-TTS engine from TTS-Audio-Suite. All three English Kokoro voices and the built-in Qwen Ryan voice produced 30-second tracks offline, with pauses for the title. Reviewed the spoken lines.

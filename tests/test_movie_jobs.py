@@ -143,8 +143,10 @@ class MovieJobTests(TestCase):
         self.plan.assert_not_called()
 
     def test_adapt_screenplay_instead_of_rendering_text_verbatim(self):
-        self.submit(option="auto-video", prompt="EXT. SEA - DAY\nA boat.\nINT. CABIN - NIGHT\nA clock.")
+        with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx"):
+            self.submit(option="auto-video", prompt="EXT. SEA - DAY\nA boat.\nINT. CABIN - NIGHT\nA clock.")
         self.assertEqual(self.run_job()["option"], "auto-movie")
+        self.assertEqual(self.edit.call_args.kwargs["fps"],24)
         self.direct.assert_called_once()
         self.sound.assert_not_called()
         self.voice_check.assert_not_called()
@@ -248,6 +250,30 @@ class MovieJobTests(TestCase):
         self.run_job()
         self.assertEqual((len(self.posts),len(self.polls)),(5,10))
 
+    def test_default_ltx_stays_pinned_through_replay_and_uses_24_fps(self):
+        with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx") as detect:
+            first = self.submit()
+            self.assertEqual(self.core.job(first["id"])["context"]["movieQuality"],"ltx")
+            detect.return_value = ""
+            self.assertEqual(self.submit(),first)
+            detect.assert_called_once()
+        self.assertIn("LTX-2.3",self.run_job()["answer"])
+        self.assertEqual(self.edit.call_args.kwargs["fps"],24)
+        self.submit(requestId="b"*32,topic=first["topic"],reuseMovie=first["id"])
+        self.assertEqual(self.core.job(self.jid)["context"]["movieQuality"],"ltx")
+
+    def test_explicit_standard_and_reuse_keep_legacy_wan_when_ltx_installed(self):
+        with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx") as detect:
+            first = self.submit(movieQuality="standard")
+            job = self.run_job()
+            self.assertNotIn("movieQuality",job["context"])
+            self.assertEqual(self.edit.call_args.kwargs["fps"],16)
+            self.submit(requestId="b"*32,topic=first["topic"],reuseMovie=first["id"])
+            self.assertNotIn("movieQuality",self.run_job()["context"])
+            self.assertEqual(len(self.posts),5)
+            detect.assert_not_called()
+            self.ltx.assert_not_called()
+
     def test_wan_uses_selected_quality_for_every_generated_reference_and_motion(self):
         self.submit(prompt="An adventure off the coast.",movieQuality="wan")
         self.run_job()
@@ -308,10 +334,12 @@ class MovieJobTests(TestCase):
         self.motion.assert_not_called()
         self.post.assert_called_once()
 
-    def test_default_single_shot_and_explicit_short_preview(self):
+    @mock.patch("comfy_runtime.default_movie_quality",return_value="ltx")
+    def test_default_single_shot_and_explicit_short_preview(self,detect):
         for i, value in enumerate(({}, dict(videoSeconds=1), dict(videoSeconds=10))):
             self.submit(option="auto-video", prompt="A bird crossing the river", requestId=str(i)*32, **value)
             self.assertEqual(self.core.job(self.jid)["context"]["videoSeconds"], (5,1,10)[i])
+        detect.assert_not_called()
 
     def test_binding_a_reference_to_selected_shots_only(self):
         name = self.core.upload("still.png", PNG, "owner")

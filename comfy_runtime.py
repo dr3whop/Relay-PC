@@ -258,6 +258,20 @@ def prepare_motion(core,prompt,png_bytes,guard,stage,stopped,*,quality=None):
     return _compile("animate",prompt,source,5,guard,stage,stopped,quality)
 
 
+def default_movie_quality():
+    """Prefer the complete local LTX pair without starting ComfyUI or downloading anything."""
+    import ltx_auto
+    try:
+        models = root()/"models"
+        for folder, name, size in ltx_auto.DEFAULT_FILES:
+            path = models/folder/name
+            if not path.is_file() or path.stat().st_size != size:
+                return ""
+    except (OSError, ValueError, RuntimeError):
+        return ""
+    return "ltx"
+
+
 def require_ltx(info):
     import ltx_auto
     check(ltx_auto.CHECKPOINT in comfy_auto._choices(info,"CheckpointLoaderSimple","ckpt_name")
