@@ -17,6 +17,15 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### ACE Music in Personal · December 24
+
+- **Implemented.** [Create music](../README.md#create-music) saves a playable WAV. Cinematic clips can request an instrumental alone or mixed with narration. Default soundtrack choices are unchanged. [Setup, tests and rollback](BUILD.md#ace-music)
+- **Windows.** Verified the 0.4.0 CLI archive, prepared the separate interpreter and checked that Flash reported no missing model downloads for the 16 GB RTX 5070 Ti.
+- **Live standalone test.** From a disposable profile, a 30-second instrumental took 380 seconds including first-run GPU compilation. The authenticated WAV download matched the file, with 1,440,000 stereo frames at 48 kHz. The managed service exited.
+- **Live cinematic test.** A fixed storyboard with five synthetic moving shots, a fresh ACE instrumental and the real editor took 147 seconds after compilation. The MP4 download matched the saved file. A second decode verified all 480 frames, 1280 × 720 picture, motion and audio timing through the 30-second cut. This test supplied the shots and did not run a video model. Cancelling a separate job during ACE startup left no Relay file and released the service and GPU reservation.
+- **Checks.** All 1,945 Python tests and 483 JavaScript simulations passed, including original-session retry, oversized downloads and generated music under narration. Dependencies passed.
+- **Next check.** Compare a new LTX clip with both ACE soundtrack choices. Listen for voice clarity, music quality and the title ending. Sung lyrics and browser playback still need a listening test.
+
 ### Default LTX cinematic clips · December 24
 
 - **Selection.** New [cinematic clips](../README.md#make-a-cinematic-clip) and Personal Auto movies prefer LTX-2.3 when both pinned files match the expected sizes. Manual Wan settings, previous job models and standalone video modes are preserved. [Build and rollback](BUILD.md#duration-and-default-selection-checks)

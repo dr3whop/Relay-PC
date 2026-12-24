@@ -6,7 +6,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
+import numpy as np
+
 import comfy_receipts
+import movie_edit
 import movie_jobs as films
 import movie_plan
 from tests.test_movie_edit import wav
@@ -43,6 +46,10 @@ class MovieJobTests(TestCase):
         self.continue_frame = self.enterContext(mock.patch("movie_edit.continuity_frame",
             side_effect=lambda python, shot, target, **kw: target.write_bytes(b"actor-" + shot.read_bytes())))
         self.voice_check = self.enterContext(mock.patch("movie_sound.preflight"))
+        self.ace_check = self.enterContext(mock.patch("ace_music.preflight"))
+        self.ace = self.enterContext(mock.patch("ace_music.generate"))
+        self.release = self.enterContext(mock.patch("comfy_runtime.release_idle"))
+        self.create_sound = films.movie_sound.create
         self.sound = self.enterContext(mock.patch("movie_sound.create", side_effect=self.narrate))
         self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
         self.enterContext(mock.patch("comfy_runtime.interpreter", return_value=self.root/"python.exe"))
@@ -141,6 +148,8 @@ class MovieJobTests(TestCase):
         self.assertEqual(self.core.desk.read(job["output"]), b"checked movie")
         self.assertEqual(self.core.one("SELECT project FROM artifacts WHERE name=?", job["output"])["project"], "owner")
         self.plan.assert_not_called()
+        self.ace_check.assert_not_called()
+        self.ace.assert_not_called()
 
     def test_adapt_screenplay_instead_of_rendering_text_verbatim(self):
         with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx"):
@@ -187,6 +196,106 @@ class MovieJobTests(TestCase):
         self.assertEqual(self.edit.call_args.kwargs["soundtrack"],self.mix)
         self.assertNotIn("Silent",job["answer"])
         self.direct.assert_not_called()
+
+    def test_ace_score_uses_board_after_checked_shots_and_only_publishes_the_movie(self):
+        score = wav(data=bytes(30*48000*4))
+        def generate(caption, seconds, lyrics, stopped, stage, *, seed):
+            self.assertFalse(stopped())
+            self.assertTrue(self.core.gpu.status()["busy"])
+            self.assertEqual(self.check.call_count, 5)
+            self.release.assert_called_once()
+            self.assertIn(PLAN["title"], caption)
+            self.assertIn(PLAN["premise"], caption)
+            self.assertNotIn(PLAN["shots"][0], caption)
+            self.assertEqual((seconds, lyrics), (30, ""))
+            self.assertTrue(1 <= seed < 2**31)
+            return score
+        def assemble(*args, **kwargs):
+            self.assertEqual(kwargs["soundtrack"].read_bytes(), score)
+            self.assemble(*args, **kwargs)
+        self.ace.side_effect = generate
+        self.edit.side_effect = assemble
+        first = self.submit(movieScore="ace")
+        job = self.run_job()
+        self.assertEqual(self.submit(movieScore="ace"), first)
+        self.assertIn("ACE Music instrumental", job["answer"])
+        self.assertEqual(job["context"]["movie"]["aceSeed"], self.ace.call_args.kwargs["seed"])
+        self.assertEqual(len(self.core.desk.listing()), 1)
+        self.ace_check.assert_called_once()
+        self.ace.assert_called_once()
+        self.sound.assert_not_called()
+        self.voice_check.assert_not_called()
+
+    def test_ace_narration_uses_director_brief_and_allows_short_score_in_thirty_second_mix(self):
+        self.install_scores()
+        self.ace.return_value = wav(data=bytes(28*48000*4))
+        self.sound.side_effect = self.create_sound
+        self.submit(prompt="An adventure off the coast.", movieScore="ace-narrated", movieVoice="am_michael")
+        def read_track(path, samples, *, full=False):
+            self.assertEqual(samples, 30*48000)
+            if Path(path).name == "soundtrack.wav":
+                self.assertEqual(Path(path).read_bytes(), self.ace.return_value)
+                self.assertFalse(full)
+            return np.zeros((2, samples), dtype=np.float32)
+        def assemble(*args, **kwargs):
+            self.assertEqual(movie_edit.validate_wav(kwargs["soundtrack"].read_bytes()), 30)
+            self.assemble(*args, **kwargs)
+        self.edit.side_effect = assemble
+        with (mock.patch("movie_sound.record", side_effect=lambda dest,*a,**kw: dest.write_bytes(wav())),
+              mock.patch("movie_edit._run", side_effect=lambda python, req, stopped: movie_edit._worker(req)),
+              mock.patch.object(movie_edit, "np", np, create=True),
+              mock.patch("movie_edit._sound", side_effect=read_track) as read,
+              mock.patch("movie_edit._mixdown", side_effect=lambda voice, score: score)):
+            job = self.run_job()
+        self.assertEqual(read.call_count, 2)
+        self.voice_check.assert_called_once_with("am_michael")
+        caption, seconds, lyrics = self.ace.call_args.args[:3]
+        self.assertIn(self.direction["music"], caption)
+        self.assertNotIn(self.direction["narration"][0], caption)
+        self.assertEqual((seconds, lyrics), (30, ""))
+        self.assertNotIn("localScore", job["context"]["movie"])
+        self.assertIn("Michael narration + ACE Music instrumental", job["answer"])
+        self.assertEqual(self.edit.call_args.kwargs["soundtrack"].name, "mix.wav")
+
+    def test_ace_rejects_conflicting_audio_and_missing_setup_before_render(self):
+        name = self.core.upload("custom.wav", wav(), "owner")
+        for choice in ("ace", "ace-narrated"):
+            with self.subTest(choice=choice), self.assertRaisesRegex(ValueError, "attached soundtrack"):
+                self.submit(files=[name], movieScore=choice)
+        with self.assertRaises(ValueError):
+            self.submit(movieScore="ace", movieVoice="am_michael")
+        self.ace_check.side_effect = ValueError("ACE Music missing")
+        self.submit(movieScore="ace-narrated", prompt="An adventure off the coast.")
+        self.assertIn("ACE Music missing", self.run_job("failed")["error"])
+        self.post.assert_not_called()
+        self.ace.assert_not_called()
+        self.sound.assert_not_called()
+
+    def test_ace_invalid_short_and_failed_audio_retry_with_same_seed_and_shots(self):
+        self.ace.side_effect = [b"invalid", wav(data=bytes(28*48000*4-4)),
+                                ValueError("ACE Music failed"), wav(data=bytes(30*48000*4))]
+        self.submit(movieScore="ace")
+        for message in ("WAV", "28 seconds", "ACE Music failed"):
+            job = self.run_job("failed")
+            self.assertIn(message, job["error"])
+            self.assertFalse(self.core.desk.listing())
+            self.edit.assert_not_called()
+            self.api("action", action="retry", id=self.jid)
+        self.run_job()
+        self.assertEqual(len({call.kwargs["seed"] for call in self.ace.call_args_list}), 1)
+        self.assertEqual((len(self.posts), len(self.polls)), (5, 20))
+
+    def test_ace_stop_during_generation_blocks_narration_and_publication(self):
+        def cancel(caption, seconds, lyrics, stopped, stage, *, seed):
+            self.api("action", action="cancel", id=self.jid)
+            self.assertTrue(stopped())
+            return wav(data=bytes(30*48000*4))
+        self.ace.side_effect = cancel
+        self.submit(movieScore="ace-narrated")
+        self.run_job("cancelled")
+        self.sound.assert_not_called()
+        self.edit.assert_not_called()
+        self.assertFalse(self.core.desk.listing())
 
     def test_only_local_narration_accepts_a_listed_voice(self):
         for data in (dict(movieScore="sound"),dict(movieVoice="qwen"),

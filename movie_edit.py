@@ -34,7 +34,7 @@ def _require(condition, message):
 
 
 def validate_wav(raw):
-    """Validate uploaded PCM or float RIFF/WAVE bytes before planning or rendering."""
+    """Validate PCM or float RIFF/WAVE bytes and return the duration in seconds."""
     _require(type(raw) is bytes and 44 <= len(raw) <= _LIMIT and raw[:4] == b"RIFF"
              and int.from_bytes(raw[4:8], "little") == len(raw)-8 and raw[8:12] == b"WAVE", _WAV)
     offset, stride, size = 12, 0, 0
@@ -62,6 +62,7 @@ def validate_wav(raw):
             size = length
         offset += length + (length % 2)
     _require(size and offset == len(raw), _WAV)
+    return size / speed
 
 
 def _fps(request):
@@ -169,9 +170,10 @@ def assemble(python, shots, title, target, *, soundtrack=None, fps=_FPS, stopped
     return _stage(python, request, target, "cut.mp4", stopped)
 
 
-def mix(python, voice, music, target, *, stopped=lambda:False):
+def mix(python, voice, music, target, *, generated=False, stopped=lambda:False):
     """Balance a supplied voice recording over an instrumental for a thirty-second movie."""
-    return _stage(python, dict(voice=_source(voice), music=_source(music)), target, "mix.wav", stopped)
+    return _stage(python, dict(voice=_source(voice), music=_source(music), generated=generated),
+                  target, "mix.wav", stopped)
 
 
 def continuity_frame(python, shot, target, *, fps=_FPS, stopped=lambda:False):
@@ -248,9 +250,10 @@ def _mixdown(voice, music):
     return mixed
 
 
-def _mix(voice, music, target):
+def _mix(voice, music, target, *, generated=False):
     samples = 30*_RATE
-    mixed = _mixdown(_sound(voice, samples), _sound(music, samples, full=True))
+    # A checked ACE score can finish up to two seconds early. Fade before the silent tail.
+    mixed = _mixdown(_sound(voice, samples), _sound(music, samples, full=not generated))
     with wave.open(target, "wb") as output:
         output.setparams((2,2,_RATE,0,"NONE","raw"))
         output.writeframes(np.rint(mixed.T*32767).astype("<i2").tobytes())
@@ -480,7 +483,7 @@ def _worker(request):
             av.Codec(name, "w")
         return {"ready":True}
     if request.get("voice"):
-        return _mix(request["voice"], request["music"], request["path"])
+        return _mix(request["voice"], request["music"], request["path"], generated=request.get("generated", False))
     if request.get("continuity"):
         return _continuity(request["continuity"], request["path"], fps)
     if request.get("shot"):

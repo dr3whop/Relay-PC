@@ -4,6 +4,38 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## ACE Music
+
+For [#16](https://github.com/dr3whop/Relay-PC/issues/16) and [#5](https://github.com/dr3whop/Relay-PC/issues/5), [Create music](../README.md#create-music) turns a description and optional lyrics into a WAV. Cinematic clips can instead use the director's instrumental brief. Both are explicit choices in Personal on the PC. No database migration, external generation service or change to the default score.
+
+### Windows setup
+
+1. Check for running jobs, an existing installation, free space, a supported GPU and a [verified backup](RELEASES.md#back-up-and-recover). Read the [Flash community agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) including the acceptable use, distribution, attribution and commercial terms. [ACE Music](https://acemusic.ai) code is Apache 2.0. The model has separate terms. Do not put weights, the song library or runtime files in Git.
+2. Use the [official Windows instructions](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.0/docs/INSTALL.md) and [0.4.0 release](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/tag/v0.4.0). For automatic start, verify the release digest and extract `acemusic-windows-amd64.zip` to `%LOCALAPPDATA%\RelayDevelopment\ACE-Music`. Alternatively, set `RELAY_ACE_MUSIC_EXE` to the absolute path of an existing `acemusic.exe` for the Relay process. Use a separate environment. Flash on this NVIDIA PC uses Python 3.13, vLLM and the INT8 model set. Keep room for the runtime, model files and download cache.
+3. Run these commands once with internet access, adapting the path for a prior installation. The dry run identifies missing files. If the automatic uv installation fails, set `ACEMUSIC_UV` in this shell to a verified [uv](https://github.com/astral-sh/uv/releases/tag/0.13.12) executable, version 0.13.12 or later. Retry setup and check the dry run again.
+
+```powershell
+$ace = "$env:LOCALAPPDATA\RelayDevelopment\ACE-Music\acemusic.exe"
+& $ace hardware
+& $ace download --model flash --source huggingface --dry-run
+& $ace setup --model flash --source huggingface
+& $ace download --model flash --source huggingface
+& $ace download --model flash --source huggingface --dry-run
+```
+
+4. Start Relay normally. Relay starts the configured CLI in staged mode on 127.0.0.1 port 23765 and requests shutdown after use. Budget several minutes for initial GPU compilation. To keep models warm, start the Flash service yourself on that port instead. Close it before a heavy video render if GPU memory is tight. Relay leaves independently started services running. A CLI on disk is a setup hint. Successful generation still depends on its runtime and weights.
+
+**Privacy.** The local ACE service has no authentication. Use it on a trusted PC. The managed library is in `%LOCALAPPDATA%\RelayDevelopment\ACE-Music\library`. An existing service uses its own library. Both can keep descriptions, lyrics and partial results even after cancellation or deletion in Relay. Manage those copies separately. The restricted offline launcher disables the tool. Network isolation of the external runtime is unverified.
+
+### Implementation and recovery
+
+1. [The adapter](../ace_music.py) checks the [service identity, configuration and readiness](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.0/docs/API.md). `generate` submits one session, polls its ID and requests only a completed WAV. It converts stereo 48 kHz PCM24 to PCM16, checks duration and rejects silence or corrupt data. A lost submission response can leave a song in ACE. Check that library before manually retrying. Stop requests target the known session.
+2. [Relay.submit and process_one](../relay.py) bind the PC session, request ID and GPU reservation. [music_jobs.prepare and execute](../music_jobs.py) accept a description up to 2,000 characters, 5–600 whole seconds and up to 6,000 characters of lyrics. The worker asks idle ComfyUI to release its cache, checks cancellation, stages a new file, records its identity and digest, and checks the published bytes. Retry in the original session can recover an interrupted publication. The 512 MiB Files quota applies. Downloads and [deletion](../media_files.py) allow up to 115,200,044 bytes for registered music results. Upload limits stay unchanged.
+3. [movie_jobs.execute](../movie_jobs.py) checks setup before rendering. After shot verification, `_ace_score` requests a 30-second instrumental from the direction or the numbered storyboard's title and premise. The [movie editor](../movie_edit.py) fades and pads endings up to two seconds short, optionally mixing the [narrator](../movie_sound.py). A failed score stops publication. Resume checks prior shot IDs and asks again with the same seed. The audio can vary. No silent substitution. [The composer](../web/app.js) shows setup, attribution, narration choices and local playback.
+4. Run `python -E -s -B -m unittest tests.test_ace_music tests.test_music_jobs tests.test_movie_jobs tests.test_movie_edit tests.test_movie_sound`, `node --test test_modes.js` and `Check.cmd --no-pause`. Simulations cover an occupied port, invalid audio, stopped jobs, a lost response, isolation and recovery. On the PC, use the README example, compare the download with Files, then compare a numbered cut with each ACE option. Listen for clear speech and a clean title ending. Disconnect the runtime and check the setup explanation. See [verified results](STATUS.md#implementation-checkpoint).
+
+For rollback, finish or cancel jobs, stop Relay and restore the prior app with the matching stopped profile. Preserve newer exports and the separate ACE library. Leave the CLI unconfigured or use the original soundtrack choices. No changes to Relay's Python dependencies are required.
+
 ## Cinematic clips
 
 For [#16](https://github.com/dr3whop/Relay-PC/issues/16), [#5](https://github.com/dr3whop/Relay-PC/issues/5) and [#13](https://github.com/dr3whop/Relay-PC/issues/13), [the Personal clip workflow](../README.md#make-a-cinematic-clip) turns a direct request for a trailer or movie into a premise and a 30-second MP4. The old automatic path sent one description to one video graph. Its receipt checked the saved file without looking at the action.

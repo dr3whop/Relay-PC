@@ -1,6 +1,6 @@
 /* Existing draft chips stay removable when Desktop is selected. */
-#shell.desktop-mode :is(#chatAccess,#pcAccess,#clock,#linkChats,#promptTools [data-do="attach"]){display:none}
-#shell.desktop-mode #below{width:100%;text-align:center}
+#shell:is(.desktop-mode,.music-mode) :is(#chatAccess,#pcAccess,#clock,#linkChats,#promptTools [data-do="attach"]){display:none}
+#shell:is(.desktop-mode,.music-mode) #below{width:100%;text-align:center}
 #desktopWindows{max-height:min(40dvh,360px);overflow:auto;overscroll-behavior:contain}
 #desktopWindows .listrow{padding:13px 15px;font-size:14px}
 #desktopWindows bdi{overflow-wrap:anywhere}
@@ -185,11 +185,27 @@
   .live-switch button{flex:1;padding-inline:4px}
 }
 @media(max-width:525px){
-  #shell.desktop-mode #box #promptTools{grid-template-columns:minmax(0,1fr) auto auto}
-  #shell.desktop-mode #promptTools .voice-picker{grid-column:1;justify-self:start}
-  #shell.desktop-mode #promptTools #mode{grid-column:2}
-  #shell.desktop-mode #promptTools #send{grid-column:3}
+  #shell:is(.desktop-mode,.music-mode) #box #promptTools{grid-template-columns:minmax(0,1fr) auto auto}
+  #shell:is(.desktop-mode,.music-mode) #promptTools .voice-picker{grid-column:1;justify-self:start}
+  #shell:is(.desktop-mode,.music-mode) #promptTools #mode{grid-column:2}
+  #shell:is(.desktop-mode,.music-mode) #promptTools #send{grid-column:3}
   .desktop-review{padding:14px;gap:10px}
   .desktop-review .row button{flex:1}
 }
 .render-video{display:block;width:100%;max-height:62vh;background:#111;border-radius:12px}
+.music-options{display:grid;grid-template-columns:9em minmax(0,1fr);gap:3px 15px;flex-basis:100%;min-width:0}
+.music-options label:last-child{grid-row:1/3;grid-column:2}
+.music-options textarea{min-height:5em;max-height:24vh;resize:vertical}
+.music-notice{overflow-wrap:anywhere}
+#renderAudio{width:100%;min-width:0}
+@media(min-width:1101px){
+  .ideas:has([data-do=music]){grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:1100px){
+  .idea[data-do=music]{grid-column:1/-1;flex-direction:row;align-items:center}
+}
+@media(max-width:525px){
+  .music-options{display:flex;flex-wrap:wrap;align-items:end;gap:7px 12px}
+  .music-options label:last-child{flex-basis:100%}
+  .music-options small{padding-block:10px}
+}

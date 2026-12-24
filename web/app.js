@@ -11,6 +11,7 @@ const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSq
 modes.desktop=['Desktop','Monitor','Work across apps with full access or choose one window.'];
 modes.live=['Live Desktop','ScanLine','Get guidance or let Relay act across apps or in one window for one task.'];
 modes.code=['Code with Relay','Code2','Write and test Python in a local Git repository.'];
+modes.music=['Create music','Play','Make a track on this PC with ACE Music. Add lyrics for vocals.'];
 const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Review',applying:'Applying',failed:'Failed',cancelled:'Stopped'};
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
@@ -20,7 +21,8 @@ const liveAvailable=()=>data?.pc===true&&data.liveDesktop===true&&!!data.desktop
   &&!namedProject()&&location.hostname==='127.0.0.1';
 const desktopMode=()=>mode==='desktop'||mode==='live';
 const modeChoices=()=>namedProject()?['chat']:['chat','agent',...(liveAvailable()?['live']:[]),
-  ...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[])];
+  ...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[]),
+  ...(personalPC()?['music']:[])];
 let copySubmission=null;
 const printLogPrompt=()=> 'Read the attached print log, add the difference for each part, save a new workbook'+(data.offline?'.':', and open it.');
 function offerWorkbook(){
@@ -173,14 +175,15 @@ function notify(m){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
 let renderURL='',renderName='';
-function releaseVideo(){
+function releasePlayback(){
   if(renderURL){
+    $('renderAudio')?.pause?.();
     URL.revokeObjectURL(renderURL);
     renderURL=renderName='';
   }
 }
 function popup(title,body,id='popup'){
-  releaseVideo();
+  releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
@@ -197,7 +200,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
-  releaseVideo();
+  releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
@@ -214,7 +217,7 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
-  releaseVideo();
+  releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
@@ -366,6 +369,7 @@ function resetDraft(){
   copySubmission=null;
   voice.clearReview?.('voice');
   shotFrames.fill('');moviePanelOpen=false;movieQuality=null;movieScore=null;movieVoice='';reuseMovie='';
+  musicSeconds='30';musicLyrics='';
   files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
@@ -375,9 +379,15 @@ const renderTypes=new Map([['auto-image','Image'],['auto-video','Text to video']
   ['auto-movie','Cinematic clip (30s)']]);
 const frameImage=name=>/\.(png|jpg|jpeg|webp)$/i.test(name);
 const soundtrack=name=>/\.wav$/i.test(name);
+const oversizedTrack=f=>soundtrack(f.name)&&f.size>8*1024*1024;
 const automaticRender=()=>mode==='comfy'&&autoComfy()&&renderTypes.has(option);
 const videoRender=()=>automaticRender()&&['auto-video','auto-animate'].includes(option);
 const movieRender=()=>automaticRender()&&option==='auto-movie';
+const narratedScore=score=>score==='narrated'||score==='ace-narrated';
+const aceScore=score=>score==='ace'||score==='ace-narrated';
+const aceLink='<a href="https://acemusic.ai" target="_blank" rel="noopener noreferrer">ACE Music</a>';
+const aceSetup='Install ACE Music and set up Flash on this PC. Start its local service or set RELAY_ACE_MUSIC_EXE and restart Relay.';
+let musicSeconds='30',musicLyrics='';
 const movieFileHint='Choose up to six PNG, JPEG or WebP images and one WAV soundtrack.';
 const movieQualities=new Map([
   ['',{label:'Wan 2.2 Standard · 480p · 16 fps',
@@ -474,6 +484,8 @@ function restoreOverride(topic){
 }
 function chooseMode(next,workflow){
   if(!modeChoices().includes(next))return;
+  if(next==='music'&&(isUploading||files.length||!canUsePersonalTools()))
+    throw Error('Finish uploads and remove files, chat links and scheduled times before creating music.');
   if(next==='desktop'||next==='live')checkDesktopDraft();
   if(desktopWindow&&mode!==next)delete desktopWindow.talk;
   if(next==='live'||mode==='live')desktopWindow=null;
@@ -487,7 +499,7 @@ function chooseMode(next,workflow){
     movieQuality=null;
     movieVoice='';
     reuseMovie='';
-    if(movieScore==='narrated')movieScore=null;
+    if(movieScore==='narrated'||aceScore(movieScore))movieScore=null;
   }
   if(autoRoute())rememberOverride(current);
   else if(mode!=='live')preference(modeKey,mode);
@@ -1395,6 +1407,10 @@ function finishedMovie(job){
   return job.mode==='comfy'&&job.option==='auto-movie'&&job.state==='done'&&!job.branched&&
     /^[a-f0-9]{24}$/.test(job.id)&&job.output==='Relay-render-'+job.id+'.mp4';
 }
+function finishedMusic(job){
+  return job.mode==='music'&&job.state==='done'&&!job.branched&&!job.removedMedia&&
+    /^[a-f0-9]{24}$/.test(job.id)&&job.output==='Relay-music-'+job.id+'.wav';
+}
 function canCopyStoryboard(job){
   return personalPC()&&finishedMovie(job)&&typeof job.storyboard==='string'&&!!job.storyboard.trim();
 }
@@ -1407,6 +1423,29 @@ function previousMovie(){
   }
   return '';
 }
+function musicNotice(movie=false){
+  const ready=data.aceMusic===true;
+  const intro=movie?'A new instrumental for this clip':'Local music generation';
+  return `<p class="small music-notice">${intro} with ${aceLink} ·
+    <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Model terms</a><br>
+    ${ready?'ACE Music also saves prompts and tracks in its local library.':
+      aceSetup+' <a href="https://github.com/ACE-Music/ACE-Music-V1-Flash#install" target="_blank" rel="noopener noreferrer">Setup guide</a>'}</p>`;
+}
+function musicOptions(){
+  $('chips').insertAdjacentHTML('beforeend',`
+    <div class="music-options">
+      <label>Length in seconds<input type="number" id="musicSeconds" min="5" max="600" step="1" required
+        aria-describedby="musicRange" ${busy?'disabled':''}></label>
+      <small id="musicRange">5–600 seconds</small>
+      <label>Lyrics (optional)<textarea id="musicLyrics" maxlength="6000" rows="2"
+        placeholder="Leave blank for an instrumental" ${busy?'disabled':''}></textarea></label>
+    </div>${musicNotice()}`);
+  const length=$('musicSeconds'),lyrics=$('musicLyrics');
+  length.value=musicSeconds;
+  lyrics.value=musicLyrics;
+  length.oninput=()=>{if(!busy&&mode==='music'&&length===$('musicSeconds'))musicSeconds=length.value};
+  lyrics.oninput=()=>{if(!busy&&mode==='music'&&lyrics===$('musicLyrics'))musicLyrics=lyrics.value};
+}
 function movieOptions(){
   if(movieQuality===null)movieQuality=ltxInstalled()?'ltx':'';
   const previous=previousMovie();
@@ -1416,16 +1455,17 @@ function movieOptions(){
     $('chips').insertAdjacentHTML('beforeend','<p class="small live-warning">'+esc(problem)+'</p>');
     return;
   }
-  const names=[...new Set([...data.files.map(f=>f.name),...files])];
+  const names=[...new Set([...data.files.filter(f=>!oversizedTrack(f)).map(f=>f.name),...files])];
   const track=files.find(soundtrack)||'';
   const ltx=movieQuality==='ltx';
   const scores=installedScores();
   const sound=scores.length?[['','Automatic score'],...scores.map(key=>[key,scoreLabels.get(key)]),['silent','Silent']]:[['','Silent']];
-  sound.push(['narrated','Local narration + music']);
+  sound.push(['narrated','Local narration + music'],['ace','ACE Music · New instrumental'],
+    ['ace-narrated','ACE Music · New instrumental + local narration']);
   if(track)movieScore='';
   else if(movieScore===null)movieScore=installedNarrator()?'narrated':'';
   else if(!sound.some(([key])=>key===movieScore))movieScore=scores.length?'silent':'';
-  if(movieScore!=='narrated')movieVoice='';
+  if(!narratedScore(movieScore))movieVoice='';
   else if(!movieVoice)movieVoice=installedNarrator()||'qwen';
   const choicesFor=allowed=>names.filter(allowed).map(name=>[name,name]);
   const images=choicesFor(frameImage);
@@ -1438,9 +1478,10 @@ function movieOptions(){
     ${select('renderMovieQuality','Video quality',movieQuality,[...movieQualities].map(([key,item])=>[key,item.label]))}
     <p class="small">${movieQualities.get(movieQuality).hint}</p>
     ${select('renderSoundtrack','Soundtrack',track||movieScore,[...sound,...choicesFor(soundtrack)])}
-    ${movieScore==='narrated'?`
+    ${aceScore(movieScore)?musicNotice(true):''}
+    ${narratedScore(movieScore)?`
       ${select('renderMovieVoice','Narrator',movieVoice,[...movieVoices])}
-      <p class="small">${scores.length?
+      <p class="small">${aceScore(movieScore)?'Relay lowers the generated score under the narration.':scores.length?
       'Relay mixes the PC voice with an installed instrumental.':
       'No instrumental is installed, so you’ll hear the PC voice alone.'} Nothing is uploaded for audio.</p>`:''}
     <details id="movieShots" class="talk-video" ${moviePanelOpen?'open':''}>
@@ -1463,10 +1504,10 @@ function movieOptions(){
     moviePanelOpen=panel.open;
     saveDraft();renderComposer();$('renderMovieQuality')?.focus();
   };
-  if(movieScore==='narrated'){
+  if(narratedScore(movieScore)){
     const narrator=$('renderMovieVoice');
     narrator.onchange=()=>{
-      if(busy||!movieRender()||movieScore!=='narrated'||narrator!==$('renderMovieVoice')||
+      if(busy||!movieRender()||!narratedScore(movieScore)||narrator!==$('renderMovieVoice')||
         !movieVoices.has(narrator.value))return;
       movieVoice=narrator.value;
       saveDraft();
@@ -1487,7 +1528,7 @@ function movieOptions(){
       const choice=picker.value;
       const score=audio&&sound.some(([key])=>key===choice);
       const name=score?'':choice;
-      if(name&&(!allowed(name)||!data.files.some(f=>f.name===name)&&!files.includes(name)))
+      if(name&&(!allowed(name)||!names.includes(name)))
         return notify('Choose a file from Relay Files.');
       if(audio)movieScore=score?choice:'';
       else shotFrames[index]=name;
@@ -1544,6 +1585,7 @@ function renderComposer(){
   if(named)$('pcAccess').hidden=$('chatAccess').hidden=true;
   $('shell').classList.toggle('desktop-mode',desktop);
   $('shell').classList.toggle('live-mode',live);
+  $('shell').classList.toggle('music-mode',mode==='music');
   $('send').hidden=live;
   $('startLive').hidden=!live;
   $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
@@ -1553,6 +1595,7 @@ function renderComposer(){
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'&&!autoComfy()?btn('comfy',option||'Choose workflow','Image','chip'):'');
   if(mode==='comfy'&&autoComfy())renderOptions();
+  if(mode==='music')musicOptions();
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips()+(assistantProfiles?.badge()||''));
   if(typeof ocrReading==='function')ocrReading();
   for(const name of ['mode','linkChats','pcAccess','chatAccess','clock'])$(name).disabled=!!branchDraft;
@@ -1602,7 +1645,7 @@ function renderComposer(){
     $('clock').disabled=true;
     $('linkChats').disabled=!chatLinks.ids().length;
     const movie=option==='auto-movie';
-    const guidance=movie&&movieScore==='narrated'?'Paste a story or screenplay. For a numbered storyboard, Relay narrates the premise. ':
+    const guidance=movie&&narratedScore(movieScore)?'Paste a story or screenplay. For a numbered storyboard, Relay narrates the premise. ':
       movie?'Paste a story or screenplay for five shots and a title card. Select Local narration + music for voice-over. '+
       (installedScores().length?'Automatic score uses the local library. You can also choose Silent or attach one WAV up to 8 MB. ':
         'You can also attach one WAV up to 8 MB. '):
@@ -1615,6 +1658,12 @@ function renderComposer(){
       option==='auto-image'?'Describe the image to create…':option==='auto-video'?
       'Describe the scene and camera movement…':files.length||(!generateFrame&&recentFrame().name)?'How should this image move?':'Describe the first frame and how it should move…';
   }
+  if(mode==='music'){
+    for(const id of ['clock','linkChats','pcAccess','chatAccess'])$(id).disabled=true;
+    $('prompt').placeholder='Describe the genre, mood, instruments and tempo…';
+    $('below').textContent='Relay saves a WAV in Files. Browser drafts keep only the description.';
+  }
+  if((mode==='music'||movieRender()&&aceScore(movieScore))&&data.aceMusic!==true)$('send').disabled=true;
   if(canRoute()){
     $('prompt').placeholder=autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
     $('below').textContent=[$('below').textContent,toolNotes()].filter(Boolean).join(' ');
@@ -1647,14 +1696,15 @@ function hero(){
     <div id="setup"></div>
     <div class="ideas">${(namedProject()?
       [['analyze','FileChartColumn','Analyze a file',''],['memory','NotebookText','Review notes','blue']]:
-      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3',autoComfy()?'Create an image or video':'Use ComfyUI','violet']])
+      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3',autoComfy()?'Create an image or video':'Use ComfyUI','violet'],
+        ...(personalPC()?[['music','Play','Create music','blue']]:[])])
       .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
     </section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }
 function renderSetup(){
   if(!$('setup'))return;
-  if(automaticRender()){$('setup').innerHTML='';return}
+  if(automaticRender()||mode==='music'){$('setup').innerHTML='';return}
   const needsModel=!desktopMode()&&!data.model;
   $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settings','Connect','ArrowRight','primary'):''}</div>`:'';
 }
@@ -1678,7 +1728,9 @@ function deletableFile(row){
     (isImage(row.name)||/\.(?:mp4|wav|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
 }
 function fileRows(picking=false){
-  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}
+  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
+    ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}
+    ${!picking?mini('download','Download','Download',f.name):''}
     ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
@@ -1691,7 +1743,7 @@ function filePage(){
 }
 function forgetFile(name){
   previews.delete(name);
-  if(liveDialog==='renderVideo'&&renderName===name)closePop();
+  if(renderName===name)closePop();
   for(const [url,file] of downloadURLs){
     if(file===name){downloadURLs.delete(url);URL.revokeObjectURL(url)}
   }
@@ -2077,6 +2129,7 @@ function retryButton(job,last){
   if(['desktop','code'].includes(job.mode)||job.branched||job.recurring||job.profileTurn||job.comfyReceipt||
      !['failed','cancelled'].includes(job.state))return '';
   if(job.removedMedia||(job.imageEdit&&job!==last))return '';
+  if(job.mode==='music')return personalPC()&&job.canRetryMusic?btn('retry','Retry music','RefreshCw','secondary mini',job.id):'';
   if(job.mode==='comfy'&&job.option==='auto-movie')
     return personalPC()?btn('retry','Resume movie','RefreshCw','secondary mini',job.id):'';
   const label=job.imageEdit?'Retry image edit':job.workbook||job.documentCopy?'Resume verified copy':'Retry in new chat';
@@ -2084,12 +2137,17 @@ function retryButton(job,last){
 }
 function outputButton(job){
   if(!job.output||job.comfyReceipt||job.imageEdit)return '';
+  if(job.mode==='music'){
+    if(!personalPC()||!finishedMusic(job))return '';
+    return btn('playMusic','Play music','Play','secondary',job.output)+
+      btn('download','Download WAV','Download','secondary',job.output)+aceLink;
+  }
   const media=job.mode==='comfy'&&job.state==='done';
   if(job.option==='auto-movie'){
     if(!finishedMovie(job)||!personalPC())return '';
     return btn('playRender','Play clip','Play','secondary',job.output)+
       (canCopyStoryboard(job)?btn('copyStoryboard','Copy storyboard','Copy','secondary',job.id):'')+
-      btn('download','Download video','Download','secondary',job.output);
+      btn('download','Download video','Download','secondary',job.output)+(job.movieAce?aceLink:'');
   }
   if(media&&/\.mp4$/i.test(job.output))return btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
   if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
@@ -2312,6 +2370,7 @@ async function refresh(force=false,skipThread=false){
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     else if(prev?.autoComfy!==data.autoComfy||prev?.autoRoute!==data.autoRoute||
+      ((mode==='music'||movieRender())&&prev?.aceMusic!==data.aceMusic)||
       (movieRender()&&prev?.movieDefaultQuality!==data.movieDefaultQuality)||
       JSON.stringify(prev?.movieScores)!==JSON.stringify(data.movieScores)||
       (mode==='comfy'&&['auto-animate','auto-movie'].includes(option)&&filesChanged))renderComposer();
@@ -2566,7 +2625,7 @@ function modesDialog(title,ids){
   popup(title,'<div>'+(ids.includes('chat')?talkOption():'')+ids.map(k=>pickMode(k)).join('')+repository+'</div>')
 }
 function pcTask(){
-  popup('Run a PC task',`<div>${talkOption()}${pickMode('agent','taskmode')}${liveAvailable()?pickMode('live','taskmode'):''}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}</div>
+  popup('Run a PC task',`<div>${talkOption()}${pickMode('agent','taskmode')}${liveAvailable()?pickMode('live','taskmode'):''}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}${personalPC()?pickMode('music','taskmode'):''}</div>
   <h3>Try a Windows action</h3><p class="sub">These work without a model. Relay will ask for approval first.</p>
   <div class="row wrap">${btn('launch','Calculator','Calculator','secondary','Calculator')}${btn('launch','Notepad','FileText','secondary','Notepad')}${btn('launch','Files folder','FolderOpen','secondary','Files folder')}</div>`)
 }
@@ -2618,8 +2677,16 @@ async function submit(options={}){
   }
   if(!p){$('prompt').focus();return}
   const route=canRoute()&&kind==='chat'&&!options.mode&&!options.prompt;
-  if(!data.model&&!route&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  if(!data.model&&!route&&!['launch','desktop','comfy','music'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
+  if(kind==='music'){
+    if(!canUsePersonalTools()||files.length)throw Error('Use Create music in Personal without attachments, links or a schedule.');
+    if(data.aceMusic!==true)throw Error(aceSetup);
+    if(p.length>2000)throw Error('Keep the music description to 2,000 characters or fewer.');
+    if(!Number.isInteger(Number(musicSeconds))||Number(musicSeconds)<5||Number(musicSeconds)>600)
+      throw Error('Choose a whole number of seconds from 5 to 600.');
+    if(musicLyrics.length>6000)throw Error('Keep the lyrics to 6,000 characters or fewer.');
+  }
   if(kind==='comfy'&&!option){comfy();return}
   if(!movieRender()&&files.length>4)throw Error('Keep up to four files or return to Cinematic clip.');
   if(kind==='comfy'&&renderTypes.has(option)){
@@ -2628,6 +2695,7 @@ async function submit(options={}){
     if(p.length>4000&&option!=='auto-movie'&&option!=='auto-video')throw Error('Keep the image or video prompt to 4,000 characters or fewer.');
     if(chatLinks.ids().length||pcFiles.request().targets.length)throw Error('Remove chat links and PC file references before rendering.');
     if(option==='auto-movie'){
+      if(aceScore(movieScore)&&data.aceMusic!==true)throw Error(aceSetup);
       const problem=syncMovieFiles();
       if(problem)throw Error(problem);
       if(shotFrames[5]&&!/^[ \t]*shot 6[ \t]*:[ \t]*\S/im.test(p))
@@ -2655,7 +2723,9 @@ async function submit(options={}){
   const desktopAuto=live?'live':windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
   busy=true;renderComposer();
   try{
-    const body=windowChoice
+    const body=kind==='music'
+      ?{prompt:p,mode:kind,topic:current,musicSeconds:Number(musicSeconds),musicLyrics:musicLyrics.trim()}
+      :windowChoice
       ?{prompt:p,mode:kind,topic:current,window:windowChoice.id,desktopAuto,
         ...(live?{desktopLive:true,desktopEpoch:windowChoice.epoch,desktopGuide:windowChoice.liveKind!=='act'}:{}),
         ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
@@ -2671,7 +2741,7 @@ async function submit(options={}){
       body.movieQuality=movieQuality||'standard';
       if(shotFrames.some(Boolean))body.shotFrames=shotFrames.slice(0,shotFrames[5]?6:5);
       if(movieScore&&!body.files.some(soundtrack))body.movieScore=movieScore;
-      if(body.movieScore==='narrated')body.movieVoice=movieVoice;
+      if(narratedScore(body.movieScore))body.movieVoice=movieVoice;
       if(reuseMovie&&reuseMovie===previousMovie())body.reuseMovie=reuseMovie;
     }
     if(namedProject()){
@@ -2693,7 +2763,7 @@ async function submit(options={}){
     }
     const owner=data;
     const copy=(offerWorkbook()||body.saveCopy)&&!windowChoice;
-    const render=kind==='comfy'&&automaticRender();
+    const render=kind==='music'||kind==='comfy'&&automaticRender();
     const simple=!windowChoice&&!due&&!option&&(!pcFiles.hasGrant||body.saveCopy)&&!body.targets?.length;
     if((simple&&(copy||data.draftScope))||(render&&!pcFiles.hasGrant)){
       // A fresh page generates a new, unused folder-picker ID. Omit it for
@@ -2718,7 +2788,8 @@ async function submit(options={}){
     }else if(receipt&&simple)body.requestId=receipt.revision;
     const session=ticket,page=pageGeneration;
     const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,
-      movieRender()?[shotFrames,movieQuality,movieScore,movieVoice,reuseMovie]:null,chatLinks.ids(),pcFiles.request(),branchDraft]);
+      mode==='music'?[musicSeconds,musicLyrics]:movieRender()?[shotFrames,movieQuality,movieScore,movieVoice,reuseMovie]:null,
+      chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
     if(talk){
       // Request permission in the user's send gesture before another app
@@ -2781,11 +2852,12 @@ async function submit(options={}){
     if(talk&&!keepMic)gameTalk.stop();
     if(conversation)delete windowChoice.talk;
     busy=false;$('send').disabled=false;
-    if(ticket&&data&&(windowChoice||(mode==='comfy'&&autoComfy())))renderComposer();
+    if(ticket&&data&&(windowChoice||mode==='music'||(mode==='comfy'&&autoComfy())))renderComposer();
   }
 }
 function useFile(name){
-  if(desktopMode())throw Error('Switch to Chat or Agent to attach a file.');
+  if(desktopMode()||mode==='music')throw Error('Switch to Chat or Agent to attach a file.');
+  if(data.files.some(f=>f.name===name&&oversizedTrack(f)))throw Error('WAV attachments must be 8 MB or smaller.');
   if(files.includes(name))files=files.filter(x=>x!==name);
   else if(files.length+pcFiles.request().targets.length<(movieRender()?shotFrames.length+1:4))files.push(name);
   else throw Error(movieRender()?movieFileHint:'Attach up to four files.');
@@ -2840,7 +2912,7 @@ async function uploadFiles(batch,paste=false,imageURL=''){
   batch=[...new Set(batch)];
   if(isUploading){notify('Wait for the current upload to finish.');return}
   const justStore=view==='files';
-  if(!justStore&&desktopMode()){notify('Switch to Chat or Agent to attach a file.');return}
+  if(!justStore&&(desktopMode()||mode==='music')){notify('Switch to Chat or Agent to attach a file.');return}
   if(!justStore&&branchDraft)return notify('Remove the branch history before attaching files.');
   if(!justStore&&$('compose').hidden)return;
   const controller=uploadController=new AbortController();
@@ -3110,13 +3182,27 @@ async function handleActionClick(ev){
       await navigator.clipboard.writeText(job.storyboard);
       notify('Storyboard copied.');
     }
+    if(a==='playMusic'&&personalPC()){
+      const session=ticket,page=pageGeneration;
+      const available=()=>topicData.some(job=>finishedMusic(job)&&job.output===id);
+      if(!available())return;
+      const audio=await api('download',{name:id});
+      if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open||!available())return;
+      popup('Music preview',`<p>Generated with ${aceLink}</p>
+        <audio id="renderAudio" controls aria-label="Generated track"></audio>
+        ${btn('download','Download WAV','Download','secondary',id)}`,'renderAudio');
+      renderURL=URL.createObjectURL(new Blob([audio],{type:'audio/wav'}));
+      renderName=id;
+      $('renderAudio').src=renderURL;
+    }
     if(a==='playRender'&&personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(id)){
       const session=ticket,page=pageGeneration;
       const clip=await api('download',{name:id});
       if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open)return;
-      const movie=topicData.some(j=>j.mode==='comfy'&&j.option==='auto-movie'&&j.state==='done'&&j.output===id);
+      const movie=topicData.find(j=>j.mode==='comfy'&&j.option==='auto-movie'&&j.state==='done'&&j.output===id);
       popup(movie?'Cinematic clip':'Video preview','<video class="render-video" id="renderVideo" controls playsinline'+
-        (movie?'':' muted loop')+'></video>'+btn('download','Download video','Download','secondary',id),'renderVideo');
+        (movie?'':' muted loop')+'></video>'+(movie?.movieAce?`<p>Score by ${aceLink}</p>`:'')+
+        btn('download','Download video','Download','secondary',id),'renderVideo');
       renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));
       renderName=id;
       $('renderVideo').src=renderURL;
@@ -3135,6 +3221,7 @@ async function handleActionClick(ev){
     if(a==='localForm')return localForm?.open();
     if(a==='desktopToggle')await toggleDesktop();
     if(a==='desktopRevoke')await revokeDesktop();
+    if(a==='music'&&!busy&&!branchDraft)chooseMode('music');
     if(a==='comfy'){if(mode==='comfy'&&!autoComfy())comfy();else chooseMode('comfy')}
     if(a==='customWorkflow'&&mode==='comfy'&&autoComfy()&&!busy&&!branchDraft)comfy();
     if(a==='renderType'&&mode==='comfy'&&autoComfy()&&!busy&&!branchDraft&&renderTypes.has(id))chooseMode('comfy',id);
@@ -3144,7 +3231,8 @@ async function handleActionClick(ev){
       if(a==='taskmode'&&view!=='new')await navigate('new');
       await chooseMode(id)
     }
-    if(a==='attach'||a==='analyze')attach();
+    if(a==='analyze'&&mode==='music')chooseMode('chat');
+    if((a==='attach'||a==='analyze')&&mode!=='music')attach();
     if(a==='detach'){
       const [name]=files.splice(Number(id),1);
       if(frameImage(name))frameChanged();
@@ -3155,7 +3243,7 @@ async function handleActionClick(ev){
       else{useFile(id);attach()}
     }
     if(a==='upload'&&!isUploading&&!busy)$('pick').click();
-    if(a==='schedule')schedule();
+    if(a==='schedule'&&mode!=='music')schedule();
     if(a==='unschedule'){due=0;closePop();renderComposer()}
     if(a==='setTime'){
       let val=Date.parse($('timed').value);

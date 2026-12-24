@@ -52,6 +52,8 @@ import comfy_jobs
 import comfy_runtime
 import movie_jobs
 import movie_plan
+import ace_music
+import music_jobs
 import orchestrator
 import model_handoff
 import task_planning
@@ -377,6 +379,8 @@ class Relay:
                 r["frameEligible"]=False
             if "videoSeconds" in meta:
                 r["videoSeconds"]=meta["videoSeconds"]
+            if meta.get("movieAce"):
+                r["movieAce"]=True
             if "imageEdit" in meta:
                 r["imageEdit"]=True
             if r["state"] in ("done","review") and meta.get("webEvidence"):
@@ -392,6 +396,8 @@ class Relay:
             if speech_service.eligible(self,r,meta,session,project):
                 r["canSpeak"]=True
             if session and r["actor"]==session["id"]:
+                if r["mode"]=="music" and r["state"] in ("failed","cancelled") and not self.offline:
+                    r["canRetryMusic"]=True
                 r.update(second_opinion.controls(self,r,meta))
                 if (project==projects.OWNER and r["state"]=="done" and r["option"]=="auto-movie"
                         and r["mode"]=="comfy" and r["output"] and meta.get("movie")
@@ -534,6 +540,7 @@ class Relay:
                     talkSession=live_available and SPEECH_MODEL.is_file(),
                     voiceSettings=voice_settings.settings(self) if live_available else None,
                     autoRoute=live_available,autoComfy=live_available,
+                    aceMusic=live_available and ace_music.available(),
                     movieScores=movie_jobs.score_choices(self) if live_available else [],
                     movieDefaultQuality=comfy_runtime.default_movie_quality() if live_available else "",
                     movieNarrator=movie_jobs.movie_sound.installed() if live_available else "",
@@ -573,10 +580,14 @@ class Relay:
             check(session and mode=="chat" and not any(d.get(k) for k in
                   ("draft","option","targets","due","window","desktopScope","desktopAuto","saveCopy")),
                   "Use Chat with project attachments, or switch to Personal for PC tools.")
-        check(not paired or mode not in ("desktop","comfy"),"Use this feature on the PC.")
+        check(not paired or mode not in ("desktop","comfy","music"),"Use this feature on the PC.")
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
-        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop")
+        check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop","music")
               or (mode=="code" and coding is not None),"Unknown task mode.")
+        check(mode=="music" or not {"musicSeconds","musicLyrics"}.intersection(d),
+              "Choose Create music to set a duration or lyrics.")
+        if mode=="music":
+            music=music_jobs.prepare(self,session,d)
         is_live=d.get("desktopAuto")=="live"
         if is_live or any(k in d for k in ("desktopLive","desktopGuide","desktopEpoch")):
             check(is_live and d.get("desktopLive") is True and type(d.get("desktopGuide")) is bool
@@ -606,7 +617,7 @@ class Relay:
         check(movie or not {"shotFrames","movieScore","reuseMovie","movieQuality","movieVoice"}.intersection(d),"Shot references, quality and scores require Cinematic clip.")
         if "movieVoice" in d:
             import movie_sound
-            check(d.get("movieScore")=="narrated" and d["movieVoice"] in tuple(movie_sound.VOICES),
+            check(d.get("movieScore") in ("narrated","ace-narrated") and d["movieVoice"] in tuple(movie_sound.VOICES),
                   "Choose a listed voice with local narration.")
         check("videoSeconds" not in d or video,"Choose Cinematic clip (30s) for a screenplay, or send one shot."
               if movie else "Choose an automatic video to set a duration.")
@@ -705,7 +716,7 @@ class Relay:
                       "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
-            check(model or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -811,7 +822,11 @@ class Relay:
             if self.offline:
                 meta["offline"]=True
             access=None
-            if image_edit:
+            if mode=="music":
+                meta.update(owner=actor,music=music)
+                private=True
+                model="ACE Music V1 Flash"
+            elif image_edit:
                 meta["imageEdit"]=image_edit
                 private=True
             elif branch:
@@ -1158,6 +1173,10 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if job["mode"]=="music":
+                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
+                    music_jobs.execute(self,job,cancelled,live.status)
+                return True
             if "imageEdit" in job["context"]:
                 image_edits.execute(self,job,live.status,log,cancelled)
                 return True
@@ -1934,6 +1953,9 @@ class Relay:
                           "Review the schedule or profile before starting a new task.")
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
                     check("branch" not in job["context"],"Open the original chat to branch again.")
+                    if job["mode"]=="music":
+                        check(pc,"Retry music on the PC.")
+                        return music_jobs.retry(self,job,session)
                     if job["mode"]=="comfy" and job["option"]=="auto-movie":
                         check(pc,"Resume the movie on the PC.")
                         return movie_jobs.resume(self,job,session["id"])
@@ -2196,6 +2218,8 @@ def make_app(core):
                 project=projects.workspace(scope=="desktop",session)
                 if space_files.is_named(project):
                     b=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
+                elif project==projects.OWNER and music_jobs.OUTPUT.fullmatch(filename):
+                    b=await run_in_threadpool(music_jobs.download,core,filename)
                 else:
                     b=await run_in_threadpool(projects.read,core,filename,project)
                 return Response(b,media_type="application/octet-stream",
