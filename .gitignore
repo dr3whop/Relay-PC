@@ -404,3 +404,11 @@
 !/web_lookup.py
 !/tests/test_web_lookup.py
 !/tests/test_comfy_runtime.py
+!/relay_commands.py
+!/tests/test_relay_commands.py
+!/voice_settings.py
+!/tests/test_voice_settings.py
+!/neural_voice.py
+!/tools/voice_pack.py
+!/web/voice-preview.js
+!/test_voice_preview.js

@@ -73,17 +73,22 @@ function fakeAudio(server) {
   const onHide=[];
   server.pagehide=()=>onHide.forEach(fn=>fn());
   return {navigator,MediaRecorder,OfflineAudioContext,Blob,Event,performance,
-    window:{MediaRecorder,OfflineAudioContext,AudioContext,AudioWorkletNode,
-      addEventListener(name,fn){if(name==='pagehide')onHide.push(fn);if(name==='keydown')server.key=fn}},setInterval(){},clearInterval(){}};
+    window:server.window={MediaRecorder,OfflineAudioContext,AudioContext,AudioWorkletNode,
+      innerWidth:900,innerHeight:780,documentPictureInPicture:server.pip,
+      addEventListener(name,fn){if(name==='pagehide')onHide.push(fn);if(name==='keydown')server.key=fn;if(name==='resize')server.fit=fn},
+      removeEventListener(name,fn){if(name==='resize'&&server.fit===fn)server.fit=null}},setInterval(){},clearInterval(){}};
 }
 
 async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
   const elements = {}, events = {}, sent = [], pending = [];
   const uploads = [], targets = [], thumbs = [], voice = { cancel(){}, active:false };
-  const timers = new Map(), calls = [], server = {traffic:[],reloads:0,urls:[],revoked:[]};
+  const timers = new Map(), calls = [], server = {traffic:[],reloads:0,urls:[],revoked:[],pip:launch.pip};
   function el(id) {
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
+      style:{},open:false,remove(){this.isConnected=false},
+      setPointerCapture(value){this.pointer=value},
+      getBoundingClientRect(){return {left:parseInt(this.style.left??'420'),top:parseInt(this.style.top??'76'),width:372,height:440}},
       before(node){node.beforeId=this.id},
       setSelectionRange(start,end,direction){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction})},
       setRangeText(text, start, end){this.value=this.value.slice(0,start)+text+this.value.slice(end)},
@@ -137,6 +142,11 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     else if(path==='/api/talk_status')body=await server.status||{active:true,state:'listening'};
     else if(path==='/api/talk_end')body={};
     else if(path==='/api/talk_turn')body=await server.answer||{message:'This is a reply.'};
+    else if(path==='/api/voice_settings'){
+      if(server.voiceError)return {ok:false,json:async()=>({error:server.voiceError})};
+      await server.savingVoice;
+      body=home.voiceSettings={...home.voiceSettings,...JSON.parse(options.body)};
+    }
     else if(path==='/api/talk_result')body={message:'Finished the desktop task.'};
     else if(path==='/api/talk_access')body=await server.access||{desktop:JSON.parse(options.body).desktop};
     else if(path==='/api/desktop_talk')body=await server.reply||{message:'Checking the active window.'};
@@ -197,8 +207,9 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   vm.runInNewContext(scripts.join('\n'), {
     document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
-      createElement: () => ({addEventListener(){},click(){},remove(){}}),
-      body:{append(){}},
+      createElement: tag => tag==='section'?el('talkWidget'):{addEventListener(){},click(){},remove(){}},
+      body:{append(node){node.isConnected=true}},
+      documentElement:{className:'',dataset:{}},
       querySelectorAll(selector) {
         if(selector!=='[data-preview]')return [];
         return Array.from(el('chips').innerHTML.matchAll(/data-preview="([^"]+)"/g),
@@ -207,15 +218,18 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     },
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k),
       get length(){return storage.size},key:i=>[...storage.keys()][i]??null },
-    location: { hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia:query=>query==='(max-width:900px)'?(server.viewport={matches:true,addEventListener(k,fn){this.changed=fn}}):{matches:true},
+    location: { href:'http://127.0.0.1:8765/',hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia:query=>query==='(max-width:900px)'?(server.viewport={matches:true,addEventListener(k,fn){this.changed=fn}}):{matches:true},
     window:{addEventListener(name,fn){events['window'+name]=fn}},
-    URL:{createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url},
-      revokeObjectURL(url){server.revoked.push(url)}},
+    URL:class extends URL{
+      static createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url}
+      static revokeObjectURL(url){server.revoked.push(url)}
+    },
     fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
     confirm(message){(server.confirmations??=[]).push(message);return !!server.confirm?.()},
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
     ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
+    ...(launch.preview?{setupVoicePreview:()=>launch.preview}:{}),
     setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
     setupAccess: () => ({ reset(){ targets.length=0 }, restore(){}, request:()=>({targets,...launch.picker}), chips:()=>'',
       hasGrant:!!launch.hasGrant,auto:!!launch.auto })
@@ -1454,11 +1468,236 @@ test('upload failures allow retries and interrupted uploads cannot attach to a d
 
 const talkHome={liveDesktop:true,desktopEpoch:'boot',liveGameVoice:true,desktopTalk:true};
 const standaloneHome={...talkHome,talkSession:true};
+const voiceSettings={voice:'heart',speed:1,spoken:true,speeds:[.85,1,1.15],voices:[
+  {id:'heart',name:'Heart',description:'Warm · US English'},
+  {id:'michael',name:'Michael',description:'<local>'}
+]};
+
+test('Talk moves, clamps, minimizes and stays alive while typing or navigating without asking for desktop access',async()=>{
+  const {el,server,click,calls,sent}=await browser(new Map(),[],true,true,{home:standaloneHome});
+  await click('talk');
+  const widget=el('talkWidget'),grip=el('talkGrip');
+  assert.equal(el('dialog').open,false);
+  assert.doesNotMatch(widget.innerHTML,/Pop out/);
+  grip.onpointerdown({button:0,pointerId:6,clientX:450,clientY:95});
+  assert.equal(grip.pointer,6);
+  grip.onpointermove({pointerId:6,clientX:1200,clientY:-10});
+  assert.deepEqual(widget.style,{left:'520px',top:'8px',right:'auto'});
+  grip.onpointerup();
+  grip.onpointermove({pointerId:6,clientX:32,clientY:18});
+  assert.equal(widget.style.left,'520px');
+  let prevented=false;
+  grip.onkeydown({key:'ArrowLeft',shiftKey:true,preventDefault(){prevented=true}});
+  assert.ok(prevented);
+  assert.equal(widget.style.left,'472px');
+  server.window.innerWidth=380;
+  server.fit();
+  assert.equal(widget.style.left,'8px');
+  el('talkFold').onclick();
+  assert.equal(el('talkBody').hidden,true);
+  assert.equal(el('talkFold')['aria-expanded'],'false');
+  await click('talk');
+  assert.equal(el('talkBody').hidden,false);
+  el('prompt').value='Also send this as a typed message.';
+  await click('send');
+  assert.equal(sent.length,1);
+  await click('tasks');
+  await click('new');
+  await click('settings');
+  assert.equal(el('dialog').open,true);
+  await click('close');
+  await server.say('Are you there?');
+  assert.match(el('talkTurns').innerHTML,/Are you there/);
+  assert.equal(server.track.stopped,false);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+  assert.ok(!calls.some(c=>c.path==='/api/talk_access'));
+  await click('endTalk');
+  assert.equal(server.fit,null);
+  assert.equal(server.track.stopped,true);
+});
+
+test('Pop out and Dock move the same conversation, and closing the floating window releases access',async()=>{
+  const styles=[],events={};
+  const win={
+    document:{createElement(){return {}},documentElement:{dataset:{}},head:{append(link){styles.push(link.href)}},
+      body:{append(node){win.node=node}},getElementById:id=>el(id)},
+    addEventListener(name,fn){events[name]=fn},close(){events.pagehide?.()}
+  };
+  const pip={async requestWindow(){return win}};
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome,pip});
+  await click('talk');
+  assert.match(el('talkWidget').innerHTML,/Pop out/);
+  await el('talkPop').onclick();
+  assert.equal(win.node,el('talkWidget'));
+  assert.equal(el('talkPop').textContent,'Dock');
+  assert.deepEqual(styles,['style.css','desktop.css','appearance.css'].map(s=>'http://127.0.0.1:8765/'+s));
+  await server.say('What can you do?');
+  assert.match(el('talkTurns').innerHTML,/What can you do/);
+  await el('talkPop').onclick();
+  assert.equal(el('talkPop').textContent,'Pop out');
+  assert.equal(server.track.stopped,false);
+  await el('talkPop').onclick();
+  win.close();
+  assert.equal(server.track.stopped,true);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_end').length,1);
+});
+
+test('browsers without Document Picture-in-Picture use a separate window and one microphone',async()=>{
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome});
+  const events={};
+  const win={document:{createElement(){return {}},documentElement:{dataset:{}},head:{append(){}},
+    body:{append(node){win.node=node}},getElementById:id=>el(id)},
+    addEventListener(name,fn){events[name]=fn},close(){events.pagehide?.()}};
+  server.window.open=(url,target,features)=>{
+    assert.equal(url,'about:blank');
+    assert.equal(target,'_blank');
+    assert.match(features,/popup,width=376/);
+    return win;
+  };
+  await click('talk');
+  await el('talkPop').onclick();
+  assert.equal(win.opener,null);
+  assert.equal(win.node,el('talkWidget'));
+  await server.say('Are you there?');
+  assert.match(el('talkTurns').innerHTML,/Are you there/);
+  await el('talkPop').onclick();
+  assert.equal(server.track.stopped,false);
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+  await click('endTalk');
+  assert.equal(server.track.stopped,true);
+});
+
+test('Closing Talk during a pending pop-out discards the late window and a blocked pop-out leaves Talk available',async()=>{
+  let finish;
+  const pip={async requestWindow(){throw Error('Unavailable')}};
+  const {el,server,click}=await browser(new Map(),[],true,true,{home:standaloneHome,pip});
+  await click('talk');
+  await el('talkPop').onclick();
+  assert.equal(server.track.stopped,false);
+  assert.match(el('snack').textContent,/still drag/);
+  assert.equal(el('talkPop').disabled,false);
+  pip.requestWindow=()=>new Promise(resolve=>finish=resolve);
+  const opening=el('talkPop').onclick();
+  await click('endTalk');
+  let closed=false;
+  finish({close(){closed=true}});
+  await opening;
+  assert.equal(closed,true);
+  assert.equal(server.track.stopped,true);
+});
+
+test('Personal voice, speaking speed and text replies persist between Talk and Settings without changing the microphone',async()=>{
+  let previews=0,stops=0;
+  const preview={toggle(button){assert.equal(button.id,'voicePreview');previews++},stop(){stops++}};
+  const storage=new Map();
+  const {el,server,click,calls,home}=await browser(storage,[],true,true,{home:{...standaloneHome,voiceSettings},preview});
+  await click('settings');
+  assert.match(el('dialogbody').innerHTML,/Spoken replies.*\s+.*Preview voice/);
+  assert.equal(previews,0);
+  assert.equal(el('settingsVoice').value,'heart');
+  assert.match(el('settingsVoice').innerHTML,/Michael · &lt;local&gt;/);
+  assert.match(el('settingsSpeed').innerHTML,/1× · Normal/);
+  assert.equal(el('voicePreview').disabled,false);
+  el('voicePreview').onclick();
+  assert.equal(previews,1);
+  const before=stops;
+  el('settingsVoice').value='michael';
+  await el('settingsVoice').onchange();
+  assert.ok(stops>before);
+  assert.equal(home.voiceSettings.voice,'michael');
+  await click('close');
+  await click('talk');
+  assert.equal(el('talkVoice').value,'michael');
+  assert.match(el('talkSpeakHint').textContent,/Talk slower/);
+  el('talkSpeed').value='0.85';
+  await el('talkSpeed').onchange();
+  el('talkSpoken').checked=false;
+  await el('talkSpoken').onchange();
+  assert.match(el('talkSpeakHint').textContent,/Text only/);
+  el('talkFold').onclick();
+  assert.equal(el('talkOutput').textContent,'Text only');
+  assert.ok(el('talkWidget').innerHTML.indexOf('id="talkSpoken"')<el('talkWidget').innerHTML.indexOf('id="talkBody"'));
+  el('talkFold').onclick();
+  await server.say('Can you still hear me?');
+  assert.match(el('talkTurns').innerHTML,/This is a reply/);
+  assert.equal(server.track.stopped,false);
+  assert.equal(el('talkDesktop').checked,false);
+  await click('settings');
+  assert.equal(el('settingsSpoken').checked,false);
+  assert.equal(el('settingsSpeed').value,'0.85');
+  assert.equal(el('voicePreview').disabled,true);
+  assert.match(el('settingsSpeakHint').textContent,/microphone/);
+  el('settingsSpoken').checked=true;
+  await el('settingsSpoken').onchange();
+  assert.equal(el('talkSpoken').checked,true);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/voice_settings').map(c=>c.body),
+    [{voice:'michael'},{speed:.85},{spoken:false},{spoken:true}]);
+  assert.doesNotMatch(JSON.stringify([...storage]),/michael|spoken/i);
+  server.key({key:'Escape',preventDefault(){}});
+  assert.equal(server.track.stopped,true);
+  assert.equal(el('voicePreview').disabled,false);
+  assert.equal(el('dialog').open,true);
+});
+
+test('Voice save failures restore both selectors, concurrent changes wait and a home refresh syncs external preferences',async()=>{
+  const {el,server,click,home,poll}=await browser(new Map(),[],true,true,{home:{...standaloneHome,voiceSettings}});
+  await click('talk');
+  server.voiceError='Voice is unavailable.';
+  el('talkVoice').value='michael';
+  await el('talkVoice').onchange();
+  assert.equal(el('talkVoice').value,'heart');
+  assert.match(el('talkVoiceNotice').textContent,/unavailable/);
+  server.voiceError='';
+  let confirm;
+  server.savingVoice=new Promise(resolve=>confirm=resolve);
+  el('talkSpeed').value='1.15';
+  const pending=el('talkSpeed').onchange();
+  assert.equal(el('talkVoice').disabled,true);
+  assert.equal(el('talkSpoken').disabled,true);
+  await poll().run();
+  assert.equal(el('talkSpeed').value,'1.15');
+  confirm();
+  await pending;
+  assert.equal(el('talkVoiceNotice').textContent,'');
+  assert.equal(el('talkVoice').disabled,false);
+  home.voiceSettings={...voiceSettings,spoken:false,voice:'michael'};
+  await poll().run();
+  assert.equal(el('talkVoice').value,'michael');
+  assert.equal(el('talkSpoken').checked,false);
+  await click('endTalk');
+});
+
+test('A spoken voice change updates the floating controls before the next home refresh without a second save',async()=>{
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:{...standaloneHome,voiceSettings}});
+  await click('talk');
+  server.answer={message:'Voice changed.',voiceSettings:{...voiceSettings,spoken:false,speed:.85,voice:'michael'}};
+  await server.say('Change your voice.');
+  assert.equal(el('talkSpoken').checked,false);
+  assert.equal(el('talkSpeed').value,'0.85');
+  assert.equal(el('talkVoice').value,'michael');
+  assert.match(el('talkTurns').innerHTML,/Voice changed/);
+  await click('settings');
+  assert.equal(el('settingsSpoken').checked,false);
+  assert.equal(el('settingsVoice').value,'michael');
+  assert.equal(calls.filter(c=>c.path==='/api/voice_settings').length,0);
+  await click('close');
+  await click('endTalk');
+});
+
+test('Voice controls stay out of named, offline, paired and unsupported Settings panels',async()=>{
+  for(const [pc,options] of [[true,{voiceSettings:null}],[true,{offline:true}],[false,{}],[true,projectHome()]]){
+    const {el,click,calls}=await browser(new Map(),[],false,pc,{home:{...standaloneHome,voiceSettings,...options}});
+    await click('settings');
+    assert.doesNotMatch(el('dialogbody').innerHTML,/settingsSpeaker|Preview voice|Spoken replies/);
+    assert.ok(!calls.some(c=>c.path==='/api/voice_settings'));
+  }
+});
 
 test('Talk explains public search, downloads, automatic files and the explicit desktop phrase while listening',async()=>{
   const {el,click,calls}=await browser(new Map(),[],true,true,{home:{...autoHome,...standaloneHome}});
   await click('talk');
-  const dialog=el('dialogbody').innerHTML;
+  const dialog=el('talkWidget').innerHTML;
   assert.match(dialog,/Search the web for lunar eclipses.*public queries to Bing or Wikipedia/);
   assert.match(dialog,/save new files in Relay Files.*drafts for review/);
   assert.match(dialog,/ComfyUI.*download missing pinned models.*65 GB/);
@@ -1479,8 +1718,9 @@ test('Talk with Relay starts from the sidebar or mode menu in one click without 
     await click('talk');
     assert.equal(server.connected,true);
     assert.equal(el('talkPhase').textContent,'Listening');
-    assert.match(el('dialogbody').innerHTML,/Allow desktop actions for this conversation/);
-    assert.doesNotMatch(el('dialogbody').innerHTML,/Start talking|type="checkbox"[^>]*checked/);
+    assert.match(el('talkWidget').innerHTML,/Allow desktop actions for this conversation/);
+    assert.doesNotMatch(el('talkWidget').innerHTML,/Start talking|type="checkbox"[^>]*checked/);
+    assert.equal(el('dialog').open,false);
     assert.equal(el('talkDesktop').disabled,false);
     assert.deepEqual(calls.filter(c=>c.path==='/api/talk_start').map(c=>c.body),[{desktop:false}]);
     assert.equal(sent.length,0);
@@ -1513,7 +1753,7 @@ test('Talk starts without a prompt or task in both Desktop composers and retains
     assert.ok(server.connected);
     assert.equal(sent.length,0);
     assert.ok(!calls.some(c=>c.path==='/api/talk_access'));
-    await click('close');
+    await click('endTalk');
     el('prompt').value='Tell me what is selected.';
     el('prompt').oninput();
     assert.match(el('chips').innerHTML,/data-do="desktopTalk" aria-pressed="false"/);
@@ -1576,6 +1816,7 @@ test('Esc, spoken stop, native stop or a restarted server close the standalone d
     if(exit==='restart'){home.desktopEpoch='next';await poll().run()}
     if(exit==='pagehide')server.pagehide();
     assert.equal(server.track.stopped,true,exit);
+    assert.equal(el('talkWidget').isConnected,false,exit);
     assert.equal(el('dialog').open,false,exit);
     assert.equal(el('dialogbody').innerHTML,'');
     assert.equal(calls.filter(c=>c.path==='/api/talk_end').length,1,exit);
@@ -1588,7 +1829,8 @@ test('Closing a pending Talk request releases late permission and never starts w
   server.permission=new Promise(resolve=>permission=resolve);
   const start=click('talk');
   await settle();
-  assert.equal(el('dialog').open,true);
+  assert.equal(el('talkWidget').isConnected,true);
+  assert.equal(el('dialog').open,false);
   server.key({key:'Escape',preventDefault(){}});
   permission();
   await start;

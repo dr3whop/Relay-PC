@@ -6,6 +6,7 @@ from time import monotonic
 
 from desk import check
 import local_speech
+import voice_settings
 import project_spaces
 import projects
 import space_files
@@ -73,7 +74,10 @@ async def respond(core, session, request, data):
         source = _source(core, actor, project, version, jid)
         check(not cancelled(), _STOP)
         try:
-            audio = local_speech.synthesize(source["answer"], cancelled=cancelled)
+            if not core.offline and project==projects.OWNER:
+                audio = voice_settings.audio(core,source["answer"],cancelled,explicit=True)
+            else:
+                audio = local_speech.synthesize(source["answer"],cancelled=cancelled)
         except InterruptedError:
             raise ValueError(_STOP) from None
         except TimeoutError:

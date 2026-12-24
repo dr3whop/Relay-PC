@@ -64,7 +64,9 @@ class SpeechServiceTests(TestCase):
             changes = self.core.db.total_changes
             self.assertTrue(self.eligible())
             self.assertEqual(self.ask(), self.audio)
-            self.voice.assert_called_once_with(self.answer, cancelled=mock.ANY)
+            selected=service.voice_settings.settings(self.core)
+            self.voice.assert_called_once_with(self.answer, cancelled=mock.ANY,
+                                               voice=selected["voice"],speed=selected["speed"])
             self.assertEqual(self.core.db.total_changes, changes)
             self.assertFalse(self.core.studio.mock_calls)
             self.voice.reset_mock()
@@ -185,7 +187,7 @@ class SpeechServiceTests(TestCase):
         for reason in ("disconnect", "shutdown", "timeout"):
             entered, stopped = Event(), Event()
 
-            def synthesize(text, *, cancelled):
+            def synthesize(text, *, cancelled, **options):
                 entered.set()
                 deadline = time.monotonic() + 2
                 while not cancelled():

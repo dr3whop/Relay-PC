@@ -7,6 +7,7 @@ from desk import check
 import projects
 import project_spaces
 import document_operations
+import voice_settings
 from vision_images import IMAGE_TYPES
 
 
@@ -164,6 +165,9 @@ def submit(core,session,data):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
+    if not d.get("files") and voice_settings.recognize(core,prompt):
+        d.pop("assistantProfile",None)
+        return core.submit(d,session,routed_key=routed_key,setting=True)
     kind,request = route(prompt,d.get("files"))
     if kind!="chat":
         d.pop("assistantProfile",None)

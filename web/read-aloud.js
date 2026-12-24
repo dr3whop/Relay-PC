@@ -58,5 +58,5 @@ function setupReadAloud(){
   }
   document.addEventListener('visibilitychange',sync);
   window.addEventListener('pagehide',stop);
-  return {toggle,button,stop,sync};
+  return {toggle,button,stop,sync,get active(){return !!play}};
 }

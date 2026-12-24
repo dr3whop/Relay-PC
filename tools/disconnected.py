@@ -113,7 +113,7 @@ def _stage(source, root):
                "project_spaces space_files temporary_chat source_passages library_index library_ocr ocr_worker dated_comparison learning review vision_images vision_models voice_service window_capture_fallback window_control "
                "table_analysis analysis_exports code_worker table_service pdf_copy "
                "local_form form_control "
-               "local_speech speech_service "
+               "local_speech neural_voice speech_service voice_settings relay_commands "
                "assistant_profiles recurrences "
                "image_mask "
                "checked_planning "

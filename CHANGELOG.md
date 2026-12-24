@@ -1,5 +1,11 @@
 # Relay change history
 
+## Voice choices and movable Talk · December 23, 2026
+
+- Drag, minimize or pop out Talk while using other parts of Relay. Switch to text-only replies without turning off the microphone.
+- Choose and preview a local voice. The optional pack adds Heart, Michael, Bella and Adam alongside available Windows voices.
+- Change voice, speaking speed, spoken replies and reply length through Talk or Personal Chat. Preferences persist after restart.
+
 ## Start with a goal · December 23, 2026
 
 - Start **Talk with Relay** from Personal without typing first. Allow desktop actions for the conversation if needed. Moving the mouse is fine. Escape ends Talk and stops its active Relay task.
