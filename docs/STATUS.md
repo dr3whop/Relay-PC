@@ -17,6 +17,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Unpunctuated speech · December 24
+
+- **Physical retest.** The microphone joined the public question and cited assignment with a conjunction and no punctuation. Talk offered to write and then interpreted a shushing sound as another assignment.
+- **Local replay.** On Windows the 9B model selected research and a paper from the exact combined transcript. The query contained only the question. One live lookup returned five records. A simulated shushing turn left the job intact. Reopened the cited Word file and a follow-up seven-slide deck from the same evidence. The deck recovered from an invalid exhibit using the checked text fallback. [How to verify](BUILD.md#live-talk-and-research-follow-ups).
+
 ### Windows integration · December 24
 
 - **Try it.** [Start with the sample workbook](../README.md#check-a-spreadsheet), try a [research follow-up](../README.md#from-research-to-a-finished-file) and compare [Talk controls](LIVE_DESKTOP.md#move-the-conversation-and-choose-a-voice). The [build guide](BUILD.md#planning-requests-across-turns) covers requests to review a file before saving.
@@ -39,7 +44,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 - **Physical retest.** Talk received both instructions in one utterance. It asked for the topic again. This boundary was missing from the earlier two-turn test.
 - **Local replay.** Using the combined transcript, a local 9B model chose a research paper about living on Mars. Reopened that paper and a follow-up seven-slide deck with notes and two tables using one simulated lookup with five previously collected pages. A separate generation stopped on a malformed plan after an earlier correction. A regression now checks the bounded final text fallback. [Build, tests and recovery](BUILD.md#live-talk-and-research-follow-ups).
-- **Next.** Verify the combined installation and the new physical microphone boundary. Check factual claims against the cited pages.
+- **Installation.** The prior combined build passed 1,719 Python and 451 Node checks across the matched Python suite and installed web assets. Check factual claims against the cited pages.
 
 ### Personal Auto and Talk planning · December 24
 

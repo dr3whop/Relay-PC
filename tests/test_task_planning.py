@@ -32,6 +32,12 @@ class PlanningTests(TestCase):
                          dict(prompt="Look into "+subject+".")).lookup,subject)
 
     def test_split_topic_from_personal_delivery_without_authorizing_private_search(self):
+        for join in (" and ",", then ",". "):
+            question="how plants grow in space"
+            self.plan.return_value=planning.Plan("paper","new_lookup",question,False,False)
+            prompt="Check "+question+join+"give me a thesis and a bibliography."
+            decision=orchestrator.plan_turn(self.core,self.actor,dict(prompt=prompt))
+            self.assertEqual((decision.kind,decision.lookup),("docx",question))
         for lead in ("Looking to how people live on Mars.","Look into how people live on Mars,",
                      "How do whales navigate?","Check why the coral is bleaching."):
             subject=("How do whales navigate" if "whales" in lead else

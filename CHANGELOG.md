@@ -1,5 +1,9 @@
 # Relay change history
 
+## Unpunctuated dictation · December 24, 2026
+
+- Talk and Chat can separate a research question from a cited writing request joined by a conjunction. Talk ignores an isolated shushing sound without speaking, starting a task or discarding a pending result.
+
 ## Windows integration · December 24, 2026
 
 - Review-only follow-ups stay in preview, including “for review, please.”

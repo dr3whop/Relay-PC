@@ -945,9 +945,14 @@ def question_for_handoff(prompt):
     return prompt if eligible_question(prompt) else _embedded_question(prompt)
 
 
+def _request_clauses(text):
+    parts=re.split(r"[.!?;,]\s+",text,1)
+    return parts if len(parts)==2 else _THEN.split(text,1)
+
+
 def _opening_question(text):
     """Speech may combine the public question and personal output instructions."""
-    parts=re.split(r"[.!?;,]\s+",text,1)
+    parts=_request_clauses(text)
     if len(parts)!=2 or not _needs_citations(parts[1]):
         return ""
     if _PRIVATE_PAPER.search(text) or _NO_WEB.search(text):
@@ -1128,6 +1133,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
                and (kind=="web" or opening or embedded or (_LOOKUP.search(text) and not _PERSONAL.search(text))))
     inputs=dict(research=evidence[:240],question=question,attachments=len(files),
                 request=prompt,allow_lookup=allow)
+    if allow and (opening or embedded):
+        inputs["public_subject"]=opening or embedded
     if app:
         inputs["app"]=True
     stop=cancelled or core.stopping.is_set
@@ -1200,7 +1207,7 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if basis=="new_lookup":
         subject=suggestion.topic.strip(" .!?")
         if opening:
-            lead=re.split(r"[.!?;,]\s+",text,1)[0]
+            lead=_request_clauses(text)[0]
             if output not in _OFFICE or not _same_question(subject,opening,lead):
                 return direct
             subject=opening

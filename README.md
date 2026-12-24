@@ -40,7 +40,7 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 | “Turn that research into a Word paper with citations.” | Relay can reuse the pages it found. Check the references, claims and length in the draft. |
 | “Make a five-slide presentation from that research, with presenter notes.” | Check the slide count, notes and links. Ask for a preview before saving if you want to review it first. |
 
-**Ask in one turn.** Try “How could people live on Mars? Write a paper about it with citations.” If Relay needs the subject or permission to look it up, answer its question before proceeding.
+**Ask in one turn.** Try “How could people live on Mars? Write a paper about it with citations.” You can also join the requests without a pause, as in “Look into how plants grow in space and give me a paper with a bibliography.” If Relay needs the subject or permission to look it up, answer its question before proceeding.
 
 **Change direction.** Use **Steer** during a search or speak the new instruction in Talk. Relay can keep the sources and change the output. A related question can refer to the previous subject. Say “Let’s change the subject” to clear it. [Research and follow-ups](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
 
