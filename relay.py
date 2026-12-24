@@ -75,6 +75,7 @@ import voice_settings
 import assistant_profiles
 import recurrences
 import image_mask
+import image_edits
 import learning
 import approved_code
 import projects
@@ -374,6 +375,8 @@ class Relay:
                 r["frameEligible"]=False
             if "videoSeconds" in meta:
                 r["videoSeconds"]=meta["videoSeconds"]
+            if "imageEdit" in meta:
+                r["imageEdit"]=True
             if r["state"] in ("done","review") and meta.get("webEvidence"):
                 r["sources"]=orchestrator.source_links(meta)
             if meta.get("desktopLive"):
@@ -546,7 +549,7 @@ class Relay:
 
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
-               planned_reasoning=False,question="",capabilities=False,related=""):
+               planned_reasoning=False,question="",capabilities=False,related="",image_edit=None):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -640,10 +643,18 @@ class Relay:
             if named:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
+                if (not routed_key and not retrying and origin=="desktop" and project==projects.OWNER
+                        and not (setting or search or research_from or coding)):
+                    image_edit=image_edits.resolve(self,session,d)
+                if image_edit:
+                    files=image_edit["names"]
+                    image_edit["inputs"]=[]
                 if automatic and option=="auto-animate" and not files and not generate_frame:
                     files=orchestrator.source_files(self,topic,prompt,"animate",[])
                 for name in files:
                     raw=projects.read(self,name,project)
+                    if image_edit:
+                        image_edit["inputs"].append(dict(name=name,sha256=hashlib.sha256(raw).hexdigest()))
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
@@ -655,7 +666,7 @@ class Relay:
                       "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
-            check(model or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -730,7 +741,10 @@ class Relay:
             if self.offline:
                 meta["offline"]=True
             access=None
-            if branch:
+            if image_edit:
+                meta["imageEdit"]=image_edit
+                private=True
+            elif branch:
                 check(actor and (paired or self.desktop_session(actor)),"Sign in before branching a chat.")
                 meta["branch"]=branch
                 private=project==projects.OWNER
@@ -785,7 +799,7 @@ class Relay:
             if mode in (*documents.FORMATS,"xlsx") and d.get("saveCopy") is False:
                 meta["draftOnly"]=True
             if (origin=="desktop" and mode=="chat" and len(files)==1 and not retrying and not d.get("due")
-                    and not (calculation or links or targets or branch or document or "revision" in meta)
+                    and not (image_edit or calculation or links or targets or branch or document or "revision" in meta)
                     and want_open is None and not meta.get("memoryOff") and self.desktop_session(actor)):
                 fingerprint=inputs[0]["sha256"] if named else hashlib.sha256(raw).hexdigest()
                 probe=learning.prepare(self,session,project,session.get("_version",0),prompt,files[0],fingerprint)
@@ -1074,6 +1088,9 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if "imageEdit" in job["context"]:
+                image_edits.execute(self,job,live.status,log,cancelled)
+                return True
             if "relaySetting" in job["context"]:
                 with self.lock:
                     if cancelled():
@@ -1849,7 +1866,7 @@ class Relay:
                     if comfy_jobs.has_receipt(self,jid):
                         check(pc,"Only the PC can recheck the original render.")
                         return comfy_jobs.recheck(self,jid,session["id"])
-                    if "workbook" in job["context"] or "document" in job["context"]:
+                    if any(k in job["context"] for k in ("workbook","document","imageEdit")):
                         check(pc and session["id"]==job["actor"],"Use the original PC session.")
                         last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",
                                       job["topic"])
@@ -1857,7 +1874,9 @@ class Relay:
                               AND state IN ('running','queued','review','applying')""",job["topic"]),
                               "This chat has newer or unfinished work. Check existing copies before starting a new request.")
                         model=job["model"]
-                        if "workbook" in job["context"]:
+                        if "imageEdit" in job["context"]:
+                            image_edits.read_inputs(self,job)
+                        elif "workbook" in job["context"]:
                             self.check_workbook(job)
                         else:
                             documents.validate(self,job)

@@ -14,6 +14,7 @@ import task_planning
 import document_operations
 import evidence as calculations
 import voice_settings
+import image_edits
 import web_lookup
 import web_pages
 import web_research
@@ -1404,6 +1405,9 @@ def _prepare(core,session,data):
     topic = d.get("topic","")
     check(isinstance(topic,str),"Invalid chat.")
     check(isinstance(d.get("files",[]),list),"Choose attached files.")
+    edit=image_edits.resolve(core,session,d)
+    if edit:
+        return core.submit(d,session,routed_key=routed_key,image_edit=edit)
     return d,consent,routed_key
 
 

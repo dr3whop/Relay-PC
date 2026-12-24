@@ -17,6 +17,15 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Automatic image edits · December 24
+
+- **Try it.** In Personal Auto, Chat or Agent, attach a picture and request several changes. For example, ask for a new heading and a photo of a sunflower. Check the edited PNG, credit links and unchanged original. Then ask to rotate the copy.
+- **Windows and local model.** In disposable profiles, Qwen4 35B Ora placed a public-domain NASA photo in a circular frame and updated lettering. A second trial combined a localized blur, increased brightness and a sunflower photo. The first tall landmark photo lost its top. After fitting the full portrait inside the frame, the repeat showed the tip and base. A low-contrast edge test exposed a remaining strip of the old subject. The revised detector covered it.
+- **Follow-up and download.** An earlier follow-up produced an overly wide oval and shifted the title. Checking the detected circle against the source corrected the result on replay. An authenticated in-memory API trial verified the thumbnail, downloaded bytes, unchanged original, repeated request ID, paired isolation and rotation of the saved copy. The preview and retry controls were tested in browser simulations.
+- **Combined checks.** The first run caught a file-writing request and an image-to-video request entering the editor. After narrowing the routing rules and testing the geometry correction, all 1,828 Python tests, 455 JavaScript tests and dependency checks passed.
+- **Scope.** Region selection, lettering and subject matches can be imperfect. This editor places actual pictures and handles simple masks. It cannot synthesize arbitrary missing scenery. [Implementation and recovery](BUILD.md#automatic-image-edits)
+- **Next check.** Try overlapping subjects and multi-line captions on a textured background. Compare the saved copy to the original at full size.
+
 ### Delete a file from Personal · December 24
 
 - Open **Personal → Files** on the PC. Select the trash icon beside Download, check the filename and choose **Cancel** or **Delete permanently**. The action removes only that saved copy. Chat text stays in place. [Build and recovery](BUILD.md#confirm-deletion-in-personal-files)

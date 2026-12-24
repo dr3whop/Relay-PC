@@ -954,6 +954,48 @@ const autoHome={autoRoute:true,autoComfy:true,desktopEpoch:'first',files:[
   {name:'frame & sky.png',size:42,ts:100},{name:'still.JPEG',size:50,ts:200},
   {name:'first.webp',size:20,ts:90},{name:'report.txt',size:25,ts:95}]};
 
+test('Personal image edits explain public lookup with an attachment and show a local copy with credit',async()=>{
+  for(const [mode,home] of [['chat',autoHome],['agent',autoHome],['chat',{...autoHome,autoRoute:false}]]){
+    const {el,click,sent,server,calls}=await browser(new Map(),[],false,true,{home});
+    await click('choose',mode);
+    await click('use','still.JPEG');
+    await click('close');
+    assert.match(el('below').textContent,/Wikimedia Commons.*local only/);
+    const source={title:'Planet & clouds',url:'https://commons.wikimedia.org/wiki/File:Planet.jpg'};
+    server.job={id:'edit',mode,imageEdit:true,output:'frame & sky.png',answer:'Photo credit [1]',sources:[source]};
+    el('prompt').value='Replace the planet with Earth.';
+    await click('send');
+    assert.deepEqual(sent[0].files,['still.JPEG']);
+    assert.equal(server.confirmations,undefined);
+    const html=el('page').innerHTML;
+    assert.match(html,/Edited image preview[\s\S]+data-preview="frame &amp; sky.png"/);
+    assert.equal(html.match(/data-do="download" data-id="frame &amp; sky.png"/g).length,1);
+    assert.match(html,/Download edited image/);
+    assert.ok(html.includes(source.url));
+    assert.match(html,/Photo credit \[1\]/);
+    assert.doesNotMatch(html,/data-do="(?:retry|imageMask|approve)"|<img[^>]+src="https:/);
+    await click('download','frame & sky.png');
+    assert.deepEqual(calls.find(c=>c.path==='/api/download').body,{name:'frame & sky.png'});
+  }
+});
+
+test('Only a stopped latest image edit with its inputs still present offers an in-place retry',async()=>{
+  const {el,click,calls,server,sent}=await browser(new Map(),[],false,true,{home:autoHome});
+  const job={id:'edit',mode:'chat',files:['still.JPEG'],events:[],created:1000,prompt:'Change the sky',imageEdit:true};
+  for(const state of ['failed','cancelled']){
+    server.job={...job,state};
+    await click('chat','one');
+    assert.match(el('page').innerHTML,/data-do="retry" data-id="edit".*Retry image edit/);
+    assert.doesNotMatch(el('page').innerHTML,/Retry in new chat|Edited image preview/);
+  }
+  await click('retry','edit');
+  assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{action:'retry',allowChat:false,id:'edit'});
+  assert.equal(sent.length,0);
+  server.messages=[server.job,{...job,id:'next',state:'failed',files:[],removedMedia:true}];
+  await click('chat','other');
+  assert.doesNotMatch(el('page').innerHTML,/data-do="retry"|Edited image preview/);
+});
+
 test('ComfyUI renders directly from a prompt with no workflows or selected language model',async()=>{
   for(const option of ['auto-image','auto-video','auto-animate']){
     const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:{...autoHome,model:''}});
@@ -1190,6 +1232,7 @@ test('Older, named, paired and offline sessions never opt in to automatic tools'
     const {el,click,sent}=await browser(new Map(),[],false,pc,{home});
     assert.doesNotMatch(el('page').innerHTML,/Create an image or video/);
     assert.doesNotMatch(el('prompt').placeholder,/search the web/);
+    if(!pc||home.offline||home.workspace)assert.doesNotMatch(el('below').textContent,/Wikimedia Commons/);
     el('prompt').value='Make a video';
     await click('send');
     assert.equal(sent[0].autoRoute,undefined);
