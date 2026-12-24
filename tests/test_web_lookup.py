@@ -210,6 +210,18 @@ class PublicSearchTests(TestCase):
         self.assertEqual([r["url"] for r in hits[:4]],[mirrors[0][1],*(item[1] for item in sources)])
         self.assertEqual(len({r["url"] for r in hits}),5)
 
+    def test_relevant_agency_and_journal_survive_keyword_stuffed_first_page(self):
+        articles=[("Space telescope design",f"https://blog{i}.org/sales","Space telescope design") for i in range(8)]
+        journal=("Space telescope","https://www.nature.com/articles/test","Published observations")
+        self.conn.getresponse.return_value=response(feed(*articles,self.item,journal,
+            ("Space telescope design","https://reddit.com/r/test","Space telescope design"),
+            ("Unrelated","https://other.gov/news","Today's news")))
+        hits=self.search("space telescope design")
+        self.assertEqual([r["url"] for r in hits[:2]],[self.item[1],journal[1]])
+        self.assertEqual(len(hits),5)
+        self.assertNotIn("reddit.com",str(hits))
+        self.assertNotIn("other.gov",str(hits))
+
     def test_outages_and_unrelated_results_fail_without_fabricating_an_answer(self):
         self.conn.getresponse.side_effect = [TimeoutError(), OSError("private diagnostic")]
         with web.diagnostics() as trace:

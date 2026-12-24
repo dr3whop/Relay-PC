@@ -14,7 +14,7 @@ from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
-from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
@@ -156,6 +156,7 @@ class Slide:
     alt: str = ""
     table: list = field(default_factory=list)
     chart: tuple = ()
+    diagram: str = ""
 
 
 def _wording(line):
@@ -197,6 +198,9 @@ def parse(part, pictures=(), sources=()):
             speaking = True
             if value:
                 page.notes.append(value)
+        elif not speaking and key == "diagram" and value.casefold() == "concepts":
+            check(not page.diagram, "Use one concept diagram per slide.")
+            page.diagram = "concepts"
         elif (not speaking and "|" in line and i+1 < len(lines)
               and re.fullmatch(r"\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?",lines[i+1])):
             # Markdown tables also occur in edited drafts and fallback writers.
@@ -222,8 +226,11 @@ def parse(part, pictures=(), sources=()):
             page.notes.append(line)
         else:
             page.points.append(line)
-    check(sum(map(bool, (page.picture, page.chart, page.table))) <= 1,
-          "Use one picture, chart or table per slide.")
+    check(sum(map(bool, (page.picture, page.chart, page.table, page.diagram))) <= 1,
+          "Use one picture, chart, table or diagram per slide.")
+    if page.diagram:
+        check(2 <= len(page.points) <= 4 and all(len(p) <= 48 for p in page.points),
+              "Use two to four concepts of up to 48 characters each.")
     if page.table:
         cols = len(page.table[0])
         check(2 <= len(page.table) <= 5 and 2 <= cols <= 3 and all(
@@ -388,6 +395,45 @@ def _chart(slide, series, y, height):
         f"{label} {value:g}" for label, value in zip(labels, values)))
 
 
+def _branches(parent, children):
+    """A common stem and one level of equal branches, with no arrows or ordering."""
+    x = parent.left + parent.width//2
+    bottom = parent.top + parent.height
+    mid = (bottom + children[0].top)//2
+    centers = [s.left+s.width//2 for s in children]
+    yield (x, bottom, x, mid), parent, None
+    yield (centers[0], mid, centers[-1], mid), None, None
+    for center, child in zip(centers, children):
+        yield (center, mid, center, child.top), None, child
+
+
+def _concepts(slide, page):
+    def node(name, rect, text, size, background, color):
+        box = _box(slide, name, rect, [text], size, color, bold=True, align=PP_ALIGN.CENTER)
+        box.text_frame.margin_left = box.text_frame.margin_right = Inches(.16)
+        box.fill.solid()
+        box.fill.fore_color.rgb = rgb(background)
+        return box
+
+    parent = node("Title", (.72,.62,11.9,1.62), page.title,
+                  _fits([page.title],11.58,1.45,35,24), DARK, "FFFFFF")
+    count, gap = len(page.points), .24
+    width = (11.9 - (count-1)*gap)/count
+    # Reserve a full em per character in these narrower columns. Use a single
+    # size for all siblings, including long labels with few natural breaks.
+    size = min(_fits([point],(width-.32)*.56,2.8,25) for point in page.points)
+    children = [node(f"Concept {i+1}", (.72+i*(width+gap),3.42,width,2.95), point,
+                     size, "E0EFEC", INK) for i,point in enumerate(page.points)]
+    for coords, start, end in _branches(parent, children):
+        line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, *coords)
+        line.line.color.rgb = rgb(TEAL)
+        line.line.width = Pt(2.5)
+        if start is not None:
+            line.begin_connect(start, 2)
+        if end is not None:
+            line.end_connect(end, 0)
+
+
 def _add(slide, page, n, total, pictures):
     cover = n == 1 and total > 1 and not (page.table or page.chart) and len(page.points) <= 1
     closing = n == total and total > 2 and not (page.picture or page.chart or page.table) and len(page.points) == 1
@@ -403,9 +449,12 @@ def _add(slide, page, n, total, pictures):
     title_w = 5.4 if split and hero else 11.9
     title_h = (3.8 if split else 3.0) if hero else 1.33
     title_y = (.55 if split else 1.1) if hero else .25
-    size = _fits([page.title], title_w, title_h, 52 if hero else 35, 24)
-    _box(slide, "Title", (.72,title_y,title_w,title_h), [page.title], size,
-         "FFFFFF" if hero else INK, bold=True, anchor=MSO_ANCHOR.BOTTOM if hero else MSO_ANCHOR.MIDDLE)
+    if page.diagram:
+        _concepts(slide, page)
+    else:
+        size = _fits([page.title], title_w, title_h, 52 if hero else 35, 24)
+        _box(slide, "Title", (.72,title_y,title_w,title_h), [page.title], size,
+             "FFFFFF" if hero else INK, bold=True, anchor=MSO_ANCHOR.BOTTOM if hero else MSO_ANCHOR.MIDDLE)
     if split and pictures[page.picture-1] is not None:
         picture = pictures[page.picture-1]
         if cover:
@@ -423,7 +472,7 @@ def _add(slide, page, n, total, pictures):
             _chart(slide, page.chart, top, 6.69-top)
         else:
             _table(slide, page.table, top, min(6.65-top, len(page.table)*1.43))
-    if page.points:
+    if page.points and not page.diagram:
         sources = page.title.casefold() in ("search sources","sources","references")
         bullets = len(page.points) > 1 and not sources
         gap = 16 if len(page.points) <= 4 else 8
@@ -508,11 +557,13 @@ def verify(deck, body, pictures=(), sources=()):
         page = parse(part, pictures, sources)
         cover = n == 1 and len(parts)>1 and not (page.table or page.chart) and len(page.points)<=1
         expected = ["" if cover else f"{n:02d} / {len(parts):02d}", page.title]
-        if page.points:
+        if page.diagram:
+            expected.extend(page.points)
+        elif page.points:
             expected.append("\n".join(page.points))
         if page.footer:
             expected.append(page.footer)
-        text, tables, charts, images = [], [], [], []
+        text, tables, charts, images, lines = [], [], [], [], []
         for shape in slide.shapes:
             if shape.has_text_frame:
                 text.append(shape.text)
@@ -523,6 +574,8 @@ def verify(deck, body, pictures=(), sources=()):
                 charts.append(_read_chart(shape.chart))
             elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
                 images.append((shape.image.blob, shape._element.nvPicPr.cNvPr.get("descr")))
+            elif page.diagram and shape.shape_type == MSO_SHAPE_TYPE.LINE:
+                lines.append(shape)
             else:
                 raise ValueError(error)
         notes = slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else ""
@@ -530,3 +583,12 @@ def verify(deck, body, pictures=(), sources=()):
               and charts == ([page.chart] if page.chart else [])
               and images == ([(pictures[page.picture-1].data, page.alt)] if page.picture else [])
               and notes == "\n".join(s for s,_ in _notes(page)), error)
+        if page.diagram:
+            children = [shape for shape in slide.shapes if shape.name.startswith("Concept ")]
+            check(slide.shapes.title is not None and len(children)==len(page.points)
+                  and len(lines)==len(children)+2, error)
+            for line, (coords, start, end) in zip(lines, _branches(slide.shapes.title, children)):
+                check((line.begin_x,line.begin_y,line.end_x,line.end_y) == coords
+                      and not line.element.xpath(".//a:headEnd | .//a:tailEnd")
+                      and line.element.xpath(".//a:stCxn/@id") == ([str(start.shape_id)] if start else [])
+                      and line.element.xpath(".//a:endCxn/@id") == ([str(end.shape_id)] if end else []), error)

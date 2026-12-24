@@ -36,6 +36,11 @@ def migrate(db):
         output_sha256 TEXT, file_id TEXT,
         state TEXT NOT NULL CHECK (state IN ('prepared','publishing','saved')),
         UNIQUE(actor,request_id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS document_pictures (
+        job_id TEXT NOT NULL REFERENCES document_operations(job_id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK(position IN (1,2)),
+        data BLOB NOT NULL, digest TEXT NOT NULL, width INTEGER NOT NULL,
+        height INTEGER NOT NULL, alt TEXT NOT NULL, PRIMARY KEY(job_id,position))""")
 
 
 def _grant(core):
@@ -133,10 +138,23 @@ def _reserve(core, job, plan):
         output = available_name(title, lambda name: name.casefold() in existing)
         # Store the first complete draft before staging. A failed save never
         # needs another generation, which could produce different text.
-        core.sql("""INSERT INTO document_operations
-            (job_id,actor,project,request_id,binding,output,content,state)
-            VALUES(?,?,?,?,?,?,?,'prepared') ON CONFLICT(job_id) DO NOTHING""",
-            jid, *identity, output, plan["content"])
+        # Freeze sanitized public thumbnails with the draft. Retrying a
+        # publication must not fetch a new image for an old attribution.
+        photos = job.get("_publicPictures", ())
+        with core.db:
+            core.sql("BEGIN IMMEDIATE")
+            core.sql("""INSERT INTO document_operations
+                (job_id,actor,project,request_id,binding,output,content,state)
+                VALUES(?,?,?,?,?,?,?,'prepared')""", jid, *identity, output, plan["content"])
+            if photos:
+                from public_pictures import Photo
+                check(mode=="pptx" and not job["files"] and len(photos)<=2,
+                      "Check the public slide pictures.")
+                for i, photo in enumerate(photos,1):
+                    check(isinstance(photo,Photo) and 0<len(photo.data)<=1024*1024,
+                          "Check the size of the slide pictures.")
+                    core.sql("INSERT INTO document_pictures VALUES(?,?,?,?,?,?,?)",jid,i,photo.data,
+                             sha256(photo.data).hexdigest(),photo.width,photo.height,photo.alt)
     op = _receipt(core, jid)
     check(op and tuple(op[k] for k in ("actor","project","request_id","binding")) == identity
           and (plan is None or op["content"] == plan["content"]),
@@ -146,6 +164,16 @@ def _reserve(core, job, plan):
     check(op["output"] == f"Relay-{jid}.{mode}" or matches_name(base, op["output"]),
           "The reserved document name changed. Check Relay Files.")
     return op
+
+
+def _pictures(core, job):
+    from presentation_media import Picture, resolve
+    rows = core.many("SELECT * FROM document_pictures WHERE job_id=? ORDER BY position",job["id"])
+    if not rows:
+        return resolve(core,job)
+    check(not job["files"] and all(row["position"]==i and sha256(row["data"]).hexdigest()==row["digest"]
+                                    for i,row in enumerate(rows,1)), "The saved slide pictures changed.")
+    return tuple(Picture(row["data"], row["width"], row["height"], row["alt"]) for row in rows)
 
 
 def _verify(raw, mode, content, pictures=(), sources=(), legacy=False):
@@ -246,10 +274,9 @@ def execute(core, job, plan, guard, log, stage):
     stage("Saving and verifying the document")
     media = ()
     if job["mode"] == "pptx":
-        from presentation_media import resolve
         from orchestrator import source_links
         legacy = op["output"] == f"Relay-{job['id']}.pptx" and op["state"] != "prepared"
-        media = (resolve(core, job), source_links(job["context"]), legacy)
+        media = (_pictures(core, job), source_links(job["context"]), legacy)
     with files._folder(core.desk.files) as folder:
         if op["state"] == "prepared":
             _publish(core, job, folder, op, guard, media)

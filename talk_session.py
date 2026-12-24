@@ -364,6 +364,14 @@ class Session:
             try:
                 decision=orchestrator.plan_turn(self.core,actor,plan,
                                                 anchor=self.anchor,spoken_question=question,cancelled=cancelled)
+            except task_planning.PlannerUnavailable as exc:
+                # No task was submitted. Preserve the original expiry and source
+                # anchor for a user-initiated retry, without replaying the turn.
+                with self.core.lock:
+                    check(not cancelled(),_GONE)
+                    if question and monotonic()<previous[1]:
+                        self.last_question=previous
+                return _reply(str(exc))
             except ValueError as exc:
                 from desktop_browser import INVALID_SITE,BROWSER_CONFLICT
                 if str(exc) in (INVALID_SITE,BROWSER_CONFLICT):
@@ -581,7 +589,10 @@ async def respond(core,actor,request,name,data):
     closed = asyncio.create_task(request.receive())
     worker = asyncio.create_task(asyncio.to_thread(_run,core,actor,name,data,aborted))
     try:
-        done,_ = await asyncio.wait((closed,worker),timeout=22,return_when=asyncio.FIRST_COMPLETED)
+        # A planned turn can also need a seven-second answer and 15 seconds of
+        # synthesis. Status, result and access requests retain their short limit.
+        timeout=task_planning.PLAN_SECONDS+25 if name=="talk_turn" else 22
+        done,_ = await asyncio.wait((closed,worker),timeout=timeout,return_when=asyncio.FIRST_COMPLETED)
         check(worker in done and closed not in done,_GONE)
         return worker.result()
     finally:

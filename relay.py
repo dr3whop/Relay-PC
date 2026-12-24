@@ -1229,7 +1229,8 @@ class Relay:
                     log("Reading the requested public pages" if "://" in meta["webQuery"] else
                         "Researching the public topic and checking sources")
                     results=web_research.gather(meta["webQuery"],web_cancelled,live.status,
-                                                previous=previous,question=job["prompt"],related=meta.get("relatedTopic",""))
+                                                previous=previous,question=job["prompt"],related=meta.get("relatedTopic",""),
+                                                independent=not (wiki or action or orchestrator.single_article(job["prompt"])))
                 elif "researchFrom" not in meta:
                     live.status("Finding the Wikipedia article" if wiki else "Searching public sources")
                     log("Checking Wikipedia" if wiki else "Searching the web for public references")
@@ -1290,6 +1291,20 @@ class Relay:
                 if redirect:
                     orchestrator.redirect_research(self,job,live,cancelled)
                     return True
+                if (document and job["mode"]=="pptx" and not job["files"] and not action
+                        and not orchestrator._NO_WEB.search(job["prompt"])
+                        and any(row.get("independent") for row in results)
+                        and len(set(web_research.publisher_groups(results).values()))>=2):
+                    import presentation_design
+                    if presentation_design.allow(job["prompt"], "picture"):
+                        import public_pictures
+                        documents.validate(self,job)
+                        live.status("Checking public pictures and credits")
+                        job["_publicPictures"]=public_pictures.acquire(meta["webQuery"],results,web_cancelled)
+                        if web_cancelled():
+                            raise Stopped()
+                        if not job["_publicPictures"]:
+                            log("No suitable reusable picture was available for this topic.")
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
             vision=any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths)
             if job["mode"]!="launch" and not any(job["context"].get(k) for k in ("printLogSha256","textRatio")):

@@ -116,7 +116,7 @@ def _stage(source, root):
                "local_speech neural_voice speech_service voice_settings relay_commands "
                "assistant_profiles recurrences "
                "image_mask media_files "
-               "checked_planning task_planning paper_export presentation_media presentation_export output_names spreadsheet_export "
+               "checked_planning task_planning paper_export presentation_media presentation_export presentation_design public_pictures output_names spreadsheet_export "
                "workbook workspace_files noca_win/__init__ noca_win/inputs noca_win/native "
                "tools/offline_assets tools/offline_engine tools/offline_workload")
     for name in [*(x+".py" for x in modules.split()), "requirements.txt",

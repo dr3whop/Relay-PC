@@ -55,6 +55,32 @@ class ResearchTurnTests(TestCase):
         self.assertEqual((paper["mode"],paper["context"]["researchFrom"]),("docx",first))
         self.gather.assert_called_once()
 
+    def test_planner_timeout_keeps_talk_sources_question_and_previous_result_for_retry(self):
+        import task_planning
+        first=self.say("Research Mars.")["job"]
+        self.studio.steps.append("Mars has ice [1].")
+        self.assertTrue(self.core.process_one())
+        original=("What is the color of Mars?",talk_session.monotonic()+120)
+        self.session.last_question=original
+        self.core.planner=task_planning.decide
+        text="I need to present these findings to my class."
+        with mock.patch("model.Studio.http",side_effect=TimeoutError()) as post:
+            failed=self.say(text)
+        post.assert_called_once()
+        self.assertNotIn("job",failed)
+        self.assertIn("try again",failed["message"])
+        self.assertEqual(failed["previous"]["message"],"Mars has ice.")
+        self.assertEqual((self.session.last_question,self.session.anchor),(original,first))
+        self.assertFalse(self.core.process_one() or self.session.job or self.core.desk.listing())
+        self.ask.assert_not_called()
+        self.core.planner=mock.Mock(return_value=Plan("pptx","saved_sources","",False,False))
+        retry=self.say(text)
+        self.assertNotIn("previous",retry)
+        self.assertEqual(self.core.planner.call_args.args[2]["question"],original[0])
+        job=self.core.job(retry["job"])
+        self.assertEqual((job["mode"],job["context"]["researchFrom"]),("pptx",first))
+        self.gather.assert_called_once()
+
     def test_one_microphone_turn_can_contain_both_the_question_and_the_assignment(self):
         prompt=("looking to how people live on Mars. Actually, I have to turn this in. "
                 "Give me a thesis supporting paragraphs and a bibliography.")
@@ -270,6 +296,7 @@ class TalkSessionTests(TestCase):
     def setUp(self):
         # Temporary Relay database, simulated windows, TTS and desktop stop hook.
         fixtures.DesktopTalkTests.setUp(self)
+        self.enterContext(mock.patch("web_research._papers",return_value=[]))
         self.enterContext(mock.patch("relay.sys", wraps=sys, platform="win32"))
         self.escape = self.enterContext(mock.patch("desktop_stop.escape_stop", return_value=nullcontext()))
         self.ask = self.enterContext(mock.patch("desktop_talk._ask", return_value="The Moon."))
@@ -888,11 +915,16 @@ class TalkSessionTests(TestCase):
         self.r.studio=ScriptedStudio()
         self.r.studio.token=""
         self.start()
-        source=dict(title="Neutron stars",url="https://example.org/neutron-stars",
-                    snippet="Neutron stars are dense stellar remnants.")
+        source=dict(title="Neutron stars",url="https://science.nasa.gov/neutron-stars",
+                    snippet="Neutron stars are dense stellar remnants left behind by massive stars. "
+                            "They can form when the core collapses in a supernova explosion.")
+        other=dict(title="Neutron star rotation",url="https://www.esa.int/neutron-stars",
+                   snippet="Some rapidly rotating neutron stars emit narrow beams of radiation. "
+                           "These sources appear to pulse as each beam sweeps across our line of sight.")
+        pages={s["url"]:dict(title=s["title"],snippet=s["snippet"]) for s in (source,other)}
         self.ask.return_value="It is a dense stellar remnant. Would you like me to write a paper about it?"
-        with mock.patch("web_lookup.search",return_value=[source]) as search, \
-                mock.patch("web_pages.read",return_value={}) as read:
+        with mock.patch("web_lookup.search",return_value=[source,other]) as search, \
+                mock.patch("web_pages.read",return_value=pages) as read:
             self.assertNotIn("job",self.say("Write me a paper about stars. Could you look up"))
             request=self.say("Some research and open Word to write the paper.")
             self.assertIn("research",request["message"].lower())
@@ -910,17 +942,20 @@ class TalkSessionTests(TestCase):
             self.assertEqual(self.r.job(job)["mode"],"docx")
             self.assertNotIn("job",self.say("Yes, please."))
             self.assertEqual(len(self.pc("home")["items"]),1)
-            self.r.studio.steps.append("# Neutron stars\nNeutron stars are dense stellar remnants [1].")
+            self.r.studio.steps.append("# Neutron stars\nNeutron stars are dense stellar remnants [1]. "
+                                       "Some rotating neutron stars emit beams of radiation [2].")
             self.assertTrue(self.r.process_one())
             self.assertFalse(self.r.process_one())
             read.assert_called_once()
             self.assertEqual(search.call_args_list[0].args[0],"neutron star")
             result=self.pc("talk_result",id=self.sid,job=job)
-            self.assertEqual([s["url"] for s in result["sources"]],[source["url"]])
+            self.assertEqual([s["url"] for s in result["sources"]],[source["url"],other["url"]])
             self.assertTrue(result["output"].endswith(".docx"))
             reopened=extract(self.r.desk.read(result["output"]),".docx")
             self.assertIn("dense stellar remnants [1]",reopened)
+            self.assertIn("beams of radiation [2]",reopened)
             self.assertEqual(reopened.count(source["url"]),1)
+            self.assertEqual(reopened.count(other["url"]),1)
             self.assertEqual(len(self.r.desk.listing()),1)
             self.assertEqual(len(self.r.studio.requests),1)
             self.assertFalse(self.r.studio.requests[0][1])

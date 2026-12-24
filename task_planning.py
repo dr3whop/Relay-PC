@@ -1,19 +1,36 @@
 """A short, tool-free local decision. The orchestrator owns all effects and scope."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPException
 import json
 import re
 import secrets
-from threading import Timer
+from threading import Event, Thread
+from time import monotonic
 
-from gpu_queue import Cancelled
-from model import Studio, Stopped
+from gpu_queue import Busy, Cancelled
+from model import Studio, Stopped, _GenerationError
 import qwen_runtime
+
+
+# One user turn may include two local requests. Bound the entire plan, including
+# queue time, and leave time for a conversational answer and speech synthesis.
+PLAN_SECONDS=40
+_QUEUE_SECONDS=12
+
+
+class PlannerUnavailable(ValueError):
+    """The current request was never submitted. It is safe to ask again."""
+
+
+class _Interrupted(Exception):
+    """A transport error or elapsed deadline must not become an ordinary answer."""
 
 
 SLIDE_SKILLS = (
     "I can make editable PowerPoint slides with speaker notes, bullets, comparison tables, "
     "column or line charts from supplied values and pictures you attach. "
+    "In public research decks I can also find credited photos, plot cited ranges and diagram related ideas. "
     "PowerPoint itself also supports slide masters, SmartArt, animation, transitions, video, "
     "recording and Presenter View. I can explain these but my file writer doesn't set them up."
 )
@@ -180,62 +197,108 @@ def parse(response,results=_RESULTS):
     return Plan(**fields)
 
 
-def _request(client,model,inputs,cancelled,rules,fmt):
+@contextmanager
+def _watch(client,cancelled,deadline):
+    finished=Event()
+    def interrupt():
+        while not finished.wait(min(.1,max(0,deadline-monotonic()))):
+            if cancelled() or monotonic()>=deadline:
+                client.interrupt()
+                return
+    watcher=Thread(target=interrupt,name="Relay planning deadline",daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        finished.set()
+        watcher.join()
+        client.active=None
+
+
+def _request(client,model,inputs,cancelled,rules,fmt,*,deadline=None):
     payload=dict(model=model,temperature=0,max_tokens=128,stream=False,response_format=fmt,
                  messages=[dict(role="system",content=rules),
                            dict(role="user",content=json.dumps(inputs,ensure_ascii=False))])
     if re.search(r"qwen[-_]?(?:4|3[.]5)|gemma[-_]?4",model,re.I):
         payload["reasoning_effort"]="none"
-    # Accommodate local model warm-up. Even the two-stage application
-    # decision must fit within Talk's 22-second turn deadline.
-    timeout=9
-    timer=Timer(timeout,client.interrupt)
-    timer.start()
+    # A running whole-desktop task has its own queue slot and existing short limit.
+    planning=deadline is not None
+    if not planning:
+        deadline=monotonic()+9
+    timeout=deadline-monotonic()
+    if timeout<=0:
+        raise _Interrupted()
+    if cancelled():
+        raise Stopped()
     try:
-        conn,res=client.http("/v1/chat/completions",payload,timeout=timeout,cancelled=cancelled)
-        try:
-            return json.loads(res.read(16384))
-        finally:
-            conn.close()
-    finally:
-        timer.cancel()
-        client.active=None
+        with _watch(client,cancelled,deadline):
+            conn,res=client.http("/v1/chat/completions",payload,timeout=timeout,cancelled=cancelled)
+            try:
+                raw=res.read(16384)
+                if cancelled():
+                    raise Stopped()
+                if monotonic()>=deadline:
+                    raise TimeoutError()
+                return json.loads(raw)
+            finally:
+                conn.close()
+    except (HTTPException,OSError,_GenerationError):
+        if not planning:
+            raise
+        raise _Interrupted() from None
 
 
 _UNAVAILABLE=(Cancelled,Stopped,HTTPException,OSError,ValueError,TypeError,KeyError,IndexError,
               AttributeError,RecursionError)
 
 
-def website(studio,model,text,cancelled):
+def website(studio,model,text,cancelled,*,deadline=None):
     """Classify the current utterance only. The caller owns the local GPU reservation."""
     if not model or not 0<len(text)<=2000 or cancelled():
         return None
     try:
-        result=_fields(_request(studio,model,dict(request=text),cancelled,_SITE_RULES,_SITE_FORMAT))
+        result=_fields(_request(studio,model,dict(request=text),cancelled,_SITE_RULES,_SITE_FORMAT,
+                                deadline=deadline))
         if (type(result) is dict and result.keys()=={"intent"} and result["intent"] in _SITE_INTENTS
                 and not cancelled()):
             return result["intent"]
+    except (TimeoutError,Cancelled,Stopped):
+        if deadline is not None:
+            raise
+        return None
     except _UNAVAILABLE:
         return None
 
 
 def decide(core,model,inputs,cancelled):
-    """Never compete with another GPU job or interrupt the queue's model client."""
+    """Wait briefly in FIFO order. Never replay an inference or interrupt another owner."""
     client=Studio(core.studio.port)
     client.token=core.studio.token
+    deadline=monotonic()+PLAN_SECONDS
     try:
-        with core.gpu.reserve(secrets.token_hex(12),"chat",blocking=False,cancelled=cancelled):
-            model=qwen_runtime.resolve(client,model,cancelled)
+        with core.gpu.reserve(secrets.token_hex(12),"chat",cancelled=cancelled,
+                              timeout=min(PLAN_SECONDS,_QUEUE_SECONDS)) as lease:
+            stopped=lease.cancelled
+            if model==qwen_runtime.ORA:
+                try:
+                    with _watch(client,stopped,deadline):
+                        model=qwen_runtime.resolve(client,model,stopped)
+                except (HTTPException,OSError,ValueError):
+                    raise _Interrupted("catalog") from None
             if inputs.get("website"):
-                intent=website(client,model,inputs["request"],cancelled)
+                intent=website(client,model,inputs["request"],stopped,deadline=deadline)
+                if stopped():
+                    raise Stopped()
                 return Plan(intent,"current","",False,False) if intent else None
             apps=inputs.get("app") is True
             change=None
             abstain=Plan("answer","current","",False,False)
             if apps:
                 # No history, screen contents or earlier action can request a new launch.
-                change=_requested_change(client,model,inputs["request"],cancelled)
-                if change in (None,"unchanged","explain") or cancelled():
+                change=_requested_change(client,model,inputs["request"],stopped,deadline=deadline)
+                if stopped():
+                    raise Stopped()
+                if change in (None,"unchanged","explain"):
                     return abstain
                 if change in ("show","focus","interact"):
                     inputs=dict(inputs,question="",research="",allow_lookup=False)
@@ -253,18 +316,31 @@ def decide(core,model,inputs,cancelled):
                 rules+=("\nThe public_subject field is the only eligible research question. Decide whether "
                         "the user wants research. For new_lookup copy public_subject exactly into topic. "
                         "Otherwise leave topic empty.")
-            plan=parse(_request(client,model,inputs,cancelled,rules,fmt),results)
+            plan=parse(_request(client,model,inputs,stopped,rules,fmt,deadline=deadline),results)
+            if stopped():
+                raise Stopped()
             return plan if plan and plan.basis in options else abstain if apps else None
+    except (Cancelled,Stopped):
+        raise PlannerUnavailable("The request stopped.") from None
+    except (Busy,_Interrupted,TimeoutError) as error:
+        if cancelled():
+            raise PlannerUnavailable("The request stopped.") from None
+        if isinstance(error,_Interrupted) and error.args==("catalog",):
+            raise PlannerUnavailable("I couldn't verify the loaded model. Check LM Studio and try again.") from None
+        raise PlannerUnavailable("The local model couldn't plan this request in time. Please try again.") from None
     except _UNAVAILABLE:
         return Plan("answer","current","",False,False) if inputs.get("app") else None
 
 
-def _requested_change(client,model,request,cancelled):
+def _requested_change(client,model,request,cancelled,*,deadline=None):
     if cancelled():
         return None
     try:
-        result=_fields(_request(client,model,dict(request=request),cancelled,_CHANGE_RULES,_CHANGE_FORMAT))
+        result=_fields(_request(client,model,dict(request=request),cancelled,_CHANGE_RULES,_CHANGE_FORMAT,
+                                deadline=deadline))
         if type(result) is dict and result.keys()=={"change"} and result["change"] in _CHANGES:
             return result["change"]
+    except (TimeoutError,Cancelled,Stopped):
+        raise
     except _UNAVAILABLE:
         return None

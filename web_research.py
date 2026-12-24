@@ -7,6 +7,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from model import Stopped
+import academic_search
 import web_lookup
 import web_pages
 
@@ -82,6 +83,142 @@ def _plan(topic, more):
     return list(dict.fromkeys(q for q in queries if q and len(q)<=512))
 
 
+def publisher(row):
+    """Identify the source organization, grouping mirrors and institutional subdomains."""
+    url = row.get("url","")
+    if not web_pages.allowed(url):
+        return ""
+    host = urlsplit(url).hostname
+    # The archive hosts articles from many publishers. Count one DOI registrant
+    # only once, even if it contributed articles in multiple journals.
+    if host=="pmc.ncbi.nlm.nih.gov":
+        if not row.get("journal") or not row.get("authors"):
+            return ""
+        doi = re.fullmatch(r"(10\.[0-9]{4,9})/[a-zA-Z0-9_./;()-]{1,130}",str(row.get("doi","")))
+        if doi and re.fullmatch(r"PMC[1-9][0-9]{0,9}",str(row.get("pmcid",""))) and url==(
+                "https://pmc.ncbi.nlm.nih.gov/articles/"+row["pmcid"]+"/"):
+            return "doi:"+doi[1]
+        return ""
+    return web_lookup._publisher(host)[1]
+
+
+def credible_publisher(row):
+    """Only count substantial passages read from institutional or journal sources."""
+    passage = row.get("snippet","")
+    if row.get("kind")!="page" or not isinstance(passage,str) or len(passage.strip())<120 or len(passage.split())<16:
+        return ""
+    identity = publisher(row)
+    if not identity or not web_lookup._institution(urlsplit(row["url"]).hostname):
+        return ""
+    page = urlsplit(row["url"])
+    if re.search(r"(?:^|\.)(?:blogs?|forums?|students?|stage|staging)\.",page.hostname) or re.search(
+            r"/(?:blogs?|forums?|comments?|users?|~[^/]+)(?:/|$)",page.path,re.I):
+        return ""
+    return identity
+
+
+def publisher_groups(rows):
+    """Preserve citation indexes but don't double-count repeated passages on other sites."""
+    passages={}
+    groups={}
+    for n,row in enumerate(rows,1):
+        identity=credible_publisher(row)
+        if identity:
+            key=" ".join(row["snippet"].lower().split())
+            groups[str(n)]=passages.setdefault(key,identity)
+    return groups
+
+
+def _natural_question(topic):
+    """Try a spoken indirect question in direct order. Keep the original search too."""
+    question = re.fullmatch(r"how (.+?) (can|could|do|does|would|will) (.+)",topic,re.I)
+    mechanism = re.fullmatch(r"how (?!(?:do|does|can|could|would|will) )(.+?) works?",topic,re.I)
+    if mechanism and not question:
+        verb = "do" if mechanism[1].lower().endswith("s") else "does"
+        return f"how {verb} {mechanism[1]} work"
+    if question:
+        topic = " ".join((question[2],question[1],question[3]))
+    else:
+        topic = re.sub(r"^(?:whether|if) ","",topic,flags=re.I)
+        topic = re.sub(r"^(.+?) (can|could|would|will) (.+)$",r"\2 \1 \3",topic,flags=re.I)
+    return re.sub(r"\bpeople\b","humans",topic,flags=re.I)
+
+
+def _papers(topic,cancelled,status,end,excluded):
+    """Supplement sparse web coverage with at most two verified full-text studies."""
+    # Only terms from the screened public question may enter index syntax.
+    terms = web_lookup._terms(topic)-{"and","by","for","with","from","at","would","should","could","will",
+                                    "whether","possible","possibility","feasibility","affect","work","effect"}
+    if not 2<=len(terms)<=8 or len(topic)>240 or monotonic()>=end:
+        return []
+    words = list(dict.fromkeys(word for word in re.findall(r"\w+",topic) if web_lookup._terms(word)&terms))
+    if not words:
+        return []
+    # Prefer the subject of a trailing preposition as a title anchor. Require the
+    # other concepts in the title or abstract so common words can't win alone.
+    anchor = words[-1] if re.search(r"\b(?:on|in|at|from) (?:the )?\w+$",topic,re.I) else words[0]
+    required = web_lookup._terms(anchor)
+    query = [f'TITLE:"{anchor}"']
+    for word in words:
+        if word==anchor:
+            continue
+        variants = sorted({word.lower()}|web_lookup._terms(word))
+        # Include the common participle of a verb ending in a silent e.
+        if re.fullmatch(r"[a-z]{3,}e",word,re.I):
+            variants.append(word.lower()[:-1]+"ing")
+        clause = " OR ".join(f'TITLE_ABS:"{term}"' for term in variants)
+        query.append("("+clause+")" if len(variants)>1 else clause)
+    status("Checking Europe PMC for independent research")
+    try:
+        rows = list(academic_search._search(" AND ".join(query),required,cancelled,end))
+    except academic_search._CATCH:
+        return []
+    rows.sort(key=lambda row: -len(terms & web_lookup._terms(row["title"])))
+    papers = []
+    publishers = set()
+    seen = set()
+    for row in rows[:3]:
+        if cancelled():
+            raise Stopped()
+        if monotonic()>=end or os.getenv("RELAY_OFFLINE")=="1":
+            break
+        if row["pmcid"] in seen:
+            continue
+        seen.add(row["pmcid"])
+        try:
+            paper = academic_search._paper(row,required,cancelled,end)
+        except academic_search._CATCH:
+            continue
+        identity = credible_publisher(paper) if paper else ""
+        if not identity or identity in publishers or paper["url"] in excluded:
+            continue
+        # Keep the shared research excerpt budget. Only the dedicated paper
+        # reader includes longer evidence from each section of a single paper.
+        paper["snippet"] = academic_search._excerpt([paper["snippet"]],1250)
+        if len(terms & web_lookup._terms(paper["title"]+" "+paper["snippet"]))<2:
+            continue
+        publishers.add(identity)
+        papers.append(paper)
+        if len(papers)==2:
+            break
+    return papers
+
+
+def _diverse(results):
+    groups = set()
+    ranked = []
+    for row in results:
+        row["independent"] = True
+        identity = publisher(row)
+        rank = 0 if credible_publisher(row) else 1 if row["kind"]=="page" else 2
+        ranked.append((rank,(rank,identity) in groups,row))
+        groups.add((rank,identity))
+    ranked.sort(key=lambda r:r[:2])
+    if sum(rank==0 and not repeat for rank,repeat,_ in ranked)>=2:
+        return [row for rank,_,row in ranked if rank==0][:5]
+    return [row for _,_,row in ranked[:5]]
+
+
 def _candidates(groups, site, previous, topic):
     """Interleave angles, prioritizing fresh links from different hosts."""
     seen = set()
@@ -130,7 +267,7 @@ def _index_page(url,row):
                       row["title"]+" "+row["snippet"],re.I))
 
 
-def gather(query, cancelled, status, *, previous=(), question="", related=""):
+def gather(query, cancelled, status, *, previous=(), question="", related="", independent=False):
     """Return dated page passages or clearly marked previews. Never execute source text."""
     def check():
         if cancelled():
@@ -139,6 +276,7 @@ def gather(query, cancelled, status, *, previous=(), question="", related=""):
             raise ValueError("Web research is unavailable in offline mode.")
     check()
     direct = "://" in query
+    independent = independent and not (direct or related)
     if direct:
         related = ""
         urls = addresses(query)
@@ -158,6 +296,12 @@ def gather(query, cancelled, status, *, previous=(), question="", related=""):
         if not topic:
             raise ValueError("Name a public topic to research on that site.")
         queries = _plan(topic,bool(previous))
+        independent = independent and not (site or re.search(r'["():]|\bOR\b|(?:^|\s)[+-]',topic))
+        if independent:
+            natural = _natural_question(topic)
+            if natural!=topic and len(natural)<=512 and len(queries)==2:
+                queries[1] = natural
+                topic = natural
         if (related and not site and len(topic)+len(related)<512
                 and web_lookup._terms(related)-web_lookup._terms(topic)):
             queries = [topic,topic+" "+web_lookup._topic(related)]
@@ -183,11 +327,12 @@ def gather(query, cancelled, status, *, previous=(), question="", related=""):
         if related:
             groups = [[row for row in group if _focused(row,topic,related)] for group in reversed(groups)]
         candidates = _candidates(groups,site,previous,topic)
-        if not candidates:
+        if not candidates and not independent:
             return []
         urls = [row["url"] for row in candidates]
-    status("Reading public pages · "+str(len(urls)))
-    pages = web_pages.read(urls,topic+" "+related if related else topic,cancelled)
+    if urls:
+        status("Reading public pages · "+str(len(urls)))
+    pages = web_pages.read(urls,topic+" "+related if related else topic,cancelled) if urls else {}
     check()
     if direct and len(pages)!=len(urls):
         if topic:
@@ -203,4 +348,9 @@ def gather(query, cancelled, status, *, previous=(), question="", related=""):
         if related and page and not _focused(page,topic,related):
             page = None
         results.append(dict(page or row,url=row["url"],kind="page" if page else "preview",accessed=date))
+    if independent:
+        if len(set(publisher_groups(results).values()))<2 and not (_FRESH.search(topic) or _DOCS.search(topic)):
+            results.extend(_papers(topic,cancelled,status,min(deadline+6,monotonic()+5),set(urls)|set(previous)))
+            check()
+        return _diverse(results)
     return sorted(results,key=lambda item:item["kind"]!="page")

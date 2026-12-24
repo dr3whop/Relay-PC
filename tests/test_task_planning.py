@@ -1,7 +1,10 @@
 """Synthetic planning decisions with the real Personal queue, storage and document writer."""
 import io
 import json
+from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
+from threading import Event
+from time import monotonic, sleep
 from unittest import TestCase, mock
 
 import document_operations
@@ -14,6 +17,14 @@ from test_access import ScriptedStudio
 
 
 class PlanningTests(TestCase):
+    def test_catalog_disconnect_never_answers_in_place_of_the_requested_task(self):
+        for error in (ConnectionResetError(),ValueError("LM Studio returned 503.")):
+            with mock.patch.object(Studio,"http",side_effect=error) as fetch:
+                with self.assertRaisesRegex(planning.PlannerUnavailable,"try again"):
+                    planning.decide(self.core,planning.qwen_runtime.ORA,dict(request="A presentation"),lambda:False)
+            self.assertEqual(fetch.call_count,1)
+        self.assertFalse(self.core.process_one() or self.core.desk.listing())
+
     def test_embedded_questions_require_grounded_scope_and_lookup_intent(self):
         subject="whether maple trees grow in Alaska"
         prompt="Check "+subject+"."
@@ -592,13 +603,17 @@ class PlanningTests(TestCase):
             msg=dict(content=json.dumps(fields),**options)
             return mock.Mock(),io.BytesIO(json.dumps(dict(choices=[dict(message=msg,finish_reason="stop")])).encode())
         with mock.patch.object(Studio,"http") as post:
-            with self.core.gpu.reserve("busy","chat"):
-                self.assertNotIn("handoff",self.core.job(self.submit("A simple question.")["id"])["context"])
+            with self.core.gpu.reserve("busy","chat"),mock.patch.object(planning,"_QUEUE_SECONDS",.02), \
+                    self.assertRaisesRegex(planning.PlannerUnavailable,"try again"):
+                self.submit("I need a finished assignment.")
             post.assert_not_called()
+            post.side_effect=TimeoutError()
+            with self.assertRaisesRegex(planning.PlannerUnavailable,"try again"):
+                self.submit("I need a finished assignment.")
+            self.assertFalse(self.core.process_one())
             for bad in (response(dict(sample,result="desktop")),response(dict(sample,result="app")),
                         response(dict(sample,command="launch")),
-                        response(dict(sample,reasoning="true")),response(sample,tool_calls=[{}]),
-                        TimeoutError()):
+                        response(dict(sample,reasoning="true")),response(sample,tool_calls=[{}])):
                 post.side_effect=[bad]
                 self.assertNotIn("handoff",self.core.job(self.submit("A simple question.")["id"])["context"])
             post.side_effect=[response(sample)]
@@ -610,6 +625,108 @@ class PlanningTests(TestCase):
             with self.assertRaisesRegex(ValueError,"stopped"):
                 orchestrator.plan_turn(self.core,self.actor,dict(prompt="An unfamiliar puzzle."),cancelled=lambda:True)
             self.assertFalse(self.core.gpu.status()["busy"])
+
+    @staticmethod
+    def _model_response(**fields):
+        msg=dict(content=json.dumps(fields))
+        return mock.Mock(),io.BytesIO(json.dumps(dict(choices=[dict(message=msg,finish_reason="stop")])).encode())
+
+    def test_delayed_two_stage_handoff_shares_budget_and_queues_one_copy(self):
+        first=self.finish(self.submit("Research Mars."),"Frost [1].")
+        self.core.planner=planning.decide
+        request="Open Word and use those sources to write my paper."
+        options=dict(topic=first["topic"],requestId="c"*32)
+        with mock.patch.object(planning,"monotonic",return_value=100) as clock:
+            def delayed(route,payload,**kwargs):
+                clock.return_value+=13
+                if payload["response_format"]["json_schema"]["name"]=="requested_change":
+                    return self._model_response(change="content")
+                return self._model_response(result="paper",basis="saved_sources",topic="",reasoning=True,preview=False)
+            with mock.patch.object(Studio,"http",side_effect=delayed) as post:
+                ticket=self.submit(request,**options)
+                self.assertEqual(ticket,self.submit(request,**options))
+            self.assertEqual([call.kwargs["timeout"] for call in post.call_args_list],
+                             [planning.PLAN_SECONDS,planning.PLAN_SECONDS-13])
+        job=self.core.job(ticket["id"])
+        self.assertEqual((job["mode"],job["context"]["researchFrom"]),("docx",first["id"]))
+        self.assertFalse(self.core.desktop.tasks)
+        self.gather.assert_called_once()
+
+    def test_socket_timeout_on_second_stage_leaves_request_id_available_for_retry(self):
+        first=self.finish(self.submit("Research Mars."),"Frost [1].")
+        self.core.planner=planning.decide
+        text="Open Word and use those sources to write my paper."
+        opts=dict(topic=first["topic"],requestId="e"*32)
+        conn,res=mock.Mock(),mock.Mock()
+        res.read.side_effect=TimeoutError("private backend error")
+        with mock.patch.object(Studio,"http",side_effect=[
+                self._model_response(change="content"),(conn,res)]) as post:
+            with self.assertRaisesRegex(planning.PlannerUnavailable,"try again") as failure:
+                self.submit(text,**opts)
+            self.assertNotIn("private",str(failure.exception))
+            self.assertEqual(post.call_count,2)
+        conn.close.assert_called_once()
+        self.assertFalse(self.core.process_one() or self.core.desk.listing() or self.core.desktop.tasks)
+        with mock.patch.object(Studio,"http",side_effect=[self._model_response(change="content"),
+                self._model_response(result="paper",basis="saved_sources",topic="",reasoning=True,preview=False)]) as post:
+            ticket=self.submit(text,**opts)
+            self.assertEqual(self.submit(text,**opts),ticket)
+            self.assertEqual(post.call_count,2)
+        job=self.core.job(ticket["id"])
+        self.assertEqual((job["mode"],job["context"]["researchFrom"]),("docx",first["id"]))
+        self.gather.assert_called_once()
+
+    def test_busy_queue_waits_for_owner_then_plans_exactly_once(self):
+        self.core.planner=planning.decide
+        answer=self._model_response(result="pptx",basis="current",topic="",reasoning=False,preview=False)
+        with mock.patch.object(Studio,"http",return_value=answer) as post, ThreadPoolExecutor(1) as pool:
+            with self.core.gpu.reserve("other","vision") as owner:
+                pending=pool.submit(self.submit,"I need to present Mars to my class.")
+                limit=monotonic()+2
+                while not self.core.gpu.status()["waiting"] and monotonic()<limit:
+                    sleep(.01)
+                self.assertEqual(self.core.gpu.status()["waiting"],1)
+                self.assertFalse(owner.cancelled())
+                post.assert_not_called()
+            ticket=pending.result(timeout=3)
+            post.assert_called_once()
+        self.assertEqual(self.core.job(ticket["id"])["mode"],"pptx")
+        self.assertFalse(self.core.gpu.status()["busy"])
+
+    def test_timed_out_or_late_command_never_falls_through_or_replays(self):
+        self.core.planner=planning.decide
+        for text in ("Open Firefox.", "Bring example.org up in Firefox.", "I need visuals to present at school."):
+            with self.subTest(text=text),mock.patch.object(Studio,"http",side_effect=TimeoutError()) as post, \
+                    self.assertRaisesRegex(planning.PlannerUnavailable,"try again"):
+                self.submit(text)
+            post.assert_called_once()
+        with mock.patch.object(planning,"monotonic",return_value=10) as clock:
+            def late(*args,**kwargs):
+                clock.return_value+=planning.PLAN_SECONDS+1
+                return self._model_response(change="show")
+            with mock.patch.object(Studio,"http",side_effect=late) as post, \
+                    self.assertRaises(planning.PlannerUnavailable):
+                self.submit("Open Firefox.")
+            post.assert_called_once()
+        self.assertFalse(self.core.process_one() or self.core.desktop.tasks or self.core.desk.listing())
+
+    def test_cancelling_a_blocked_request_releases_only_its_planner_client(self):
+        self.core.planner=planning.decide
+        started,stopped,interrupted=Event(),Event(),Event()
+        def blocked(*args,**kwargs):
+            started.set()
+            self.assertTrue(interrupted.wait(3))
+            raise ConnectionResetError()
+        with mock.patch.object(Studio,"http",side_effect=blocked), \
+                mock.patch.object(Studio,"interrupt",side_effect=interrupted.set),ThreadPoolExecutor(1) as pool:
+            future=pool.submit(orchestrator.plan_turn,self.core,self.actor,dict(prompt="Open Firefox."),
+                               cancelled=stopped.is_set)
+            self.assertTrue(started.wait(2))
+            stopped.set()
+            with self.assertRaisesRegex(ValueError,"stopped"):
+                future.result(timeout=3)
+        self.assertTrue(interrupted.is_set())
+        self.assertFalse(self.core.gpu.status()["busy"] or self.core.desktop.tasks)
 
     def test_site_intent_uses_only_current_turn_and_keeps_one_shot_consent(self):
         self.core.planner=planning.decide
