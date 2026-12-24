@@ -29,7 +29,7 @@ function fixture(){
   };
   c.poll=()=>c.fire(600);
   const api=async(name,body,file,signal)=>{
-    c.calls.push({name,body:{...body},signal});
+    c.calls.push({name,body:{...body},signal,file});
     assert.ok(Object.hasOwn(server,name),'Unexpected request '+name);
     return typeof server[name]==='function'?server[name](body):server[name];
   };
@@ -52,7 +52,10 @@ function fixture(){
     constructor(context,name,options){
       const worklet=new c.Processor(options);
       this.port={postMessage:data=>worklet.port.onmessage({data}),close(){c.portClosed=true}};
-      worklet.port.postMessage=data=>this.port.onmessage({data});
+      worklet.port.postMessage=data=>{
+        if(c.holdClip&&data?.clip){c.deliver=()=>this.port.onmessage({data});return}
+        return this.port.onmessage({data});
+      };
       c.sample=(level,time)=>{
         const frame=new Float32Array(128).fill(level);
         for(let i=0;c.connected&&i<time*16000;i+=frame.length)worklet.process([[frame]]);
@@ -60,7 +63,7 @@ function fixture(){
       c.speak=async text=>{
         server.transcribe={text};
         c.sample(.2,.25);
-        c.sample(0,.5);
+        c.sample(0,2.1);
         await settle();
       };
     }
@@ -76,7 +79,7 @@ function fixture(){
     setTimeout(fn,ms){c.timers.set(fn,ms);return fn},clearTimeout(fn){c.timers.delete(fn)}
   });
   c.talk=vm.runInContext(src+'\nsetupGameTalk()',context);
-  c.start=()=>c.talk.startSession({desktop:true,onUpdate:e=>c.events.push({...e}),onEnd:r=>c.ends.push(r)});
+  c.start=pauseSeconds=>c.talk.startSession({desktop:true,pauseSeconds,onUpdate:e=>c.events.push({...e}),onEnd:r=>c.ends.push(r)});
   return c;
 }
 
@@ -104,6 +107,250 @@ test('standalone Talk requests the microphone in the click and stays open for fo
   assert.equal(c.ends.length,1);
   assert.deepEqual(c.sent('talk_end')[0].body,{id:'session'});
   assert.equal(c.timers.size,0);
+});
+
+test('standalone Talk keeps both parts of a request across a 1.6 second thinking pause by default',async()=>{
+  const c=fixture();
+  await c.start();
+  const text='Write a paper on Hubble. Do some research and then pull up an application to write the paper for me.';
+  c.server.transcribe={text};
+  c.sample(.2,5);
+  c.sample(0,1.6);
+  assert.equal(c.sent('transcribe').length,0);
+  c.sample(-.2,8);
+  c.sample(0,2.1);
+  await settle();
+  assert.deepEqual(c.sent('talk_turn').map(x=>x.body.text),[text]);
+  const samples=new Int16Array(c.sent('transcribe')[0].file);
+  assert.ok(samples[16000]>0&&samples[10*16000]<0);
+  assert.ok(samples.length<16*16000);
+  c.talk.stop();
+});
+
+test('standalone Talk changes pause length mid-sentence without losing words or splitting at a three second gap',async()=>{
+  const c=fixture();
+  assert.equal(c.talk.setPauseSeconds(5),false);
+  await c.start(1);
+  c.sample(.2,.5);
+  c.sample(0,.6);
+  assert.equal(c.talk.setPauseSeconds(5),true);
+  c.sample(0,2.4);
+  assert.equal(c.sent('transcribe').length,0);
+  c.sample(-.2,.6);
+  c.sample(0,4.9);
+  assert.equal(c.sent('transcribe').length,0);
+  c.sample(0,.2);
+  await settle();
+  const samples=new Int16Array(c.sent('transcribe')[0].file);
+  assert.ok(samples[4000]>0&&samples[4*16000]<0);
+  assert.ok(samples.length<5*16000);
+  assert.equal(c.talk.setPauseSeconds(1),true);
+  c.sample(.2,.3);
+  c.sample(0,1.1);
+  await settle();
+  assert.equal(c.sent('talk_turn').length,2);
+  assert.equal(c.sent('talk_start').length,1);
+  c.talk.stop();
+  assert.equal(c.talk.setPauseSeconds(2),false);
+});
+
+test('standalone Talk defaults invalid starting pauses to two and ignores invalid changes',async()=>{
+  const c=fixture();
+  await c.start(4);
+  c.sample(.2,.25);
+  c.sample(0,1.8);
+  assert.equal(c.sent('transcribe').length,0);
+  c.sample(0,.3);
+  await settle();
+  assert.equal(c.sent('talk_turn').length,1);
+  assert.equal(c.talk.setPauseSeconds(3),true);
+  for(const value of [true,null,0,-1,4,2.5,'1',Infinity])assert.equal(c.talk.setPauseSeconds(value),false);
+  c.sample(.2,.3);
+  c.sample(0,2.8);
+  assert.equal(c.sent('transcribe').length,1);
+  c.sample(0,.3);
+  await settle();
+  assert.equal(c.sent('talk_turn').length,2);
+  c.talk.stop();
+});
+
+test('standalone Talk sizes and times out a minute-long turn independently of its ending pause and rejects overlong speech intact',async()=>{
+  const c=fixture(),recognition=pending();
+  await c.start(5);
+  c.server.transcribe=recognition.promise;
+  // The first and final syllables straddle the circular buffer boundary.
+  c.sample(0,8);
+  c.sample(.2,29);
+  c.sample(0,3);
+  c.sample(-.2,27.95);
+  c.sample(0,5.1);
+  await settle();
+  assert.equal(c.sent('transcribe').length,1);
+  const samples=new Int16Array(c.sent('transcribe')[0].file);
+  assert.ok(samples[16000]>0&&samples[60*16000]<0);
+  assert.ok(samples.byteLength>60*32000&&samples.byteLength<61*32000);
+  assert.ok([...c.timers.values()].some(ms=>ms>60000&&ms<72000));
+  const text='Please use all those details to write the paper. '.repeat(20).trim();
+  recognition.resolve({text});
+  await settle();
+  assert.equal(c.sent('talk_turn')[0].body.text,text);
+  c.sample(.2,60.2);
+  c.sample(0,5.1);
+  await settle();
+  assert.equal(c.sent('transcribe').length,1);
+  assert.match(c.events.at(-1).message,/60 seconds/);
+  c.server.transcribe={text:'x'.repeat(2001)};
+  c.sample(.2,.3);
+  c.sample(0,5.1);
+  await settle();
+  assert.equal(c.sent('talk_turn').length,1);
+  assert.match(c.events.at(-1).message,/shorter/);
+  c.talk.stop();
+});
+
+test('Pause drops partial speech, queued words and a clip already in transit, then resumes the same session',async()=>{
+  const c=fixture();
+  assert.equal(c.talk.setPaused(true),false);
+  await c.start();
+  assert.equal(c.talk.setPaused('yes'),false);
+  c.holdClip=true;
+  await c.speak('A clip in transit.');
+  await c.speak('A queued clip.');
+  c.sample(-.3,.4);
+  assert.equal(c.talk.setPaused(true),true);
+  assert.equal(c.talk.setPaused(true),true);
+  assert.equal(c.track.enabled,false);
+  assert.equal(c.connected,false);
+  assert.equal(c.events.at(-1).status,'paused');
+  await c.speak('Open Firefox.');
+  await c.poll();
+  assert.equal(c.sent('talk_status').length,2);
+  await assert.rejects(c.talk.setDesktop(true),/quiet/);
+  assert.equal(c.talk.setPaused(false),true);
+  assert.equal(c.track.enabled,true);
+  assert.equal(c.connected,true);
+  c.holdClip=false;
+  c.deliver();
+  c.sample(0,2.1);
+  await settle();
+  assert.equal(c.sent('transcribe').length,0);
+  await c.speak('A new question.');
+  assert.deepEqual(c.sent('talk_turn').map(x=>x.body.text),['A new question.']);
+  assert.equal(c.sent('talk_start').length,1);
+  assert.equal(c.sent('talk_end').length,0);
+  c.talk.stop();
+  assert.equal(c.talk.setPaused(false),false);
+});
+
+test('Pause aborts recognition independently and discards a late transcript across a rapid resume',async()=>{
+  const c=fixture(),late=pending();
+  await c.start();
+  c.server.transcribe=late.promise;
+  c.sample(.3,.25);
+  c.sample(0,2.1);
+  await settle();
+  assert.equal(c.talk.setPaused(true),true);
+  assert.equal(c.sent('transcribe')[0].signal.aborted,true);
+  assert.equal(c.sent('talk_status')[0].signal.aborted,false);
+  assert.equal(c.talk.setPaused(false),true);
+  await c.speak('Only this request.');
+  late.resolve({text:'Stale request.'});
+  await settle();
+  assert.deepEqual(c.sent('talk_turn').map(x=>x.body.text),['Only this request.']);
+  assert.deepEqual(c.events.filter(x=>x.user).map(x=>x.user),['Only this request.']);
+  c.talk.stop();
+});
+
+test('Pause silences current speech and keeps task updates and results visible without changing voice preferences',async()=>{
+  for(const spoken of [true,false]){
+    const c=fixture();
+    await c.start();
+    c.talk.setSpoken(spoken);
+    c.server.talk_turn={message:'Writing.',audio:'UklGRg=='};
+    await c.speak('Write a Hubble report.');
+    if(spoken)assert.equal(c.players[0].playing,true);
+    c.talk.setPaused(true);
+    await settle();
+    if(spoken)assert.equal(c.players[0].playing,false);
+    c.server.talk_status={active:true,state:'running',job:'one',stage:'Creating the document'};
+    await c.poll();
+    assert.equal(c.events.at(-1).stage,'Creating the document');
+    c.server.talk_status.state='result';
+    c.server.talk_result={message:'Finished.',topic:'one',output:'Hubble.docx',audio:'UklGRg=='};
+    await c.poll();
+    assert.equal(c.events.find(e=>e.reply==='Finished.').output,'Hubble.docx');
+    assert.equal(c.events.filter(e=>e.status).at(-1).status,'paused');
+    assert.equal(c.players.length,spoken?1:0);
+    assert.equal(c.sent('talk_end').length,0);
+    c.talk.setPaused(false);
+    c.sample(0,.4);
+    await c.speak('What is next?');
+    assert.equal(c.players.length,spoken?2:0);
+    c.talk.stop();
+  }
+});
+
+test('Pause keeps an already submitted request and never plays its delayed reply after Resume',async()=>{
+  const c=fixture(),response=pending();
+  await c.start();
+  c.server.talk_turn=response.promise;
+  await c.speak('Explain the telescope.');
+  c.talk.setPaused(true);
+  c.talk.setPaused(false);
+  response.resolve({message:'A telescope in orbit.',audio:'UklGRg=='});
+  await settle();
+  assert.equal(c.sent('talk_turn')[0].signal.aborted,false);
+  assert.equal(c.events.filter(e=>e.reply).at(-1).reply,'A telescope in orbit.');
+  assert.equal(c.players.length,0);
+  c.talk.stop();
+});
+
+test('standalone Talk accepts a quick Yes, please after a quiet playback end and never transcribes playback samples',async()=>{
+  const c=fixture();
+  await c.start();
+  c.server.talk_turn={message:'Should I write the paper?',audio:'UklGRg=='};
+  await c.speak('Research the Hubble Space Telescope.');
+  c.sample(-.4,.6);
+  c.sample(0,.4);
+  c.players[0].onended();
+  await settle();
+  c.sample(0,.08);
+  assert.equal(c.events.at(-1).status,'rearming');
+  c.sample(0,.04);
+  assert.equal(c.events.at(-1).status,'listening');
+  c.server.talk_turn={message:'Writing the draft.'};
+  await c.speak('Yes, please.');
+  assert.equal(c.sent('talk_turn')[1].body.text,'Yes, please.');
+  assert.equal(c.sent('transcribe').length,2);
+  assert.ok(new Int16Array(c.sent('transcribe')[1].file).every(v=>v>=0));
+  c.talk.stop();
+});
+
+test('standalone Talk asks for a repeat instead of submitting overlapping speech or delayed echo as commands',async()=>{
+  for(const quietEnd of [false,true]){
+    const c=fixture();
+    await c.start();
+    await c.talk.setDesktop(true);
+    c.server.talk_turn={message:'Should I proceed?',audio:'UklGRg=='};
+    await c.speak('What is next?');
+    c.sample(quietEnd?0:-.5,.4);
+    c.players[0].onended();
+    await settle();
+    c.sample(0,quietEnd ? .04 : .2);
+    c.sample(-.4,.3);
+    c.sample(0,.2);
+    c.sample(.3,.2);
+    assert.equal(c.events.at(-1).status,'rearming');
+    c.sample(0,1);
+    await settle();
+    assert.equal(c.sent('transcribe').length,1);
+    assert.equal(c.sent('talk_turn').length,1);
+    assert.equal(c.events.at(-1).status,'listening');
+    assert.match(c.events.at(-1).message,/please repeat/);
+    await c.speak('Yes, please.');
+    assert.equal(c.sent('talk_turn').length,2);
+    c.talk.stop();
+  }
 });
 
 test('speaker toggle stops current audio without ending the conversation and text survives silent turns',async()=>{
@@ -134,13 +381,13 @@ test('standalone Talk never promotes an utterance that began before the desktop 
   await c.start();
   c.sample(.25,.3);
   await assert.rejects(c.talk.setDesktop(true),/quiet/);
-  c.sample(0,.5);
+  c.sample(0,2.1);
   await settle();
   assert.equal(c.sent('talk_turn')[0].body.desktop,false);
   const transcription=pending();
   c.server.transcribe=transcription.promise;
   c.sample(.3,.25);
-  c.sample(0,.5);
+  c.sample(0,2.1);
   await assert.rejects(c.talk.setDesktop(true),/quiet/);
   transcription.resolve({text:'Open Firefox'});
   await settle();
@@ -166,7 +413,7 @@ test('standalone Talk immediately revokes access and discards stale transcriptio
   const pendingClip=pending();
   c.server.transcribe=pendingClip.promise;
   c.sample(.3,.2);
-  c.sample(0,.5);
+  c.sample(0,2.1);
   await c.speak('Open another tab');
   await c.talk.setDesktop(false);
   assert.deepEqual(c.sent('talk_access').map(x=>x.body.desktop),[true,false]);

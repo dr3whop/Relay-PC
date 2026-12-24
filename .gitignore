@@ -152,6 +152,7 @@
 !/tests/test_project_boundaries.py
 !/model_choices.py
 !/model_handoff.py
+!/paper_dialog.py
 !/image_drop.py
 !/media_files.py
 !/tests/test_media_files.py

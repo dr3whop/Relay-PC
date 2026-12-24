@@ -15,6 +15,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Compact Talk and paper follow-ups · December 23
+
+- **Use it.** Drag the Talk bar. Use the speech bubble for captions and the gear for voice, silence time, Pop out and desktop access. The default is two seconds of quiet. Choose five seconds for longer pauses. Pause turns off the mic and speech while work continues. Esc ends Talk.
+- **Windows checks.** An isolated Talk text replay changed a general topic to a specific one and accepted a single spoken-style confirmation. Relay handed the research and writing job to the larger local model, saved a Word draft with five public sources and reopened it in about 53 seconds. An Edge preview with sample content showed the compact bar, captions and settings.
+- **Regression checks.** Simulations covered short pauses, a one-minute turn, muted playback, late recognition, stale offers and draft review. See the [build and tests](BUILD.md#compact-talk-and-confirmed-writing).
+- **Next check.** Try [Talk](LIVE_DESKTOP.md#start-a-conversation) with the physical microphone and speakers. Check the silence choice, echo and quick replies on the actual device. The automated replay used text input and muted output.
+
 ### Personal Files cleanup · December 23
 
 - **Use it.** Open **Files** on the PC. Click the trash button beside an image or MP4 and verify the filename before choosing **Delete permanently**. The operation removes the copy in Relay Files. An external original or separate ComfyUI output remains where it was. Chat text stays visible.

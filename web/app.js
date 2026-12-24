@@ -881,6 +881,11 @@ function setupTalkVideo(panel){
     return changes;
   };
 }
+const talkPauseKey='relay.talkPauseSeconds';
+function talkPauseSeconds(){
+  const value=Number(preference(talkPauseKey));
+  return [1,2,3,5].includes(value)?value:2;
+}
 // Keep one panel and microphone when moving between Relay and a supported
 // browser's picture-in-picture window. No transcript is copied into storage.
 function mountTalk(){
@@ -896,37 +901,65 @@ function mountTalk(){
         <div class="grow"><small id="talkLabel">Talk with Relay</small>
           <strong id="talkPhase" role="status">Connecting…</strong></div>
       </div>
-      ${data.voiceSettings?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':''}
-      <button type="button" id="talkFold" class="icon" title="Minimize" aria-label="Minimize conversation" aria-expanded="true" aria-controls="talkBody">${I('ChevronDown')}</button>
-      ${canPin||typeof window.open==='function'?'<button type="button" id="talkPop" class="secondary mini" title="'+popTitle+'">Pop out</button>':''}
-      <button type="button" class="secondary mini danger" data-do="endTalk" id="talkEnd" aria-label="End conversation">End</button>
+      <button type="button" id="talkPause" class="icon" title="Pause microphone and speech. Tasks continue." aria-label="Pause microphone and speech" disabled>${I('Pause')}</button>
+      <button type="button" id="talkFold" class="icon" title="Hide captions" aria-label="Hide captions" aria-expanded="true" aria-controls="talkBody">${I('MessageSquare')}</button>
+      <button type="button" id="talkOptions" class="icon" title="Talk settings" aria-label="Talk settings" aria-expanded="false" aria-controls="talkSettings">${I('Settings')}</button>
+      <button type="button" class="icon" data-do="endTalk" id="talkEnd" title="End conversation (Esc)" aria-label="End conversation">${I('X')}</button>
     </div>
-    <div id="talkBody">
-      <p class="small" id="talkNotice">Allow microphone access if asked.</p>
-      <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation">
-        <p class="talk-example">Ask a question or give me a task.</p>
+    <p class="small" id="talkNotice">Allow microphone access if asked.</p>
+    <p id="talkTask" role="status" hidden></p>
+    <div id="talkSettings" hidden>
+      <div class="split">
+        ${data.voiceSettings?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':'<strong>Talk settings</strong>'}
+        ${canPin||typeof window.open==='function'?'<button type="button" id="talkPop" class="secondary mini" title="'+popTitle+'">Pop out</button>':''}
       </div>
-      <p id="talkTask" role="status" hidden></p>
+      <label class="talk-delay">Wait for silence
+        <select id="talkDelay" disabled>
+          <option value="1">1 second</option><option value="2">2 seconds</option>
+          <option value="3">3 seconds</option><option value="5">5 seconds</option>
+        </select>
+      </label>
+      ${voiceControls('talk')}
       ${autoComfy()?`<details class="talk-video">
         <summary id="talkVideoLabel">Video</summary>
         <label class="render-frame">First frame<select id="talkFrame"></select></label>
         ${videoLength('talkSeconds',0)}
         <p class="small">Choose a saved image here or paste one into the message box. Changes apply to your next spoken request.</p>
       </details>`:''}
-      ${voiceControls('talk')}
       <div class="talk-access">
         <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
         <p class="small" id="talkScope">Relay can see and control every window until you turn this off or end Talk.</p>
         <p class="small" id="talkIdeas" hidden>Clicks and typing can stop a live task. Say “Open Firefox” or “On my desktop, search Google for hiking trails.”</p>
       </div>
-      <p class="small">Mic stays on in the background. Say <strong>“stop”</strong> or press <kbd>Esc</kbd> to end.</p>
+      <p class="small">The mic stays on in the background. Pause silences the mic and replies while tasks continue. Press <kbd>Esc</kbd> to end, or say “stop” while listening.</p>
       <details><summary>${autoRoute()?'Search, downloads and privacy':'Privacy'}</summary>
         <p class="small" id="talkTools">People nearby can give commands and hear replies. ${autoRoute()?'Try “Search the web for lunar eclipses.” '+esc(toolNotes())+' ':''}Task requests and results are saved in chat.</p>
       </details>
+    </div>
+    <div id="talkBody">
+      <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation"></div>
     </div>`;
   document.body.append(node);
   const panel=talkPanel={node,desktop:false,get:id=>(panel.pip?.document||document).getElementById(id)};
   const grip=$('talkGrip'),fold=$('talkFold'),body=$('talkBody'),pop=$('talkPop');
+  const options=$('talkOptions'),settings=$('talkSettings');
+  const pause=$('talkPause'),delay=$('talkDelay');
+  delay.value=String(talkPauseSeconds());
+  delay.onchange=()=>{
+    if(panel!==talkPanel||delay.disabled)return;
+    if(gameTalk.setPauseSeconds(Number(delay.value)))preference(talkPauseKey,delay.value);
+    else delay.value=String(talkPauseSeconds());
+  };
+  pause.onclick=()=>{
+    if(panel!==talkPanel||pause.disabled)return;
+    const next=!panel.paused;
+    if(!gameTalk.setPaused(next))return;
+    panel.paused=next;
+    pause.innerHTML=I(next?'Play':'Pause');
+    const label=(next?'Resume':'Pause')+' microphone and speech';
+    pause.setAttribute('aria-label',label);
+    pause.title=next?label:label+'. Tasks continue.';
+  };
   let drag=null;
   function place(left,top){
     if(panel.pip||panel!==talkPanel)return;
@@ -958,11 +991,21 @@ function mountTalk(){
   panel.fold=collapsed=>{
     body.hidden=collapsed;
     fold.setAttribute('aria-expanded',String(!collapsed));
-    fold.setAttribute('aria-label',collapsed?'Expand conversation':'Minimize conversation');
-    fold.title=collapsed?'Expand':'Minimize';
+    fold.title=collapsed?'Show captions':'Hide captions';
+    fold.setAttribute('aria-label',fold.title);
     if(!panel.pip)fit();
   };
-  fold.onclick=()=>panel.fold(!body.hidden);
+  function showSettings(visible){
+    options.setAttribute('aria-expanded',String(visible));
+    settings.hidden=!visible;
+    if(!panel.pip)fit();
+  }
+  showSettings(false);
+  options.onclick=()=>showSettings(settings.hidden);
+  fold.onclick=()=>{
+    if(!settings.hidden){showSettings(false);panel.fold(false)}
+    else panel.fold(!body.hidden);
+  };
   $('talkEnd').onclick=()=>releaseTalk();
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;
   observer?.observe(node);
@@ -980,6 +1023,7 @@ function mountTalk(){
     node.classList.remove('popped');
     pop.textContent='Pop out';
     pop.title=popTitle;
+    showSettings(false);
     grip.tabIndex=0;
     previous.close();
     fit();
@@ -1004,11 +1048,11 @@ function mountTalk(){
     let pip;
     try{
       if(canPin){
-        pip=await window.documentPictureInPicture.requestWindow({width:376,height:444});
+        pip=await window.documentPictureInPicture.requestWindow({width:336,height:218});
       }else{
         // A same-origin blank window lets Firefox move the existing node,
         // without starting a second chat, task or microphone stream.
-        pip=window.open('about:blank','_blank','popup,width=376,height=444,resizable=yes');
+        pip=window.open('about:blank','_blank','popup,width=336,height=218,resizable=yes');
         if(!pip)throw Error('Popup blocked');
         pip.opener=null;
       }
@@ -1036,6 +1080,7 @@ function mountTalk(){
       node.classList.add('popped');
       pop.textContent='Dock';
       pop.title='Return to Relay';
+      showSettings(false);
       panel.fold(false);
     }catch{
       pip?.close();
@@ -1072,24 +1117,28 @@ async function startTalk(){
   access.checked=false;
   access.disabled=true;
   const currentPanel=()=>talkPanel===panel;
-  const phases={waiting:'Connecting…',listening:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking'};
-  const defaults={waiting:'Allow microphone access if asked.',listening:'Speak when you’re ready.',transcribing:'Recognizing speech on this PC.',thinking:'Preparing a reply.',speaking:'I’ll listen again after this reply.'};
+  const phases={waiting:'Connecting…',listening:'Listening',paused:'Paused',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking',rearming:'Finishing reply…'};
   function update(event){
     if(!currentPanel())return;
     const $=panel.get;
     if(event.voiceSettings)receiveVoiceSettings(event.voiceSettings);
+    if(typeof event.voicing==='boolean'||event.status==='paused'||event.desktop===false)
+      $('talkIcon').setAttribute('data-voicing',String(event.voicing===true));
     if(phases[event.status]){
       $('talkPhase').textContent=phases[event.status];
       $('talkIcon').setAttribute('data-state',event.status);
-      $('talkNotice').textContent=defaults[event.status];
     }
-    if(event.message)$('talkNotice').textContent=event.message;
-    if(event.status||event.message)$('talkNotice').hidden=event.status==='listening'&&!event.message;
+    if(event.status||event.message){
+      const note=event.message||'';
+      // The status line already covers normal transitions.
+      $('talkNotice').textContent=note;
+      $('talkNotice').hidden=!note||['Connecting to Relay…','Transcribing on this PC…','Microphone and speech paused.','Wait for Listening before speaking.'].includes(note);
+    }
     if(event.user||event.reply){
       // Append in place so follow-ups leave existing links and focus intact.
       if(!started){log.replaceChildren();started=true}
       const label=event.user?'You':'Relay';
-      log.insertAdjacentHTML('beforeend',`<div><p><strong>${label}</strong>${esc(event.user||event.reply)}</p>${event.reply?talkResult(event):''}</div>`);
+      log.insertAdjacentHTML('beforeend',`<div class="talk-caption ${event.user?'from-user':'from-relay'}"><p><strong>${label}</strong>${esc(event.user||event.reply)}</p>${event.reply?talkResult(event):''}</div>`);
       if(log.childElementCount>8)log.firstElementChild.remove();
       // Start a long result at the answer, above its list of sources.
       if(!log.matches(':focus-within'))log.scrollTop=log.lastElementChild.offsetTop;
@@ -1125,8 +1174,8 @@ async function startTalk(){
     finally{if(currentPanel())access.disabled=false}
   };
   try{
-    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,onUpdate:update,onEnd:finish,videoChanges});
-    if(currentPanel())access.disabled=false;
+    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,pauseSeconds:talkPauseSeconds(),onUpdate:update,onEnd:finish,videoChanges});
+    if(currentPanel())access.disabled=panel.get('talkDelay').disabled=panel.get('talkPause').disabled=false;
   }catch(error){
     if(currentPanel()){
       releaseTalk();

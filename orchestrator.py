@@ -41,7 +41,15 @@ _PAPER = re.compile(
     r"i(?:'d like| (?:just )?(?:need|want)) )"
     r"(?:(?:a|an|the|this|that|my|me a) )?(?:(?:short|full|complete|college|school|academic|research|"
     r"(?:one|two|three|\d+)[ -](?:page|word)) ){0,4}(?:paper|essay)\b"
-    r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|in|that|we|please)\b)",re.I)
+    r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|without|in|that|we|please)\b)",re.I)
+_RESEARCH_PAPER = re.compile(
+    r"^(?:(?:do|conduct|find|get|perform|gather|pull up) )?(?:some |the )?research"
+    r"(?: (?!and |then |to )(?:(?:on|about|into|for) )?(.{1,160}?))?[,.;]? (?:and (?:then )?|then |to )"
+    r"(?:(?:pull up|open|use|launch) (?:(?:an?|the) )?(?:app(?:lication)?|word processor|(?:microsoft )?word)"
+    r" (?:to |and (?:then )?)?)?((?:write|draft|prepare|create|make|put together) .+)$",re.I)
+_PRIVATE_PAPER = re.compile(r"\b(?:private|secrets?|passcodes?|credentials?|passwords?|tokens?|api key|"
+                            r"no (?:internet|web|search)|local only|(?:do not|don't|never|without) "
+                            r"(?:use |go )?(?:the )?(?:web|internet|online|search\w*|brows\w*|research\w*))\b",re.I)
 
 
 def _request(prompt):
@@ -71,6 +79,21 @@ def paper_topic(request):
         return None
     subject=re.search(r"\b(?:on|about|regarding|from|using) (.+)",text[paper.end():],re.I)
     return subject[1] if subject else ""
+
+
+def research_paper(request):
+    """Recognize a research and writing goal before any generic chat or search route."""
+    # Dictation may put a sentence break between the subject and the research step.
+    parts=re.split(r"[.!?] *|[,;]? +(?=(?:can|could|will|would) you )",request,1,flags=re.I)
+    prefix=paper_topic(parts[0]) if len(parts)==2 and parts[1] else None
+    match=_RESEARCH_PAPER.fullmatch(_request(parts[1]) if prefix is not None else request)
+    if not match:
+        return None
+    topic=paper_topic(match[2])
+    if topic is None:
+        return None
+    topic=(match[1] or prefix or topic).strip(" .,?!")
+    return ("" if _REFERENCE.fullmatch(topic) else topic),match[2]
 
 
 class MissingPaperTopic(ValueError):
@@ -144,6 +167,8 @@ def route(prompt, files=()):
         return "desktop",command
     if _GUIDE.match(request):
         return "guide",request
+    if research_paper(request):
+        return "docx",request
     wiki=wiki_topic(request)
     if wiki is not None:
         if files or _PERSONAL.search(wiki) or _LOCAL.search(wiki):
@@ -308,7 +333,18 @@ def _submit(core,session,data,anchor):
     search = False
     article = False
     research_from = ""
-    if kind=="web":
+    combined=research_paper(request) if kind=="docx" else None
+    if combined:
+        subject,_=combined
+        check(not d.get("files") and not _PRIVATE_PAPER.search(request),
+              "Give me a public research topic separately, or ask for a paper without web research.")
+        if not subject and not previous:
+            raise MissingPaperTopic("What public topic should I research for the paper?")
+        if subject:
+            search="Research "+research_topic(subject)
+        else:
+            research_from=previous[0]
+    elif kind=="web":
         wiki=wiki_topic(request)
         article=wiki is not None
         query=wiki if article else research_topic(request)
@@ -325,7 +361,7 @@ def _submit(core,session,data,anchor):
         kind="chat"
         research_from=previous[0]
     paper=paper_topic(_THEN.split(request)[-1]) if kind=="docx" else None
-    if paper is not None and not (search or d.get("files")):
+    if paper is not None and not (search or research_from or d.get("files")):
         if not paper or _REFERENCE.fullmatch(paper):
             if not previous:
                 raise MissingPaperTopic("What should the paper be about?")

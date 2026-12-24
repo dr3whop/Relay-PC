@@ -490,6 +490,30 @@ class _FileChecklist:
                          ". Check the steps before requesting the remaining files.")
 
 
+def _paper_placeholder(text):
+    """Reject assistant replies in place of a paper, without a minimum word count."""
+    # Inspect the opening, before the app appends references. A quotation or a
+    # command discussed later in the paper need not be an instruction to act.
+    start=re.sub(r"^#{1,6} [^\n]*\n", "", text, count=1)
+    start=" ".join(start[:600].casefold().replace("’","'").split()).strip("* ")
+    start=re.sub(r"^(?:sure|certainly|of course|yes|okay|absolutely)[!.,: ]+", "", start)
+    if re.search(r"(?:^|[.!,:] )(?:on (?:my|your|the) desktop,? )?(?:please )?"
+                 r"(?:run|execute|paste|type|use) (?:.{0,100}(?:command|terminal|powershell|--\w)|`)",start):
+        return True
+    if re.search(r"(?:^|command.{0,60}: )(?:`{1,3}(?:bash |sh |powershell |cmd )?)?(?:\$ )?"
+                 r"(?:relay(?:-cli)?|(?:write|create|generate)[-_](?:paper|essay|document)) .{0,150}--\w",start):
+        return True
+    if not re.match(r"^(?:i\b|let me\b|sorry\b|unfortunately\b|as an? (?:ai|language model)\b)",start):
+        return False
+    return bool(re.search(
+        r"\bi(?: (?:can(?:not|'t| not)|won't|will not)|(?: am|'m) (?:unable|not allowed) to"
+        r"| (?:do not|don't) have (?:the ability to|access to)) (?:directly )?"
+        r"(?:write|draft|create|complete|make|generate|provide|produce|save|access|browse|search|submit|do|help|the internet)\b"
+        r"|^(?:i(?:'ll| will| can| have|'ve)|let me) (?:now |first |help you )?"
+        r"(?:write|draft|create|prepare|make|generate|produce|research|search|look up|begin|start|save|saved|created|written)\b",
+        start))
+
+
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
     mode=job["mode"]
     if mode=="launch":
@@ -577,12 +601,14 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             log("Read "+name)
     q=job["prompt"]
     sources=job.get("_webResults")
-    if mode=="docx" and job["context"].get("paper"):
+    paper=mode=="docx" and job["context"].get("paper")
+    if paper:
         messages[0]["content"]+=(
             "\nWrite the complete original paper the user requested. Give it a specific title, a clear "
             "main idea, connected paragraphs with concrete details and a conclusion. Provide the paper "
             "itself, without a preface, writing advice, an outline or offers to help later. Aim for "
-            "about 350 words unless a length was specified. Never invent citations or personal experience.")
+            "about 350 words unless a length was specified. Never invent citations or personal experience. "
+            "Relay handles the Word file. Return its text directly without commands or save instructions.")
         if job["context"].get("researchFrom"):
             q+="\nWrite the paper about the subject of the supplied research."
     if sources:
@@ -679,7 +705,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         attempt=messages
         recovery,retry_kind=retry_kind,None
         directive=checklist.directive() if checklist else ""
-        if recovery:
+        if recovery=="paper":
+            directive+=(" Begin with the paper's title and write its full text now. Use the supplied material. "
+                        "Do not describe your capabilities, promise future work or tell the user to run commands.")
+        elif recovery:
             # This instruction and its smaller budget apply to just one generation.
             directive+=" Finish now using the existing results. Preserve the user's requirements and do not repeat completed changes."
             if recovery=="tool":
@@ -692,6 +721,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             stage("Summarizing completed steps")
         elif prefix:
             stage("Continuing the draft")
+        elif recovery=="paper":
+            stage("Writing the paper again")
         elif recovery=="tool":
             stage("Retrying with a compact tool request")
         elif recovery:
@@ -766,6 +797,14 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 text+="\n\n[Output limit reached after continuing. Ask me to finish the remaining section.]"
             if final:
                 text+="\n\n[Relay stopped further tool calls. Check the completed steps above.]"
+            if paper and _paper_placeholder(text):
+                progress("",True)
+                check(not retries and not continuations,
+                      "The local model did not return the paper. No Word file was saved. Try another document model.")
+                retries+=1
+                retry_kind="paper"
+                log("The reply did not contain the paper. Retrying once.")
+                continue
             references=""
             if sources:
                 references="\n".join(f"[{i}] {item['title']} — {item['url']}" for i,item in enumerate(sources,1))

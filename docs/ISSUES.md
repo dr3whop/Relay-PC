@@ -4,6 +4,12 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Interrupted speech and lost offers · December 23, 2026
+
+Talk treated roughly 0.42 seconds of quiet as a completed turn. A research request could split into a premature document and an unrelated chat. A later confirmation went to ordinary chat and produced a command suggestion. The original panel kept setup controls visible throughout.
+
+[Compact Talk](BUILD.md#compact-talk-and-confirmed-writing) waits through thinking pauses, moves configuration behind a gear and resolves a confirmed paper through the document worker. Simulated input verified timing, cancellation during recognition, text results while paused and rejection of stale confirmations. A live text replay with public research and local models produced a Word file that reopened. Physical microphone timing remains to be checked.
+
 ## Removing media · December 23, 2026
 
 Personal Files required Explorer to remove an image or rendered MP4. The new trash action confirms a single saved copy. A test using an invalid project selection exposed a scope check that only excluded known named projects. Require the exact Personal workspace for removal and web image imports. Tested a changed version, hard link, busy job, duplicate confirmation, same-name reupload and failed delete. A disposable Windows render was removed through Relay with the source still present. See [build and recovery](BUILD.md#delete-a-saved-image-or-render).
