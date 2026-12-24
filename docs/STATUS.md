@@ -17,6 +17,14 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Delete a file from Personal · December 24
+
+- Open **Personal → Files** on the PC. Select the trash icon beside Download, check the filename and choose **Cancel** or **Delete permanently**. The action removes only that saved copy. Chat text stays in place. [Build and recovery](BUILD.md#confirm-deletion-in-personal-files)
+- **Windows checks.** With temporary files and in-memory requests, Word, PowerPoint and Excel copies resisted deletion while locked. After closing each file, deletion succeeded and every external original matched its starting hash. Paired requests and repeated confirmations failed safely.
+- **Browser checks.** A live browser with sample rows showed a trash icon on all three Office files. The PowerPoint prompt showed the full filename. Cancel returned to all three rows. Automated browser simulations covered confirmation and stale versions.
+- **Combined checks.** All 1,794 Python tests, 453 JavaScript tests and dependency checks passed. All 17 supported extensions are covered.
+- **Next check.** After updating, refresh an older tab and check the Files list in two windows. Open the prompt in one window, replace the disposable file in the other and verify the old prompt cannot delete the replacement.
+
 ### Research papers and visual presentations · December 24
 
 - **Windows and local model.** In a disposable profile, Talk transcripts asked how people could live on Mars, requested a thesis with supporting paragraphs and a bibliography, then asked for material to project and cues for a six-minute class talk. Qwen4 35B Ora used one research pass for both documents. A deliberately occupied queue delayed the first decision to 10.8 seconds. Each file cited NASA, MethodsX and Frontiers in Physiology before the references.

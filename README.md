@@ -92,7 +92,8 @@ During Live Desktop, a click, scroll or keypress stops the task. Use **Stop** or
 | Work on a project | [Keep files, notes and chats separate](docs/WORKSPACE.md#keep-projects-separate). Search selected files in the [Library](docs/WORKSPACE.md#search-a-project-library) and reopen the source passage. |
 | Review an answer | Use [Settings → Review depth](docs/WORKSPACE.md#review-a-draft-locally). **Edit draft** lets you compare revisions and save eligible answers as Word or PowerPoint copies. |
 | Read a screenshot | Attach one image in a fresh Chat and choose **Read exact text**. Check numbers against the original. [Vision examples](docs/VISION_TRIALS.md#windows-results) |
-| Create or remove media | With local ComfyUI, [animate a chat image](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images) for 5 or 10 seconds. In Personal **Files**, **Delete permanently** removes the selected image or MP4 copy from Relay. |
+| Delete a saved file | On the PC, open **Personal → Files** and select the trash icon beside **Download** for any supported file type. Check the filename, then choose **Cancel** or **Delete permanently**. Only the Relay copy is deleted. Chat text and separate copies stay intact. |
+| Create a video | With local ComfyUI, [animate a chat image](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images) for 5 or 10 seconds. |
 | Repeat a report | [Schedule a Chat or print-log workbook](docs/WORKSPACE.md#project-profiles-and-schedules). The PC must be awake and Relay running. **Catch up once** handles the latest missed run. |
 | Connect local data | [Inspect a Git branch or import a read-only mail or calendar snapshot](docs/APPS.md#available-in-settings--connections). The optional [GitHub issue reader](docs/GITHUB_READER.md) needs separate setup. Live sign-in remains untested. |
 

@@ -1591,7 +1591,7 @@ class Relay:
             check(pc,"Change notes on your PC.")
             return project_spaces.change_note(self,session,project,session.get("_version",0),name,d)
         if name=="delete_media":
-            check(pc and session and project==projects.OWNER,"Delete media from Personal on this PC.")
+            check(pc and session and project==projects.OWNER,"Delete files from Personal on this PC.")
             return media_files.remove(self,session,session.get("_version",0),d)
         if name=="remove_file":
             check(pc and named,"Remove a file from a named project.")
@@ -1913,6 +1913,8 @@ class Relay:
                         status,filename=self.desk.perform(job["plan"])
                         if filename:
                             self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())
+                            # Keep the new copy protected until this approval finishes.
+                            self.update(jid,output=filename)
                 if d.get("allowChat") is True:
                     with self.lock:
                         live=self.grants.get((session["id"],job["topic"]))

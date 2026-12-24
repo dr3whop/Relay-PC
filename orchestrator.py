@@ -771,8 +771,10 @@ def source_files(core,topic,prompt,kind,supplied):
         if recent:
             return recent
     elif topic:
-        for row in core.many("""SELECT output,files FROM jobs WHERE topic=? AND project='owner'
-                                AND state='done' ORDER BY created DESC LIMIT 8""",topic):
+        for row in core.many("""SELECT output,files,json_extract(context,'$.removedMedia') removed
+                                FROM jobs WHERE topic=? AND project='owner'
+                                AND state='done' ORDER BY created DESC,rowid DESC LIMIT 8""",topic):
+            check(not row["removed"],"A file from this turn was deleted. Name or attach the file to use.")
             for source in [row["output"],*json.loads(row["files"] or "[]")]:
                 if source in names and re.search(r"\b(this|that|it|previous|last|the image|the file)\b",prompt,re.I):
                     return [source]
