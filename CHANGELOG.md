@@ -1,6 +1,12 @@
 # Relay change history
 
-## Automatic trailer direction and Sound · December 24, 2026
+## Cinematic quality and local narration · December 24, 2026
+
+- Compare Wan 2.2 Standard, Cinematic or Full with LTX-2.3 Cinematic using the same storyboard and reference images. The editor preserves the selected frame rate and verifies the complete 30-second download.
+- Relay records voice-over locally with TTS-Audio-Suite’s Qwen3-TTS engine or the Geeky Kokoro node, then mixes an installed score. The previous online audio option has been retired. New narrated movies run without Codex. [Installation and limitations](docs/BUILD.md#cinematic-clips)
+- Fixed storyboards support narration and can reuse unchanged shots at the same quality. Changing the video model requires a new render.
+
+## Automatic trailer direction and Sound · December 24, 2026 (superseded)
 
 - A synopsis now supplies the cast, camera directions, five actions and a score brief. Relay creates opening frames and carries a returning lead forward from checked footage.
 - **Narration + original music · Sound (online)** records an English voice-over and a new instrumental through Sound. The editor lowers the music under speech and brings it back for the title. [Setup and privacy](docs/BUILD.md#cinematic-clips)

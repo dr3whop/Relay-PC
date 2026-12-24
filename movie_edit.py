@@ -18,10 +18,9 @@ import wave
 
 _LIMIT = 8 * 1024 * 1024
 _FPS, _SIZE, _RATE = 16, (1280, 720), 48000
-_FRAMES = 5 * _FPS
 _WAV = "Choose a mono or stereo PCM WAV up to 8 MB, sampled at 8 to 96 kHz."
 _CHECK = "Could not decode and check the movie. Check PyAV, NumPy and Pillow in the ComfyUI environment."
-_TIMING = "Expected complete five-second shots at 16 fps."
+_TIMING = "Expected complete five-second shots at the selected speed of 16 or 24 fps."
 _STOP = "Stopped editing the movie."
 
 
@@ -65,14 +64,27 @@ def validate_wav(raw):
     _require(size and offset == len(raw), _WAV)
 
 
-def _lengths(count):
+def _fps(request):
+    fps = request.get("fps", _FPS)
+    _require(type(fps) is int and fps in (16, 24), _TIMING)
+    return fps
+
+
+def _late_frames(fps):
+    """Between 3.75 and 4.75 seconds, including both endpoints."""
+    return range(15*fps//4, 19*fps//4+1)
+
+
+def _lengths(count, fps=_FPS):
     """With six sources, split the last five seconds between the two closing shots."""
+    frames = 5*fps
     if count == 6:
-        return (_FRAMES,)*4 + (_FRAMES//2,)*2
-    return (_FRAMES,)*count
+        return (frames,)*4 + (frames//2,)*2
+    return (frames,)*count
 
 
 def _run(python, request, stopped):
+    fps = _fps(request)
     _require(Path(python).is_absolute() and Path(python).is_file(), _CHECK)
     _require(not stopped(), _STOP)
     deadline = time.monotonic()+240
@@ -110,14 +122,14 @@ def _run(python, request, stopped):
     elif request.get("voice"):
         _require(report == {"samples":30*_RATE}, _CHECK)
     elif request.get("continuity"):
-        _require(type(report.get("frame")) is int and 60 <= report["frame"] <= 76, _CHECK)
+        _require(type(report.get("frame")) is int and report["frame"] in _late_frames(fps), _CHECK)
     elif request.get("shot"):
         value = report.get("motion")
         _require(isinstance(value, float) and math.isfinite(value) and value > 0, _CHECK)
     else:
-        total = sum(_lengths(request["count"])) + _FRAMES
+        total = sum(_lengths(request["count"], fps)) + 5*fps
         _require(report.get("shots") == request["count"] and report.get("audio") is request["audio"]
-                 and report.get("frames") == total and report.get("seconds") == total//_FPS
+                 and report.get("frames") == total and report.get("seconds") == total//fps
                  and isinstance(report.get("motion"), list) and len(report["motion"]) == request["count"]
                  and (report.get("width"), report.get("height")) == _SIZE, _CHECK)
     return report
@@ -135,23 +147,24 @@ def preflight(python):
     _run(python, {"preflight":True}, lambda:False)
 
 
-def check_shot(python, path, *, stopped=lambda:False):
+def check_shot(python, path, *, fps=_FPS, native=False, stopped=lambda:False):
     """Reject a bad source as soon as its render arrives."""
-    return _run(python, {"shot":_source(path)}, stopped)["motion"]
+    _require(type(native) is bool and (not native or fps == _FPS), _TIMING)
+    return _run(python, dict(shot=_source(path), fps=fps, native=native), stopped)["motion"]
 
 
-def verify(python, path, count, *, audio=False, stopped=lambda:False):
+def verify(python, path, count, *, audio=False, fps=_FPS, stopped=lambda:False):
     """Reopen a finished movie and inspect all expected streams, frames and cuts."""
     _require(type(count) is int and 1 <= count <= 6 and type(audio) is bool, _TIMING)
-    return _run(python, dict(path=_source(path), count=count, audio=audio), stopped)
+    return _run(python, dict(path=_source(path), count=count, audio=audio, fps=fps), stopped)
 
 
-def assemble(python, shots, title, target, *, soundtrack=None, stopped=lambda:False):
+def assemble(python, shots, title, target, *, soundtrack=None, fps=_FPS, stopped=lambda:False):
     """Finish a private cut, then link its verified bytes to a new staging path."""
     _require(1 <= len(shots) <= 6, _TIMING)
     _require(isinstance(title, str) and 0 < len(title.strip()) <= 80 and title.isprintable(),
              "Use a one-line movie title up to 80 characters.")
-    request = dict(shots=[_source(p) for p in shots], title=title.strip(), count=len(shots),
+    request = dict(shots=[_source(p) for p in shots], title=title.strip(), count=len(shots), fps=fps,
                    audio=soundtrack is not None, wav=_source(soundtrack) if soundtrack is not None else None)
     return _stage(python, request, target, "cut.mp4", stopped)
 
@@ -161,9 +174,9 @@ def mix(python, voice, music, target, *, stopped=lambda:False):
     return _stage(python, dict(voice=_source(voice), music=_source(music)), target, "mix.wav", stopped)
 
 
-def continuity_frame(python, shot, target, *, stopped=lambda:False):
+def continuity_frame(python, shot, target, *, fps=_FPS, stopped=lambda:False):
     """Carry the visible subject forward using a clear frame from late in a checked shot."""
-    return _stage(python, dict(continuity=_source(shot)), target, "reference.png", stopped)
+    return _stage(python, dict(continuity=_source(shot), fps=fps), target, "reference.png", stopped)
 
 
 def _stage(python, request, target, name, stopped):
@@ -250,11 +263,12 @@ def _sample(picture):
     return np.asarray(gray, dtype=np.int16)
 
 
-def _continuity(path, target):
+def _continuity(path, target, fps=_FPS):
     """Rank late frames by resolved midtone detail, discounting clipping and blank frames."""
     best, selected, index = 0, None, None
-    for i, picture in enumerate(_read(path)):
-        if 60 <= i <= 76:
+    late = _late_frames(fps)
+    for i, picture in enumerate(_read(path, fps=fps)):
+        if i in late:
             gray = np.asarray(picture.convert("L").resize((416,240), Image.Resampling.BOX), dtype=np.int16)
             if gray.std() <= 3:
                 continue
@@ -269,9 +283,11 @@ def _continuity(path, target):
     return {"frame":index}
 
 
-def _inspect(picture, samples, index, length=_FRAMES):
+def _inspect(picture, samples, index, length=None, fps=_FPS):
     """Measure each shot independently, clear of the opening and closing fades."""
-    if (12 if length == _FRAMES else 4) <= index < length-12 and index % 4 == 0:
+    quarter = fps//4
+    length = 5*fps if length is None else length
+    if (3*quarter if length == 5*fps else quarter) <= index < length-3*quarter and index % quarter == 0:
         samples.append(_sample(picture))
 
 
@@ -285,24 +301,29 @@ def _motion(samples, number):
     return round(float(max(d.mean() for d in changes)), 3)
 
 
-def _read(path, count=0, audio=False, number=None, motion=None):
+def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native=False):
     """Yield source frames or check the final cut in presentation order."""
     # For a single source (count=0) there is no title, only one full-length shot.
-    lengths = _lengths(count) + (_FRAMES,)
+    lengths = _lengths(count, fps) + (5*fps,)
     total = sum(lengths)
     with open(_source(path), "rb") as stream, av.open(stream, format="mov") as movie:
         _require(len(movie.streams) == 1+int(audio) and len(movie.streams.video) == 1
                  and len(movie.streams.audio) == int(audio), "Unexpected movie tracks.")
         track = movie.streams.video[0]
-        _require(track.codec_context.name == "h264" and track.average_rate == _FPS and track.frames == total
-                 and track.duration * track.time_base == total // _FPS, _TIMING)
+        _require(track.codec_context.name == "h264" and track.average_rate == fps and track.frames == total
+                 and track.duration * track.time_base == total // fps, _TIMING)
         size = track.width, track.height
-        _require(size == _SIZE if count else (640 <= track.width <= 1280 and 352 <= track.height <= 720
-                 and 1.65 <= track.width/track.height <= 1.9), "Unexpected shot dimensions.")
+        if count or native:
+            _require(size == _SIZE, "Expected 1280 × 720 footage.")
+        elif fps == 24:
+            _require(size == (1280,704), "Expected 1280 × 704 footage.")
+        else:
+            _require(640 <= track.width <= 1280 and 352 <= track.height <= 720
+                     and 1.65 <= track.width/track.height <= 1.9, "Unexpected shot dimensions.")
         if audio:
             sound = movie.streams.audio[0]
             _require(sound.codec_context.name == "aac" and sound.rate == _RATE
-                     and abs(sound.duration*sound.time_base - total//_FPS) < .03, "Unexpected audio duration.")
+                     and abs(sound.duration*sound.time_base - total//fps) < .03, "Unexpected audio duration.")
         frames = heard = part = index = 0
         peak = 0
         samples = []
@@ -315,13 +336,13 @@ def _read(path, count=0, audio=False, number=None, motion=None):
                 peak = max(peak, np.abs(frame.to_ndarray()).max())
                 continue
             _require(frames < total and (frame.width,frame.height) == size
-                     and frame.pts is not None and frame.pts * frame.time_base * _FPS == frames, _TIMING)
+                     and frame.pts is not None and frame.pts * frame.time_base * fps == frames, _TIMING)
             picture = frame.to_image()
             if count and part == count:
-                if index == _FRAMES//2:
+                if index == lengths[part]//2:
                     _require(picture.convert("L").getextrema()[1] > 100, "The title card looks blank.")
             else:
-                _inspect(picture, samples, index, lengths[part])
+                _inspect(picture, samples, index, lengths[part], fps)
                 if index == lengths[part]-1:
                     score = _motion(samples, part+1 if count else number)
                     if motion is not None:
@@ -335,7 +356,7 @@ def _read(path, count=0, audio=False, number=None, motion=None):
             yield picture
         _require(frames == total, _TIMING)
         if audio:
-            _require(abs(heard-total*_RATE//_FPS) <= 1024 and peak > .0001, "The movie audio is incomplete.")
+            _require(abs(heard-total*_RATE//fps) <= 1024 and peak > .0001, "The movie audio is incomplete.")
 
 
 def _line(card, text, center, size, spacing, ink):
@@ -361,7 +382,7 @@ def _line(card, text, center, size, spacing, ink):
     return width
 
 
-def _title(text):
+def _title(text, fps=_FPS):
     words = text.upper().split()
     card = Image.new("RGB", _SIZE, (5, 9, 14))
     if len(words) >= 3:
@@ -376,59 +397,67 @@ def _title(text):
         _line(card, " ".join(words[split:]), 388, 119, 22, (242,235,221))
     else:
         _line(card, " ".join(words), 350, 108, 18, (242,235,221))
-    for i in range(_FRAMES):
-        scale = 1 - .048*i/(_FRAMES-1)
+    for i in range(5*fps):
+        scale = 1 - .048*i/(5*fps-1)
         move = (scale,0,640*(1-scale),0,scale,360*(1-scale))
         yield card.transform(_SIZE, Image.Transform.AFFINE, move, resample=Image.Resampling.BICUBIC)
 
 
-def _montage_start(path, number):
+def _montage_start(path, number, fps=_FPS):
     """Choose continuous action without retaining a second full-resolution clip."""
-    samples = [_sample(frame) for i,frame in enumerate(_read(path,number=number)) if i % 4 == 0]
-    span = _FRAMES//2
+    quarter = fps//4
+    samples = [_sample(frame) for i,frame in enumerate(_read(path,number=number,fps=fps)) if i % quarter == 0]
+    span = 5*fps//2
     choices = []
-    # Match the edited motion check (frames 4..24), keeping both ends off the source boundary.
-    for start in range(4, _FRAMES-span, 4):
-        window = samples[start//4+1:(start+span-12)//4]
+    # Inspect each 2.5-second window at quarter seconds, clear of both ends.
+    for start in range(quarter, span, quarter):
+        window = samples[start//quarter+1:(start+span)//quarter-3]
         try:
             _motion(window, number)
         except _InvalidCut:
             continue
         # A median favors sustained motion over a single flash. Prefer the center on ties.
         score = float(np.median([np.abs(a-b).mean() for a,b in zip(window,window[2:])]))
-        choices.append((score, -abs(start-(_FRAMES-span)//2), start))
+        choices.append((score, -abs(start-span//2), start))
     _require(choices, f"Shot {number} has no usable moving segment for the closing montage.")
     return max(choices)[2]
 
 
-def _pictures(shots, title):
+def _pictures(shots, title, fps):
     # Preserve continuity with hard cuts and a short fade at each end of the sequence.
     grade = [min(255, max(0, round((i-108)*1.035+108))) for i in range(256)]*3
-    for number, (path, length) in enumerate(zip(shots, _lengths(len(shots))), 1):
-        start = _montage_start(path, number) if length < _FRAMES else 0
-        for i, frame in enumerate(_read(path, number=number)):
+    for number, (path, length) in enumerate(zip(shots, _lengths(len(shots), fps)), 1):
+        start = _montage_start(path, number, fps) if length < 5*fps else 0
+        for i, frame in enumerate(_read(path, number=number, fps=fps)):
             if start <= i < start+length:
                 yield ImageOps.fit(frame, _SIZE, method=Image.Resampling.LANCZOS).point(grade)
-    yield from _title(title)
+    yield from _title(title, fps)
 
 
-def _edit(path, shots, title, wav):
-    cut = sum(_lengths(len(shots)))
-    step = _RATE//_FPS
-    mix = _sound(wav, (cut+_FRAMES)*step) if wav else None
+def _fade(i, cut, fps):
+    """Keep the same fade durations in seconds when switching frame rates."""
+    if i < cut:
+        return min(1, i/(fps*.5), (cut-1-i)/(fps*11/16))
+    return min(1, (i-cut)/(fps*14/16), (cut+5*fps-1-i)/(fps*15/16))
+
+
+def _edit(path, shots, title, wav, fps):
+    cut = sum(_lengths(len(shots), fps))
+    step = _RATE//fps
+    mix = _sound(wav, (cut+5*fps)*step) if wav else None
     black = Image.new("RGB", _SIZE)
     with av.open(path, "w", format="mp4", options={"movflags":"+faststart"}) as movie:
-        video = movie.add_stream("libx264", rate=_FPS)
+        video = movie.add_stream("libx264", rate=fps)
         video.width, video.height = _SIZE
         video.pix_fmt = "yuv420p"
         # Reserve space for the moving title, AAC, mux overhead and encoder buffer.
-        video.options = {"crf":"16", "preset":"medium", "maxrate":str(55_000//(cut//_FPS))+"k",
+        video.options = {"crf":"16", "preset":"medium", "maxrate":str(55_000//(cut//fps))+"k",
                          "bufsize":"1900k", "threads":"4"}
         if wav:
             audio = movie.add_stream("aac", rate=_RATE)
             audio.layout, audio.bit_rate = "stereo", 160000
-        for i, picture in enumerate(_pictures(shots,title)):
-            factor = min(1, i/8, (cut-1-i)/11) if i < cut else min(1, (i-cut)/14, (cut+_FRAMES-1-i)/15)
+        for i, picture in enumerate(_pictures(shots,title,fps)):
+            factor = _fade(i, cut, fps)
             if factor < 1:
                 picture = Image.blend(black, picture, factor*factor*(3-2*factor))
             frame = av.VideoFrame.from_image(picture)
@@ -445,6 +474,7 @@ def _edit(path, shots, title, wav):
 
 
 def _worker(request):
+    fps = _fps(request)
     if request.get("preflight"):
         for name in ("libx264", "aac"):
             av.Codec(name, "w")
@@ -452,18 +482,18 @@ def _worker(request):
     if request.get("voice"):
         return _mix(request["voice"], request["music"], request["path"])
     if request.get("continuity"):
-        return _continuity(request["continuity"], request["path"])
+        return _continuity(request["continuity"], request["path"], fps)
     if request.get("shot"):
         motion = []
-        for _ in _read(request["shot"], motion=motion):
+        for _ in _read(request["shot"], motion=motion, fps=fps, native=request.get("native", False)):
             pass
         return {"motion":motion[0]}
     path, count, audio = request["path"], request["count"], request["audio"]
     if "shots" in request:
-        _edit(path, request["shots"], request["title"], request["wav"])
+        _edit(path, request["shots"], request["title"], request["wav"], fps)
     motion = []
-    frames = sum(1 for _ in _read(path, count, audio, motion=motion))
-    return dict(shots=count, frames=frames, seconds=frames//_FPS, width=_SIZE[0], height=_SIZE[1],
+    frames = sum(1 for _ in _read(path, count, audio, motion=motion, fps=fps))
+    return dict(shots=count, frames=frames, seconds=frames//fps, width=_SIZE[0], height=_SIZE[1],
                 audio=audio, motion=motion)
 
 

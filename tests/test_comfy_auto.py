@@ -124,6 +124,21 @@ class AutomaticGraphsTests(TestCase):
         with self.assertRaises(ValueError):
             self.build("keyframe",seconds=5)
 
+    def test_cinematic_wan_profiles_use_native_720p_and_explicit_adapter_policy(self):
+        for mode, steps in (("wan",4),("wan-full",20)):
+            graph = build(self.info,"animate",_PROMPT,141,_IMAGE,video_seconds=5,cinema=mode)
+            latent, = _inputs(graph,"WanImageToVideo")
+            self.assertEqual((latent["width"],latent["height"],latent["length"]),(1280,720,81))
+            self.assertEqual(len(_inputs(graph,"LoraLoaderModelOnly")), 2 if steps==4 else 0)
+            self.assertEqual([n["steps"] for n in _inputs(graph,"KSamplerAdvanced")],[steps,steps])
+        graph = build(self.info,"keyframe",_PROMPT,141,cinema="wan")
+        self.assertEqual(_inputs(graph,"EmptyHunyuanLatentVideo")[0],
+                         dict(width=1280,height=720,length=1,batch_size=1))
+        for kind,seconds,mode in (("image",None,"wan"),("video",1,"wan"),("video",10,"wan-full"),
+                                  ("video",5,"ltx"),("keyframe",None,"../file")):
+            with self.assertRaises(ValueError):
+                build(self.info,kind,_PROMPT,141,video_seconds=seconds,cinema=mode)
+
     def test_dynamic_mp4_codec_follows_comfy_v3_nested_choice(self):
         fields = self.info["SaveVideo"]["input"]["required"]
         del fields["codec"]

@@ -17,12 +17,20 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-### Directed trailers and music · December 24
+### Cinematic picture and local narration · December 24
+
+- **Installed on Windows.** The dedicated ComfyUI worker lists LTX-2.3 distilled FP8 and the Gemma encoder. A separate speech environment contains the Geeky Kokoro node and the Qwen3-TTS engine from TTS-Audio-Suite. All three English Kokoro voices and the built-in Qwen Ryan voice produced 30-second tracks offline, with pauses for the title. Reviewed the spoken lines.
+- **Integrated checks.** 1,916 Python checks and 475 JavaScript simulations passed, along with dependency checks. Coverage includes native resolution, both frame rates, same-quality shot reuse, narrator selection, silent requests, cancellation and missing files. [Setup and recovery](BUILD.md#cinematic-clips)
+- **Verified live.** The same six starting images and fixed storyboard produced two 30-second cuts. On one 16 GB RTX 5070 Ti, ComfyUI recorded 1,768 seconds for six 720p Wan Cinematic shots with the four-step adapters and 402 seconds for six 704p LTX shots. These times exclude reference creation, speech and editing. Wan Full has simulated coverage only. Both 720p downloads matched the checked originals, with 480 and 720 decoded frames and identical decoded Qwen narration and score. A second LTX cut changed the narrator to Kokoro Michael and reused all six verified shots.
+- **Review.** In this test Wan retained finer facial texture and LTX gave the vehicle a longer move. Both can change small objects. A passing motion or timing check cannot establish identity or realism. The live comparison used the job API. Relay’s browser controls have simulated coverage. The first test job started before the narrator picker was complete and its summary still named Kokoro even though it recorded Qwen. New jobs identify the selected voice.
+- **Next check.** Try an unprepared story with LTX, inspect returning characters and test a browser reconnect during a long render. Use the [cinematic clip controls](../README.md#make-a-cinematic-clip) to compare the available modes.
+
+### Directed trailers and music · December 24 (previous version)
 
 - **Windows and live models.** Starting with a story and no attachments in a separate Personal profile, the local director wrote five shots and three spoken lines. Wan produced four reference images and five 832 × 480 moving shots. Shot four continued from a clear frame of the lead in shot two. The finished cut kept the lead recognizable, with some variation in lighting and a small accessory.
 - **Sound and playback.** Relay used the online Sound plugin for a new voice-over and original instrumental. The downloaded cut matched Relay Files. Decoded all 480 frames at 1280 × 720, checked motion in each shot and listened to 30 seconds of audio through the title. A separate recovery exercise retrieved the original takes and reproduced the audio exactly. A fresh video encode varied slightly. The original download was preserved.
 - **Integrated checks.** 1,892 Python tests, 467 JavaScript simulations and dependency checks passed. Simulated interruptions cover missing acknowledgments, returning characters, sound recovery and changed files. The live test used the job API. Browser controls were exercised in simulation.
-- **Use it.** In [Cinematic clip](../README.md#make-a-cinematic-clip) choose **Narration + original music · Sound (online)** and paste a story. Review [what leaves the PC, setup and rollback](BUILD.md#cinematic-clips). Other choices keep the soundtrack local.
+- **Superseded.** The current [Cinematic clip](../README.md#make-a-cinematic-clip) uses local speech and installed instrumentals. Earlier recordings remain in the private profile.
 - **Next check.** Compare the same reference and camera move across native resolutions and sample counts. Review skin texture, handheld objects and background motion at full size. Test an actual browser reconnect during a long render.
 
 ### Cinematic clips · December 24

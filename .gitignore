@@ -446,6 +446,9 @@
 !/movie_edit.py
 !/movie_jobs.py
 !/movie_sound.py
+!/ltx_auto.py
+!/tests/test_ltx_auto.py
+!/movie_voice.py
 !/tests/test_movie_sound.py
 !/tests/test_movie_plan.py
 !/tests/test_movie_edit.py

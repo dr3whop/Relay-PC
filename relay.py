@@ -397,6 +397,8 @@ class Relay:
                         and r["mode"]=="comfy" and r["output"] and meta.get("movie")
                         and not meta.get("branch") and self.desktop_session(session["id"])):
                     r["storyboard"]=movie_plan.formatted(meta["movie"]["plan"])
+                    if meta.get("movieQuality"):
+                        r["movieQuality"]=meta["movieQuality"]
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
                 receipt=comfy_jobs.info(self,r["id"])
                 if receipt and not (meta.get("removedMedia") and not r["output"] and receipt.get("output")):
@@ -533,6 +535,7 @@ class Relay:
                     voiceSettings=voice_settings.settings(self) if live_available else None,
                     autoRoute=live_available,autoComfy=live_available,
                     movieScores=movie_jobs.score_choices(self) if live_available else [],
+                    movieNarrator=movie_jobs.movie_sound.installed() if live_available else "",
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -599,7 +602,11 @@ class Relay:
         automatic=mode=="comfy" and option in comfy_runtime.OPTIONS
         movie=automatic and option=="auto-movie"
         video=automatic and option in ("auto-animate","auto-video")
-        check(movie or not {"shotFrames","movieScore","reuseMovie"}.intersection(d),"Shot references and scores require Cinematic clip.")
+        check(movie or not {"shotFrames","movieScore","reuseMovie","movieQuality","movieVoice"}.intersection(d),"Shot references, quality and scores require Cinematic clip.")
+        if "movieVoice" in d:
+            import movie_sound
+            check(d.get("movieScore")=="narrated" and d["movieVoice"] in tuple(movie_sound.VOICES),
+                  "Choose a listed voice with local narration.")
         check("videoSeconds" not in d or video,"Choose Cinematic clip (30s) for a screenplay, or send one shot."
               if movie else "Choose an automatic video to set a duration.")
         generate_frame=d.get("generateFrame",False)
@@ -624,6 +631,8 @@ class Relay:
               "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
         if movie:
+            check("movieQuality" not in d or d["movieQuality"] in ("wan","wan-full","ltx"),
+                  "Choose an available cinematic quality.")
             images=[f for f in files if Path(f).suffix.lower() in IMAGE_TYPES]
             board=movie_plan.storyboard(prompt)
             count=len(board["shots"]) if board else 5
@@ -730,13 +739,20 @@ class Relay:
                         story=movie_jobs._source_text(self,topic,actor,meta["movieSource"])
                         meta["sourceHash"]=hashlib.sha256(story.encode()).hexdigest()
                         subject+="\n"+story
-                    meta.update(movie_jobs.soundtrack_choice(self,subject,d.get("movieScore"),soundtrack))
+                    default_voice=(movie_jobs.auto_narrator(prompt) if routed_key is not None
+                                   and "movieScore" not in d and not soundtrack and not board else "")
+                    choice="narrated" if default_voice else d.get("movieScore")
+                    meta.update(movie_jobs.soundtrack_choice(self,subject,choice,soundtrack))
+                    if meta.get("movieNarration"):
+                        meta["movieVoice"]=d.get("movieVoice",default_voice or "qwen")
                     if not board:
                         meta["directMovie"]=True
-                    check(not meta.get("movieSound") or not board,
-                          "Use Sound with a story or synopsis. Choose a WAV or local score for a fixed storyboard.")
+                    if "movieQuality" in d:
+                        meta["movieQuality"]=d["movieQuality"]
                     if "reuseMovie" in d:
-                        movie_jobs.previous_movie(self,topic,actor,d["reuseMovie"])
+                        prior=movie_jobs.previous_movie(self,topic,actor,d["reuseMovie"])
+                        check(prior.get("movieQuality")==meta.get("movieQuality"),
+                              "Reuse matching shots only at the same video quality.")
                         meta["reuseMovie"]=d["reuseMovie"]
                     check(board or model,"Select a local chat model in Settings to plan the shots.")
                 elif files:

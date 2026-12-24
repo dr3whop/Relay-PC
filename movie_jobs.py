@@ -13,6 +13,7 @@ import comfy_runtime
 from desk import SIZES, check
 import movie_edit
 import movie_plan
+import movie_sound
 import operations
 import projects
 from vision_images import IMAGE_TYPES
@@ -61,17 +62,33 @@ def _score(core, key):
     return data
 
 
+def _silent(prompt):
+    return bool(re.search(
+        r"\b(?:silent (?:(?:short|movie|cinematic) )?(?:film|movie|trailer|video|clip|cut|version)"
+        r"|(?:keep|make) (?:it|the (?:film|movie|trailer|video|clip|cut)) silent"
+        r"|(?:in|with) (?:total |complete )?silence|(?:silence|silent|mute)(?=\s*(?:$|[.,!?]))"
+        r"|mute (?:it|the audio|the sound)|(?:no|without) (?:a )?(?:music|audio|soundtrack|sound|score))\b",
+        prompt, re.I))
+
+
+def auto_narrator(prompt):
+    """Respect a request for a silent or instrumental cut in Personal Auto."""
+    if _silent(prompt) or re.search(r"\b(?:instrumental|music only|score only|"
+                                    r"(?:no|without) (?:a )?(?:voice\w*|narrat\w*))\b", prompt, re.I):
+        return ""
+    return movie_sound.installed()
+
+
 def soundtrack_choice(core, prompt, choice, attached):
-    if choice == "sound":
-        check(not attached, "Use Sound or your attached soundtrack.")
-        return dict(movieSound=True)
+    if choice == "narrated":
+        check(not attached, "Use local narration or your attached soundtrack.")
+        return dict(movieNarration=True)
     if attached or choice == "silent":
         check(not attached or choice is None, "Use the attached WAV or a local score.")
         return {}
     choices = score_choices(core)
     if choice is None:
-        if not choices or re.search(r"\b(?:silent|mute|without (?:a )?(?:music|audio|sound|score)|"
-                                    r"no (?:music|audio|sound|score|soundtrack))\b", prompt, re.I):
+        if not choices or _silent(prompt):
             return {}
         if re.search(r"\b(?:thriller|horror|mystery|spy|espionage|danger|crime|attack|suspense|noir)\b", prompt, re.I):
             choice = "suspense"
@@ -155,6 +172,7 @@ def _matching_shot(core, job, movie, index):
     if not meta.get("reuseMovie") or "direction" in movie:
         return None
     prior = previous_movie(core, job["topic"], job["actor"], meta["reuseMovie"])
+    check(prior.get("movieQuality") == meta.get("movieQuality"), _CHANGED)
     source = prior["movie"]
     frame = meta["shotFrames"][index]
     for i, prompt in enumerate(source["plan"]["shots"]):
@@ -188,13 +206,16 @@ def _submit(core, movie, item, graph, seed, save, guard, log, label, kind):
 
 def _references(core, job, movie, save, guard, stage, stopped, log):
     """Render each new composition once. Continue returning actors from verified footage."""
-    direction = movie["direction"]
+    quality = job["context"].get("movieQuality")
+    direction = movie.get("direction", {"cast":[[] for _ in movie["plan"]["shots"]]})
     frames, anchors = {}, {}
     for index, cast in enumerate(direction["cast"]):
         guard()
         actor = cast[0].casefold() if len(cast) == 1 else None
         anchor = anchors.setdefault(actor, index) if actor else index
         if job["context"]["shotFrames"][index]:
+            continue
+        if "direction" not in movie and (index < len(movie["shots"]) or _matching_shot(core, job, movie, index)):
             continue
         if anchor != index:
             frames[index] = anchor
@@ -204,7 +225,8 @@ def _references(core, job, movie, save, guard, stage, stopped, log):
         if key not in stills:
             stage(label + " · composing the opening frame")
             prompt = movie["plan"]["shots"][index]
-            graph, seed = comfy_runtime.prepare_still(core, prompt, guard, stage, stopped)
+            graph, seed = comfy_runtime.prepare_still(core, prompt, guard, stage, stopped,
+                                                      **({"quality":quality} if quality else {}))
             stills[key] = {}
             _submit(core, movie, stills[key], graph, seed, save, guard, log, label, "SaveImage")
         row = stills[key]
@@ -230,6 +252,7 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=N
     rows = movie["shots"]
     label = f"Shot {index+1} of {len(movie['plan']['shots'])}"
     port = movie["port"]
+    quality = job["context"].get("movieQuality")
     if len(rows) == index and (prior := _matching_shot(core, job, movie, index)):
         rows.append(prior)
         save()
@@ -238,6 +261,8 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=N
         stage(label + " · preparing camera and subject")
         request = dict(job, option="auto-video", prompt=movie["plan"]["shots"][index],
                        files=[], context={"videoSeconds": 5})
+        if quality:
+            request["context"]["movieQuality"] = quality
         frame = job["context"]["shotFrames"][index]
         if frame:
             request.update(option="auto-animate", files=[frame])
@@ -245,7 +270,8 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=N
         if generated is None:
             graph, seed = comfy_runtime.prepare(core, request, guard, stage, stopped)
         else:
-            graph, seed = comfy_runtime.prepare_motion(core, request["prompt"], generated, guard, stage, stopped)
+            graph, seed = comfy_runtime.prepare_motion(core, request["prompt"], generated, guard, stage, stopped,
+                                                       **({"quality":quality} if quality else {}))
         rows.append({})
         _submit(core, movie, rows[-1], graph, seed, save, guard, log, label, "SaveVideo")
     guard()
@@ -254,7 +280,7 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=N
     check(pid, _UNKNOWN)
     stage(label + " · waiting for the 5-second render")
     result = comfy_receipts.poll(pid, port=port, cancelled=stopped, timeout=12 if "digest" in item else 3600,
-                                 interval=2, video=True, seconds=5)
+                                 interval=2, video=True, seconds=5, fps=24 if quality=="ltx" else 16)
     guard()
     if result.state != "verified" and "digest" in item:
         raise ValueError(label + " · Check the original ComfyUI history and output before resuming.")
@@ -327,7 +353,7 @@ def execute(core, job, cancelled, log, stage):
             current = core.job(jid)
             meta = current["context"]
             check(all(current[k] == job[k] for k in ("actor", "project", "mode", "option", "prompt", "files"))
-                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound", "directMovie"))
+                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound", "directMovie", "movieNarration", "movieQuality", "movieVoice"))
                   and meta.get("movie") == previous, _CHANGED)
             meta["movie"] = movie
             core.update(jid, context=json.dumps(meta))
@@ -335,6 +361,11 @@ def execute(core, job, cancelled, log, stage):
 
     guard()
     audio = _soundtrack(core, job)
+    quality = job["context"].get("movieQuality")
+    check(quality in (None,"wan","wan-full","ltx"), _CHANGED)
+    fps = 24 if quality == "ltx" else 16
+    narrate = job["context"].get("movieNarration")
+    check(not job["context"].get("movieSound"), "Online Sound was retired. Start a new movie with Local narration + music.")
     if previous:
         movie = json.loads(json.dumps(previous))
         movie_plan.validate(movie["plan"])
@@ -353,10 +384,27 @@ def execute(core, job, cancelled, log, stage):
             movie.update(plan=direction["plan"], direction=direction, stills={})
         else:
             movie["plan"] = board or movie_plan.plan(core, request, stopped)
+            if quality == "ltx":
+                movie["stills"] = {}
         save()
     plan = movie["plan"]
     if "direction" in movie:
         check(movie_plan.validate_direction(movie["direction"])["plan"] == plan, _CHANGED)
+    if narrate:
+        voice = job["context"].get("movieVoice", "qwen")
+        check(voice in tuple(movie_sound.VOICES) and movie.get("voice",voice)==voice, _CHANGED)
+        movie["voice"] = voice
+        if "localScore" not in movie:
+            choices = score_choices(core)
+            mood = movie.get("direction", {}).get("mood")
+            choice = soundtrack_choice(core, plan["title"]+" "+plan["premise"],
+                                       mood if mood in choices else None, None)
+            if not choice and choices:
+                choice = soundtrack_choice(core, "", choices[0], None)
+            movie["localScore"] = choice
+            save()
+        if movie["localScore"]:
+            audio = _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
     count = len(plan["shots"])
     check(len(job["context"]["shotFrames"]) == count, _CHANGED)
     if "output" in movie and not job.get("output"):
@@ -372,10 +420,13 @@ def execute(core, job, cancelled, log, stage):
     else:
         python = comfy_runtime.interpreter(comfy_runtime.root())
         movie_edit.preflight(python)
-        if job["context"].get("movieSound"):
-            import movie_sound
-            stage("Checking the Sound connection before rendering")
-            movie_sound.preflight(stopped)
+        if quality == "ltx":
+            comfy_runtime.ready(guard,stage)
+            guard()
+            comfy_runtime.require_ltx(comfy_runtime.request("/object_info",timeout=20))
+        if narrate:
+            movie_sound.preflight(voice)
+            movie_sound.lines(movie)
         log(f"{count} shots and a title · " + plan["title"])
         with tempfile.TemporaryDirectory(prefix="relay-movie-") as directory:
             root = Path(directory)
@@ -383,7 +434,7 @@ def execute(core, job, cancelled, log, stage):
             if audio:
                 track.write_bytes(audio)
             references = (_references(core, job, movie, save, guard, stage, stopped, log)
-                          if "direction" in movie else {})
+                          if "direction" in movie or quality=="ltx" else {})
             paths = []
             for index in range(count):
                 guard()
@@ -391,14 +442,15 @@ def execute(core, job, cancelled, log, stage):
                 if isinstance(generated, int):
                     stage(f"Matching the returning character from shot {generated+1} for shot {index+1}")
                     target = root / f"reference-{index}.png"
-                    movie_edit.continuity_frame(python, paths[generated], target, stopped=stopped)
+                    movie_edit.continuity_frame(python, paths[generated], target, stopped=stopped, fps=fps)
                     generated = files._read(target, SIZES, full=True)[0]
                 clip = _shot(core, job, movie, index, save, guard, stage, stopped, log, generated)
                 path = root / f"shot-{index}.mp4"
                 path.write_bytes(clip.raw)
                 stage(f"Checking motion and exposure in shot {index+1} of {count}")
                 try:
-                    movie_edit.check_shot(python, path, stopped=stopped)
+                    movie_edit.check_shot(python, path, stopped=stopped, fps=fps,
+                                          native=quality in ("wan","wan-full"))
                 except ValueError as exc:
                     raise ValueError(f"Shot {index+1} of {count} · {exc}") from None
                 movie["shots"][index]["digest"] = clip.sha256
@@ -406,19 +458,22 @@ def execute(core, job, cancelled, log, stage):
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
             guard()
-            if job["context"].get("movieSound"):
-                track = movie_sound.create(python, root, movie, save, guard, stage, stopped,
-                                           archive=core.desk.root / "MovieAudio" / jid)
+            if narrate:
+                track = movie_sound.create(python, root, movie, track, guard, stage, stopped)
             stage("Editing the shots, animating the title and checking playback")
             target = root / "movie.mp4"
-            movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped)
+            movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped, fps=fps)
             guard()
             _soundtrack(core, job)
+            if narrate and movie["localScore"]:
+                _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
-    score = job["context"].get("movieScore")
+    score = movie.get("localScore", job["context"]).get("movieScore")
     sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
-    if job["context"].get("movieSound"):
-        sound = "Original narration and music · Sound"
+    if narrate:
+        sound = movie_sound.VOICES[voice] + " narration" + (" + " + sound if score else "")
+    model = {"ltx":"LTX-2.3 · 1280 × 704", "wan":"Wan 2.2 · 720p",
+             "wan-full":"Wan 2.2 · 720p · 20 steps"}.get(quality,"Wan 2.2 · 480p")
     summary = (f'{plan["title"]}\n\n{plan["premise"]}\n\n30 seconds · {count} shots and a title · '
-               f'1280 × 720 export · {sound}\nFrames and motion checked. Preview to judge the story and likenesses.')
+               f'{model} at {fps} fps · 1280 × 720 export · {sound}\nFrames and motion checked. Preview to judge the story and likenesses.')
     return summary, name

@@ -82,6 +82,28 @@ class MovieFrameTests(TestCase):
             with self.assertRaisesRegex(ValueError,"Shot 6"):
                 edit._montage_start("shot",6)
 
+    def test_24_fps_keeps_motion_samples_montage_fades_and_title_on_the_same_clock(self):
+        self.assertEqual(edit._lengths(5,24), (120,)*5)
+        self.assertEqual(edit._lengths(6,24), (120,120,120,120,60,60))
+        with mock.patch.object(edit, "_read") as read:
+            read.return_value = [self.moving_box(i) for i in range(120)]
+            self.assertEqual(edit._montage_start("shot",5,24),30)
+            read.assert_called_once_with("shot",number=5,fps=24)
+        for fps in (16,24):
+            cut = 25*fps
+            self.assertEqual(edit._fade(fps//4, cut, fps), .5)
+            self.assertEqual(edit._fade(cut-1-fps//4, cut, fps), 4/11)
+            self.assertEqual(edit._fade(cut+fps//4, cut, fps), 4/14)
+            self.assertEqual(edit._fade(cut+5*fps-1-fps//4, cut, fps), 4/15)
+            with mock.patch.object(Image.Image, "transform",return_value=None):
+                self.assertEqual(len(list(edit._title("A Test",fps))),5*fps)
+            for length,expected in ((5*fps,list(range(3,17))), (5*fps//2,list(range(1,7)))):
+                samples = []
+                with mock.patch.object(edit, "_sample",side_effect=lambda index:index):
+                    for i in range(length):
+                        edit._inspect(4*i/fps,samples,i,length,fps)
+                self.assertEqual(samples,expected)
+
     def test_continuity_uses_clear_late_frame_and_rejects_blank_tail(self):
         output = Path(self.enterContext(TemporaryDirectory()))/"still.png"
         blank = Image.new("RGB",(832,480),"black")
@@ -98,6 +120,9 @@ class MovieFrameTests(TestCase):
             read.return_value = [earlier]*60+[blank]*20
             with self.assertRaisesRegex(ValueError,"clear late frame"):
                 edit._continuity("shot",output)
+            read.return_value = [earlier]*90+[blank]*10+[clear]+[blank]*14+[earlier]*5
+            self.assertEqual(edit._continuity("shot",output,fps=24), {"frame":100})
+            read.assert_called_with("shot",fps=24)
 
     def test_ducking_anticipates_speech_holds_short_pauses_and_lifts_the_title(self):
         rate = edit._RATE
@@ -156,6 +181,76 @@ class MovieFrameTests(TestCase):
         motion = []
         self.assertEqual(sum(1 for _ in edit._read(path,count=6,motion=motion)),480)
         self.assertEqual(len(motion),6)
+
+    def test_native_wan_requires_720p_before_upscaling_and_checks_each_frame(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"fixture.mp4"
+        path.write_bytes(b"fixture")
+        track = SimpleNamespace(codec_context=SimpleNamespace(name="h264"), average_rate=16, frames=80,
+                                width=832, height=480, duration=80, time_base=Fraction(1,16))
+        fake = mock.MagicMock(AudioFrame=type("Sound",(),{}))
+        self.enterContext(mock.patch.object(edit,"av",fake,create=True))
+        movie = fake.open.return_value.__enter__.return_value
+        movie.streams = type("Tracks",(list,),{"video":[track],"audio":[]})([track])
+        frames = [SimpleNamespace(is_corrupt=False,width=832,height=480,pts=i,
+                                  time_base=track.time_base,to_image=lambda i=i:self.moving_box(i))
+                  for i in range(80)]
+        movie.decode.return_value = frames
+        request = dict(shot=str(path), fps=16)
+        self.assertGreater(edit._worker(request)["motion"],0)
+        for size in ((832,480),(1280,704),(1264,720)):
+            track.width, track.height = size
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError,"1280 × 720"):
+                edit._worker(dict(request,native=True))
+        track.width, track.height = 1280,720
+        for frame in frames[:-1]:
+            frame.width, frame.height = 1280,720
+        with self.assertRaises(ValueError):
+            edit._worker(dict(request,native=True))
+        frames[-1].width, frames[-1].height = 1280,720
+        self.assertGreater(edit._worker(dict(request,native=True))["motion"],0)
+
+    def test_ltx_source_checks_every_frame_timestamp_and_rejects_other_clocks(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"fixture.mp4"
+        path.write_bytes(b"fixture")
+        track = SimpleNamespace(codec_context=SimpleNamespace(name="h264"), average_rate=24, frames=120,
+                                width=1280, height=704, duration=120, time_base=Fraction(1,24))
+        streams = type("Tracks",(list,),{"video":[track],"audio":[]})([track])
+        fake = mock.MagicMock(AudioFrame=type("Sound",(),{}))
+        self.enterContext(mock.patch.object(edit,"av",fake,create=True))
+        movie = fake.open.return_value.__enter__.return_value
+        movie.streams = streams
+        frames = [SimpleNamespace(is_corrupt=False,width=1280,height=704,pts=i,
+                                  time_base=track.time_base,to_image=lambda i=i:self.moving_box(i))
+                  for i in range(120)]
+        movie.decode.return_value = frames
+        self.assertGreater(edit._worker(dict(shot=str(path),fps=24))["motion"],0)
+        track.height = 720
+        with self.assertRaisesRegex(ValueError,"1280 × 704"):
+            edit._worker(dict(shot=str(path),fps=24))
+        track.height = 704
+        with self.assertRaisesRegex(ValueError,"fps"):
+            list(edit._read(path))
+        frames[-1].pts = 120
+        with self.assertRaisesRegex(ValueError,"fps"):
+            list(edit._read(path,fps=24))
+
+    def test_ltx_audio_uses_2000_samples_per_frame_through_the_title(self):
+        clock = []
+        video = SimpleNamespace(encode=lambda frame=None:None)
+        audio = SimpleNamespace(encode=lambda block=None:clock.append((block.pts,block.samples)) if block else None)
+        fake = mock.MagicMock()
+        fake.VideoFrame.from_image.side_effect = lambda picture:SimpleNamespace()
+        fake.AudioFrame.from_ndarray.side_effect = lambda data,**kw:SimpleNamespace(samples=data.shape[1])
+        movie = fake.open.return_value.__enter__.return_value
+        movie.add_stream.side_effect = [video,audio]
+        self.enterContext(mock.patch.object(edit,"av",fake,create=True))
+        self.enterContext(mock.patch.object(edit,"_pictures",return_value=[None]*720))
+        self.enterContext(mock.patch.object(Image,"blend",return_value=None))
+        source = self.enterContext(mock.patch.object(edit,"_sound",return_value=np.zeros((2,1440000),"f")))
+        edit._edit("cut",["shot"]*5,"Test","mix",24)
+        source.assert_called_once_with("mix",1440000)
+        movie.add_stream.assert_any_call("libx264",rate=24)
+        self.assertEqual(clock,[(i*2000,2000) for i in range(720)])
 
     def test_title_art_is_in_the_safe_area_and_readable(self):
         for title in ("A Long Crossing", "Open Water"):
@@ -259,6 +354,48 @@ class MovieEditorTests(TestCase):
             self.proc.communicate.return_value = json.dumps(bad).encode(),None
             with self.assertRaises(ValueError):
                 edit.verify(sys.executable,self.shot,6)
+
+    def test_selected_fps_passes_to_each_isolated_worker_and_binds_returned_frame_counts(self):
+        report = dict(self.report,shots=5,frames=720,seconds=30,motion=[3.2]*5)
+        def worker(*,input,timeout):
+            request = json.loads(input)
+            self.assertEqual(request["fps"],24)
+            if "continuity" in request or "shots" in request:
+                Path(request["path"]).write_bytes(b"verified")
+            if "shot" in request:
+                return b'{"motion":3.2}',None
+            if "continuity" in request:
+                return b'{"frame":103}',None
+            return json.dumps(report).encode(),None
+        self.proc.communicate.side_effect = worker
+        self.assertEqual(edit.check_shot(sys.executable,self.shot,fps=24),3.2)
+        still = self.root/"still.png"
+        self.assertEqual(edit.continuity_frame(sys.executable,self.shot,still,fps=24), {"frame":103})
+        self.assertEqual(edit.assemble(sys.executable,[self.shot]*5,"Test",self.target,fps=24),report)
+        self.assertEqual(edit.verify(sys.executable,self.target,5,fps=24),report)
+        report["frames"] = 480
+        with self.assertRaisesRegex(ValueError,"decode"):
+            edit.verify(sys.executable,self.target,5,fps=24)
+
+    def test_native_flag_is_typed_and_only_applies_to_wan_shots(self):
+        for options in (dict(native=1),dict(native="false"),dict(native=True,fps=24)):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                edit.check_shot(sys.executable,self.shot,**options)
+        self.process.assert_not_called()
+        self.proc.communicate.return_value = b'{"motion":3.2}',None
+        for native in (False, True):
+            edit.check_shot(sys.executable, self.shot, **({"native":True} if native else {}))
+            request = json.loads(self.proc.communicate.call_args.kwargs["input"])
+            self.assertIs(request["native"], native)
+
+    def test_other_rates_cannot_launch_a_worker(self):
+        for rate in (None,0,True,24.0,"16",30):
+            for helper,args in ((edit.verify,[self.shot,1]), (edit.check_shot,[self.shot]),
+                                (edit.assemble,[[self.shot],"Test",self.target]),
+                                (edit.continuity_frame,[self.shot,self.target])):
+                with self.subTest(rate=rate,helper=helper), self.assertRaisesRegex(ValueError,"fps"):
+                    helper(sys.executable,*args,fps=rate)
+        self.process.assert_not_called()
 
     def test_private_paths_bad_titles_and_too_many_shots_cannot_start(self):
         for shots,title in (([],"x"),([self.shot]*7,"x"),([self.shot],"x\ny"),
