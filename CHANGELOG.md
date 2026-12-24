@@ -1,5 +1,11 @@
 # Relay change history
 
+## Cinematic clips · December 24, 2026
+
+- Personal can plan and render a 30-second teaser from a synopsis, screenplay or numbered storyboard. Each shot has its own prompt and optional starting frame. A sixth shot splits the closing scene into a montage.
+- Play or download a cut with an animated title and optional local score or WAV mix. Copy its storyboard to revise a scene and reuse matching renders. Resume checks accepted jobs by their existing identifiers.
+- Single shots default to five seconds at 832 × 480. The small preview is now explicit. Single-shot receipts say what file was checked. Multi-shot exports also check motion, frames and audio timing. [Setup and limitations](docs/BUILD.md#cinematic-clips)
+
 ## Automatic picture edits · December 24, 2026
 
 - Personal Auto, Chat and Agent can apply several changes to an attached or recent picture and return a downloadable PNG. The original stays in Files.

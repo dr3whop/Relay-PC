@@ -137,7 +137,7 @@ Use the regular PC profile and a trusted local ComfyUI server on `127.0.0.1:8188
 
 1. Copy [label-card.json](samples/label-card.json) into `%LOCALAPPDATA%\RelayPC\Workflows`. This example uses built-in image, mask and text overlay nodes and needs no model checkpoint.
 2. Choose **Use ComfyUI**, select the card and choose **Use this workflow**. Type a short label. This template uses the message literally. Detach any files and linked chats.
-3. Check the label and choose **Approve & queue**. The receipt shows the prompt ID while Relay waits. **Image verified** means the saved file was reopened and matched the returned image. Look for a dark green card with a white label and amber stripe. A seed appears only when supplied by a supported sampler.
+3. Check the label and choose **Approve & queue**. The receipt shows the prompt ID while Relay waits. **Image file verified** means the saved file was reopened and matched the returned image. Look for a dark green card with a white label and amber stripe. A seed appears only when supplied by a supported sampler.
 4. **Stop** ends Relay’s checks. A job already accepted by ComfyUI may finish there. If a confirmed ID is available, use **Recheck render** in the same signed-in session after restarting Relay. If the ID is unknown, inspect the ComfyUI queue before making a new request.
 
 ## Build on the existing web client
@@ -214,7 +214,7 @@ For a restart check, use a disposable profile with a sample log. Schedule a copy
 
 ## Edit a verified PNG copy
 
-In Personal, open a finished local render from this PC sign-in. Under **Image verified**, choose **Mask a region**. Set the left and top coordinates, width, height and an opaque hex color. Compare with the original before saving. Recheck a previous copy from the same dialog.
+In Personal, open a finished local render from this PC sign-in. Under **Image file verified**, choose **Mask a region**. Set the left and top coordinates, width, height and an opaque hex color. Compare with the original before saving. Recheck a previous copy from the same dialog.
 
 The tool supports still RGB or RGBA PNG renders up to 2,048 pixels per side. The selected rectangle becomes a solid color. Relay checks the original file identity and hash, compares every pixel outside the rectangle and reopens a new PNG. The same request reuses its copy. A mismatched source or changed result stops verification. Review Files after closing during a save.
 

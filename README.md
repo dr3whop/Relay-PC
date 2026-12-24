@@ -86,6 +86,17 @@ In standalone Talk, **Allow desktop actions for this conversation** gives access
 
 During Live Desktop, a click, scroll or keypress stops the task. Use **Stop** or **Ctrl+Shift+F8** to interrupt automatic control. Press **Esc** to end Talk too. Check what the app already received before retrying. [Stop controls and limits](docs/LIVE_UI.md)
 
+## Make a cinematic clip
+
+On the PC, open **Personal → Comfy → Cinematic clip (30s)**. Paste a synopsis or screenplay and send it. In Personal Auto, try “Give me the premise and a movie clip about a lighthouse keeper who hears a distress call from her own ship.” Relay shows the premise and saves a playable MP4 in Relay Files. Allow several minutes per shot. The first render may need a large model download.
+
+- **Shots.** Five separate scenes run for five seconds each. The last five seconds show the title. In **Shot references**, choose a starting image for any scene. Reuse the same image to help keep a character recognizable. Faces and small details can still drift.
+- **Sound.** Choose an installed instrumental, let Relay pick by subject, or attach a mixed WAV up to 8 MB for narration and music. Without an available track the cut is silent. The app does not synthesize new dialogue or lip sync. [Install local scores and check the video environment](docs/BUILD.md#cinematic-clips)
+- **Revisions.** Choose **Copy storyboard**. Paste it in the same chat in Cinematic clip, change a shot and select **Reuse matching shots**. Select the same reference images again. An optional sixth shot splits the last five seconds of action into two shorter shots. The original stays in Files.
+- **Review.** Watch the cut. Relay checks for missing frames, blank or frozen footage and soundtrack timing. It cannot judge whether a shot tells the right story. Use **Resume movie** after an interruption while the original ComfyUI history and outputs are still available.
+
+For a single silent shot, **Text to video** and **Image to video** default to five seconds. Choose ten seconds for a longer shot or select the one-second preview for a quick test.
+
 ## More to try
 
 | Goal | Start here |

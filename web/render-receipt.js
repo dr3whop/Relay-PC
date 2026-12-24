@@ -39,7 +39,8 @@ function renderReceipt(job){
   const stopLimit='Stop ends Relay’s checks. ComfyUI may keep rendering.';
   let title,hint='',extra='',tone='working';
   if(saved){
-    title=video?'Video verified':'Image verified';tone='saved';
+    title=video?'Video file verified':'Image file verified';tone='saved';
+    if(video)hint='Relay checked the MP4 file. Play it to review the visuals.';
     extra=video?`<div class="render-output"><div><bdi>${esc(output)}</bdi>
       ${btn('playRender','Preview video','Play','secondary',output)}
       ${btn('download','Download video','Download','secondary',output)}</div></div>`:`<div class="render-output">

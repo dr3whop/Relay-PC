@@ -20,7 +20,7 @@ import projects
 from vision_images import IMAGE_TYPES, validate_image
 
 
-OPTIONS = {"auto-image":"image","auto-video":"video","auto-animate":"animate"}
+OPTIONS = {"auto-image":"image","auto-video":"video","auto-animate":"animate","auto-movie":"movie"}
 _PROBE_SECONDS = 5  # A refused loopback connection on Windows can take just over two seconds.
 _START_SECONDS = 150
 _STARTING = Lock()
@@ -139,12 +139,17 @@ def release_idle():
         _STARTING.release()
 
 
-def _launch(guard,stage):
-    app = root()
+def interpreter(app):
     python = app/"venv"/"Scripts"/"python.exe"
     if not python.is_file():
         python = app/".venv"/"Scripts"/"python.exe"
     check(python.is_file() and os.name=="nt","Check the Windows ComfyUI environment.")
+    return python
+
+
+def _launch(guard,stage):
+    app = root()
+    python = interpreter(app)
     args = [str(python),"-E","-s","-B",*_runtime_args(port(),create=True)]
     stage("Starting local ComfyUI")
     guard()

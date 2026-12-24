@@ -101,7 +101,7 @@ _ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would|should|could|m
                      r"i (?:just )?(?:want|need) to (?:know|understand|learn|find out)|"
                      r"(?:give me|i want|i need) (?:steps|a guide|information|advice) (?:on|about|for|to)|"
                      r"start (?:with|by explaining)|open[- ]source|type of|press release)\b",re.I)
-_WRITING = re.compile(r"\b(?:script|description|instructions|review|list|story|summary|paper|poem|article|tutorial|outline|explanation|essay|email|letter|caption|tips|blog post|code|game|prompt|ideas?|plan|report|comparison|recommendations?)\b",re.I)
+_WRITING = re.compile(r"\b(?:script|screenplay|storyboard|treatment|description|instructions|review|list|story|summary|paper|poem|article|tutorial|outline|explanation|essay|email|letter|caption|tips|blog post|code|game|prompt|ideas?|plan|report|comparison|recommendations?)\b",re.I)
 _FILLER = re.compile(r"^(?:(?:yeah|yep|yes|okay|ok|sure|alright|well|so|um|uh|actually|now)[,!. ]+){1,6}",re.I)
 _WIKI_VERB = (r"^(?:(?:pull (?:me )?up|bring (?:me )?up|show|give|get|find|fetch|open|look up|search(?: for)?|"
               r"link(?: me)? to|send|summari[sz]e|read)(?: me)? )?")
@@ -310,6 +310,56 @@ def _needs_citations(prompt):
                       r"bibliography|works cited)\b",prompt,re.I) and not re.search(
         r"\b(?:no|without|do not|don't|skip|omit) (?:\w+ ){0,2}(?:citations?|sources?|references?|cite)\b",
         prompt,re.I))
+
+
+def screenplay(prompt):
+    """Identify staged material in an explicit video request, never consent to render it."""
+    scenes=re.findall(r"^[ \t*#_]*(?:INT\.|EXT\.|INT\./EXT\.)[ \t]+\S",prompt,re.I|re.M)
+    return len(scenes)>=2 or bool(scenes and re.search(r"\b(?:screenplay|fade in:|cut to:)",prompt,re.I))
+
+
+# Look for an output the user requests directly. A line in a quotation, a movie
+# poster, a trailer script and a request to review a screenplay are different tasks.
+_MOVIE_QUOTES=re.compile(r'```.*?(?:```|\Z)|`[^`]*`|"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'.*?\'(?!\w)|^ *>[^\n]*',
+                         re.S|re.M)
+_MOVIE_WORDS=re.compile(r"\b(?:movie|cinematic|trailer|film|screenplay|clip|teaser)\b",re.I)
+_MOVIE_WRITING=re.compile(
+    r"\b(?:no (?:actual )?(?:video|movie|clip)|(?:script|text|screenplay|storyboard|outline) only"
+    r"|(?:just|only) (?:the |a )?(?:script|screenplay|storyboard|outline|text)"
+    r"|(?:only|just) (?:write|draft|return|provide) (?:an? |the )?(?:script|screenplay|outline)"
+    r"|(?:video|movie|trailer|clip|film) (?:script|treatment|storyboard|prompt|outline|ideas?)"
+    r"|in (?:screenplay|script) (?:form|format))\b",re.I)
+_MOVIE_DIRECTIVE=re.compile(
+    r"^(?:(?:make|create|generate|render|produce|give|provide|i want|i need|i'd like)(?: me)? "
+    r"|(?:turn|convert|adapt|make) (?!.*\b(?:plan|prompt|outline|guide|instructions)\b).{1,80}? into "
+    r"|(?:write|give|provide|make|generate|create|i need|i want)(?: me)? (?:the |a )?premise"
+    r"(?: (?:for|of|about) (?:this|my|the|that) (?:book|story|novel|screenplay))? (?:and|along with) "
+    r"(?:then )?(?:(?:make|render|create|generate) (?:me )?)?)"
+    r"(?:(?:a|an|the|my|short|actual|cinematic|30s|(?:30|thirty)[- ]second) ){0,5}"
+    r"(?:(?:movie|film)(?: clip| scene| trailer| teaser)?|(?:book )?trailer|cinematic (?:clip|video|scene|teaser)"
+    r"|clip (?:based on|from|for|of|about|in response to) (?:this|my|the|that) (?:book|story|novel|screenplay)"
+    r"|(?:video|clip) (?:from|of|based on|for) (?:my|this|the|that) screenplay)"
+    r"(?=$|[.!?,;:]| (?:and|of|from|for|using|with|showing|about|where|based|featuring|in|please|that|on)\b)",re.I)
+
+
+def movie_request(prompt):
+    """Only the opening instruction or a final request after a pasted synopsis can start a movie."""
+    if not _MOVIE_WORDS.search(prompt):
+        return False
+    plain=_MOVIE_QUOTES.sub(" ",prompt)
+    text=_request(plain)
+    if _ADVICE.match(text) or _NO_ACTION.search(text) or _CHAT_ONLY.search(text) or _MOVIE_WRITING.search(text):
+        return False
+    def asks_for_clip(clause):
+        return bool(_MOVIE_DIRECTIVE.match(clause) or re.match(
+            r"^(?:render|film|animate) (?:this|that|my|the) screenplay\b"
+            r"|^(?:turn|convert|adapt|make) (?:this|that|my|the) screenplay into (?:an? )?(?:clip|video)\b",clause,re.I))
+    if asks_for_clip(text):
+        return True
+    if re.match(r"^(?:write|draft|quote|repeat|translate|explain|review|analyse|analyze|summari[sz]e|edit)\b",text,re.I):
+        return False
+    last=re.split(r"(?:\n+|[.!?]+[ \t]+)",plain.strip())[-1].lstrip(" -*\t")
+    return asks_for_clip(_request(last))
 
 
 def video_seconds(prompt,selection=None):
@@ -594,6 +644,11 @@ def route(prompt, files=()):
         return "web","How to "+how[1]
     if _ADVICE.match(request):
         return "chat",prompt
+    if movie_request(prompt):
+        return "movie",prompt
+    if (_CREATE.match(request) and _MOVIE_WORDS.search(request)
+            and _MOVIE_WRITING.search(request) and not _OUTPUT.search(request)):
+        return "chat",prompt
     explicit = re.match(r"^(?:on (?:my |the )?(?:pc|desktop|computer)|desktop(?: task)?|use my (?:pc|desktop|computer) to)[,: ]+(.+)",request,re.I)
     command = _LEAD.sub("",explicit[1],count=1).strip() if explicit else request
     # Treat Google as a verb only in a direct request. "Google Drive is slow" is a statement.
@@ -693,17 +748,17 @@ def route(prompt, files=()):
     if paper_topic(request) is not None:
         return "docx",request
     if _CREATE.match(request) or (_FILE.match(request) and _THEN.search(request)):
-        subject = lowered[:110]
+        subject = _request(_MOVIE_QUOTES.sub(" ",prompt)).casefold()[:110]
         deliverable=_THEN.split(lowered)[-1].split(" into ")[-1]
         output = _OUTPUT.search(deliverable)
         if output and output.start()<100 and not re.search(
                 r"\b(?:image|video|photo|picture|illustration|logo|animation|story|tutorial|article) (?:of|about|for|showing)\b",deliverable[:output.start()]):
             return output.lastgroup,prompt
-        media=re.search(r"\b(?:video|movie|animation|motion clip|image|illustration|picture|photo|painting|portrait|poster|wallpaper|logo)\b",subject)
+        media=re.search(r"\b(?:video|animation|motion clip|image|illustration|picture|photo|painting|portrait|poster|wallpaper|logo)\b",subject)
         if media and (_WRITING.search(subject[:media.start()]) or
                       re.match(r" (?:games?|reviews?|editors?|players?|files? list|analysis|templates?|links?|cameras?)\b",subject[media.end():])):
             return "chat",prompt
-        if media and media[0] in ("video","movie","animation","motion clip"):
+        if media and media[0] in ("video","animation","motion clip"):
             if files or re.search(r"\b(?:from|of|using|with|out of) (?:(?:this|that|my|the|an?|the last|the previous) (?:image|photo|picture|still)|it|this|that)\b",lowered):
                 return "animate",request
             return "video",request
@@ -1090,9 +1145,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if _CHAT_ONLY.search(text) or _NO_ACTION.search(text):
         if kind=="web":
             return direct
-        if kind in (*_OFFICE,"image","video","animate","agent","chat","desktop","guide"):
+        if kind in (*_OFFICE,"image","video","animate","movie","agent","chat","desktop","guide"):
             return Decision("chat",prompt)
-    if kind in ("chat","file","image","video","animate",*_OFFICE):
+    if kind in ("chat","file","image","video","animate","movie",*_OFFICE):
         part=_TEXT_PART.match(text)
         reply=_TEXT_FORMAT.search(text)
         if (part or reply) and not _office_step(text):
@@ -1204,8 +1259,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if goal in ("image","video","animate"):
         if (kind=="chat" and not files and basis=="current" and not suggestion.preview
                 and not _WRITING.search(text) and not _SOURCE.search(text)
+                and not (_MOVIE_WORDS.search(text) and re.match(r"^(?:write|draft|quote|repeat|translate)\b",text,re.I))
                 and re.search(r"\b(?:image|sketch|drawing|illustration|portrait|poster|animation|clip|video|picture|photo)\b",
-                              text,re.I)):
+                              _MOVIE_QUOTES.sub(" ",prompt),re.I)):
             return Decision(goal,prompt)
         return direct
     if kind in _OFFICE:
@@ -1609,7 +1665,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
             source_kind="file"
     if not (source_kind=="animate" and d.get("generateFrame") is True):
         d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))
-    if kind in ("image","video","animate","agent","docx","pptx","xlsx"):
+    if kind in ("image","video","animate","movie","agent","docx","pptx","xlsx"):
         if kind!="agent":
             d.pop("draft",None)
         d["mode"] = kind
@@ -1622,7 +1678,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                 routed_key=projects.request_key(d)
         if kind=="xlsx" and (decision.preview or _draft(prompt)):
             d["saveCopy"]=False
-        if kind in ("image","video","animate"):
+        if kind in ("image","video","animate","movie"):
             d.update(mode="comfy",option="auto-"+kind)
     return core.submit(d,session,search=search,routed_key=routed_key,article=article,academic=academic,
                        paper=decision.paper or paper is not None,research_from=research_from,deep=deep,

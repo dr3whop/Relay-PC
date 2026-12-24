@@ -124,7 +124,8 @@ class AutomaticGraphsTests(TestCase):
             graph = self.build(kind)
             self.assertEqual(graph,self.build(kind,seconds=1))
             generated = "WanImageToVideo" if kind=="animate" else "EmptyHunyuanLatentVideo"
-            self.assertEqual(_inputs(graph,generated)[0]["length"],17)
+            latent = _inputs(graph,generated)[0]
+            self.assertEqual((latent["length"],latent["width"],latent["height"]), (17,416,240))
             self.assertEqual(_inputs(graph,"CreateVideo")[0]["fps"],16)
 
     def test_long_clips_decode_in_windows_and_trim_only_the_last_wan_frame(self):
@@ -133,7 +134,10 @@ class AutomaticGraphsTests(TestCase):
                 with self.subTest(kind=kind,source=source,seconds=seconds):
                     graph = self.build(kind,source,seconds)
                     generated = "WanImageToVideo" if kind=="animate" else "EmptyHunyuanLatentVideo"
-                    self.assertEqual(_inputs(graph,generated)[0]["length"],16*seconds+1)
+                    latent = _inputs(graph,generated)[0]
+                    self.assertEqual((latent["length"], latent["width"], latent["height"]), (16*seconds+1,832,480))
+                    if kind=="video":
+                        self.assertEqual([n["steps"] for n in _inputs(graph,"KSamplerAdvanced")], [20,20])
                     if kind=="animate" and not source:
                         self.assertEqual(_inputs(graph,"EmptyHunyuanLatentVideo")[0]["length"],1)
                         self.assertEqual(len(_inputs(graph,"VAEDecode")),1)

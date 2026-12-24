@@ -7,13 +7,55 @@ from unittest import TestCase, mock
 import document_operations
 import web_lookup
 from desk import extract
-from orchestrator import conversation_subject, route, wiki_topic
+from orchestrator import conversation_subject, movie_request, route, screenplay, wiki_topic
 from relay import Relay
 from test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 
 
 class Routes(TestCase):
+    def test_request_for_movie_is_separate_from_writing_and_single_shots(self):
+        story="A storm leaves an island isolated. " * 145
+        for prompt in (
+                "Create a movie about the first day of spring.",
+                "I'd like a 30s cinematic teaser for the story.",
+                "Turn this book into a trailer.",
+                "Could you make a 30-second cinematic clip about a train?",
+                "Render this screenplay.\nEXT. FARM – NIGHT\nThe sky darkens.",
+                "Make a video from my screenplay.",
+                "Turn this screenplay into a video.",
+                "Write me the premise and make a movie clip.",
+                "Give me the premise and a cinematic clip.",
+                "Give me a premise for this book and make me a movie clip.",
+                story+"\n\nMake me a clip in response to this book and give me the premise and a movie clip.",
+                story+"\n\n- Provide the premise.\n- Provide a movie clip.",
+                story+"Please make a book trailer.",
+                "> The ferry is late.\nMake me a movie clip."):
+            with self.subTest(prompt=prompt[-80:]):
+                self.assertEqual(route(prompt),("movie",prompt))
+                self.assertEqual(route(prompt,["soundtrack.wav"]),("movie",prompt))
+        for prompt in (
+                "Write a movie clip.", "Draft a movie trailer.", "Generate a screenplay.",
+                "Write a screenplay for a movie clip.", "Create a movie trailer script.",
+                "Turn this screenplay into a video script.",
+                "Give me a movie clip idea.", "Make a list of movie trailers.",
+                "Make a prompt to turn this book into a movie.", "Make a plan for turning the book into a trailer.",
+                "Do not make a movie clip.", "I need a movie clip, script only.",
+                "Make a movie clip, but only write the script.", "Make a movie trailer in screenplay form.",
+                "How do I make a trailer?", "Explain this phrase. Make a movie clip.",
+                'A sign said "Create a cinematic clip."',
+                "She writes:\n“Make a movie clip.”", "A line of dialogue.\n> Make a trailer.",
+                "An example.\n```\nMake a trailer.\n```",
+                "FADE IN:\nEXT. FARM – NIGHT\nA scarecrow moves.\nINT. BARN – NIGHT\nWind howls."):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(movie_request(prompt))
+                self.assertNotIn(route(prompt)[0],("movie","video","animate"))
+        self.assertTrue(screenplay("FADE IN:\nEXT. FARM – NIGHT\nThe sky darkens."))
+        self.assertTrue(screenplay("EXT. FARM – NIGHT\nThe sky darkens.\nINT. BARN – NIGHT"))
+        self.assertFalse(screenplay("A night train pulls away from a station."))
+        self.assertEqual(route("Make a movie poster for a festival")[0],"image")
+        self.assertEqual(route("Make a video of a river")[0],"video")
+
     def test_conversational_research_and_public_article_subjects(self):
         for prompt,subject in (
             ("I want to do some deep research about volcanoes.","volcanoes"),
@@ -1263,6 +1305,41 @@ class Jobs(TestCase):
         self.assertTrue(self.core.process_one())
         self.assertEqual(self.core.job(job["id"])["state"],"failed")
         self.pages.assert_not_called()
+
+    def test_auto_keeps_a_long_story_for_the_movie_job_and_never_needs_a_search(self):
+        prompt=("A radio operator hears an old signal. "*135+
+                "\n\nGive me the premise and a movie clip for this story.")
+        self.core.planner=mock.Mock(side_effect=AssertionError("Movie requests have an explicit destination."))
+        job=self.core.job(self.submit(prompt)["id"])
+        self.assertEqual((job["mode"],job["option"],job["prompt"]),("comfy","auto-movie",prompt))
+        self.assertNotIn("videoSeconds",job["context"])
+        self.web.assert_not_called()
+        self.pages.assert_not_called()
+
+    def test_planner_cannot_turn_quoted_or_written_movie_requests_into_actual_video(self):
+        from task_planning import Plan
+        self.core.planner=mock.Mock(return_value=Plan("video","current","",False,False))
+        for prompt in ('The sign read "Make a movie clip."', "Write a movie clip.",
+                       "Please draft a cinematic clip.", "A line of dialogue.\n> Make a movie clip.",
+                       "I want a movie clip, but just the screenplay for now.",
+                       "Create a movie about a coach, just the script."):
+            with self.subTest(prompt=prompt):
+                job=self.core.job(self.submit(prompt)["id"])
+                self.assertEqual(job["mode"],"chat")
+
+    def test_text_to_video_distinguishes_screenplays_from_single_shots_and_previews(self):
+        script="FADE IN:\nEXT. FARM – NIGHT\nA scarecrow moves.\nINT. BARN – NIGHT\nWind howls."
+        for prompt,settings,option,duration in (
+                (script,{},"auto-movie",None),
+                ("Create a movie clip about a traveler.",{},"auto-movie",None),
+                ("A cloud drifts across the sky.",{},"auto-video",5),
+                ("A cloud drifts for ten seconds.",{},"auto-video",10),
+                ("A cloud drifts across the sky.",{"videoSeconds":1},"auto-video",1)):
+            with self.subTest(prompt=prompt,settings=settings):
+                ticket=self.core.dispatch("submit",dict(mode="comfy",option="auto-video",prompt=prompt,
+                                                        **settings),"desktop",self.owner)
+                job=self.core.job(ticket["id"])
+                self.assertEqual((job["option"],job["context"].get("videoSeconds")),(option,duration))
 
     def test_reuse_the_actual_chat_image_for_both_comfy_and_routed_clip(self):
         name=self.core.upload("frame.png",PNG,"owner")

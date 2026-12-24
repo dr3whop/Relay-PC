@@ -251,7 +251,7 @@ class AutomaticComfyTests(TestCase):
 
     def submit(self,kind="image",files=None,seconds=None):
         self.option = "auto-"+kind
-        self.frames = seconds*16 if seconds in (5,10) else 17
+        self.frames = (seconds or 5)*16 if kind in ("video","animate") and seconds!=1 else 17
         data = dict(mode="comfy",option=self.option,prompt=PROMPT,files=files or [],requestId="a"*32)
         if seconds is not None:
             data["videoSeconds"] = seconds
