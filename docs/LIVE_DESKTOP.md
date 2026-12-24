@@ -10,6 +10,14 @@ The separate preview is optional.
 
 ## Talk with Relay
 
+### Move the conversation and choose a voice
+
+Talk opens in a small panel that leaves Chat available. Drag the heading or focus it and use the arrow keys. Hold Shift to move farther. Minimize the panel to keep the status, speaker checkbox and **End** within reach. **Pop out** moves this conversation to a separate window. Browsers with Document Picture-in-Picture can keep it above other apps. Other browsers may need permission to open a window. **Dock** brings it back. Closing the pop-out ends Talk.
+
+Uncheck **Voice on** to stop playback and get text replies while the microphone keeps listening. Say “Turn your voice back on” to hear Relay again. You can also use the selector and speed control, or say “List voices,” “Use Bella,” “Talk slower” or “Keep your answers short.” To compare voices, end Talk and use **Local settings → Preview voice**. The preview plays only when clicked, even with text-only replies selected.
+
+The [optional local voice pack](BUILD.md#voice-choices-and-floating-talk) adds Heart, Michael, Bella and Adam. Heart is the initial choice when the pack is present. Installed Windows voices remain available. Your choices persist after restart. Only direct, supported settings requests can change Relay. A request to rewrite the program gets a description of available controls.
+
 ### Start a conversation
 
 1. On the Windows PC, open [Relay](http://127.0.0.1:8765/) in **Personal**. Select **Talk with Relay** in the sidebar or mode menu. It starts immediately, even with an empty prompt. Your draft stays put.

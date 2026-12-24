@@ -15,6 +15,8 @@ from model import Studio, Stopped
 import orchestrator
 import project_spaces
 import projects
+import voice_settings
+import preferences
 
 
 ROUTES = {"talk_start","talk_turn","talk_access","talk_status","talk_result","talk_end"}
@@ -108,7 +110,11 @@ class Session:
     def answer(self,text,cancelled):
         with self.core.lock:
             model = self.core.pref("model")
-            turns = [dict(role="system",content=_RULES)]
+            style=preferences.get(self.core,projects.OWNER)
+            rules=_RULES
+            if style and style["length"]=="detailed":
+                rules=rules.replace("at most two short sentences","up to four short sentences")
+            turns = [dict(role="system",content=rules+preferences.instruction(style))]
             for question,answer in self.history:
                 turns.extend([dict(role="user",content=question),dict(role="assistant",content=answer)])
             turns.append(dict(role="user",content=text))
@@ -149,6 +155,10 @@ class Session:
         kind,request = orchestrator.route(text)
         with self.core.lock:
             check(not cancelled(),_GONE)
+            setting=voice_settings.command(self.core,actor,text)
+            if setting:
+                setting["paused"]=self.status()["paused"]
+                return setting
             if self.job:
                 status = self.status()
                 job = self.job
@@ -259,7 +269,7 @@ def _run(core,actor,name,data,aborted):
         else:
             result = s.handle(actor,text,data["desktop"],cancelled)
         if not result.get("audio") and result["message"] and not cancelled():
-            desktop_talk.speak(result,cancelled)
+            desktop_talk.speak(core,result,cancelled)
         with core.lock:
             check(not cancelled(),_GONE)
             project_spaces.require_current(core,actor,projects.OWNER,s.version)

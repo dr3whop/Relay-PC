@@ -4,6 +4,14 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Voice choices · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| Every reply used the same Windows voice. | Add a local CPU voice pack, installed Windows choices, speed selector and preview. | The pack loaded and Windows speech code compiled. Playback was simulated. |
+| Relay treated its own settings as ordinary questions or desktop tasks. | Recognize direct, supported preference requests before task routing. Save the resulting preference and confirm what changed. | Changed voice and speed during one conversation. Reopened a test profile to check persistence. |
+| Talk blocked the page and muting could interrupt the conversation. | Let one panel move between the page and a small window. Give speech playback a separate toggle and discard late audio after muting. | Simulated drag, keyboard movement, pop-out, docking, late responses and text-only replies. |
+
 ## Automatic tasks and standalone Talk · December 23, 2026
 
 | Symptom | Resolution | Retest |

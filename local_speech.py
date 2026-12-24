@@ -17,6 +17,7 @@ import time
 from uuid import uuid4
 
 import ocr_worker as sandbox
+import neural_voice
 
 
 VOICE = "Microsoft David"
@@ -53,17 +54,32 @@ class Worker {
         byte[] audio = null;
         try {
             using (var voice = new SpeechSynthesizer()) {
-                const string id = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens\MSTTS_V110_enUS_DavidM";
+                string input = Console.ReadLine();
+                string name = "David";
+                double rate = 1.0;
+                if (input.StartsWith("@")) {
+                    string[] parts = input.Substring(1).Split(':');
+                    if (parts.Length != 3) throw new InvalidOperationException();
+                    if (parts[0] == "zira") name = "Zira";
+                    else if (parts[0] == "mark") name = "Mark";
+                    else if (parts[0] != "david") throw new InvalidOperationException();
+                    if (parts[1] == "85") rate = 0.85;
+                    else if (parts[1] == "115") rate = 1.15;
+                    else if (parts[1] != "100") throw new InvalidOperationException();
+                    input = parts[2];
+                }
+                string id = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens\MSTTS_V110_enUS_" + name + "M";
                 foreach (var candidate in SpeechSynthesizer.AllVoices) {
                     if (candidate.Id == id) {
                         voice.Voice = candidate;
                         break;
                     }
                 }
-                if (voice.Voice.Id != id || voice.Voice.Language != "en-US" || voice.Voice.DisplayName != "Microsoft David")
+                if (voice.Voice.Id != id || voice.Voice.Language != "en-US" || voice.Voice.DisplayName != "Microsoft " + name)
                     throw new InvalidOperationException();
+                if (rate != 1.0) voice.Options.SpeakingRate = rate;
                 stage = "input";
-                string text = new UTF8Encoding(false,true).GetString(Convert.FromBase64String(Console.ReadLine()));
+                string text = new UTF8Encoding(false,true).GetString(Convert.FromBase64String(input));
                 if (text.Length == 0 || text.Length > 1440 || text.Contains("<") || text.Contains(">"))
                     throw new InvalidOperationException();
                 stage = "synthesis";
@@ -184,23 +200,32 @@ def _wave(output):
     return header + samples
 
 
-def synthesize(text, *, cancelled=None):
+def synthesize(text, *, cancelled=None,voice="david",speed=1):
     """Return a mono, 16-bit, 16 kHz WAV for one explicit plain-text request."""
     if (type(text) is not str or not 0 < len(text) <= MAX_TEXT or not text.strip()
             or "<" in text or ">" in text or any(not c.isprintable() and c not in "\r\n\t" for c in text)):
         raise ValueError(f"Choose up to {MAX_TEXT} characters of plain text without markup.")
+    if (type(voice) is not str or voice not in ("david","mark","zira",*neural_voice.SPEAKERS)
+            or type(speed) not in (int,float) or speed not in (.85,1,1.15)):
+        raise ValueError("Choose an available voice and speed.")
     if not _busy.acquire(blocking=False):
         raise ValueError("Windows speech is already generating audio.")
     try:
         if cancelled and cancelled():
             raise InterruptedError
-        payload = base64.b64encode(" ".join(text.split()).encode("utf-8")) + b"\n"
-        try:
-            code, result = _isolated(payload, cancelled)
-        except ValueError:
-            raise ValueError(_FAILED) from None
-        if code:
-            raise ValueError(_FAILED if result.strip() == b"synthesis" else _UNAVAILABLE)
+        plain=" ".join(text.split())
+        if voice in neural_voice.SPEAKERS:
+            result=neural_voice.run(plain,voice,speed,cancelled)
+        else:
+            payload = base64.b64encode(plain.encode("utf-8")) + b"\n"
+            if voice!="david" or speed!=1:
+                payload=f"@{voice}:{round(speed*100)}:".encode("ascii")+payload
+            try:
+                code, result = _isolated(payload, cancelled)
+            except ValueError:
+                raise ValueError(_FAILED) from None
+            if code:
+                raise ValueError(_FAILED if result.strip() == b"synthesis" else _UNAVAILABLE)
         audio = _wave(result)
         if cancelled and cancelled():
             raise InterruptedError

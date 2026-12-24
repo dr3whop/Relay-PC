@@ -65,6 +65,7 @@ import table_service
 import local_form
 import form_control
 import speech_service
+import voice_settings
 import assistant_profiles
 import recurrences
 import image_mask
@@ -482,6 +483,7 @@ class Relay:
                     liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
                     desktopTalk=live_available and SPEECH_MODEL.is_file(),
                     talkSession=live_available and SPEECH_MODEL.is_file(),
+                    voiceSettings=voice_settings.settings(self) if live_available else None,
                     autoRoute=live_available,autoComfy=live_available,
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
@@ -499,7 +501,7 @@ class Relay:
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
 
-    def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None):
+    def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -593,7 +595,7 @@ class Relay:
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and (text_ratios.calculate(prompt) is not None or checked_planning.calculate(prompt) is not None))
-            check(model or automatic or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or setting or automatic or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -607,6 +609,12 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if setting:
+                check(origin=="desktop" and not self.offline and project==projects.OWNER and mode=="chat"
+                      and not (files or links or targets or branch or search or d.get("due")),
+                      "Change Relay settings directly in Personal.")
+                meta["relaySetting"]=session.get("_version",0)
+                private=True
             if automatic:
                 check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
                 private=True
@@ -700,7 +708,7 @@ class Relay:
                             scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
                             if scope:
                                 meta["desktopLearning"]=scope
-                        if (mode in ("chat","agent") and not marker and not retrying and not search and not d.get("due")
+                        if (mode in ("chat","agent") and not marker and not retrying and not search and not setting and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
@@ -946,6 +954,17 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if "relaySetting" in job["context"]:
+                with self.lock:
+                    if cancelled():
+                        raise Stopped()
+                    check(job["origin"]=="desktop" and job["project"]==projects.OWNER and job["mode"]=="chat",
+                          "Change settings from Personal on the PC.")
+                    actor={"id":job["actor"],"_version":job["context"]["relaySetting"]}
+                    saved=voice_settings.command(self,actor,job["prompt"])
+                    check(saved,"Check the available voice settings and try again.")
+                    self.update(jid,state="done",answer=saved["message"],plan=None)
+                return True
             if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
                     or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
@@ -1166,6 +1185,9 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="voice_settings":
+            check(pc,"Change the voice on this PC.")
+            return voice_settings.change(self,session,d)
         if name=="desktop_resume":
             check(pc and session and project==projects.OWNER and not self.offline,
                   "Resume desktop tasks on this PC in Personal.")
@@ -1533,7 +1555,7 @@ STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
 STATIC.update({"/image-mask.js":"image-mask.js","/image-mask.css":"image-mask.css"})
 STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})
-STATIC.update({"/"+name:name for name in ("read-aloud.js","video-frame.js","video-frame.css")})
+STATIC.update({"/"+name:name for name in ("read-aloud.js","voice-preview.js","video-frame.js","video-frame.css")})
 STATIC.update({"/learning.js":"learning.js","/learning.css":"learning.css"})
 STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-check.js")})
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
@@ -1656,6 +1678,9 @@ def make_app(core):
             if name=="speak":
                 check(scope=="desktop","Listen to replies on the PC.")
                 return Response(await speech_service.respond(core,session,r,d),media_type="audio/wav")
+            if name=="voice_preview":
+                check(scope=="desktop","Preview voices on this PC.")
+                return JSONResponse(await voice_settings.preview(core,session,r,d))
             if name=="desktop_talk":
                 check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use desktop conversation in Personal on this PC.")

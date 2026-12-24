@@ -66,6 +66,7 @@ const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeChec
 const assistantProfiles=typeof setupAssistantProfiles==='function'?setupAssistantProfiles():null;
 const recurrences=typeof setupRecurrences==='function'?setupRecurrences():null;
 const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
+const voicePreview=typeof setupVoicePreview==='function'?setupVoicePreview():null;
 const imageMask=typeof setupImageMask==='function'?setupImageMask():null;
 const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
@@ -174,7 +175,7 @@ function releaseVideo(){
 }
 function popup(title,body,id='popup'){
   releaseVideo();
-  if(liveDialog==='talk')releaseTalk();
+  voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -191,7 +192,7 @@ function popup(title,body,id='popup'){
 }
 function closePop(){
   releaseVideo();
-  if(liveDialog==='talk')releaseTalk();
+  voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -208,7 +209,7 @@ function closePop(){
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
   releaseVideo();
-  if(liveDialog==='talk')releaseTalk();
+  voicePreview?.stop();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -219,6 +220,9 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  releaseTalk();
+  voiceVersion++;
+  voiceSaving=null;
   gameTalk?.stop();
   codeCheck?.cleanup();
   recurrences?.cleanup();
@@ -321,7 +325,7 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
-  if(canStartTalk())$('nav').insertAdjacentHTML('afterbegin',`<button type="button" data-do="talk" aria-haspopup="dialog" title="Start a microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`);
+  if(canStartTalk())$('nav').insertAdjacentHTML('afterbegin',`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`);
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
   if(recurrences&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''));
@@ -631,8 +635,98 @@ function showPreviews(){
     if(observer)observer.observe(node);else preview(node);
   }
 }
+// Settings and Talk use the same server preferences. The microphone and
+// permission to operate the desktop are separate from speech playback.
+let voiceVersion=0,voiceSaving=null;
+function voiceControls(where){
+  if(!personalPC()||!data.voiceSettings)return '';
+  return `<section class="relay-speech" id="${where}Speaker" aria-label="Relay voice">
+    ${where==='settings'?`<div class="split">
+      <label class="speak-check"><input id="settingsSpoken" type="checkbox" aria-describedby="settingsSpeakHint">Spoken replies</label>
+      ${voicePreview?'<button type="button" class="secondary mini" id="voicePreview" aria-pressed="false">Preview voice</button>':''}
+    </div>`:''}
+    <div class="speech-choices">
+      <label>Voice<select id="${where}Voice"></select></label>
+      <label>Speaking speed<select id="${where}Speed"></select></label>
+    </div>
+    <p class="small" id="${where}SpeakHint"></p>
+    <p id="${where}VoiceNotice" class="small" role="status"></p>
+  </section>`;
+}
+function voiceNotice(message){
+  if(liveDialog==='settings'&&$('settingsVoiceNotice'))$('settingsVoiceNotice').textContent=message;
+  if(talkPanel?.get('talkVoiceNotice'))talkPanel.get('talkVoiceNotice').textContent=message;
+}
+function syncVoiceControls(){
+  const prefs=personalPC()&&data.voiceSettings;
+  function sync(where,get){
+    const root=get(where+'Speaker');
+    if(!root)return;
+    root.hidden=!prefs;
+    if(!prefs)return;
+    const name=get(where+'Voice'),speed=get(where+'Speed'),spoken=get(where+'Spoken');
+    const list=JSON.stringify([prefs.voices,prefs.speeds]);
+    if(root.optionsKey!==list){
+      root.optionsKey=list;
+      name.innerHTML=prefs.voices.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}${v.description?' · '+esc(v.description):''}</option>`).join('');
+      speed.innerHTML=prefs.speeds.map(n=>`<option value="${esc(n)}">${esc(n)}×${n===1?' · Normal':''}</option>`).join('');
+    }
+    const visible=voiceSaving?.patch||prefs;
+    name.value=visible.voice??prefs.voice;
+    speed.value=String(visible.speed??prefs.speed);
+    spoken.checked=(visible.spoken??prefs.spoken)!==false;
+    if(where==='talk')get('talkOutput').textContent=spoken.checked?'Voice on':'Text only';
+    name.disabled=speed.disabled=spoken.disabled=!!voiceSaving;
+    name.onchange=()=>saveVoice({voice:name.value});
+    speed.onchange=()=>saveVoice({speed:Number(speed.value)});
+    spoken.onchange=()=>saveVoice({spoken:spoken.checked});
+    const mic=voice.active||gameTalk?.active;
+    if(where==='settings'&&voicePreview){
+      const button=get('voicePreview');
+      button.disabled=!!(mic||voiceSaving);
+      button.onclick=()=>voicePreview.toggle(button);
+    }
+    get(where+'SpeakHint').textContent=where==='settings'&&mic
+      ?'End the microphone session before previewing a voice.'
+      :spoken.checked?'Try “Change your voice” or “Talk slower.”':'Text only. You can still speak to Relay.';
+  }
+  if(liveDialog==='settings')sync('settings',$);
+  if(talkPanel)sync('talk',talkPanel.get);
+}
+function receiveVoiceSettings(prefs){
+  if(!personalPC()||!prefs)return;
+  voiceVersion++;
+  data.voiceSettings=prefs;
+  gameTalk?.setSpoken?.(prefs.spoken!==false);
+  syncVoiceControls();
+}
+async function saveVoice(patch){
+  if(voiceSaving||!personalPC()||!data.voiceSettings)return;
+  voicePreview?.stop();
+  // Silence an in-progress reply right away. Only unmute on a confirmed save.
+  if(patch.spoken===false)gameTalk?.setSpoken?.(false);
+  const request=voiceSaving={patch,version:++voiceVersion,epoch:data.desktopEpoch};
+  syncVoiceControls();
+  voiceNotice('Saving…');
+  try{
+    const prefs=await api('voice_settings',patch);
+    if(voiceVersion===request.version&&data?.desktopEpoch===request.epoch)receiveVoiceSettings(prefs);
+    if(voiceSaving===request)voiceNotice('');
+  }catch(error){
+    if(voiceSaving===request){
+      gameTalk?.setSpoken?.(data?.voiceSettings?.spoken!==false);
+      voiceNotice(error.message);
+    }
+  }finally{
+    if(voiceSaving===request){
+      voiceSaving=null;
+      syncVoiceControls();
+    }
+  }
+}
+
 // Talk opens independently of the current chat and never submits its draft.
-// Only an explicit change inside the new dialog can grant desktop actions.
+// Only an explicit change on the panel can grant desktop actions.
 let talkPanel=null,instantTalk=false;
 function canStartTalk(){
   return !!gameTalk?.startSession&&personalPC()&&data.talkSession===true&&!!data.desktopEpoch;
@@ -641,54 +735,194 @@ function showInstantTalk(){
   return canStartTalk()&&(!desktopWindow||!$('prompt').value.trim());
 }
 function talkOption(){
-  return canStartTalk()?`<button type="button" class="opt" data-do="talk" aria-haspopup="dialog">
+  return canStartTalk()?`<button type="button" class="opt" data-do="talk">
     <span class="tile">${$('mic').innerHTML}</span>
     <span class="grow">Talk with Relay<small>Start listening now. Ask questions or allow desktop actions.</small></span>
     ${I('ChevronRight')}</button>`:'';
 }
+// Keep one panel and microphone when moving between Relay and a supported
+// browser's picture-in-picture window. No transcript is copied into storage.
+function mountTalk(){
+  const canPin=!!window.documentPictureInPicture?.requestWindow;
+  const popTitle=canPin?'Keep this conversation above other windows':'Move this conversation to a separate window';
+  const node=document.createElement('section');
+  node.id='talkWidget';
+  node.setAttribute('aria-label','Talk with Relay');
+  node.innerHTML=`
+    <div class="talk-head">
+      <div class="talk-drag" id="talkGrip" tabindex="0" role="group" aria-label="Move Talk with Relay using arrow keys" title="Drag or use arrow keys to move">
+        <span id="talkIcon" aria-hidden="true">${$('mic').innerHTML}</span>
+        <div class="grow"><small id="talkLabel">Talk with Relay</small>
+          <strong id="talkPhase" role="status">Connecting…</strong></div>
+      </div>
+      ${data.voiceSettings?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':''}
+      <button type="button" id="talkFold" class="icon" title="Minimize" aria-label="Minimize conversation" aria-expanded="true" aria-controls="talkBody">${I('ChevronDown')}</button>
+      ${canPin||typeof window.open==='function'?'<button type="button" id="talkPop" class="secondary mini" title="'+popTitle+'">Pop out</button>':''}
+      <button type="button" class="secondary mini danger" data-do="endTalk" id="talkEnd" aria-label="End conversation">End</button>
+    </div>
+    <div id="talkBody">
+      <p class="small" id="talkNotice">Allow microphone access if asked.</p>
+      <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation">
+        <p class="talk-example">Ask a question or give me a task.</p>
+      </div>
+      <p id="talkTask" role="status" hidden></p>
+      ${voiceControls('talk')}
+      <div class="talk-access">
+        <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
+        <p class="small" id="talkScope">Relay can see and control every window until you turn this off or end Talk.</p>
+        <p class="small" id="talkIdeas" hidden>Clicks and typing can stop a live task. Say “Open Firefox” or “On my desktop, search Google for hiking trails.”</p>
+      </div>
+      <p class="small">Mic stays on in the background. Say <strong>“stop”</strong> or press <kbd>Esc</kbd> to end.</p>
+      <details><summary>${autoRoute()?'Search, downloads and privacy':'Privacy'}</summary>
+        <p class="small" id="talkTools">People nearby can give commands and hear replies. ${autoRoute()?'Try “Search the web for lunar eclipses.” '+esc(toolNotes())+' ':''}Task requests and results are saved in chat.</p>
+      </details>
+    </div>`;
+  document.body.append(node);
+  const panel=talkPanel={node,desktop:false,get:id=>(panel.pip?.document||document).getElementById(id)};
+  const grip=$('talkGrip'),fold=$('talkFold'),body=$('talkBody'),pop=$('talkPop');
+  let drag=null;
+  function place(left,top){
+    if(panel.pip||panel!==talkPanel)return;
+    const rect=node.getBoundingClientRect(),margin=8;
+    const x=Math.max(margin,Math.min(left??rect.left,window.innerWidth-rect.width-margin));
+    const y=Math.max(margin,Math.min(top??rect.top,window.innerHeight-rect.height-margin));
+    node.style.left=Math.round(x)+'px';
+    node.style.top=Math.round(y)+'px';
+    node.style.right='auto';
+  }
+  const fit=()=>place();
+  grip.onpointerdown=e=>{
+    if(e.button!==0||panel.pip||drag)return;
+    const rect=node.getBoundingClientRect();
+    grip.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX-rect.left,y:e.clientY-rect.top};
+  };
+  grip.onpointermove=e=>{
+    if(drag?.id===e.pointerId)place(e.clientX-drag.x,e.clientY-drag.y);
+  };
+  grip.onpointercancel=grip.onlostpointercapture=grip.onpointerup=()=>{drag=null};
+  grip.onkeydown=e=>{
+    const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(!direction||panel.pip)return;
+    e.preventDefault();
+    const rect=node.getBoundingClientRect(),step=e.shiftKey?48:12;
+    place(rect.left+step*direction[0],rect.top+step*direction[1]);
+  };
+  panel.fold=collapsed=>{
+    body.hidden=collapsed;
+    fold.setAttribute('aria-expanded',String(!collapsed));
+    fold.setAttribute('aria-label',collapsed?'Expand conversation':'Minimize conversation');
+    fold.title=collapsed?'Expand':'Minimize';
+    if(!panel.pip)fit();
+  };
+  fold.onclick=()=>panel.fold(!body.hidden);
+  $('talkEnd').onclick=()=>releaseTalk();
+  const observer=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;
+  observer?.observe(node);
+  window.addEventListener('resize',fit);
+  panel.cleanup=()=>{
+    observer?.disconnect();
+    window.removeEventListener?.('resize',fit);
+    node.remove();
+    panel.pip?.close();
+  };
+  if(pop)pop.onclick=async()=>{
+    if(panel!==talkPanel||pop.disabled)return;
+    if(panel.pip){
+      const previous=panel.pip;
+      panel.pip=null;
+      document.body.append(node);
+      node.classList.remove('popped');
+      pop.textContent='Pop out';
+      pop.title=popTitle;
+      grip.tabIndex=0;
+      previous.close();
+      fit();
+      return;
+    }
+    pop.disabled=true;
+    let pip;
+    try{
+      if(canPin){
+        pip=await window.documentPictureInPicture.requestWindow({width:376,height:444});
+      }else{
+        // A same-origin blank window lets Firefox move the existing node,
+        // without starting a second chat, task or microphone stream.
+        pip=window.open('about:blank','_blank','popup,width=376,height=444,resizable=yes');
+        if(!pip)throw Error('Popup blocked');
+        pip.opener=null;
+      }
+      if(panel!==talkPanel)return pip.close();
+      const doc=pip.document;
+      doc.title='Talk with Relay';
+      doc.documentElement.lang='en';
+      doc.documentElement.className=document.documentElement.className;
+      Object.assign(doc.documentElement.dataset,document.documentElement.dataset);
+      for(const href of ['/style.css','/desktop.css','/appearance.css']){
+        const link=doc.createElement('link');
+        link.rel='stylesheet';
+        link.href=new URL(href,location.href).href;
+        doc.head.append(link);
+      }
+      pip.addEventListener('pagehide',()=>{
+        if(panel===talkPanel&&panel.pip===pip)releaseTalk();
+      });
+      pip.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&panel===talkPanel&&panel.pip===pip)releaseTalk();
+      });
+      doc.body.append(node);
+      panel.pip=pip;
+      grip.tabIndex=-1;
+      node.classList.add('popped');
+      pop.textContent='Dock';
+      pop.title='Return to Relay';
+      panel.fold(false);
+    }catch{
+      pip?.close();
+      if(panel===talkPanel)notify('Could not pop out. You can still drag the conversation inside Relay.');
+    }finally{pop.disabled=false}
+  };
+  syncVoiceControls();
+  return panel;
+}
 function releaseTalk(){
   if(!talkPanel)return;
+  const panel=talkPanel;
   talkPanel=null;
   gameTalk.stop();
-  $('dialogbody').replaceChildren();
+  panel.cleanup();
+  syncVoiceControls();
 }
 async function startTalk(){
-  if(!canStartTalk()||talkPanel||busy||changingProject)return;
+  if(!canStartTalk()||busy||changingProject)return;
+  if(talkPanel){
+    closePop();
+    setSidebarOverlay(false);
+    talkPanel.fold(false);
+    talkPanel.pip?.focus();
+    return;
+  }
   if(voice.active||gameTalk.active)throw Error('Finish the current recording or voice conversation first.');
   setSidebarOverlay(false);
-  popup('Talk with Relay',`
-    <div class="talk-head">
-      <div id="talkIcon" aria-hidden="true">${$('mic').innerHTML}</div>
-      <div class="grow"><strong id="talkPhase" role="status">Connecting…</strong>
-        <p class="small" id="talkNotice">Allow microphone access if asked.</p></div>
-      <button type="button" class="secondary danger" data-do="endTalk" aria-label="End conversation">${I('CircleStop')}End</button>
-    </div>
-    <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation">
-      <p class="talk-example">Ask a question out loud, then wait for the reply.</p>
-    </div>
-    <p id="talkTask" role="status" hidden></p>
-    ${autoRoute()?`<p class="small" id="talkTools">Try “Search the web for lunar eclipses.” ${esc(toolNotes())} Task requests and results are saved in chat.</p>`:''}
-    <div class="talk-access">
-      <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
-      <p class="small" id="talkScope">Relay can see the entire desktop, open apps, click and type without asking again. ${autoRoute()?'':'Desktop requests and results are saved in chat. '}Turning this off stops desktop work.</p>
-      <p class="small" id="talkIdeas" hidden>Try “Open Firefox” or “On my desktop, search Google for hiking trails.”</p>
-    </div>
-    <p class="small">Your mic stays on in the background. People nearby can give commands and hear replies. Say <strong>“stop”</strong> or press <kbd>Esc</kbd> to end the conversation and its work.</p>`,'talk');
-  const panel=talkPanel={desktop:false};
+  closePop();
+  const panel=mountTalk();
   const turns=[],access=$('talkDesktop');
   access.checked=false;
   access.disabled=true;
-  const currentPanel=()=>talkPanel===panel&&liveDialog==='talk';
+  const currentPanel=()=>talkPanel===panel;
   const phases={waiting:'Connecting…',listening:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking'};
   const defaults={waiting:'Allow microphone access if asked.',listening:'Speak when you’re ready.',transcribing:'Recognizing speech on this PC.',thinking:'Preparing a reply.',speaking:'I’ll listen again after this reply.'};
   function update(event){
     if(!currentPanel())return;
+    const $=panel.get;
+    if(event.voiceSettings)receiveVoiceSettings(event.voiceSettings);
     if(phases[event.status]){
       $('talkPhase').textContent=phases[event.status];
       $('talkIcon').setAttribute('data-state',event.status);
       $('talkNotice').textContent=defaults[event.status];
     }
     if(event.message)$('talkNotice').textContent=event.message;
+    if(event.status||event.message)$('talkNotice').hidden=event.status==='listening'&&!event.message;
     if(event.user||event.reply){
       if(event.user)turns.push(['You',event.user]);
       if(event.reply)turns.push(['Relay',event.reply]);
@@ -704,14 +938,13 @@ async function startTalk(){
     }
     if(typeof event.desktop==='boolean'){
       panel.desktop=access.checked=event.desktop;
+      $('talkLabel').textContent=panel.desktop?'Desktop allowed':'Talk with Relay';
       $('talkIdeas').hidden=!panel.desktop;
     }
   }
   function finish(reason){
     if(!currentPanel())return;
-    talkPanel=null;
-    $('dialogbody').replaceChildren();
-    closePop();
+    releaseTalk();
     if(reason)notify(reason);
     tick(0);
   }
@@ -720,17 +953,16 @@ async function startTalk(){
     const enable=access.checked;
     access.checked=panel.desktop;
     access.disabled=true;
-    $('msg').textContent='';
     try{update(await gameTalk.setDesktop(enable))}
     catch(error){if(currentPanel())notify(error.message)}
     finally{if(currentPanel())access.disabled=false}
   };
   try{
-    await gameTalk.startSession({desktop:false,onUpdate:update,onEnd:finish});
+    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,onUpdate:update,onEnd:finish});
     if(currentPanel())access.disabled=false;
   }catch(error){
     if(currentPanel()){
-      closePop();
+      releaseTalk();
       notify(error.message);
     }
   }
@@ -747,7 +979,7 @@ function talkComposer(){
   instantTalk=showInstantTalk();
   if(instantTalk){
     if(desktopWindow)delete desktopWindow.talk;
-    $('chips').insertAdjacentHTML('beforeend',`<button type="button" data-do="talk" class="chip" aria-haspopup="dialog" ${busy?'disabled':''}>${$('mic').innerHTML}Talk with Relay</button>`);
+    $('chips').insertAdjacentHTML('beforeend',`<button type="button" data-do="talk" class="chip" ${busy?'disabled':''}>${$('mic').innerHTML}Talk with Relay</button>`);
     return;
   }
   if(!desktopWindow||!canTalk())return;
@@ -1341,7 +1573,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
   if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented){
     if(talkPanel){
       event.preventDefault();
-      closePop();
+      releaseTalk();
       return;
     }
     if(gameTalk?.id&&gameTalk.id===currentWork()?.id){
@@ -1357,7 +1589,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
   setSidebarOverlay(false);
 },true);
 async function navigate(v,topic='',preserve=false,gameId=null){
-  if(!gameId||gameTalk?.id!==gameId)gameTalk?.stop();
+  if(!talkPanel&&(!gameId||gameTalk?.id!==gameId))gameTalk?.stop();
   codeCheck?.cleanup();
   recurrences?.cleanup();
   assistantProfiles?.cleanup();
@@ -1414,7 +1646,7 @@ async function updateChat(force=false){
   renderChat()
 }
 async function refresh(force=false,skipThread=false){
-  const seq=++homeRequest;
+  const seq=++homeRequest,voiceAtRequest=voiceVersion;
   const info=await api('home');
   if(!ticket||seq!==homeRequest)return;
   let prev=data;
@@ -1422,10 +1654,18 @@ async function refresh(force=false,skipThread=false){
     ||prev.draftScope!==info.draftScope))return reloadProject();
   // Restarted servers issue fresh desktop tokens even if no messages changed.
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
+  // A home request that started before a spoken or manual change can be stale.
+  if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
+    info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  if(JSON.stringify(prev?.voiceSettings)!==JSON.stringify(data.voiceSettings)){
+    voicePreview?.stop();
+    gameTalk?.setSpoken?.(data.voiceSettings?.spoken!==false);
+    syncVoiceControls();
+  }
   const voiceChanged=prev?.desktopTalk!==data.desktopTalk||prev?.desktopEpoch!==data.desktopEpoch;
   if(talkPanel){
-    if(!canStartTalk()||prev?.desktopEpoch!==data.desktopEpoch)closePop();
+    if(!canStartTalk()||prev?.desktopEpoch!==data.desktopEpoch)releaseTalk();
   }else if(voiceChanged||(mode==='live'&&!liveAvailable())||(!canTalk()&&!gameTalkOnly())){
     gameTalk?.stop();
     if(desktopWindow)delete desktopWindow.talk;
@@ -1632,7 +1872,7 @@ function settings(){
     return
   }
   const named=namedProject();
-  popup(data.offline?'Local settings · Offline':'Local settings',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
+  popup(data.offline?'Local settings · Offline':'Local settings',`${voiceControls('settings')}<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
   ${named?'':gpuPanel?.placeholder()||''}
@@ -1658,6 +1898,7 @@ function settings(){
   <details><summary>Storage and privacy</summary><div class="stack"><p>Relay stores chat history, notes and files locally on this PC without separate encryption.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p>
     ${named?'<p>Each project has its own chats, notes and files. Choose Personal for PC tools.</p>':`<p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p>`}</div></details>
   <div class="split">${named?'':data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
+  syncVoiceControls();
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();loadModels()
 }
 function phones(){
@@ -1756,6 +1997,7 @@ async function submit(options={}){
   const epoch=data.desktopEpoch;
   const conversation=windowChoice?.talk===true&&canTalk();
   const talk=conversation||(live&&gameTalkOnly()&&windowChoice.gameTalk===true&&gameOffer()==='offer');
+  if(talk&&talkPanel)throw Error('End the floating conversation before turning on voice for just one task.');
   let preparing=talk,keepMic=false;
   // Only an explicit opt-in can create a grant. Later requests must match a live server grant.
   const desktopAuto=live?'live':windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
@@ -2007,7 +2249,7 @@ document.addEventListener('click',async ev=>{
   el.dataset.busy='1';
   try{
     if(a==='talk')return await startTalk();
-    if(a==='endTalk'&&talkPanel)return closePop();
+    if(a==='endTalk'&&talkPanel)return releaseTalk();
     if(a.startsWith('space')&&await projectSpaces?.execute(a,id))return;
     if(a==='temporary')return temporaryChat?.open();
     if(a==='removeFile'||a==='confirmRemoveFile')return await removeProjectFile(id,a==='confirmRemoveFile');

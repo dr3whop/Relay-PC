@@ -106,6 +106,29 @@ test('standalone Talk requests the microphone in the click and stays open for fo
   assert.equal(c.timers.size,0);
 });
 
+test('speaker toggle stops current audio without ending the conversation and text survives silent turns',async()=>{
+  const c=fixture();
+  await c.start();
+  c.server.talk_turn={message:'Here is the update.',audio:'UklGRg=='};
+  await c.speak('What is happening?');
+  await settle();
+  assert.equal(c.players[0].playing,true);
+  c.talk.setSpoken(false);
+  await settle();
+  assert.equal(c.players[0].playing,false);
+  assert.equal(c.talk.active,true);
+  assert.ok(c.connected&&!c.track.stopped);
+  c.sample(0,.4);
+  await c.speak('Another update please');
+  assert.equal(c.events.filter(e=>e.reply).length,2);
+  assert.equal(c.players.length,1);
+  c.server.talk_turn={message:'Voice back on.',voiceSettings:{voice:'heart',spoken:true},audio:'UklGRg=='};
+  await c.speak('Turn your voice back on');
+  assert.ok(c.events.some(e=>e.voiceSettings?.spoken));
+  assert.equal(c.players.length,2);
+  c.talk.stop();
+});
+
 test('standalone Talk never promotes an utterance that began before the desktop grant',async()=>{
   const c=fixture();
   await c.start();

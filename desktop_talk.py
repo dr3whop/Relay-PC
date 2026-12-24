@@ -15,6 +15,7 @@ from time import monotonic
 
 from desk import check
 import local_speech
+import voice_settings
 from model import Studio, Stopped, visible
 import project_spaces
 import projects
@@ -281,10 +282,10 @@ def _answer(channel, text, cancelled):
         studio.desktop_turn.release()
 
 
-def speak(result,cancelled):
+def speak(core,result,cancelled):
     """Use Relay's local voice only for a server-composed answer."""
     try:
-        audio = local_speech.synthesize(result["message"],cancelled=cancelled)
+        audio = voice_settings.audio(core,result["message"],cancelled)
         if isinstance(audio,bytes) and 0<len(audio)<=local_speech.MAX_PCM+44:
             result["audio"] = base64.b64encode(audio).decode("ascii")
     except (ValueError,OSError):
@@ -306,18 +307,23 @@ def _turn(core,session,jid,text,cancelled):
     try:
         with core.lock:
             _current(core,session,jid,channel)
-            message,paused,stopped = channel.control(intent)
-        if message is None:
-            message = _answer(channel,text,ended)
-        result = dict(message=message,paused=paused,stopped=stopped)
+            check(not ended(),_GONE)
+            setting=voice_settings.command(core,session,text) if not intent else None
+            message,paused,stopped=channel.control(intent)
+        if setting:
+            result=dict(setting,paused=paused)
+        else:
+            if message is None:
+                message = _answer(channel,text,ended)
+            result = dict(message=message,paused=paused,stopped=stopped)
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)
-        speak(result,ended)
+        speak(core,result,ended)
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)
-            if intent is None:
+            if intent is None and not setting:
                 channel.history.append((text,message))
         return result
     finally:

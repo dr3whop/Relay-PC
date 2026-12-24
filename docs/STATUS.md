@@ -15,6 +15,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Voice choices and movable Talk
+
+- **Personal on Windows.** [Talk](LIVE_DESKTOP.md#move-the-conversation-and-choose-a-voice) now floats over the page. Drag, minimize, pop out or dock the panel. Select a voice and speed, or turn off spoken replies while continuing to speak into the microphone. Local settings includes a voice preview.
+- **Windows checks.** Verified all three optional downloads, loaded the 54-speaker CPU model, exposed four neural choices alongside three installed Windows voices, and compiled the Windows helper. In an isolated session, transcribed requests selected Bella, slowed speech, switched to text-only and turned speech back on. The loaded Qwen model answered the intervening question. No microphone or speaker was used.
+- **Tests.** All 1,326 Python tests, 386 JavaScript tests and dependency checks passed. Mocked cases cover persistence, settings during a paused task, playback cancellation and pop-out lifecycle. [Build and recovery](BUILD.md#voice-choices-and-floating-talk).
+- **Next check.** Compare the actual voices on speakers and test physical dragging, docking and background microphone behavior in the owner's browser. Browser support determines whether the separate window stays above other apps.
+
 ### Start with a request
 
 - **Personal on Windows.** Type the goal in Chat or choose [Talk with Relay](LIVE_DESKTOP.md#talk-with-relay) to start listening immediately. Enable desktop actions once for that conversation to let Relay operate Windows. Move the pointer freely. Use Escape to end the conversation and its task, or say “stop” between replies. The app stays open.
