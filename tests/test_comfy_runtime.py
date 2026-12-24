@@ -1,0 +1,390 @@
+"""Automatic ComfyUI through a temporary Relay profile and in-memory HTTP only."""
+from hashlib import sha256
+from http.client import RemoteDisconnected
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase, mock
+
+import comfy_runtime as runtime
+from comfy_auto import FILES
+from relay import Relay
+from test_access import ScriptedStudio
+from test_vision_images import raster
+from tests.test_comfy_auto import _info, _inputs
+from tests.test_comfy_jobs import PNG, PROMPT, PROMPT_ID, Reply
+from tests.test_comfy_receipts import structure
+
+
+_ARGS = ["main.py","--listen","127.0.0.1","--port","8197","--disable-auto-launch",
+         "--disable-all-custom-nodes","--offline","--disable-metadata","--lowvram"]
+_STATS = {"system":{"comfyui_version":"0.45.0","argv":_ARGS},"devices":[]}
+
+
+class ComfyStartupTests(TestCase):
+    """No sockets, child processes, model files or wall-clock delays."""
+    def setUp(self):
+        self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.app = self.base/"ComfyUI"
+        self.python = self.app/"venv"/"Scripts"/"python.exe"
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        self.enterContext(mock.patch.object(runtime,"root",return_value=self.app))
+        windows = SimpleNamespace(name="nt",environ={"LOCALAPPDATA":str(self.base)},getenv=lambda name: "0")
+        self.enterContext(mock.patch.object(runtime,"os",windows))
+        self.enterContext(mock.patch.object(runtime,"_CHILDREN",{}))
+        self.http = self.enterContext(mock.patch.object(runtime,"request"))
+        self.process = self.enterContext(mock.patch.object(runtime,"subprocess"))
+        self.launch = self.process.Popen
+        self.child = self.launch.return_value
+        self.child.poll.return_value = None
+        self.clock = self.enterContext(mock.patch.object(runtime,"time"))
+        self.now = 0
+        self.clock.monotonic.side_effect = lambda: self.now
+        self.clock.sleep.side_effect = self.sleep
+        self.guard, self.stage = mock.Mock(), mock.Mock()
+
+    def sleep(self,seconds):
+        self.assertTrue(0<=seconds<=.6)
+        self.now += seconds
+
+    def ready(self):
+        runtime.ready(self.guard,self.stage)
+        for call in self.http.call_args_list:
+            self.assertEqual(call.args,("/system_stats",))
+
+    def test_windows_delayed_refusal_launches_one_local_worker_then_checks_until_ready(self):
+        def probe(path,timeout):
+            if self.http.call_count==1:
+                self.now += 2.03
+                if timeout<=2.03:
+                    raise TimeoutError()
+                raise ConnectionRefusedError()
+            if self.http.call_count==2:
+                raise TimeoutError()
+            return _STATS
+        self.http.side_effect = probe
+        self.ready()
+        self.assertEqual(self.http.call_count,3)
+        self.launch.assert_called_once()
+        opts = self.launch.call_args.kwargs
+        self.assertEqual(opts["creationflags"],self.process.CREATE_NO_WINDOW)
+        self.assertEqual(opts["cwd"],self.app)
+        self.assertEqual(opts["env"]["HF_HUB_OFFLINE"],"1")
+        self.assertEqual(opts["env"]["TRANSFORMERS_OFFLINE"],"1")
+        args = self.launch.call_args.args[0]
+        self.assertEqual(args[:4],[str(self.python),"-E","-s","-B"])
+        self.assertEqual(args[4:4+len(_ARGS)],_ARGS)
+        for name in ("input","output","temp","user"):
+            path = Path(args[args.index("--"+name+"-directory")+1])
+            self.assertTrue(path.is_dir() and path.is_relative_to(self.base))
+
+    def test_slow_worker_rechecked_and_reused_without_start(self):
+        self.http.side_effect = [TimeoutError(),_STATS]
+        self.ready()
+        self.assertEqual(self.http.call_count,2)
+        self.launch.assert_not_called()
+
+    def test_busy_or_disconnecting_listener_never_starts_another_process(self):
+        for first,second in ((TimeoutError(),TimeoutError()),(RemoteDisconnected(),ConnectionRefusedError())):
+            self.http.side_effect = [first,second]
+            with self.assertRaisesRegex(ValueError,"connection to local ComfyUI"):
+                self.ready()
+        self.launch.assert_not_called()
+
+    def test_startup_timeout_reuses_living_child_until_it_exits(self):
+        self.http.side_effect = ConnectionRefusedError()
+        with mock.patch.object(runtime,"_START_SECONDS",2), self.assertRaisesRegex(ValueError,"starting"):
+            self.ready()
+        self.assertAlmostEqual(self.now,2)
+        self.launch.assert_called_once()
+        self.http.side_effect = [ConnectionRefusedError(),_STATS]
+        self.ready()
+        self.launch.assert_called_once()
+        self.child.poll.return_value = 1
+        self.http.side_effect = [ConnectionRefusedError()]
+        with self.assertRaisesRegex(ValueError,"exited"):
+            self.ready()
+        self.assertEqual(self.launch.call_count,2)
+
+    def test_cancel_after_launch_does_not_duplicate_or_kill_the_child(self):
+        self.http.side_effect = [ConnectionRefusedError(),ConnectionRefusedError(),_STATS]
+        self.child.poll.side_effect = [None,None]
+        self.launch.side_effect = lambda *a,**kw: self.child
+        def guard():
+            if self.launch.called:
+                raise ValueError("cancelled")
+        with self.assertRaisesRegex(ValueError,"cancelled"):
+            runtime.ready(guard,self.stage)
+        self.ready()
+        self.launch.assert_called_once()
+        self.child.kill.assert_not_called()
+        self.child.terminate.assert_not_called()
+
+    def test_offline_before_probe_makes_no_request(self):
+        with mock.patch.object(runtime.os,"getenv",return_value="1"), self.assertRaisesRegex(ValueError,"offline"):
+            self.ready()
+        self.launch.assert_not_called()
+        self.http.assert_not_called()
+
+    def test_port_collision_or_network_listener_rejected_before_upload(self):
+        for args in ([],_ARGS+["--whitelist-custom-nodes","Demo"],_ARGS+["--listen=0.0.0.0"],
+                     [a for a in _ARGS if a!="--offline"],[a for a in _ARGS if a!="--disable-metadata"]):
+            self.http.return_value = {"system":{"comfyui_version":"test","argv":args}}
+            with self.assertRaisesRegex(ValueError,"automatic port"):
+                self.ready()
+        self.http.return_value = {}
+        with self.assertRaisesRegex(ValueError,"automatic port"):
+            self.ready()
+        self.launch.assert_not_called()
+
+
+class AutomaticComfyTests(TestCase):
+    def setUp(self):
+        base = Path(self.enterContext(TemporaryDirectory()))
+        self.profile, self.comfy = base/"profile", base/"ComfyUI"
+        (self.comfy/"models").mkdir(parents=True)
+        (self.comfy/"main.py").touch()
+        self.enterContext(mock.patch.dict(os.environ,LOCALAPPDATA=str(base),RELAY_OFFLINE="0",
+                                          RELAY_COMFY_ROOT=str(self.comfy),RELAY_COMFY_AUTO_PORT="8197"))
+        for module in ("comfy_jobs","comfy_runtime","comfy_receipts"):
+            self.enterContext(mock.patch(module+".HTTPConnection",side_effect=self.connect))
+        if os.name!="nt":
+            # Installation discovery needs an absolute Windows drive path.
+            self.enterContext(mock.patch("comfy_runtime.root",return_value=self.comfy))
+        self.launch = self.enterContext(mock.patch("comfy_runtime.subprocess"))
+        self.ensure = self.enterContext(mock.patch("comfy_assets.ensure"))
+        self.studio = ScriptedStudio()
+        self.restart()
+        self.addCleanup(lambda: self.core.close())
+        self.owner = self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"])
+        self.calls, self.info = [], _info()
+        self.on_post = None
+
+    def restart(self):
+        if hasattr(self,"core"):
+            self.core.close()
+        self.core = Relay(self.profile,self.studio)
+        self.core.persist("model","")
+
+    def api(self,route,**args):
+        return self.core.dispatch(route,args,"desktop",self.owner)
+
+    def submit(self,kind="image",files=None):
+        self.option = "auto-"+kind
+        data = dict(mode="comfy",option=self.option,prompt=PROMPT,files=files or [],requestId="a"*32)
+        self.req = self.api("submit",**data)
+        self.assertEqual(self.api("submit",**data),self.req)
+        self.jid = self.req["id"]
+        row = self.message()
+        self.assertEqual(row["state"],"queued")
+        self.assertFalse(row.get("plan"))
+        self.assertFalse(row.get("comfyReceipt"))
+        self.assertEqual(self.calls,[])
+
+    def message(self):
+        rows = self.api("thread",topic=self.req["topic"])["messages"]
+        self.assertEqual(len(rows),1)
+        return rows[0]
+
+    def process(self,expected="done"):
+        self.assertTrue(self.core.process_one())
+        row = self.message()
+        self.assertEqual(row["state"],expected,row.get("error"))
+        self.assertFalse(self.core.process_one())
+        self.assertFalse(self.core.gpu.status()["busy"])
+        self.assertEqual(self.studio.requests,[])
+        self.launch.Popen.assert_not_called()
+        if expected=="done":
+            receipt = row["comfyReceipt"]
+            self.assertEqual((receipt["state"],receipt["promptId"],receipt["workflow"]),
+                             ("saved",PROMPT_ID,self.option))
+            self.assertEqual(receipt["workflowVersion"],self.binding)
+            self.assertEqual(receipt["seed"],self.seed)
+            self.assertIn(self.seed,row["answer"])
+            self.assertEqual(row["output"],receipt["output"])
+            self.assertEqual(row["output"],"Relay-render-"+self.jid+self.extension)
+            self.assertEqual(self.core.desk.read(row["output"]),self.result)
+            self.assertEqual(self.core.one("SELECT project,sha256 FROM artifacts WHERE name=?",row["output"]),
+                             dict(project="owner",sha256=sha256(self.result).hexdigest()))
+        return row
+
+    def connect(self,host,port,timeout):
+        self.assertEqual((host,port),("127.0.0.1",8197))
+        self.assertTrue(0<timeout<=20)
+        conn = mock.Mock()
+        def request(method,path,body=None,headers=None):
+            self.assertFalse(self.core.lock._is_owned(),"Stop must be available during HTTP")
+            self.assertTrue(self.core.gpu.status()["busy"])
+            self.calls.append(path)
+            conn.getresponse.return_value = Reply(self.reply(method,path,body,headers))
+        conn.request.side_effect = request
+        return conn
+
+    def reply(self,method,path,body,headers):
+        self.assertEqual(method,"POST" if path in ("/prompt","/upload/image") else "GET")
+        if path=="/system_stats":
+            return _STATS
+        if path=="/object_info":
+            return self.info
+        if path=="/upload/image":
+            self.assertTrue(headers["Content-Type"].startswith("multipart/form-data; boundary="))
+            head, data = body.split(b"\r\n\r\n",1)
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.upload = re.search(rb'filename="(Relay_[0-9a-f]{32}\.png)"',head)[1].decode()
+            self.info["LoadImage"]["input"]["required"]["image"][0].append(self.upload)
+            return dict(name=self.upload,type="input",subfolder="")
+        if path=="/prompt":
+            self.graph = json.loads(body)["prompt"]
+            self.assertEqual(_inputs(self.graph,"CLIPTextEncode")[0]["text"],PROMPT)
+            self.binding = sha256(body).hexdigest()
+            self.seed = str(_inputs(self.graph,"KSamplerAdvanced")[-1]["noise_seed"])
+            db = sqlite3.connect(self.profile/"relay.sqlite3")
+            try:
+                claim = db.execute("""SELECT state,port,workflow,plan_hash,seed FROM comfy_jobs
+                                      WHERE job_id=?""",(self.jid,)).fetchone()
+                self.assertEqual(claim,("submitting",8197,self.option,self.binding,self.seed))
+            finally:
+                db.close()
+            if self.on_post:
+                self.on_post()
+            return dict(prompt_id=PROMPT_ID)
+        if path=="/history/"+PROMPT_ID:
+            self.assertEqual(self.core.one("SELECT prompt_id FROM comfy_jobs WHERE job_id=?",self.jid),
+                             dict(prompt_id=PROMPT_ID))
+            video = self.option!="auto-image"
+            self.extension = ".mp4" if video else ".png"
+            self.result = structure() if video else PNG
+            output = {"images":[dict(filename="Relay_00001_"+self.extension,type="output",subfolder="")]}
+            if video:
+                output["animated"] = [True]
+            return {PROMPT_ID:dict(prompt=[0,PROMPT_ID,self.graph,{},["90"]],outputs={"90":output},
+                                   status=dict(status_str="success",completed=True))}
+        self.assertEqual(path,"/view?filename=Relay_00001_"+self.extension+"&subfolder=&type=output")
+        return self.result
+
+    def test_image_runs_directly_without_template_model_review_or_download(self):
+        self.submit()
+        self.process()
+        self.assertEqual(self.graph["90"]["class_type"],"SaveImage")
+        self.assertEqual(self.calls[:3],["/system_stats","/object_info","/prompt"])
+        self.assertEqual(len(self.calls),5)
+        self.ensure.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.api("action",action="retry",id=self.jid)
+
+    def test_metadata_disconnect_reports_comfyui_instead_of_a_drive_or_model_failure(self):
+        self.submit()
+        with mock.patch.object(self,"reply",side_effect=[_STATS,RemoteDisconnected()]):
+            row = self.process("failed")
+        self.assertIn("local ComfyUI",row["error"])
+        self.assertFalse(row.get("comfyReceipt"))
+        self.assertEqual(self.calls,["/system_stats","/object_info"])
+
+    def test_disconnected_upload_never_repeats_or_submits_a_render(self):
+        name = self.core.upload("original.png",PNG,"owner")
+        self.submit("animate",[name])
+        with mock.patch.object(self,"reply",side_effect=[_STATS,TimeoutError()]):
+            row = self.process("failed")
+        self.assertIn("local ComfyUI",row["error"])
+        self.assertEqual(self.calls,["/system_stats","/upload/image"])
+        self.assertEqual(self.core.desk.read(name),PNG)
+        self.assertFalse(row.get("comfyReceipt"))
+
+    def test_video_rechecks_only_missing_models_once_then_uses_the_listed_nested_path(self):
+        vaes = self.info["VAELoader"]["input"]["required"]["vae_name"][0]
+        vaes.clear()
+        def available(root,roles,stage,cancelled):
+            self.assertEqual((root,roles),(self.comfy,("vae",)))
+            self.assertFalse(cancelled())
+            vaes.append("local\\wan\\"+FILES["vae"])
+            return {"vae":vaes[0]}
+        self.ensure.side_effect = available
+        self.submit("video")
+        self.process()
+        self.ensure.assert_called_once()
+        self.assertEqual(self.calls[:4],["/system_stats","/object_info","/object_info","/prompt"])
+        self.assertEqual(self.graph["90"]["class_type"],"SaveVideo")
+        self.assertEqual(_inputs(self.graph,"VAELoader")[0]["vae_name"],vaes[0])
+
+    def test_no_repeated_setup_or_submission_when_models_remain_unavailable(self):
+        self.info["UNETLoader"]["input"]["required"]["unet_name"][0].clear()
+        self.submit("video")
+        row = self.process("failed")
+        self.ensure.assert_called_once()
+        self.assertEqual(self.ensure.call_args.args[1],("t2v_high","t2v_low"))
+        self.assertEqual(self.calls,["/system_stats","/object_info","/object_info"])
+        self.assertFalse(row.get("comfyReceipt"))
+        self.assertFalse(self.core.desk.listing())
+
+    def test_stop_during_model_setup_never_submits_even_if_setup_returns_late(self):
+        self.info["CLIPLoader"]["input"]["required"]["clip_name"][0].clear()
+        def interrupted(root,roles,stage,cancelled):
+            self.assertEqual(roles,("text",))
+            self.api("action",action="cancel",id=self.jid)
+            self.assertTrue(cancelled())
+            self.info = _info()
+        self.ensure.side_effect = interrupted
+        self.submit("video")
+        row = self.process("cancelled")
+        self.ensure.assert_called_once()
+        self.assertEqual(self.calls,["/system_stats","/object_info"])
+        self.assertFalse(row.get("comfyReceipt"))
+
+    def test_invalid_starting_image_requests_rejected_before_any_work(self):
+        name = self.core.upload("still.png",PNG,"owner")
+        for option,files in (("auto-image",[name]),("auto-video",[name]),("auto-animate",[name,name]),
+                             ("auto-animate",["note.txt"])):
+            with self.subTest(option=option,files=files), self.assertRaises(ValueError):
+                self.api("submit",mode="comfy",option=option,prompt=PROMPT,files=files)
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(self.calls,[])
+
+    def test_stop_during_post_keeps_id_retry_after_restart_never_reuploads_or_resubmits(self):
+        name = self.core.upload("original.png",PNG,"owner")
+        self.submit("animate",[name])
+        self.on_post = lambda: self.api("action",action="cancel",id=self.jid)
+        row = self.process("cancelled")
+        self.assertEqual(_inputs(self.graph,"LoadImage"),[dict(image=self.upload)])
+        self.assertNotIn(name,json.dumps(self.graph))
+        self.assertEqual(row["comfyReceipt"]["promptId"],PROMPT_ID)
+        self.assertTrue(row["comfyReceipt"]["canRecheck"])
+        self.assertEqual(self.calls,["/system_stats","/upload/image","/object_info","/prompt"])
+        self.assertEqual(self.core.desk.read(name),PNG)
+        self.restart()
+        os.environ["RELAY_COMFY_AUTO_PORT"] = "9123"
+        self.assertEqual(self.api("action",action="retry",id=self.jid),self.req)
+        self.process()
+        self.assertEqual(self.calls[4:],["/history/"+PROMPT_ID,"/view?filename=Relay_00001_.mp4&subfolder=&type=output"])
+        self.assertEqual(self.core.desk.read(name),PNG)
+        self.assertEqual(len(self.core.desk.listing()),2)
+        self.ensure.assert_not_called()
+
+    def test_uncertain_submission_never_repeats_even_after_restart(self):
+        self.submit("video")
+        self.on_post = mock.Mock(side_effect=TimeoutError())
+        row = self.process("failed")
+        self.assertEqual(row["comfyReceipt"]["state"],"unresolved")
+        self.assertFalse(row["comfyReceipt"]["canRecheck"])
+        self.restart()
+        with self.assertRaises(ValueError):
+            self.api("action",action="retry",id=self.jid)
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(self.calls,["/system_stats","/object_info","/prompt"])
+
+    def test_replaced_starting_frame_stops_before_upload_or_job_submission(self):
+        name = self.core.upload("original.png",PNG,"owner")
+        self.submit("animate",[name])
+        changed = raster(color=(0,1,2))
+        (self.core.desk.files/name).write_bytes(changed)
+        row = self.process("failed")
+        self.assertIn("changed",row["error"])
+        self.assertFalse(row.get("comfyReceipt"))
+        self.assertEqual(self.core.desk.read(name),changed)
+        self.assertNotIn("/upload/image",self.calls)
+        self.assertNotIn("/prompt",self.calls)
+        self.ensure.assert_not_called()

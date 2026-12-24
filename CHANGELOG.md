@@ -1,5 +1,11 @@
 # Relay change history
 
+## Start with a goal · December 23, 2026
+
+- Start **Talk with Relay** from Personal without typing first. Allow desktop actions for the conversation if needed. Moving the mouse is fine. Escape ends Talk and stops its active Relay task.
+- Ask Chat or Talk for work directly. Relay can choose file analysis, Office creation, desktop controls, search or automatic rendering. A public lookup can feed a sourced document in one request. Private file data and earlier messages stay out of the search query.
+- Request a still, short video or animation without uploading a workflow. Relay uses local ComfyUI, can generate a starting frame and can fetch missing supported Wan model files. Render receipts include video preview and download.
+
 ## Talk with Relay · December 23, 2026
 
 - **Talk with Relay** adds optional spoken questions and answers during Desktop and Live Desktop tasks. Ask about progress, follow up, pause, resume or stop. Regular Desktop also has a resume button if the mic disconnects.

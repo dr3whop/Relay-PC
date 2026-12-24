@@ -34,6 +34,7 @@ import window_control
 import live_desktop
 import live_game_control
 import desktop_talk
+import talk_session
 import live_overlay
 import operations
 import document_operations as documents
@@ -47,6 +48,9 @@ import edited_exports
 import evidence
 import evidence_store
 import comfy_jobs
+import comfy_runtime
+import orchestrator
+import web_lookup
 import role_registry
 import second_opinion
 import review
@@ -186,6 +190,7 @@ class Relay:
         self.gpu=GPUQueue()
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
+        self.talk_session=None
         self.local_forms={}
         self.schedule_issue=False
         self.desktop_epoch=key()
@@ -476,6 +481,8 @@ class Relay:
                     desktopMethods=bool(personal and not self.offline),
                     liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
                     desktopTalk=live_available and SPEECH_MODEL.is_file(),
+                    talkSession=live_available and SPEECH_MODEL.is_file(),
+                    autoRoute=live_available,autoComfy=live_available,
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -492,7 +499,7 @@ class Relay:
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
 
-    def submit(self,d,session=None,*,paired=None,retrying=False):
+    def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -528,7 +535,15 @@ class Relay:
         if mode=="launch":
             check(option in APPS, "Unknown PC application.")
         label_version=None
-        if mode=="comfy":
+        automatic=mode=="comfy" and option in comfy_runtime.OPTIONS
+        if automatic:
+            check(session and not paired and not named and not self.offline and len(d.get("prompt",""))<=4000
+                  and not any(d.get(k) for k in ("quickLabel","targets","links","due","branch")),
+                  "Use a short automatic ComfyUI request in Personal.")
+            check(not d.get("files") or (option=="auto-animate" and type(d["files"]) is list
+                  and len(d["files"])==1 and type(d["files"][0]) is str and Path(d["files"][0]).suffix.lower() in IMAGE_TYPES),
+                  "Choose one starting image for image-to-video, or leave it blank.")
+        elif mode=="comfy":
             graph,version,node=self.desk.flow_data(option,"test")
             if graph[node]["class_type"]=="TextOverlay":
                 check(not any(d.get(k) for k in ("files","targets","links")),
@@ -539,7 +554,7 @@ class Relay:
               "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
         want_open=None if retrying or d.get("branch") is not None else projects.workbook_request(d,prompt,files)
-        request_id,request_hash=projects.request_key(d)
+        request_id,request_hash=routed_key or projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
         if want_open is not None:
             check(session and project==projects.OWNER and self.desktop_session(actor),
@@ -566,6 +581,8 @@ class Relay:
                     return previous
             branch=conversations.prepare_branch(self,d,project)
             document=documents.prepare(self,d,actor,project,origin)
+            if document and routed_key:
+                document["digest"]=request_hash
             if named:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
@@ -576,7 +593,7 @@ class Relay:
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and (text_ratios.calculate(prompt) is not None or checked_planning.calculate(prompt) is not None))
-            check(model or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
+            check(model or automatic or ratio or label_version or calculation or want_open is not None or mode in ("launch","desktop"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -590,6 +607,17 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if automatic:
+                check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
+                private=True
+                meta["owner"]=actor
+                if files:
+                    meta["initialFrame"]=hashlib.sha256(raw).hexdigest()
+            if search:
+                check(session and not named and not paired and not self.offline and mode in ("chat","docx","pptx","xlsx"),
+                      "Start web research in Personal on this PC.")
+                meta["webQuery"]=search
+                private=True
             if named:
                 meta["spaceFiles"]=inputs
             if not project_spaces.memory_enabled(self,project):
@@ -672,7 +700,7 @@ class Relay:
                             scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
                             if scope:
                                 meta["desktopLearning"]=scope
-                        if (mode in ("chat","agent") and not marker and not retrying and not d.get("due")
+                        if (mode in ("chat","agent") and not marker and not retrying and not search and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
@@ -723,6 +751,8 @@ class Relay:
 
     def expire_desktop(self, owner=None):
         with self.lock:
+            if self.talk_session and self.talk_session.owner==owner:
+                self.talk_session.close()
             now=time.monotonic()
             for jid,task in list(self.desktop.tasks.items()):
                 if task.choice.owner==owner or task.expires<=now or not self.desktop_session(task.choice.owner):
@@ -772,12 +802,16 @@ class Relay:
                     guidance.check()
                 check((task.live is True)==is_live,DESKTOP_EXPIRED)
                 if is_live:
+                    voice_session=task.voice_session
+                    if voice_session is not None:
+                        check(voice_session.current() and voice_session.desktop and voice_session.job==jid,DESKTOP_EXPIRED)
                     choice=task.choice
                     check(task.automatic and task.guide is job["context"].get("desktopGuide")
                           and choice.scope==job["context"].get("desktopScope")
                           and choice.owner==job["actor"]==job["context"].get("owner")
                           and choice.topic==job["topic"] and not choice.remembered
-                          and (choice.owner,choice.topic) not in self.desktop.grants
+                          and self.desktop.grants.get((choice.owner,choice.topic)) is task.guide_grant
+                          and (not task.guide_grant or task.guide and choice.entire and task.guide_grant.entire)
                           and job["origin"]=="desktop" and job["project"]==projects.OWNER
                           and not self.offline,DESKTOP_EXPIRED)
                     project_spaces.require_current(self,{"id":choice.owner},projects.OWNER,choice.live_version)
@@ -800,7 +834,7 @@ class Relay:
                 guard()
                 talk.selected=model
                 self.update(jid,model=model)
-        def stop(reason="Ctrl+Shift+F8"):
+        def stop(reason="Escape or Ctrl+Shift+F8"):
             with self.lock:
                 if self.running==jid and self.desktop.tasks.get(jid) is task and self.job(jid)["state"]=="running":
                     try:
@@ -912,7 +946,8 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
-            if job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid):
+            if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
+                    or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
                     answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
                     with self.lock:
@@ -958,6 +993,19 @@ class Relay:
                 if documents.has_receipt(self,jid):
                     finish_document(None)
                     return True
+            if "webQuery" in job["context"]:
+                check(not self.offline and job["origin"]=="desktop" and job["project"]==projects.OWNER
+                      and job["mode"] in ("chat","docx","pptx","xlsx") and self.desktop_session(job["actor"]),
+                      "Start web research in Personal on this PC.")
+                live.status("Searching public sources")
+                log("Searching the web for public references")
+                results=web_lookup.search(job["context"]["webQuery"],cancelled)
+                if cancelled():
+                    raise Stopped()
+                check(results,"I couldn't verify any relevant search results. Try a shorter public topic or check the connection.")
+                job["_webResults"]=results
+                log(f"Found {len(results)} public search excerpts")
+                live.status("Checking the excerpts and preparing the result")
             paths=job["files"]+[f["path"] for f in job["context"].get("targets",[])]
             vision=any(Path(p).suffix.lower() in IMAGE_TYPES for p in paths)
             if job["mode"]!="launch" and not any(job["context"].get(k) for k in ("printLogSha256","textRatio")):
@@ -1352,6 +1400,9 @@ class Relay:
                 self.sql("DELETE FROM sessions WHERE id=? AND scope!='desktop'",text(d.get("id"),64))
             return {}
         if name=="submit":
+            if "autoRoute" in d or "allowDesktopOnce" in d:
+                check(pc,"Use the PC prompt.")
+                return orchestrator.submit(self,session,d)
             return self.submit(d,session if pc else None,paired=None if pc else session)
         if name=="remove_topic":
             tid=text(d.get("topic"),64)
@@ -1460,6 +1511,7 @@ class Relay:
 
     def close(self):
         self.stopping.set()
+        talk_session.shutdown(self)
         if self.github:
             self.github.close()
         self.gpu.close()
@@ -1608,6 +1660,12 @@ def make_app(core):
                 check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use desktop conversation in Personal on this PC.")
                 return JSONResponse(await desktop_talk.respond(core,session,r,d))
+            if name in talk_session.ROUTES:
+                check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
+                      "Use Talk with Relay in Personal on this PC.")
+                if name=="talk_start":
+                    check(sys.platform=="win32" and SPEECH_MODEL.is_file(),"Check the local speech model on this PC.")
+                return JSONResponse(await talk_session.respond(core,session,r,name,d))
             if name=="second_opinion":
                 check(scope=="desktop", "Request a second opinion on your PC.")
                 return JSONResponse(await second_opinion.review(core,session,r,d))

@@ -1,9 +1,10 @@
 """Scripted in-memory HTTP and time only. Never connect to a ComfyUI service."""
 from hashlib import sha256
-from http.client import HTTPResponse
+from http.client import HTTPResponse, IncompleteRead, RemoteDisconnected
 from io import BytesIO
 import json
 import os
+import struct
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
@@ -20,6 +21,37 @@ GRAPH = {
     "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0]}},
 }
 PNG = raster()
+VIDEO = {"filename":"Relay_00001_.mp4","subfolder":"","type":"output"}
+VIDEO_GRAPH = GRAPH | {
+    "9":{"class_type":"CreateVideo","inputs":{"images":["8",0],"fps":16}},
+    "10":{"class_type":"SaveVideo","inputs":{"video":["9",0],"format":"mp4","format.codec":"h264"}},
+}
+
+
+def video_history(graph=VIDEO_GRAPH):
+    return history(prompt=[0,ID,graph,{},["10"]],
+                   outputs={"10":{"images":[VIDEO],"animated":[True]}})
+
+
+def structure(*, extra=b"", width=32, offset=32, samples=1, reference=1):
+    """Non-decodable box-layout test bytes. Zero-filled headers and dummy markers only."""
+    def word(n):
+        return struct.pack(">I",n)
+    def box(tag,content):
+        return word(8+len(content))+tag+content
+    def row(tag,*values):
+        return box(tag,word(0)+word(1)+b"".join(map(word,values)))
+    ftyp = box(b"ftyp",b"isom"+bytes(4)+b"isomavc1")
+    data = box(b"mdat",word(2)+b"\x65\0")
+    avcc = box(b"avcC",b"\x01\0\0\0\xff\xe1\0\x02\x67\0\x01\0\x02\x68\0")
+    avc1 = box(b"avc1",word(0)+word(1)+bytes(16)+struct.pack(">HH",width,32)+bytes(50)+avcc)
+    stsd = box(b"stsd",word(0)+word(1)+avc1)
+    stbl = box(b"stbl",stsd+row(b"stts",1,1)+row(b"stco",offset)+row(b"stsc",1,1,1)
+               +box(b"stsz",word(0)+word(0)+word(samples)+word(6)))
+    dinf = box(b"dinf",box(b"dref",word(0)+word(1)+box(b"url ",word(reference))))
+    media = box(b"mdia",box(b"mdhd",bytes(24))+box(b"hdlr",bytes(8)+b"vide")+box(b"minf",dinf+stbl))
+    track = box(b"trak",box(b"tkhd",bytes(84))+media)
+    return ftyp+data+box(b"moov",box(b"mvhd",bytes(100))+track+extra)
 
 
 def history(**fields):
@@ -82,6 +114,109 @@ class ComfyReceiptTests(TestCase):
         self.replies.extend(item if isinstance(item, (Response, HTTPResponse, Exception)) else Response(item)
                             for item in values)
         return receipts.check_once(ID, **options)
+
+    def test_video_requires_explicit_opt_in_and_correct_save_chain(self):
+        raw=structure()
+        self.assertEqual(self.once(video_history()).state,"unresolved")
+        self.assertEqual(self.once(history(),video=True).state,"unresolved")
+        result=self.once(video_history(),raw,video=True)
+        self.assertEqual(result.state,"verified")
+        self.assertEqual(result.image.node_id,"10")
+        self.assertEqual(result.image.seed,2**61+1)
+        self.assertEqual(result.image.raw,raw)
+        self.assertEqual(result.image.sha256,sha256(raw).hexdigest())
+        self.assertEqual(self.calls[-1][-1],"/view?filename=Relay_00001_.mp4&subfolder=&type=output")
+        self.assertEqual(self.once(video_history(),PNG,video=True).state,"unresolved")
+
+    def test_video_rejects_audio_branch_duplicate_outputs_and_untrusted_names(self):
+        for node,key,value in (("10","format","webm"),("10","format.codec","av1"),
+                               ("9","audio",["2",0]),("9","images",["3",0]),("10","video",["8",0])):
+            item=VIDEO_GRAPH[node]
+            graph=VIDEO_GRAPH|{node:item|{"inputs":item["inputs"]|{key:value}}}
+            self.assertEqual(self.once(video_history(graph),video=True).state,"unresolved")
+        for values in ([VIDEO,VIDEO],[VIDEO|{"filename":"../outside.mp4"}],
+                       [VIDEO|{"type":"temp"}],[VIDEO|{"filename":"other.webm"}]):
+            response=video_history()
+            response[ID]["outputs"]["10"]["images"]=values
+            self.assertEqual(self.once(response,video=True).state,"unresolved")
+        for flags in (None,False,[1],[False],[]):
+            response=video_history()
+            response[ID]["outputs"]["10"]["animated"]=flags
+            self.assertEqual(self.once(response,video=True).state,"unresolved")
+        self.assertTrue(all("/history/" in call[2] for call in self.calls))
+
+    def test_silent_video_checks_track_codec_references_and_sample_boundaries(self):
+        raw=structure()
+        for invalid in (None, b"", PNG, raw[:-1], raw+b"x", b"\0\0\0\0"+raw[4:],
+                        structure(width=0), structure(offset=0), structure(samples=4097),
+                        structure(reference=0), structure(extra=b"\0\0\0\x08trak"),
+                        raw.replace(b"vide",b"soun"),raw.replace(b"avc1",b"av01"),
+                        raw.replace(b"avcC",b"junk"),raw.replace(b"\x65\0",b"\x06\0"),
+                        raw.replace(b"mdat\0\0\0\x02",b"mdat\0\0\0\x08")):
+            with self.assertRaises(ValueError):
+                receipts.validate_video(invalid)
+        with mock.patch.object(receipts,"SIZES",len(raw)-1),self.assertRaises(ValueError):
+            receipts.validate_video(raw)
+
+    def test_extended_poll_applies_only_to_an_explicit_long_timeout(self):
+        for args in (dict(video=1),dict(timeout=3601)):
+            self.assertEqual(receipts.poll(ID,**args).state,"unresolved")
+        self.assertFalse(self.calls)
+        for video in (False,True):
+            self.replies.extend(Response({}) for _ in range(121))
+            self.replies.extend([Response(video_history() if video else history()),
+                                 Response(structure() if video else PNG)])
+            result=receipts.poll(ID,video=video,timeout=3600)
+            self.assertEqual(result.state,"verified")
+
+    def test_long_poll_recovers_consecutive_history_reads_and_resets_after_valid_pending(self):
+        self.replies.extend([TimeoutError(), RemoteDisconnected(), ConnectionRefusedError(), Response({}),
+                             ConnectionAbortedError(), Response(history()), Response(PNG)])
+        result = receipts.poll(ID, port=8197, timeout=3600)
+        self.assertEqual((result.state,result.prompt_id,result.image.raw),("verified",ID,PNG))
+        self.assertEqual(self.calls[:-1],[(8197,"GET","/history/"+ID)]*6)
+        self.assertAlmostEqual(self.now,5)
+
+    def test_long_video_poll_discards_partial_output_and_rechecks_history_first(self):
+        raw = structure()
+        self.replies.extend([Response(video_history()), IncompleteRead(raw[:30]),
+                             Response(video_history()), Response(raw)])
+        result = receipts.poll(ID, video=True, timeout=3600)
+        self.assertEqual((result.state,result.image.raw),("verified",raw))
+        self.assertEqual([path for _,_,path in self.calls],
+                         ["/history/"+ID,"/view?filename=Relay_00001_.mp4&subfolder=&type=output"]*2)
+
+    def test_long_poll_exhaustion_keeps_confirmed_id_and_stops_after_three_retries(self):
+        self.replies.extend(ConnectionResetError() for _ in range(4))
+        result = receipts.poll(ID,timeout=3600)
+        self.assertEqual((result.state,result.prompt_id,result.image),("unresolved",ID,None))
+        self.assertIn("connection",result.message)
+        self.assertEqual(len(self.calls),4)
+        self.assertAlmostEqual(self.now,3)
+
+    def test_long_poll_recovery_respects_stop_and_does_not_extend_deadline(self):
+        self.replies.append(TimeoutError())
+        result = receipts.poll(ID,timeout=3600,cancelled=lambda: self.now>0)
+        self.assertEqual(result.state,"cancelled")
+        self.assertAlmostEqual(self.now,.1)
+        def expire(*args):
+            self.now += 301
+            raise TimeoutError()
+        with mock.patch.object(receipts,"_get",side_effect=expire) as get:
+            result = receipts.poll(ID,timeout=301)
+        self.assertEqual((result.state,result.prompt_id),("unresolved",ID))
+        self.assertIn("in time",result.message)
+        get.assert_called_once()
+
+    def test_no_retry_for_short_polls_single_checks_bad_http_content_or_wrong_prompt(self):
+        self.assertEqual(self.once(TimeoutError(),timeout=3600).state,"unresolved")
+        self.replies.append(ConnectionResetError())
+        self.assertEqual(receipts.poll(ID,timeout=300).state,"unresolved")
+        for response in (Response({},503), Response(b"bad JSON"), Response(history(prompt_id="other")),
+                         Response(history(outputs={})), PermissionError()):
+            self.replies.append(response)
+            self.assertEqual(receipts.poll(ID,timeout=3600).state,"unresolved")
+        self.assertEqual(self.now,0)
 
     def test_acknowledgment_is_pending_and_restart_reads_only_the_saved_prompt(self):
         received = receipts.acknowledge(200, json.dumps({"prompt_id": ID, "number": 0, "node_errors": {}}).encode())

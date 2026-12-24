@@ -281,6 +281,17 @@ def _answer(channel, text, cancelled):
         studio.desktop_turn.release()
 
 
+def speak(result,cancelled):
+    """Use Relay's local voice only for a server-composed answer."""
+    try:
+        audio = local_speech.synthesize(result["message"],cancelled=cancelled)
+        if isinstance(audio,bytes) and 0<len(audio)<=local_speech.MAX_PCM+44:
+            result["audio"] = base64.b64encode(audio).decode("ascii")
+    except (ValueError,OSError):
+        pass
+    return result
+
+
 def _turn(core,session,jid,text,cancelled):
     intent = _command(text)
     with core.lock:
@@ -302,12 +313,7 @@ def _turn(core,session,jid,text,cancelled):
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)
-        try:
-            audio = local_speech.synthesize(message,cancelled=ended)
-            if isinstance(audio,bytes) and 0<len(audio)<=local_speech.MAX_PCM+44:
-                result["audio"] = base64.b64encode(audio).decode("ascii")
-        except (ValueError,OSError):
-            pass  # Retain the visible answer if Windows speech is unavailable.
+        speak(result,ended)
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)

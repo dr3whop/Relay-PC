@@ -43,7 +43,7 @@ The current phone method uses [Tailscale Serve](https://tailscale.com/docs/featu
 
 **Product requirement** · The signed-in owner can ask Relay to complete work across Windows applications, files and browser tabs. Relay should identify the target, read the relevant screen, act, check the result and continue without per-step Relay approval. Keep Stop available even when the conversation window is behind another app.
 
-**Current limits** · Desktop control uses the selected Windows access scope. In the regular PC profile, a reviewed [ComfyUI render](WORKSPACE.md#verify-a-local-image) uses a supported local template with one SaveImage output. The separate ComfyUI installation and its nodes must be trusted. Stop ends Relay’s checks and leaves the external queue alone. Review the ID before requesting another image. The offline profile disables this connection.
+**Current limits** · Desktop control uses the selected Windows access scope. In Personal, [automatic rendering](BUILD.md#standalone-talk-and-automatic-rendering) builds a local image or video workflow. Missing supported model files can download from Hugging Face, up to 65 GB. The [reviewed workflow option](WORKSPACE.md#verify-a-local-image) still supports a local template with one SaveImage output. Use a trusted ComfyUI installation. Stop ends Relay’s checks and leaves the external queue alone. Review the ID before requesting another render. The offline profile disables this connection.
 
 ### Implementation for issue 7
 
@@ -96,5 +96,5 @@ In a **regular PC** session, choose Personal and Desktop. Open **Choose desktop 
 
 1. Return to Relay, refresh the window list and select the matching **Relay print draft** window with automatic control. An existing whole-desktop permission also works. A manually reviewed step cannot use this adapter.
 2. Send `Fill local print form: Part=Parts tray; Planned_g=240; Used_g=306` in Desktop. Expect the matching window to come forward, followed by the part and both gram values. The local page reads all three fields back to Relay. Windows supplies the window identity. This is not a general website adapter.
-3. Try a changed value or switch to another window during the check. The task must stop before touching another target. Review partial changes. A normal failure keeps an existing full grant. **Stop** or **Ctrl+Shift+F8** revokes authority for that task and chat. An edit already authorized just before Stop may finish.
+3. Try a changed value or switch to another window during the check. The task must stop before touching another target. Review partial changes. A normal failure keeps an existing full grant. **Esc**, **Stop** or **Ctrl+Shift+F8** revokes authority for that task and chat. An edit already authorized just before Stop may finish.
 4. After Stop, open a fresh draft if disconnected, choose permission again and send a new request. No task resumes on restart. A missing, hidden or renamed field, a blocked popup or ambiguous window ends the attempt. Close the draft to discard it.

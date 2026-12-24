@@ -20,6 +20,7 @@ from vision_images import IMAGE_TYPES, validate_image
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
 TYPES = TEXT | OFFICE | {".pdf"} | IMAGE_TYPES
+RENDER_TYPES = TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE
 APPS = ("Notepad", "Calculator", "Files folder")
@@ -420,7 +421,7 @@ class Desk:
         items = []
         for p in directory(self.flows if flow else self.files).iterdir():
             try:
-                safe_name(p.name, {".json"} if flow else TYPES)
+                safe_name(p.name, {".json"} if flow else RENDER_TYPES)
                 if regular(p):
                     a = p.stat()
                     items.append(dict(name=p.name, size=a.st_size, ts=a.st_mtime))
@@ -429,7 +430,7 @@ class Desk:
         return sorted(items,key=lambda x:x["ts"],reverse=True)
 
     def read(self, name, flow=False):
-        safe_name(name, {".json"} if flow else TYPES)
+        safe_name(name, {".json"} if flow else RENDER_TYPES)
         p = directory(self.flows if flow else self.files) / name
         check(p.exists() and regular(p) and p.stat().st_size <= SIZES, "File is missing, linked or over 8 MB.")
         with p.open("rb") as src:

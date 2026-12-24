@@ -43,6 +43,32 @@
 #desktopCoords{font-size:14px;font-variant-numeric:tabular-nums;color:var(--green)}
 #desktopStatus{color:var(--warm);font-weight:600}
 #desktopStatus:empty{display:none}
+/* Standalone voice sessions leave the draft untouched behind this dialog. */
+#nav [data-do=talk]{color:var(--green);font-weight:620;background:var(--soft)}
+#nav [data-do=talk] svg{color:currentColor}
+#nav [data-do=talk]:hover{box-shadow:inset 0 0 0 1px currentColor}
+.talk-head,.talk-access{border-radius:15px;padding:14px}
+.talk-head{display:flex;align-items:center;gap:13px;flex-wrap:wrap;background:var(--soft);color:var(--green)}
+.talk-head .grow{min-width:min(120px,100%)}
+.talk-head strong{font-size:17px}
+#talkIcon{color:white;background:var(--green);border-radius:50%;height:44px;width:44px;display:grid;place-items:center}
+#talkIcon svg{width:23px;height:23px}
+#talkIcon[data-state=listening]{outline:3px solid color-mix(in srgb,var(--green) 25%,transparent);outline-offset:3px}
+#talkIcon[data-state=speaking]{background:var(--warm)}
+#talkTurns{display:grid;gap:12px;max-height:min(28dvh,255px);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;padding:3px 6px}
+#talkTurns strong{display:block;color:var(--green);font-size:13px}
+.talk-example{color:var(--muted);text-align:center;font-size:14px;line-height:1.5;padding:12px 0}
+#talkTask{border-left:3px solid var(--green);padding-left:10px;font-weight:550;font-size:14px}
+.talk-access{border:1px solid var(--line);display:grid;gap:8px}
+.talk-access label{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:14px;cursor:pointer}
+.talk-access input{margin:0;width:18px;height:18px;flex:none}
+.talk-access:has(input:checked){border-color:var(--warm)}
+#talkIdeas{font-weight:550;color:var(--green)}
+.render-choices,.render-frame{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;min-width:0;flex-basis:100%}
+.render-choices button{padding:7px 10px;font-size:13px;overflow-wrap:anywhere;color:var(--green);border:1px solid var(--line)}
+.render-choices button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+.render-choices button svg{width:14px;height:14px}
+.render-frame select{flex:1 1 190px;margin-top:0;max-width:100%;font-size:14px;padding:7px 9px}
 /* Live jobs have one fresh target. Keep the action and access level visible
    together, including while the composer tools give way to the recording bar. */
 .live-hint,.live-status{border-radius:12px;padding:12px 14px;font-size:14px;background:var(--soft);color:var(--green)}
@@ -81,3 +107,4 @@
   .desktop-review{padding:14px;gap:10px}
   .desktop-review .row button{flex:1}
 }
+.render-video{display:block;width:100%;max-height:62vh;background:#111;border-radius:12px}

@@ -54,6 +54,8 @@ class Task:
     live: bool = False
     guide: bool = False
     arm_by: float = 0
+    guide_grant: Choice | None = None
+    voice_session: object | None = None
 
     def approve(self, request):
         check(not self.approved and self.review and self.review["reviewId"] == request.get("reviewId"),
@@ -177,10 +179,13 @@ class Desktop:
         if live_version is not None:
             # A separate one-shot capability. Never interpret a missing selection
             # or an ordinary window ID as permission for the entire desktop.
-            token = secrets.token_hex(16)
-            self.choices[token] = Choice(owner, None, now + TTL, token, entire=True, live_version=live_version)
-            response["liveEntire"] = token
+            response["liveEntire"] = self.one_shot(owner, live_version)
         return response
+
+    def one_shot(self, owner, version):
+        token = secrets.token_hex(16)
+        self.choices[token] = Choice(owner, None, time.monotonic()+TTL, token, entire=True, live_version=version)
+        return token
 
     def status(self, owner, topic):
         choice = self.grants.get((owner, topic))
@@ -240,12 +245,13 @@ class Desktop:
             check(type(guide) is bool and type(version) is int and
                   (choice.live_version == version or (choice.live_version is None and not choice.entire)),
                   EXPIRED)
-            check(not choice.topic and not self.grants.get((owner, topic)),
+            grant = self.grants.get((owner, topic))
+            check(not choice.topic and (not grant or (guide and choice.entire and grant.entire)),
                   "Turn off existing Desktop access and choose a fresh target for Live Desktop.")
             self.choices.pop(token)
             choice.live_version = version
             choice.topic = topic
-            self.tasks[jid] = Task(choice, choice.expires, automatic=True, live=True, guide=guide,
+            self.tasks[jid] = Task(choice, choice.expires, automatic=True, live=True, guide=guide, guide_grant=grant,
                                    arm_by=time.monotonic()+5)
             return
         check(choice.live_version is None, EXPIRED)

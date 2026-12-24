@@ -10,27 +10,44 @@ The separate preview is optional.
 
 ## Talk with Relay
 
-On the PC in **Personal**, choose **Desktop** or **Live Desktop** and select a window or the entire desktop. In Live Desktop choose **Guide me** or **Act for me**. Turn on **Talk with Relay** before you send the task, then allow microphone access if the browser asks. This choice lasts for one task, even if you have saved desktop access for the chat.
+### Start a conversation
 
-Keep the Relay page open. It can listen while another app is in front. Speak in short English phrases, one at a time, then leave a brief silence. The progress panel shows what Relay heard and its reply. Wait until it finishes speaking before you ask another question. Speech takes a few seconds to recognize and play. Sometimes a quick task finishes before a reply is ready.
+1. On the Windows PC, open [Relay](http://127.0.0.1:8765/) in **Personal**. Select **Talk with Relay** in the sidebar or mode menu. It starts immediately, even with an empty prompt. Your draft stays put.
+2. Allow microphone access if asked. At **Listening**, try “How do bookmarks work?” and then “What’s the shortcut to make one?” Speak in short English phrases under 12 seconds, leaving a short silence at the end. Wait for **Listening** before you speak again. The panel shows what Relay heard and its reply.
+3. To let Relay see the screen, open programs, switch windows, click and type, close any sensitive windows. While Relay is listening, check **Allow desktop actions for this conversation**. This lets it use the **entire desktop** without asking before each step. Try “Open Firefox” or “What’s on my screen?” Start a longer command with “On my desktop…” Wait for the result before giving another task. Relay keeps listening between tasks.
+4. Uncheck **Allow desktop actions for this conversation** to stop desktop work and keep talking. This permission always starts off, even if you have saved full access in a Desktop chat. To restrict control to a single window, use [voice for one task](#talk-during-one-desktop-task).
+
+**Press Esc to end the conversation and stop its work**, even when another app is in front. You can also choose **End** or say **“stop”** while Relay is listening. It ignores the mic during playback, and speech recognition can take a few seconds or miss words. Esc can also reach the foreground app. Check the screen before starting again because Windows may have already accepted an action.
+
+Keep the Relay page open. The microphone can stay on in the background. Others nearby can give commands and hear replies. Speech recognition and playback run on the PC. The conversation panel is temporary. Task requests and results can be saved in chat. Web searches send search text to Bing and may use Wikipedia as a fallback. Avoid saying private details. Closing the panel, losing contact with Relay or reaching the 45-minute limit ends the session. Check the browser’s microphone indicator after closing it.
+
+If the button is missing, check that you are using the normal PC launcher in **Personal**, with local speech recognition installed. Talk is unavailable in the restricted offline profile, named projects and paired phones. For general questions, load a model in LM Studio and select it under **Chat & documents**. If you prefer to review a draft, use the dictation microphone instead.
+
+### Talk during one Desktop task
+
+Choose **Desktop** or **Live Desktop**, select a window or the entire desktop and type or dictate a request first. For Live Desktop choose **Guide me** or **Act for me**. Switch **Talk with Relay · Off** to **On** before sending. The microphone now follows only that task. In regular Desktop, **End conversation** turns off the mic and lets the job continue. In Live Desktop, clicking any button can also stop the job.
+
+During either kind of conversation, try these phrases while a Desktop task is running.
 
 | Say | What happens |
 | --- | --- |
 | “What are you doing?” or “What's next?” | Relay describes progress or the next check. |
-| “How do bookmarks work?” then “What's the shortcut to make one?” | The loaded local model can answer short questions using recent conversation and task context. If it is busy you may hear a progress update. |
+| “Why?” | Relay explains the current step. For other questions the local model may answer or give a progress update when busy. |
 | “Pause” and “Resume” | Hold work at a checkpoint and continue after rechecking permission. An input already sent cannot be undone. If the mic disconnects during a regular Desktop pause, use **Resume task**. |
-| “Stop” | Cancel the task using its existing stop behavior. For immediate interruption use **Stop** or the applicable takeover shortcut. |
+| “Stop” | Cancel the task and close voice. For immediate interruption of automatic control, use **Esc**. |
 
-Conversation cannot approve a pending action, change permissions or give the model new desktop instructions. Use **End conversation** to stop voice without cancelling work. In Live Desktop, moving the mouse or typing ends the task. Use voice to pause and resume there. Ctrl+Shift+F8 stops automatic Desktop or Live Desktop control.
+Voice cannot approve a pending action or grant permission. A running task does not accept an unrelated new command. The single-task mic turns off when the job finishes, waits for approval, loses its connection, reaches the time limit or you leave the chat. A quick task may finish before a reply is ready.
 
-Speech stays on the PC. Nearby people can give commands and hear replies. Relay ignores microphone audio during playback to avoid hearing itself. The microphone turns off when the job ends, waits for approval, loses its connection, reaches the 45-minute voice limit or you leave the chat. Relay does not save voice turns to the chat. Dictation remains separate and still lets you review a draft. When testing, check the browser mic indicator, try a follow-up question while another app is in front, and confirm that a finished task stops playback and listening.
+### Taking control
+
+You can move the mouse. During **Live Desktop**, a physical click, wheel scroll or keypress stops the current task. If you started a standalone conversation, the mic and its desktop permission can remain on after the task stops. Use **Esc** to end both. **Ctrl+Shift+F8** is a backup shortcut for automatic tasks. In regular **Desktop**, stopping an automatic run also revokes the chat’s automatic access. A changed window or focus can still make Relay stop to avoid sending input to the wrong app.
 
 ## Playing 2048 by voice
 
 1. Open [2048](https://play2048.co/) in its own Firefox window. Keep the entire grid visible and leave the game tab selected. Open Relay in a different window.
 2. In **Personal → Live Desktop**, choose the Firefox window and **Act for me**. Type or dictate **Play 2048 in Firefox until game over**. If you want to speak during play, turn on **Talk with Relay** before **Start control**. Allow microphone access when prompted. Leave the Relay page open.
 3. Watch the badge for the next arrow, moves and highest tile. Say **pause**, **resume**, **stop**, **status** or **why**. Try **move left**, **right**, **up** or **down** to request one legal move. When paused, say **resume** to apply a direction. The latest direction replaces any waiting one. Points from merges count only the moves played during this request.
-4. For immediate takeover move the mouse, press a key or use **Ctrl+Shift+F8**. Speech recognition takes time and can miss words. The game ends at a winning 2048 tile or when no moves remain. Relay leaves the result visible. A change of focus, an unclear board or the 45-minute limit can stop play earlier. Check the screen before making a fresh request.
+4. Press **Esc** to stop play. Moving the mouse alone leaves the game running. The game ends at a winning 2048 tile or when no moves remain. Relay leaves the result visible. A change of focus, an unclear board or the 45-minute limit can stop play earlier. Check the screen before making a fresh request.
 
 Game directions require a confirmed board. Progress, including some move explanations, stays in the chat. For different desktop work, stop the game and start a new task.
 
@@ -66,8 +83,8 @@ bring a named app forward and switch between eligible windows. After eight
 visual steps, it checks the result. If work remains and the screen shows
 progress, it can take four more steps at a time, up to sixteen. A command
 that only opens or switches apps has an eight-action limit.
-Keep private material off screen. Use **Stop** or **Ctrl+Shift+F8**
-to end the task. Moving the mouse or pressing a key also signals takeover.
+Keep private material off screen. Use **Esc**, **Stop** or **Ctrl+Shift+F8**
+to end the task. Clicking, scrolling or pressing a key also signals takeover.
 Check the last step before starting again. A stop cannot undo an input
 already sent to Windows.
 
@@ -104,7 +121,7 @@ already sent to Windows.
    on the same verified window once. Recheck cancellation and identity. Stop
    if Windows does not confirm the target. Do not send a shortcut to force focus.
 5. Run the Live Desktop simulations, `tests.test_hosted_apps` and Check.cmd. On an empty Notepad tab
-   try Guide, Stop, Ctrl+Shift+F8 and one explicit short text entry. Verify
+   try Guide, Esc, Stop, Ctrl+Shift+F8 and one explicit short text entry. Verify
    the document after each run. Repeat a switch across two disposable apps.
    No new package or schema. For rollback stop Relay, restore the previous
    matched backend, web files and manifest, and restart with the saved data.
@@ -113,7 +130,8 @@ already sent to Windows.
 
 Ask “Show me the Ready button” or “Click Ready” on a local practice window.
 Guide highlights a point without clicking. Act is a separate explicit request.
-Moving the mouse, pressing a key, Stop or Ctrl+Shift+F8 must prevent further inputs.
+A click, scroll, keypress, Stop or Ctrl+Shift+F8 must prevent further inputs.
+Moving the pointer alone must leave the task running.
 Relay looks at fresh window captures for each step. It uses short microphone
 recordings only for requested dictation or [optional desktop conversation](#talk-with-relay). Check the dictation draft before sending.
 Never save frames, device events or an automatic Live permission. Ordinary job

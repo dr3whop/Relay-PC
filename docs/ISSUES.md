@@ -4,6 +4,17 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Automatic tasks and standalone Talk · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| Talking required a prewritten desktop job. Pointer movement ended live jobs. | Give Talk a separate session and physical Escape handler. Retain deliberate takeover on clicks, typing and wheel movement. | Synthetic device tests and a real two-turn local model conversation. Physical operation remains a separate test. |
+| Starting with a mode left related work disconnected. | Route a single Personal request through compatible input and output steps. Reuse the original request ID on a retry. | Checked a file-to-slides task, a guide with existing access and duplicate requests without native input. |
+| Searches about the Webb telescope returned unrelated results about James. | Normalize leading words, require multiple relevant terms and try another provider where appropriate. | The live rerun produced a relevant sourced Word copy. Empty evidence stops generation. |
+| A regular simulated Desktop worker stopped before reserving the GPU. | Check conversation ownership only for Live tasks that carry a voice session. | The original queue test and the ten Talk service cases passed. |
+| A workflow upload was required even for simple renders. The receipt expected a JSON filename. | Build the graph from installed nodes, check supported missing weights, verify MP4 and PNG files and recognize automatic receipts. | All four local render results passed the browser receipt function. Decoded all three videos independently. |
+| A temporary server delay could end a long render check. | Recheck readiness, reuse the original child and bound retries on reads after a known prompt ID. | Simulated delayed connection, reset, timeout, cancellation and recheck without resubmission. |
+
 ## Desktop conversation · December 23, 2026
 
 | Symptom | Resolution | Retest |

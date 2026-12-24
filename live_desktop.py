@@ -307,6 +307,7 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
             # Exact app commands may only open applications from Relay's local catalog.
             if re.match(r"^(?:please\s+)?(?:open|launch|start|switch (?:back )?to|focus|bring up)\s+",prompt,re.I):
                 from desktop_navigation import Navigator
+                from desktop_browser import browser_search
                 def limited(send):
                     check(task.count < _FIRST_LIMIT, "Stopped at the desktop action limit.")
                     return commit(send)
@@ -316,10 +317,17 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                         super().select(target, reason)
                         guidance.retarget(self.selected)
                 nav = LiveNavigator(task, stage, log, guard, limited)
-                result = nav.simple(prompt)
+                result = browser_search(nav,prompt) or nav.simple(prompt)
                 guard()
                 if result:
                     return result
+                # A compound request can name an app that isn't running yet.
+                # Only open a literal first step recognized by the local catalog.
+                parts = split_commands(prompt)
+                if len(parts)>1 and nav.simple(parts[0]):
+                    guard()
+                    available = windows.desktop_windows()
+                    named = [nav.selected]
             while True:
                 multi = len(named) != 1
                 try:

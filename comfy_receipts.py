@@ -6,11 +6,12 @@ a URL from ComfyUI. The caller owns authorization and a single import receipt.
 """
 from dataclasses import dataclass, field
 from hashlib import sha256
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import time
 from typing import Literal
 from urllib.parse import urlencode
@@ -23,9 +24,122 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 _LEAF = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_. -]{0,109}")
 _HISTORY_LIMIT = 2 * 1024 * 1024
 _POLL_LIMIT = 120
+_READ_RETRIES = 3
 _TIMEOUT = "Relay could not confirm the render in time. Check this ID again before submitting another render."
+_DISCONNECTED = "Lost the connection to ComfyUI. Recheck this prompt ID before submitting another render."
 _UNRESOLVED = "Relay could not verify this render. Check the original ComfyUI job before submitting another."
 _STOP = "Relay stopped checking this job. ComfyUI may still be rendering."
+_VIDEO = "Expected one self-contained silent H.264 MP4 from ComfyUI."
+
+
+def _boxes(data):
+    """Bounded ISO BMFF boxes at one known depth. No recursion or external references."""
+    items = {}
+    pos = 0
+    while pos < len(data):
+        check(pos+8 <= len(data) and len(items)<64, _VIDEO)
+        size,kind = struct.unpack_from(">I4s", data, pos)
+        check(8 <= size <= len(data)-pos and kind not in items, _VIDEO)
+        items[kind] = data[pos+8:pos+size]
+        pos += size
+    return items
+
+
+def _rows(box, columns):
+    check(len(box)>=8 and box[:4]==bytes(4), _VIDEO)
+    count = int.from_bytes(box[4:8],"big")
+    check(1<=count<=4096 and len(box)==8+4*columns*count, _VIDEO)
+    return tuple(struct.iter_unpack(">"+columns*"I",box[8:]))
+
+
+def _configuration(data):
+    """The stock MP4 writer uses an avc1 description with four-byte NAL lengths."""
+    check(len(data)>=78 and data[:8]==bytes(7)+b"\1", _VIDEO)
+    width,height = struct.unpack_from(">HH",data,24)
+    check(0<width<=4096 and 0<height<=4096, _VIDEO)
+    config = _boxes(data[78:])[b"avcC"]
+    check(len(config)>=7 and config[0]==1 and config[4]&3==3, _VIDEO)
+    pos = 5
+    for kind,mask in ((7,31),(8,255)):  # sequence and picture parameter sets
+        count = config[pos]&mask
+        pos += 1
+        check(count>0, _VIDEO)
+        for _ in range(count):
+            size = int.from_bytes(config[pos:pos+2],"big")
+            pos += 2
+            check(2<=size<=len(config)-pos and config[pos]&31==kind, _VIDEO)
+            pos += size
+
+
+def _samples(table, payload, offset):
+    """Cross-check timing, chunk and sample tables against each length-prefixed sample."""
+    sizes = table[b"stsz"]
+    check(len(sizes)>=12 and sizes[:4]==bytes(4), _VIDEO)
+    fixed,count = struct.unpack_from(">II",sizes,4)
+    check(1<=count<=4096 and len(sizes)==(12 if fixed else 12+4*count), _VIDEO)
+    timing = _rows(table[b"stts"],2)
+    check(sum(n for n,_ in timing)==count and all(n and t for n,t in timing), _VIDEO)
+    chunks = _rows(table[b"stco"],1)
+    runs = _rows(table[b"stsc"],3)
+    check(runs[0][0]==1 and len(chunks)<=count, _VIDEO)
+    sample = pos = 0
+    for i,(first,number,index) in enumerate(runs):
+        end = runs[i+1][0] if i+1<len(runs) else len(chunks)+1
+        check(first<end<=len(chunks)+1 and 1<=number<=count and index==1, _VIDEO)
+        for chunk in range(first-1,end-1):
+            check(chunks[chunk][0]==offset+pos and sample+number<=count, _VIDEO)
+            for _ in range(number):
+                size = fixed or struct.unpack_from(">I",sizes,12+sample*4)[0]
+                stop = pos+size
+                check(size>=6 and stop<=len(payload), _VIDEO)
+                picture = False
+                units = 0
+                while pos<stop:
+                    units += 1
+                    check(units<=128 and pos+5<=stop, _VIDEO)
+                    length = struct.unpack_from(">I",payload,pos)[0]
+                    pos += 4
+                    kind = payload[pos]&31
+                    check(1<=length<=stop-pos and not payload[pos]&128 and 1<=kind<=12, _VIDEO)
+                    picture |= kind==5 or (sample!=0 and kind==1)
+                    pos += length
+                check(picture, _VIDEO)
+                sample += 1
+    check(sample==count and pos==len(payload), _VIDEO)
+
+
+def validate_video(raw):
+    """Check the stock non-fragmented MP4 structure, without decoding or playing media.
+
+    ComfyUI's video_types.py writes one PyAV H.264 stream with faststart.
+    Box and codec registry: https://mp4ra.org/registered-types/codecs
+    """
+    check(type(raw) is bytes and 0<len(raw)<=SIZES, _VIDEO)
+    try:
+        top = _boxes(memoryview(raw))
+        check(next(iter(top),None)==b"ftyp" and top.keys()<={b"ftyp",b"free",b"moov",b"mdat"}
+              and len(top[b"ftyp"])>=8 and top[b"ftyp"][:4] in (b"isom",b"iso2",b"mp41",b"mp42"), _VIDEO)
+        movie = _boxes(top[b"moov"])
+        check(len(movie[b"mvhd"])>=100 and b"mvex" not in movie, _VIDEO)
+        track = _boxes(movie[b"trak"])
+        check(len(track[b"tkhd"])>=84, _VIDEO)
+        media = _boxes(track[b"mdia"])
+        check(media[b"hdlr"][8:12]==b"vide" and len(media[b"mdhd"])>=24, _VIDEO)
+        info = _boxes(media[b"minf"])
+        refs = _boxes(info[b"dinf"])[b"dref"]
+        one = bytes(7)+b"\1"
+        check(refs[:8]==one and _boxes(refs[8:])=={b"url ":one[4:]}, _VIDEO)
+        table = _boxes(info[b"stbl"])
+        descriptions = table[b"stsd"]
+        check(descriptions[:8]==one, _VIDEO)
+        codec = _boxes(descriptions[8:])
+        check(set(codec)=={b"avc1"}, _VIDEO)
+        _configuration(codec[b"avc1"])
+        data = top[b"mdat"]
+        prefix = list(top)[:list(top).index(b"mdat")]
+        _samples(table,data,8+sum(8+len(top[k]) for k in prefix))
+    except (IndexError,KeyError,struct.error):
+        raise ValueError(_VIDEO) from None
 
 
 @dataclass(frozen=True)
@@ -124,7 +238,7 @@ def _leaf(name):
           and name == name.rstrip(" ."), _UNRESOLVED)
 
 
-def _target(outputs):
+def _target(outputs, video=False):
     """Only one saved output. Never import a preview, input or arbitrary file."""
     check(type(outputs) is dict and 0 < len(outputs) < 500, _UNRESOLVED)
     target = None
@@ -139,7 +253,12 @@ def _target(outputs):
             check(image.get("type") == "output" and target is None, _UNRESOLVED)
             name, folder = image.get("filename"), image.get("subfolder")
             _leaf(name)
-            safe_name(name, IMAGE_TYPES)
+            # Stock SaveVideo uses PreviewVideo.as_dict() in comfy_api/latest/_ui.py.
+            # Its saved MP4 is also under "images" and marked animated.
+            if video:
+                animated = output.get("animated")
+                check(type(animated) is list and len(animated)==1 and animated[0] is True, _UNRESOLVED)
+            safe_name(name, {".mp4"} if video else IMAGE_TYPES)
             check(type(folder) is str and len(folder) <= 160 and folder.count("/") <= 3, _UNRESOLVED)
             if folder:
                 for segment in folder.split("/"):
@@ -150,8 +269,8 @@ def _target(outputs):
     return target
 
 
-def _seed(graph, node_id):
-    """Report a seed only on the selected SaveImage → VAEDecode → sampler chain."""
+def _seed(graph, node_id, video=False):
+    """Report a seed only on the selected save → decode → sampler chain."""
     if graph is None:
         return None
 
@@ -167,8 +286,18 @@ def _seed(graph, node_id):
         return {}
 
     output = node(node_id)
-    check(output.get("class_type") == "SaveImage", _UNRESOLVED)
+    if video:
+        check(output.get("class_type")=="SaveVideo", _UNRESOLVED)
+        params = output["inputs"]
+        check(params.get("format")=="mp4" and params.get("format.codec",params.get("codec"))=="h264",
+              _UNRESOLVED)
+        output = linked(output,"video")
+        check(output.get("class_type")=="CreateVideo" and "audio" not in output["inputs"], _UNRESOLVED)
+    else:
+        check(output.get("class_type") == "SaveImage", _UNRESOLVED)
     decoder = linked(output, "images")
+    if video:
+        check(decoder.get("class_type")=="VAEDecode", _UNRESOLVED)
     if decoder.get("class_type") != "VAEDecode":
         return None
     sampler = linked(decoder, "samples")
@@ -180,7 +309,7 @@ def _seed(graph, node_id):
     return None
 
 
-def _inspect(prompt_id, port, deadline, cancelled):
+def _inspect(prompt_id, port, deadline, cancelled, video=False):
     raw = _get(port, "/history/" + prompt_id, _HISTORY_LIMIT, deadline, cancelled)
     _remaining(deadline, cancelled)
     history = _json(raw, _HISTORY_LIMIT)
@@ -212,18 +341,22 @@ def _inspect(prompt_id, port, deadline, cancelled):
         return Receipt("failed", prompt_id, "ComfyUI reported a failed render. Check the workflow and models.")
     check(status.get("status_str") == "success" and status["completed"]
           and events.isdisjoint({"execution_interrupted", "execution_error"}), _UNRESOLVED)
-    node_id, name, folder = _target(item.get("outputs"))
-    seed = _seed(graph, node_id)
+    node_id, name, folder = _target(item.get("outputs"),video)
+    seed = _seed(graph, node_id,video)
     query = urlencode({"filename": name, "subfolder": folder, "type": "output"})
     content = _get(port, "/view?" + query, SIZES, deadline, cancelled)
     _remaining(deadline, cancelled)
-    validate_image(content, Path(name).suffix.lower())
+    if video:
+        validate_video(content)
+    else:
+        validate_image(content, Path(name).suffix.lower())
     image = RenderImage(name, folder, node_id, seed, sha256(content).hexdigest(), content)
     _remaining(deadline, cancelled)
-    return Receipt("verified", prompt_id, "Verified one image from this ComfyUI job.", image)
+    kind = "video" if video else "image"
+    return Receipt("verified", prompt_id, f"Verified one {kind} from this ComfyUI job.", image)
 
 
-def _run(prompt_id, port, offline, cancelled, timeout, interval):
+def _run(prompt_id, port, offline, cancelled, timeout, interval, video):
     if not _identifier(prompt_id):
         return Receipt("unresolved", None, _UNRESOLVED)
     if offline or os.getenv("RELAY_OFFLINE") == "1":
@@ -233,16 +366,34 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval):
         port = int(value) if re.fullmatch("[0-9]{1,5}", value) else None
     if type(port) is not int or not 1 <= port <= 65535:
         return Receipt("unresolved", prompt_id, "Check the local ComfyUI port.")
-    if not (type(timeout) in (int, float) and 0 < timeout <= 300
+    if not (type(video) is bool and type(timeout) in (int, float) and 0 < timeout <= 3600
             and (interval is None or type(interval) in (int, float) and 0.1 <= interval <= 5)):
         return Receipt("unresolved", prompt_id, "Check the polling time limit.")
+    limit = _POLL_LIMIT
+    long_poll = interval is not None and timeout>300
+    if long_poll:
+        interval = max(1,interval)
+        limit = int(timeout/interval)+1
     deadline = time.monotonic() + timeout
+    failures = 0
     try:
-        for attempt in range(_POLL_LIMIT):
-            result = _inspect(prompt_id, port, deadline, cancelled)
-            if result.state != "pending" or interval is None:
-                return result
-            if attempt + 1 >= _POLL_LIMIT:
+        for attempt in range(limit):
+            try:
+                result = _inspect(prompt_id, port, deadline, cancelled,video)
+            except (TimeoutError, ConnectionError, IncompleteRead):
+                if not long_poll:
+                    raise
+                # A busy GPU can delay a single read. Discard partial bytes and
+                # revisit the same prompt's history within the original deadline.
+                _remaining(deadline, cancelled)
+                if failures >= _READ_RETRIES:
+                    return Receipt("unresolved", prompt_id, _DISCONNECTED)
+                failures += 1
+            else:
+                if result.state != "pending" or interval is None:
+                    return result
+                failures = 0
+            if attempt + 1 >= limit:
                 break
             delay = min(interval, _remaining(deadline, cancelled))
             while delay > 0:
@@ -258,11 +409,11 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval):
     return Receipt("unresolved", prompt_id, _TIMEOUT)
 
 
-def check_once(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=6) -> Receipt:
-    """One history check and, only for a successful result, one image read."""
-    return _run(prompt_id, port, offline, cancelled, timeout, None)
+def check_once(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=6, video=False) -> Receipt:
+    """One history check and, only for a successful result, one output read."""
+    return _run(prompt_id, port, offline, cancelled, timeout, None,video)
 
 
-def poll(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=30, interval=1) -> Receipt:
-    """Wait only for an empty matching history. Never automatically submit again."""
-    return _run(prompt_id, port, offline, cancelled, timeout, interval)
+def poll(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=30, interval=1, video=False) -> Receipt:
+    """Wait for history. Long polls also retry transient reads, never submissions."""
+    return _run(prompt_id, port, offline, cancelled, timeout, interval,video)

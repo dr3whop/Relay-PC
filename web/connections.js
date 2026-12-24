@@ -44,7 +44,8 @@ function setupConnections(){
 
   function outputs(){
     const flows=data.offline?[]:data.workflows||[];
-    const comfy=data.offline?'Off in offline mode.':flows.length?
+    const comfy=data.offline?'Off in offline mode.':data.autoComfy===true?
+      'Image and video prompts start ComfyUI on this PC. Relay downloads missing pinned models from Hugging Face (up to 65 GB). Custom workflows are optional.':flows.length?
       `${flows.length} local workflow${flows.length===1?'':'s'}. Review each prompt before it runs.`:
       'No local workflows configured.';
     return `<section class="card stack">

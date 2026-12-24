@@ -293,6 +293,32 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.monitor.call_count,1)
         self.assertFalse(self.sent)
 
+    def test_live_search_uses_verified_browser_path_before_window_choice(self):
+        text="Open Firefox and search Google for YouTube"
+        self.submit(**self.entire(prompt=text))
+        with patch("desktop_apps.catalog",return_value=[]), \
+             patch("window_control.desktop_windows",return_value=[]), \
+             patch("desktop_browser.browser_search",return_value="Verified search results") as search:
+            result=self.run_steps()
+        self.assertEqual(result["state"],"done",result)
+        self.assertEqual(search.call_args.args[1],text)
+        self.assertFalse(self.propose.called or self.sent)
+
+    def test_open_named_application_before_interpreting_next_step(self):
+        import desktop_apps
+        self.submit(**self.entire(prompt="Open Editor and click the box"))
+        def select(nav,text):
+            if text=="Open Editor":
+                nav.select(prior.EDITOR)
+                return "Editor is in front."
+        with patch("desktop_apps.catalog",return_value=[desktop_apps.App("Editor","Editor.exe")]), \
+             patch("window_control.desktop_windows",side_effect=[[],[prior.EDITOR]]), \
+             patch("desktop_navigation.Navigator.simple",select), \
+             patch("live_desktop._choose_window",side_effect=AssertionError("App already selected")):
+            result=self.run_steps(prior.CLICK,prior.DONE)
+        self.assertEqual(result["state"],"done",result)
+        self.assertEqual(self.sent,[prior.CLICK])
+
     def test_unverified_control_and_unverified_result(self):
         self.verify.return_value = ("adjust", "Wrong field")
         self.submit()
