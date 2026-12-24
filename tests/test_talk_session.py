@@ -55,6 +55,30 @@ class ResearchTurnTests(TestCase):
         self.assertEqual((paper["mode"],paper["context"]["researchFrom"]),("docx",first))
         self.gather.assert_called_once()
 
+    def test_one_microphone_turn_can_contain_both_the_question_and_the_assignment(self):
+        prompt=("looking to how people live on Mars. Actually, I have to turn this in. "
+                "Give me a thesis supporting paragraphs and a bibliography.")
+        self.core.planner=mock.Mock(return_value=Plan("paper","new_lookup",prompt.split(".")[0],False,False))
+        reply=self.say(prompt)
+        job=self.core.job(reply["job"])
+        self.assertTrue(job["context"]["paper"])
+        self.assertEqual(job["mode"],"docx")
+        self.assertEqual(job["context"]["webQuery"],"Research how people live on Mars")
+        self.studio.steps.append("# Mars\nThe poles have ice [1].")
+        self.assertTrue(self.core.process_one())
+        self.assertEqual(self.core.job(job["id"])["state"],"done")
+        self.assertIn('Research question (subject only): "how people live on Mars"',
+                      self.studio.requests[-1][0][-1]["content"])
+        self.session.result(job["id"])
+        self.core.planner.return_value=Plan("pptx","saved_sources","",False,False)
+        slides=self.say("Give me something I can project for my class.")["job"]
+        self.studio.steps.append("Survival on Mars\n- Water\nNotes: Ice at the poles [1].")
+        self.assertTrue(self.core.process_one())
+        self.assertEqual(self.core.job(slides)["state"],"done")
+        self.assertIn('Research question (subject only): "how people live on Mars"',
+                      self.studio.requests[-1][0][-1]["content"])
+        self.gather.assert_called_once()
+
     def test_local_question_needs_confirmation_before_it_becomes_a_search(self):
         self.core.planner=mock.Mock(side_effect=[None,Plan("paper","current","",False,False)])
         self.assertNotIn("job",self.say("looking to how people could live on Mars."))

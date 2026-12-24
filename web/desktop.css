@@ -124,6 +124,10 @@
 .relay-speech p:empty{display:none}
 #settingsSpeaker{border-bottom:1px solid var(--line);padding-bottom:14px}
 #settingsSpeaker .speak-check{font-size:15px}
+.reply-volume{display:grid;grid-template-columns:auto minmax(0,1fr) 4ch;gap:10px;align-items:center;font-size:14px}
+.reply-volume label{font-size:inherit}
+.reply-volume input[type=range]{height:32px;width:100%;padding:0;margin:0;border:0;background:transparent;accent-color:var(--green);cursor:pointer}
+.reply-volume span{font-variant-numeric:tabular-nums;text-align:right;color:var(--green);font-weight:600}
 .speech-choices{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,34%);gap:10px}
 .speech-choices label{min-width:0}
 .speech-choices select{font-size:14px;margin-top:4px;padding:7px 8px;text-overflow:ellipsis}

@@ -17,18 +17,43 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Windows integration · December 24
+
+- **Try it.** [Start with the sample workbook](../README.md#check-a-spreadsheet), try a [research follow-up](../README.md#from-research-to-a-finished-file) and compare [Talk controls](LIVE_DESKTOP.md#move-the-conversation-and-choose-a-voice). The [build guide](BUILD.md#planning-requests-across-turns) covers requests to review a file before saving.
+- **Automated checks.** The integration run passed 1,719 Python tests, 451 JavaScript tests and the dependency check. The source package rehearsal checked migration, interrupted tasks, project isolation, recovery and rollback. The final question wording and citation changes have separate focused tests.
+- **Isolated Windows checks.** A staged run during integration passed 26 first-launch and 27 restart checks with local inference, synthetic dictation and recovered files. The trace covered 35 processes with no external connection attempts, nonlocal DNS queries or lost events. Separate repository, code, OCR and speech worker traces also passed. [Scope and reproduction](DISCONNECTED.md). This trial preceded the final volume and one-turn changes.
+- **Local trials.** The seven-part price check returned $86. A disposable queue declined Calculator with the Windows action disabled. The loaded Qwen3.5 9B passed the covered and clear image checks directly and through Relay. The updated offline kit passed verification. Missing wheel and projector trials stopped before installation.
+- **Next checks.** Listen to a longer spoken reply, adjust the volume during playback and repeat the one-turn cited paper request with the physical microphone. Inspect the sources and exported layout. The simulations do not measure speaker loudness or transcription quality.
+
+### Talk reply volume · December 24
+
+- **Try it.** Open the gear in **Talk with Relay** and move **Reply volume** during an answer. Zero is silent and 100% restores the original level. The same setting controls **Preview voice** in Local settings. Each browser remembers its own level when storage is available.
+- **Simulation.** The isolated change passed 1,699 Python tests, 451 JavaScript tests and dependency checks. All 451 JavaScript tests also passed with the latest planner changes, including volume changes during playback, preview loading, pop-out, docking, reload and unavailable storage.
+- **Windows.** Edge rendered an existing Emma sample through Talk’s playback code in an offline audio context. Moving the slider during the same sample produced 35%, zero and full signal level. The controls fit at 320 and 700 pixels. Physical speaker loudness remains untested. [Implementation and rollback](BUILD.md#reply-volume-in-talk)
+- **Installed.** Verified a separate backup of the stopped app and profile, including a scratch restore. Updated four offline web entries. One local Relay instance passed four startup probes, served all four files byte for byte and passed the offline inventory and checksum check. All 451 JavaScript tests passed again on the installed source.
+- **Next.** Try lowering and raising the level mid-reply with physical speakers.
+
+### A question and a writing request in one turn · December 24
+
+- **Question fidelity.** The local model sometimes shifted from how a settlement could function to arguing for colonization. Repeating the original research question in the writing prompt improved the focus of a 9B trial. The regression checks that both writers receive the same question after a handoff. Topic alignment and the support for individual claims still require review.
+
+- **Physical retest.** Talk received both instructions in one utterance. It asked for the topic again. This boundary was missing from the earlier two-turn test.
+- **Local replay.** Using the combined transcript, a local 9B model chose a research paper about living on Mars. Reopened that paper and a follow-up seven-slide deck with notes and two tables using one simulated lookup with five previously collected pages. A separate generation stopped on a malformed plan after an earlier correction. A regression now checks the bounded final text fallback. [Build, tests and recovery](BUILD.md#live-talk-and-research-follow-ups).
+- **Next.** Verify the combined installation and the new physical microphone boundary. Check factual claims against the cited pages.
+
 ### Personal Auto and Talk planning · December 24
 
 - **Try it.** Ask “Why do leaves change color?” and then “Turn my previous question into slides for my review only.” The draft should keep the user’s question and wait for review. A missing or expired question should prompt for a subject. “Suggest a title for a presentation” should stay in Chat.
 - **Local models.** With one model at a time in the same Windows CUDA runtime and an 8,192-token context, Ora Qwen4 35B A3B at 2.6 bits chose the intended output and source on 56 of 56 synthetic requests. Qwen3.5 9B did so on 50. Median warm plan times were 0.43 and 0.37 seconds. Both routed 12 app and website requests correctly without acting and passed two direct image checks. These trials measure planning and sample image reading. They do not establish long-session reliability or writing quality.
 - **Simulation.** Replaying the plans against the expected decisions matched the proposed job or clarification on 56 and 53 cases respectively. Histories, permissions, lookups and submissions were simulated. The additional regression tests cover missing context, changed scope, incorrect plans, privacy, review and startup. [Implementation and rollback](BUILD.md#planning-requests-across-turns)
+- **Windows installation.** The planning build passed 1,716 Python and 447 Node checks, dependency checks and a 436-file release rehearsal. Verified a stopped backup, disposable restore, offline kit checksums and one running server. All 17 new regressions passed again after the combined Talk update. A separate LM Studio check with Ora at maximum offload, 8,192 tokens and one slot matched six output and source pairs. The five warm decisions had a median of 0.44 seconds. The 9B and saved roles were restored.
 - **Next.** Keep the existing role choices while comparing an extended Talk session, model changes and final file quality under normal GPU load. Check that the larger model has room alongside other local work.
 
 ### Indirect spoken questions · December 24
 
 - **Physical test.** The microphone captured a research request as “looking to how people could live on Mars.” Relay gave a local answer, then asked for the subject again when the speaker requested a bibliography.
 - **Local model replay.** With the revised planner, the recorded wording triggered research on the literal question. The 9B writer used five previously collected public records for a cited paper, then reused them for a seven-slide deck with a table and notes. Reopened both files. Simulated unavailable planning also left the topic available for a spoken confirmation. [Reproduction and rollback](BUILD.md#live-talk-and-research-follow-ups).
-- **Next.** Verify the combined installation and repeat the physical test. Keep review of evidence and slide content separate from file checks.
+- **Verification.** The two-turn build passed 1,699 Python and 447 Node checks and the dependency audit. Keep review of evidence and slide content separate from file checks.
 
 ### Conversational voices · December 24
 

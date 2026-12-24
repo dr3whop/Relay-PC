@@ -28,6 +28,28 @@ class PlanningTests(TestCase):
         self.assertFalse(orchestrator.plan_turn(self.core,self.actor,dict(prompt=prompt)).lookup)
         self.plan.return_value=planning.Plan("answer","new_lookup",subject,False,False)
         self.assertEqual(orchestrator.plan_turn(self.core,self.actor,dict(prompt=prompt)).lookup,subject)
+        self.assertEqual(orchestrator.plan_turn(self.core,self.actor,
+                         dict(prompt="Look into "+subject+".")).lookup,subject)
+
+    def test_split_topic_from_personal_delivery_without_authorizing_private_search(self):
+        for lead in ("Looking to how people live on Mars.","Look into how people live on Mars,",
+                     "How do whales navigate?","Check why the coral is bleaching."):
+            subject=("How do whales navigate" if "whales" in lead else
+                     "why the coral is bleaching" if "coral" in lead else "how people live on Mars")
+            proposal="coral bleaching" if "coral" in lead else subject
+            self.plan.return_value=planning.Plan("paper","new_lookup",proposal,False,False)
+            prompt=lead+" I have to submit this. Please write a paper with a bibliography."
+            d=orchestrator.plan_turn(self.core,self.actor,dict(prompt=prompt))
+            self.assertEqual((d.kind,d.lookup),("docx",subject),prompt)
+        for prompt,proposed in (
+            ("Looking to how birds fly. My course needs a bibliography.","course"),
+            ("Looking to how birds fly. I need a paper on rivers with citations.","how birds fly"),
+            ("Check how meetings work. My report needs a bibliography.","how meetings work"),
+            ("Look into how birds fly. Write my paper with citations but do not search.","how birds fly"),
+            ("Look into how birds fly. I want to talk about other things.","how birds fly")):
+            self.plan.return_value=planning.Plan("paper","new_lookup",proposed,False,False)
+            d=orchestrator.plan_turn(self.core,self.actor,dict(prompt=prompt))
+            self.assertFalse(d.lookup,prompt)
 
     def test_local_chat_question_cannot_silently_become_a_public_query(self):
         first=self.finish(self.submit("Looking into how penguins survive winter."),"Body fat helps.")
@@ -227,6 +249,7 @@ class PlanningTests(TestCase):
         self.assertIn("Frost forms",extract(self.core.desk.read(job["output"]),".docx"))
         self.assertIn("complete original paper",self.studio.requests[-1][0][0]["content"])
         self.assertIn("Polar frost forms",self.studio.requests[-1][0][-1]["content"])
+        self.assertIn('Research question (subject only): "Mars polar ice"',self.studio.requests[-1][0][-1]["content"])
         self.assertEqual(self.studio.requests[-1][1],set())
         self.assertEqual(self.submit(text,**opts),ticket)
         self.assertEqual((self.plan.call_count,self.gather.call_count,len(self.core.desk.listing())),(2,1,1))

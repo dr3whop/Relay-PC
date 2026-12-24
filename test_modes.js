@@ -2094,6 +2094,56 @@ test('Compact Talk keeps captions separate and Pause drops unfinished speech wit
   await click('endTalk');
 });
 
+test('Reply volume stays local and follows Talk, pop-out, settings and reload',async()=>{
+  const storage=new Map([['relay.talkVolume','150']]),levels=[];
+  const preview={setVolume:v=>levels.push(v),stop(){},toggle(){}};
+  const pip={async requestWindow(){return {
+    document:{createElement(){return {}},documentElement:{dataset:{}},head:{append(){}},
+      body:{append(){}},getElementById:id=>el(id)},addEventListener(){},close(){}
+  }}};
+  const launch={home:{...standaloneHome,voiceSettings},preview,pip};
+  const {el,server,click,calls}=await browser(storage,[],true,true,launch);
+  await click('talk');
+  el('talkOptions').onclick();
+  assert.match(el('talkWidget').innerHTML,/for="talkVolume">Reply volume/);
+  assert.equal(el('talkVolume').value,'100');
+  assert.equal(levels.at(-1),100);
+  await el('talkPop').onclick();
+  el('talkVolume').value='35';
+  el('talkVolume').oninput();
+  assert.equal(el('talkVolumeValue').textContent,'35%');
+  assert.equal(el('talkVolume')['aria-valuetext'],'35%');
+  assert.equal(levels.at(-1),35);
+  assert.equal(storage.get('relay.talkVolume'),'35');
+  await el('talkPop').onclick();
+  await click('settings');
+  assert.equal(el('settingsVolume').value,'35');
+  assert.match(el('dialogbody').innerHTML,/for="settingsVolume">Reply volume/);
+  el('settingsVolume').value='0';
+  el('settingsVolume').oninput();
+  assert.equal(el('talkVolume').value,'0');
+  assert.equal(el('talkVolumeValue').textContent,'0%');
+  assert.equal(el('talkSpoken').checked,true);
+  assert.equal(el('talkDesktop').checked,false);
+  assert.equal(server.track.stopped,false);
+  assert.equal(levels.at(-1),0);
+  assert.equal(calls.some(c=>c.path==='/api/voice_settings'),false);
+  await click('close');
+  await click('endTalk');
+  const next=await browser(storage,[],true,true,launch);
+  await next.click('settings');
+  assert.equal(next.el('settingsVolume').value,'0');
+  const save=storage.set.bind(storage);
+  storage.set=(k,v)=>{if(k==='relay.talkVolume')throw Error('Storage blocked');return save(k,v)};
+  next.el('settingsVolume').value='82';
+  next.el('settingsVolume').oninput();
+  assert.equal(levels.at(-1),82);
+  await next.click('close');
+  await next.click('talk');
+  assert.equal(next.el('talkVolume').value,'82');
+  await next.click('endTalk');
+});
+
 test('Talk silence preference changes the active recorder, persists locally and rejects unknown values',async()=>{
   const storage=new Map([['relay.talkPauseSeconds','0']]);
   for(const initial of ['2','5']){

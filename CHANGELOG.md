@@ -1,5 +1,21 @@
 # Relay change history
 
+## Windows integration · December 24, 2026
+
+- Review-only follow-ups stay in preview, including “for review, please.”
+- Updated the [Windows quick start](README.md) and added a [GitHub comparison](docs/RELEASES.md#verify-the-windows-copy-against-github) to the project workflow. [Verification and limits](docs/STATUS.md#implementation-checkpoint)
+
+## Talk reply volume · December 24, 2026
+
+- Adjust **Reply volume** from the Talk gear menu while Relay speaks. The slider goes from silent to the original full level. Local settings uses the same level for voice previews.
+- The browser saves your choice locally. Microphone sensitivity, Read aloud and Windows volume stay unchanged. [Browser checks](docs/STATUS.md#talk-reply-volume--december-24)
+
+## Combined spoken requests · December 24, 2026
+
+- Relay carries the original question into the paper and slide writing instructions when reusing search results.
+
+- Chat and Talk can separate a public question from a cited writing request delivered in the same turn. The follow-up deck can use the research without another lookup. An incomplete structured reply after a slide correction now has one last checked text fallback.
+
 ## Request planning and model selection · December 24, 2026
 
 - Personal Auto and Talk can turn a recent question into a document, workbook or presentation when planning is unavailable. A fresh typed search can supply its verified links. Missing or expired questions need clarification.

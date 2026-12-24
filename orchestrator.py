@@ -926,6 +926,7 @@ def _embedded_question(prompt):
     """A leading clause can introduce a public question, regardless of the verb used."""
     text=_request(prompt).strip(" .?!")
     if (len(text)>200 or _NO_WEB.search(prompt) or _ADVICE.match(text) or _INFORMATION.match(text)
+            or _LOCAL_REFERENCE.search(prompt)
             or _PRIVATE_SUBJECT.search(prompt) or _NO_ACTION.search(text) or _CHAT_ONLY.search(text)
             or not _standalone_public(prompt) or re.search(
                 r"\b(?:not|never|don't|avoid|without|instead|if|imagine|wonder|wondering|"
@@ -942,6 +943,30 @@ def question_for_handoff(prompt):
     if _NO_WEB.search(prompt):
         return ""
     return prompt if eligible_question(prompt) else _embedded_question(prompt)
+
+
+def _opening_question(text):
+    """Speech may combine the public question and personal output instructions."""
+    parts=re.split(r"[.!?;,]\s+",text,1)
+    if len(parts)!=2 or not _needs_citations(parts[1]):
+        return ""
+    if _PRIVATE_PAPER.search(text) or _NO_WEB.search(text):
+        return ""
+    subject=question_for_handoff(parts[0])
+    if _LOCAL_REFERENCE.search(parts[0]):
+        return ""
+    named=_named_subject(parts[1])
+    if named and named.casefold() not in subject.casefold():
+        return ""
+    return subject
+
+
+def _same_question(topic,question,lead):
+    """Even if the planner paraphrases, only the screened original can go to search."""
+    if topic.casefold() in (question.casefold(),lead.casefold()):
+        return True
+    terms=web_lookup._terms(question)
+    return len(terms)>=2 and terms==web_lookup._terms(topic)
 
 
 _LOOKUP = re.compile(r"\b(?:research|dig into|look into|look up|search|investigate|"
@@ -1046,7 +1071,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
                 return direct
             return Decision("chat",prompt)
     # A rejected "look into" request must stay local even if a model selects a public fragment.
-    if kind=="chat" and _look_into(text) is not None:
+    opening=_opening_question(text) if kind in ("chat","file",*_OFFICE) and not files and not research else ""
+    embedded=_embedded_question(prompt) if kind=="chat" and not files and not research and not opening else ""
+    if kind=="chat" and _look_into(text) is not None and not (opening or embedded):
         return direct
     # A public lookup ending in a summary already specifies both steps.
     if kind=="web" and _SUMMARY_TAIL.search(text) and not _office_step(text):
@@ -1068,7 +1095,7 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             or (kind=="web" and (wiki_topic(request) is not None or _MORE.fullmatch(request)
                                  or "://" in request or _office_step(request)))
             or (kind=="docx" and research_paper(request))
-            or (kind=="file" and not files and _SOURCE.search(text))
+            or (kind=="file" and not files and _SOURCE.search(text) and not opening)
             or (kind=="agent" and not files))):
         return direct
     with core.lock:
@@ -1094,10 +1121,11 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return direct
     # Public queries must be grounded in the current request and pass the original
     # privacy checks. A destination or a previous turn can never opt into a search.
-    embedded=_embedded_question(prompt) if kind=="chat" and not evidence and not question and not app else ""
+    if app or evidence or question:
+        embedded=""
     allow=bool(not research and not files and not (_NO_WEB.search(text) or _LOCAL.search(text) or _SENSITIVE.search(text)
                or _PRIVATE_SUBJECT.search(text) or web_lookup._PRIVATE.search(text))
-               and (kind=="web" or embedded or (_LOOKUP.search(text) and not _PERSONAL.search(text))))
+               and (kind=="web" or opening or embedded or (_LOOKUP.search(text) and not _PERSONAL.search(text))))
     inputs=dict(research=evidence[:240],question=question,attachments=len(files),
                 request=prompt,allow_lookup=allow)
     if app:
@@ -1133,9 +1161,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     reasoning=suggestion.reasoning and not model_handoff.declined(prompt)
     if goal=="capabilities":
         return direct if files else Decision("capabilities",prompt)
-    if (goal!="answer" and _ADVICE.match(text)) or _FORMAT_QUESTION.fullmatch(text):
+    if (goal!="answer" and _ADVICE.match(text) and not opening) or _FORMAT_QUESTION.fullmatch(text):
         return direct
-    if (kind=="chat" and goal not in ("answer","revisit") and _INFORMATION.match(text)
+    if (kind=="chat" and goal not in ("answer","revisit") and _INFORMATION.match(text) and not opening
             and not re.search(r"\b(?:and|then) (?:please )?(?:make|give|prepare|write|create|produce|deliver|save)\b",text,re.I)):
         return direct
     if goal=="revisit" and not files and not model_handoff.declined(prompt):
@@ -1171,9 +1199,15 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return Decision(kind,request,reasoning=reasoning)
     if basis=="new_lookup":
         subject=suggestion.topic.strip(" .!?")
-        if embedded and not _LOOKUP.search(text) and (
-                goal!="answer" or subject.casefold()!=embedded.casefold()):
-            return direct
+        if opening:
+            lead=re.split(r"[.!?;,]\s+",text,1)[0]
+            if output not in _OFFICE or not _same_question(subject,opening,lead):
+                return direct
+            subject=opening
+        if embedded:
+            if goal!="answer" or not _same_question(subject,embedded,text.strip(" .!?")):
+                return direct
+            subject=embedded
         if output in _OFFICE and _lookup_only(request,subject):
             # A literal lookup or request for a summary has no separate file
             # instruction. An incorrect paper prediction must not create a copy.

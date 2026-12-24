@@ -40,9 +40,11 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 | “Turn that research into a Word paper with citations.” | Relay can reuse the pages it found. Check the references, claims and length in the draft. |
 | “Make a five-slide presentation from that research, with presenter notes.” | Check the slide count, notes and links. Ask for a preview before saving if you want to review it first. |
 
+**Ask in one turn.** Try “How could people live on Mars? Write a paper about it with citations.” If Relay needs the subject or permission to look it up, answer its question before proceeding.
+
 **Change direction.** Use **Steer** during a search or speak the new instruction in Talk. Relay can keep the sources and change the output. A related question can refer to the previous subject. Say “Let’s change the subject” to clear it. [Research and follow-ups](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images)
 
-**Choose a model or tool.** Auto can send a complex request to a local reasoning model. Check the activity log to see which model ran. For a recent question try “Hand that off to the reasoning model.” Choose **Auto → Choose a tool for this chat** to select a tool yourself.
+**Choose a model or tool.** Auto can send a complex request to a local reasoning model. Check the activity log to see which model ran. [Compare local model trials](docs/STATUS.md#personal-auto-and-talk-planning--december-24). For a recent question try “Hand that off to the reasoning model.” Choose **Auto → Choose a tool for this chat** to select a tool yourself.
 
 **Keep private information local.** Auto and Talk can recognize requests for current information. Online research sends the public query to Bing or Wikipedia and can visit public pages. For private material use manual Chat with local files, say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
 
@@ -61,7 +63,7 @@ New Office files and generated media get readable names. Duplicate names get a n
 For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) in the cloned folder’s `AI Model` directory. Refresh Relay on the PC. Open **Personal → Talk with Relay**, allow the microphone and wait for **Listening**. You can ask questions with desktop access off.
 
 - **Pop out** moves Talk to a separate window. Keep the original tab open. **Dock** brings it back.
-- Use the gear to change the voice, speed or wait for silence. Uncheck **Voice on** for text replies while the microphone keeps listening. **Pause** stops listening and playback while submitted tasks continue. Press **Esc** to end Talk and stop its work.
+- Use the gear to change the voice, speed or wait for silence. Adjust **Reply volume** while Relay speaks. This also changes the voice preview in this browser and leaves your microphone and Windows volume alone. Uncheck **Voice on** for text replies while the microphone keeps listening. **Pause** stops listening and playback while submitted tasks continue. Press **Esc** to end Talk and stop its work.
 - Try “Use Emma” or “Talk slower.” The [optional local voice pack](docs/BUILD.md#voice-choices-and-floating-talk) offers Heart, Michael, Bella, Adam, Nicole, Sarah, Fenrir, Puck, Emma and George. End Talk to compare them in **Local settings → Voice → Preview voice**. [Voice controls and privacy](docs/LIVE_DESKTOP.md#start-a-conversation)
 
 ## Guide or control the desktop

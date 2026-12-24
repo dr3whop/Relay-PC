@@ -884,6 +884,20 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             "followed by bar, column or line on the first line. Next write a header with TWO fields, "
             "a category heading and the measure. Put each category and value on its own row. "
             "Use the requested values exactly. Never transpose the categories into column headers.")
+    if (paper or mode=="pptx") and sources and job["context"].get("webQuery"):
+        from web_lookup import _topic
+        try:
+            subject=_topic(job["context"]["webQuery"])
+        except ValueError:
+            subject=""  # e.g. a direct page address is not a question
+        if subject:
+            q+=("\nResearch question (subject only): "+json.dumps(subject,ensure_ascii=False)+
+                ". Address this precise question in the title, opening and conclusion. "
+                "Preserve its scope when changing format. For a question about how something works "
+                "or could work, explain concrete mechanisms, prerequisites and obstacles. "
+                "Avoid substituting an argument about why the goal is desirable. Separate proposals "
+                "from demonstrated facts and identify what the supplied material cannot establish. "
+                "Respect any more recent change of subject.")
     messages.append({"role":"user","content":[{"type":"text","text":q},*images] if images else q})
     tools=schemas([f["name"] for f in desk.listing(True)][:20],roots,permissions["auto"]) if agent else []
     if getattr(desk,"offline",False) is True:
@@ -1031,13 +1045,16 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 except (ValueError,KeyError,TypeError,RecursionError):
                     if interrupted():
                         raise Stopped()
-                    if retries:
-                        raise ValueError("The model did not return a complete slide plan. No file was saved.") from None
+                    # A valid plan can need a content correction, then the next
+                    # JSON response may be incomplete. Leave the schema once.
+                    # The text draft still has to pass every pre-save check.
                     structured=False
                     messages[0]["content"]=messages[0]["content"].replace(GUIDE,FORMATS["pptx"])
                     retries+=1
                     retry_kind="layout"
                     layout_error="Use the plain slide format with --- between slides."
+                    if sources:
+                        layout_error+=" Keep numbered citations in the notes, such as [1]."
                     log("Structured slide plan unavailable. Retrying with the text layout.")
                     continue
             else:

@@ -45,7 +45,7 @@ class PowerPointTests(TestCase):
             dict(title="Species",layout="text",points=["Plants","Field study"],exhibit=[],notes="Method"),
             dict(title="Counts",layout="text",points=[],exhibit=["Kind | Count","Fern | 5"],notes="Field notes")]))
         body=from_plan(raw,2,0)
-        self.assertIn("Plants\nNotes: Field study Method",body)
+        self.assertIn("Plants\nNotes: Field study. Method",body)
         self.assertIn("Table: Kind | Count\nRow: Fern | 5",body)
         _verify(make_file("Species.pptx",body),"pptx",body)
 
@@ -87,6 +87,25 @@ class PowerPointTests(TestCase):
         self.assertIn("response_format",generate.call_args_list[0].kwargs)
         self.assertNotIn("response_format",generate.call_args_list[1].kwargs)
         self.assertTrue(all(not call.args[2] for call in generate.call_args_list))
+
+    def test_layout_correction_can_recover_once_from_incomplete_json(self):
+        from model import Studio
+        studio=Studio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        jid=core.submit(dict(prompt="Make slides on friction",mode="pptx",requestId="3"*32,
+                             files=[],saveCopy=True),actor)["id"]
+        invalid=dict(title="Friction",points=[],layout="column",exhibit=["Force | A=7"],notes="Details")
+        replies=[({"content":json.dumps(dict(slides=[invalid]))},"stop"),
+                 ({"content":'{"slides":['},"length"),
+                 ({"content":"Friction\nTwo surfaces\nNotes: Start."},"stop")]
+        with mock.patch.object(studio,"generate",side_effect=replies) as generate:
+            self.assertTrue(core.process_one())
+        self.assertEqual(core.job(jid)["output"],"Friction.pptx",core.job(jid)["error"])
+        self.assertEqual(len(core.desk.listing()),1)
+        self.assertEqual(["response_format" in call.kwargs for call in generate.call_args_list],[True,True,False])
 
     def test_markdown_comparison_is_an_editable_table(self):
         draft="Trial\nCriterion | Option\n--- | ---\nSoil | Clay\nNotes: Compare."

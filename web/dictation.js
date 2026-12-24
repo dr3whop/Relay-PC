@@ -196,7 +196,7 @@ function gameVoiceCommand(text){
 }
 
 function setupGameTalk(){
-  let current=null;
+  let current=null,volume=100;
   const repeatNotice='If you spoke while I was finishing, please repeat that.';
   function discardCapture(s){
     // Invalidate even a completed clip still crossing the audio port. Abort
@@ -246,6 +246,20 @@ function setupGameTalk(){
     s.audioRevision++;
     if(!enabled)s.finishReply?.();
   }
+  function setVolume(percent){
+    if(!Number.isFinite(percent)||percent<0||percent>100)return false;
+    volume=percent;
+    const s=current;
+    if(s?.replyGain){
+      // Resume from the current level on fast slider movements. A short
+      // linear ramp avoids clicks and reaches exact silence at zero.
+      const gain=s.replyGain.gain,now=s.context.currentTime,level=gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(level,now);
+      gain.linearRampToValueAtTime(volume/100,now+.015);
+    }
+    return true;
+  }
   function show(s,message,status='listening'){
     if(current!==s||(s.session?.micPaused&&status!=='paused'))return;
     s.message=message;
@@ -272,6 +286,7 @@ function setupGameTalk(){
     s.finishReply?.();
     s.stream?.getTracks().forEach(track=>track.stop());
     s.source?.disconnect();
+    s.replyGain?.disconnect();
     s.node?.port.close();
     s.context?.close().catch(()=>{});
     if(s.session){
@@ -340,9 +355,15 @@ function setupGameTalk(){
         clearTimeout(timer);
         timer=setTimeout(finish,buffer.duration*1000+2000);
         try{
+          if(!s.replyGain){
+            const output=s.context.createGain();
+            output.gain.value=volume/100;
+            output.connect(s.context.destination);
+            s.replyGain=output;
+          }
           source=s.context.createBufferSource();
           source.buffer=buffer;
-          source.connect(s.context.destination);
+          source.connect(s.replyGain);
           source.onended=()=>finish(true);
           show(s,s.session?'':'Speaking · '+message,'speaking');
           source.start();
@@ -658,7 +679,8 @@ function setupGameTalk(){
     s.listening=true;
     show(s,s.desktop?'Listening · Ask Relay about this task.':'Listening for a command…');
   }
-  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setPauseSeconds,setPaused,bind(id){if(current&&!current.session&&id)current.id=id},
+  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setVolume,setPauseSeconds,setPaused,
+    bind(id){if(current&&!current.session&&id)current.id=id},
     get standalone(){return !!current?.session},
     get active(){return !!current},get id(){return current?.id},get message(){return current?.message}};
 }

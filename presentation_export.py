@@ -126,7 +126,7 @@ def from_plan(raw, count, pictures, rows=()):
         check(title.strip() and all(v.strip() and v.strip()!="---" and len(v.splitlines())==1
                                         for v in [title,*points,*data]), "Use single-line slide elements.")
         if not result and len(obj["slides"])>1 and layout in ("text","picture") and len(points)>1:
-            notes=" ".join([*points[1:],notes])
+            notes=" ".join([*(p if p.endswith((".","!","?")) else p+"." for p in points[1:]),notes])
             points=points[:1]
         lines = [title, *("- "+p for p in points)]
         if layout=="table" and len(data)>1:

@@ -68,6 +68,10 @@ const assistantProfiles=typeof setupAssistantProfiles==='function'?setupAssistan
 const recurrences=typeof setupRecurrences==='function'?setupRecurrences():null;
 const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
 const voicePreview=typeof setupVoicePreview==='function'?setupVoicePreview():null;
+const replyVolumeKey='relay.talkVolume';
+const storedVolume=preference(replyVolumeKey);
+let replyVolume=/^(?:\d{1,2}|100)$/.test(storedVolume)?Number(storedVolume):100;
+applyReplyVolume();
 const imageMask=typeof setupImageMask==='function'?setupImageMask():null;
 const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
@@ -699,8 +703,33 @@ function showPreviews(){
     if(observer)observer.observe(node);else preview(node);
   }
 }
-// Settings and Talk use the same server preferences. The microphone and
-// permission to operate the desktop are separate from speech playback.
+// Reply volume belongs to this browser's audio output. Moving the slider
+// should never cancel a preview, send a settings request or restart speech.
+function applyReplyVolume(){
+  gameTalk?.setVolume?.(replyVolume);
+  voicePreview?.setVolume?.(replyVolume);
+}
+function syncReplyVolume(){
+  function sync(where,get){
+    const slider=get(where+'Volume');
+    if(!slider)return;
+    slider.value=String(replyVolume);
+    slider.setAttribute('aria-valuetext',replyVolume+'%');
+    get(where+'VolumeValue').textContent=replyVolume+'%';
+    slider.oninput=()=>{
+      const level=Number(slider.value);
+      if(Number.isInteger(level)&&level>=0&&level<=100){
+        replyVolume=level;
+        applyReplyVolume();
+        preference(replyVolumeKey,String(level));
+      }
+      syncReplyVolume();
+    };
+  }
+  if(liveDialog==='settings')sync('settings',$);
+  if(talkPanel)sync('talk',talkPanel.get);
+}
+// Voice, speed and spoken replies use the shared Personal preferences.
 let voiceVersion=0,voiceSaving=null;
 function voiceControls(where){
   if(!personalPC()||!data.voiceSettings)return '';
@@ -709,6 +738,11 @@ function voiceControls(where){
       <label class="speak-check"><input id="settingsSpoken" type="checkbox" aria-describedby="settingsSpeakHint">Spoken replies</label>
       ${voicePreview?'<button type="button" class="secondary mini" id="voicePreview" aria-pressed="false">Preview voice</button>':''}
     </div>`:''}
+    <div class="reply-volume">
+      <label for="${where}Volume">Reply volume</label>
+      <input id="${where}Volume" type="range" min="0" max="100" step="1">
+      <span id="${where}VolumeValue" aria-hidden="true"></span>
+    </div>
     <div class="speech-choices">
       <label>Voice<select id="${where}Voice"></select></label>
       <label>Speaking speed<select id="${where}Speed"></select></label>
@@ -756,6 +790,7 @@ function syncVoiceControls(){
   }
   if(liveDialog==='settings')sync('settings',$);
   if(talkPanel)sync('talk',talkPanel.get);
+  if(prefs)syncReplyVolume();
 }
 function receiveVoiceSettings(prefs){
   if(!personalPC()||!prefs)return;

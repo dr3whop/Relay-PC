@@ -69,7 +69,9 @@ Choose **Pop out** on the Talk bar, between the speech bubble and the gear. Drag
 
 Browsers with Document Picture-in-Picture can keep Talk above other apps. Firefox uses an ordinary movable window. If the browser blocks it, allow pop-ups for Relay and click **Pop out** again.
 
-Inside Relay, drag the bar or focus its heading and use the arrow keys. Hold Shift to move farther. The microphone lights up as you speak. The speech bubble hides or shows captions. Use the gear for voice, silence time, video and desktop access.
+Inside Relay, drag the bar or focus its heading and use the arrow keys. Hold Shift to move farther. The microphone lights up as you speak. The speech bubble hides or shows captions. Use the gear for voice, reply volume, silence time, video and desktop access.
+
+Move **Reply volume** in the gear menu while Relay is speaking. You can also focus the slider and use the arrow keys. The range goes from silent at 0% to the original level at 100%. The same slider in **Local settings** adjusts the voice preview. This browser remembers the percentage when storage is available. Microphone sensitivity, Read aloud and Windows volume stay the same.
 
 **Pause** turns off microphone input and playback. It drops unfinished speech. Already submitted tasks continue and results appear as text. Click **Resume** to listen again. To stop the work, press **Esc** even when paused.
 
