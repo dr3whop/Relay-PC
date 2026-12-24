@@ -159,18 +159,18 @@ async function resumeDraft(id){
 }
 let homeRequest=0, threadRequest=0, modelRequest=0, lastHome=0, retryModels=false;
 let changingProject=false,removal=null;
-const pendingApi=new Set(),downloadURLs=new Set();
+const pendingApi=new Set(),downloadURLs=new Map();
 function notify(m){
   if(changingProject)return;
   if($('dialog').open&&$('msg')){$('msg').textContent=m;return}
   $('snack').textContent=m;$('snack').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
-let renderURL='';
+let renderURL='',renderName='';
 function releaseVideo(){
   if(renderURL){
     URL.revokeObjectURL(renderURL);
-    renderURL='';
+    renderURL=renderName='';
   }
 }
 function popup(title,body,id='popup'){
@@ -237,7 +237,7 @@ function clearWorkspace(){
   homeRequest++;threadRequest++;modelRequest++;pageGeneration++;
   for(const req of pendingApi)req.abort();
   pendingApi.clear();
-  for(const url of downloadURLs)URL.revokeObjectURL(url);
+  for(const url of downloadURLs.keys())URL.revokeObjectURL(url);
   downloadURLs.clear();
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
@@ -358,6 +358,7 @@ function recentFrame(){
     const row=topicData[i];
     if(row.frameEligible===false||(row.topic&&row.topic!==current)||!['done','failed','review'].includes(row.state))continue;
     const images=frameImage(row.output)?[row.output]:row.files.filter(frameImage);
+    if(row.removedFrame&&!images.length)return {problem:'The previous image was removed. Choose a first frame.'};
     if(!images.length)continue;
     if(images.length>1)return {problem:'Choose one of the images from this chat.'};
     if(!data.files.some(f=>f.name===images[0]))return {problem:'The last image is unavailable. Choose a first frame.'};
@@ -663,7 +664,7 @@ async function preview(node){
   }
   cached.stamp??=stamp;
   const src=await cached.result;
-  if(ticket!==key||!node.isConnected||!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(src))return;
+  if(ticket!==key||!node.isConnected||previews.get(name)!==cached||!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(src))return;
   const image=document.createElement('img');
   image.addEventListener('load',()=>node.replaceChildren(image),{once:true});
   image.alt='';image.src=src;
@@ -1361,16 +1362,78 @@ function tasks(){
     btn(named?'new':'pc',named?'New chat':'New task','Plus','primary'),tabs+(results?'<div class="list">'+results+'</div>':
       empty('ListChecks','No tasks here',named?'Start a chat to get started.':'Choose New task to get started.')));
 }
+function deletableMedia(row){
+  return data?.pc===true&&!namedProject()&&location.hostname==='127.0.0.1'&&
+    typeof row?.mediaVersion==='string'&&!!row.mediaVersion.trim()&&typeof row.name==='string'&&
+    !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name)&&
+    (isImage(row.name)||/\.mp4$/i.test(row.name));
+}
 function fileRows(picking=false){
   return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}
+    ${!picking&&deletableMedia(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
 }
 function filePage(){
   const named=namedProject();
   screen('Files',named?'Only files in this project appear here. Attach one to a chat for analysis.':'To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
-    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}<br>Remove files using Windows File Explorer.</div>`:''}</div>`)
+    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}<br>${data.files.some(deletableMedia)?'Use the trash button to delete images and videos. ':''}Manage other files in Windows File Explorer.</div>`:''}</div>`)
   showPreviews();
+}
+function forgetMedia(name){
+  previews.delete(name);
+  if(liveDialog==='renderVideo'&&renderName===name)closePop();
+  for(const [url,file] of downloadURLs){
+    if(file===name){downloadURLs.delete(url);URL.revokeObjectURL(url)}
+  }
+  if(files.includes(name)){
+    files=files.filter(f=>f!==name);
+    if(editingDraft)saveDraft();
+    if(view==='chat'||view==='new')renderComposer();
+  }
+  if(!talkPanel)return;
+  for(const button of talkPanel.get('talkTurns').querySelectorAll('button[data-do="download"]')){
+    if(button.dataset.id===name)button.remove();
+  }
+  const video=talkPanel.video;
+  if(!video)return;
+  if(video.frame===name)video.frame='';
+  if(video.latest.name===name)video.latest={problem:'The previous image was removed. Choose a first frame.'};
+  syncTalkVideo(talkPanel);
+}
+async function deleteMedia(name,confirm){
+  if(view!=='files'||!data?.pc||namedProject())return;
+  const row=data.files.find(f=>f.name===name);
+  if(!confirm){
+    if(!deletableMedia(row))return;
+    popup('Delete this file?',`<p>Permanently delete <bdi>${esc(name)}</bdi> from Relay Files?</p>
+      <p class="small">Only this saved copy will be deleted. Chat text stays in your history.</p>`+
+      btn('close','Cancel')+btn('confirmDeleteMedia','Delete permanently','Trash2','secondary danger',name),'deleteMedia');
+    removal={name,version:row.mediaVersion,scope:data.draftScope};
+    return;
+  }
+  const chosen=removal;
+  if(liveDialog!=='deleteMedia'||!$('dialog').open||!chosen||chosen.name!==name||chosen.scope!==data.draftScope||chosen.pending)return;
+  if(!deletableMedia(row)||row.mediaVersion!==chosen.version){
+    closePop();
+    notify('The file changed or is no longer available. Check Files and choose it again.');
+    return;
+  }
+  chosen.pending=true;
+  const session=ticket;
+  let error='';
+  try{
+    await api('delete_media',{name,version:chosen.version});
+    // Drop the confirmed version immediately, even if the next refresh fails.
+    data.files=data.files.filter(f=>f.name!==name||f.mediaVersion!==chosen.version);
+    forgetMedia(name);
+    if(view==='files')filePage();
+  }catch(e){error=e.message}
+  if(ticket!==session||!data)return;
+  if(removal===chosen)closePop();
+  try{await refresh(true)}
+  catch{error||='File deleted. Reopen Files to refresh the list.'}
+  if(ticket===session&&data)notify(error||'Deleted '+name+' from Relay Files.');
 }
 async function removeProjectFile(id,confirm){
   if(!namedProject()||view!=='files')return;
@@ -1699,7 +1762,8 @@ function renderChat(){
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
-     ${typeof renderReceipt==='function'?renderReceipt(j):''}
+     ${j.removedMedia?'<p class="small">Media removed from Relay Files.</p>':''}
+     ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(answer)}</div>`:''}
@@ -1840,6 +1904,16 @@ async function refresh(force=false,skipThread=false){
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  // Another Relay window may remove or replace a file while Talk is open.
+  const filesChanged=JSON.stringify(prev?.files)!==JSON.stringify(data.files);
+  if(filesChanged&&prev?.files&&data.pc&&!namedProject()){
+    const listing=new Map(data.files.map(f=>[f.name,f]));
+    for(const old of prev.files){
+      if(!deletableMedia(old))continue;
+      const now=listing.get(old.name);
+      if(!now||(now.mediaVersion&&now.mediaVersion!==old.mediaVersion))forgetMedia(old.name);
+    }
+  }
   if(JSON.stringify(prev?.voiceSettings)!==JSON.stringify(data.voiceSettings)){
     voicePreview?.stop();
     gameTalk?.setSpoken?.(data.voiceSettings?.spoken!==false);
@@ -1848,7 +1922,7 @@ async function refresh(force=false,skipThread=false){
   const voiceChanged=prev?.desktopTalk!==data.desktopTalk||prev?.desktopEpoch!==data.desktopEpoch;
   if(talkPanel){
     if(!canStartTalk()||prev?.desktopEpoch!==data.desktopEpoch)releaseTalk();
-    else if(JSON.stringify(prev?.files)!==JSON.stringify(data.files))syncTalkVideo(talkPanel);
+    else if(filesChanged)syncTalkVideo(talkPanel);
   }else if(voiceChanged||(mode==='live'&&!liveAvailable())||(!canTalk()&&!gameTalkOnly())){
     gameTalk?.stop();
     if(desktopWindow)delete desktopWindow.talk;
@@ -1865,7 +1939,7 @@ async function refresh(force=false,skipThread=false){
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     else if(prev?.autoComfy!==data.autoComfy||prev?.autoRoute!==data.autoRoute||
-      (mode==='comfy'&&option==='auto-animate'&&JSON.stringify(prev?.files)!==JSON.stringify(data.files)))renderComposer();
+      (mode==='comfy'&&option==='auto-animate'&&filesChanged))renderComposer();
     renderSidebar();
     if(view==='new')renderSetup();
     if(view==='tasks')tasks();
@@ -2480,9 +2554,11 @@ $('box').addEventListener('drop',event=>{
   return uploadFiles([],false,url.href);
 });
 async function download(name){
-  let blob=await api('download',{name});
+  const version=data.files.find(f=>f.name===name)?.mediaVersion;
+  const blob=await api('download',{name});
+  if(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version))return;
   const a=document.createElement('a'),url=URL.createObjectURL(blob);
-  downloadURLs.add(url);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  downloadURLs.set(url,name);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
   setTimeout(()=>{if(downloadURLs.delete(url))URL.revokeObjectURL(url)},60000);
 }
 
@@ -2499,6 +2575,7 @@ async function handleActionClick(ev){
     if(a.startsWith('space')&&await projectSpaces?.execute(a,id))return;
     if(a==='temporary')return temporaryChat?.open();
     if(a==='removeFile'||a==='confirmRemoveFile')return await removeProjectFile(id,a==='confirmRemoveFile');
+    if(a==='deleteMedia'||a==='confirmDeleteMedia')return await deleteMedia(id,a==='confirmDeleteMedia');
     if(namedProject()&&['pc','launch','create','comfy','refreshComfy','flow','modes','taskmode','choose',
       'desktopPicker','desktopToggle','desktopRevoke','schedule','setTime','accessPicker','crop','cropSource',
       'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
@@ -2633,6 +2710,7 @@ async function handleActionClick(ev){
       if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open)return;
       popup('Video preview','<video class="render-video" id="renderVideo" controls muted loop playsinline></video>'+btn('download','Download video','Download','secondary',id),'renderVideo');
       renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));
+      renderName=id;
       $('renderVideo').src=renderURL;
     }
     if(a==='download')await download(id);

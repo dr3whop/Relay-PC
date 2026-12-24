@@ -125,6 +125,15 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       home.files=home.files.filter(f=>f.name!==name||f.id!==id);
       body={};
     }
+    else if (path === '/api/delete_media') {
+      const {name,version}=JSON.parse(options.body);
+      await server.mediaPending;
+      if(server.mediaError)return {ok:false,json:async()=>({error:server.mediaError})};
+      if(!home.files.some(f=>f.name===name&&f.mediaVersion===version))
+        return {ok:false,json:async()=>({error:'File changed or missing.'})};
+      home.files=home.files.filter(f=>f.name!==name);
+      body={};
+    }
     else if (path === '/api/download') return {ok:true,blob:async()=>({})};
     else if (path === '/api/desktop_windows') body={windows:await server.windows||[],liveEntire:server.liveEntire};
     else if (path === '/api/learning') body=await server.practice;
@@ -337,6 +346,107 @@ test('project file removal requires explicit confirmation of the original ID and
   const owner=await browser(new Map(),[],false,true,{home:projectHome('owner',0)});
   await owner.click('files');
   assert.doesNotMatch(owner.el('page').innerHTML,/data-do="removeFile"/);
+});
+
+const mediaRow=(name,mediaVersion='v1')=>({name,mediaVersion,size:4096,ts:500});
+test('Only the Personal PC Files page offers deletion for eligible local images and videos',async()=>{
+  const images=['Photo & sky.PNG','image.jpg','PICTURE.JPEG','sky.webp','loop.gif','photo.bmp','render.MP4'];
+  const files=[...images.map(name=>mediaRow(name)),mediaRow('document.txt'),mediaRow('no-version.png',''),
+    mediaRow('C:\\outside.jpg'),mediaRow('../other.jpg'),mediaRow('unsupported.webm')];
+  for(const [pc,home,eligible] of [[true,{files},true],[true,{files,offline:true},true],
+    [false,{files},false],[true,{...projectHome(),files},false]]){
+    const {el,click,calls}=await browser(new Map(),[],false,pc,{home});
+    await click('attach');
+    assert.doesNotMatch(el('dialogbody').innerHTML,/deleteMedia/);
+    await click('close');
+    await click('files');
+    assert.equal((el('page').innerHTML.match(/data-do="deleteMedia"/g)||[]).length,eligible?images.length:0);
+    for(const name of (eligible?files.slice(images.length):files).map(f=>f.name)){
+      await click('deleteMedia',name);
+      await click('confirmDeleteMedia',name);
+    }
+    assert.ok(!calls.some(c=>c.path==='/api/delete_media'));
+  }
+});
+
+test('Permanent deletion requires confirmation of the exact name and displayed version, revoking only matching downloads',async()=>{
+  const name='Photo & sky.PNG',other='movie.mp4';
+  const {el,click,server,calls,home}=await browser(new Map(),[],false,true,{home:{files:[mediaRow(name),mediaRow(other)]}});
+  const removals=()=>calls.filter(c=>c.path==='/api/delete_media').map(c=>c.body);
+  await click('files');
+  await click('download',name);
+  await click('download',other);
+  await click('confirmDeleteMedia',name);
+  await click('deleteMedia',name);
+  assert.match(el('dialogbody').innerHTML,/Permanently delete <bdi>Photo &amp; sky\.PNG<\/bdi>/);
+  await click('confirmDeleteMedia',other);
+  await click('close');
+  await click('confirmDeleteMedia',name);
+  assert.deepEqual(removals(),[]);
+  await click('deleteMedia',name);
+  let finish;
+  server.mediaPending=new Promise(done=>{finish=done});
+  const pending=click('confirmDeleteMedia',name);
+  await click('confirmDeleteMedia',name);
+  finish();
+  await pending;
+  assert.deepEqual(removals(),[{name,version:'v1'}]);
+  assert.deepEqual(home.files.map(f=>f.name),[other]);
+  assert.deepEqual(server.revoked,[server.urls[0]]);
+  assert.doesNotMatch(el('page').innerHTML,/Photo &amp; sky/);
+  assert.equal(el('dialog').open,false);
+  await click('deleteMedia',other);
+  await click('confirmDeleteMedia',other);
+  assert.deepEqual(server.revoked,server.urls);
+  assert.match(el('page').innerHTML,/No files yet/);
+});
+
+test('A changed, busy or missing file refreshes safely without a second delete request',async()=>{
+  const name='render.mp4';
+  for(const state of ['changed','busy','missing']){
+    const {el,click,calls,home,server,poll}=await browser(new Map(),[],false,true,{home:{files:[mediaRow(name)]}});
+    await click('files');
+    await click('deleteMedia',name);
+    if(state==='changed'){home.files[0].mediaVersion='v2';await poll().run()}
+    if(state==='busy')server.mediaError='The file is in use.';
+    if(state==='missing')home.files=[];
+    await click('confirmDeleteMedia',name);
+    await click('confirmDeleteMedia',name);
+    assert.match(el('snack').textContent,/changed|in use|missing/);
+    assert.equal(calls.filter(c=>c.path==='/api/delete_media').length,state==='changed'?0:1);
+    assert.equal(el('page').innerHTML.includes(name),state!=='missing');
+  }
+});
+
+test('Deleting a Talk frame clears its selection, link and download, and leaves older chat images alone',async()=>{
+  const name='animation.png',older='old.png';
+  const {el,click,server,calls}=await browser(new Map(),[],true,true,
+    {home:{...autoHome,...standaloneHome,files:[mediaRow(older),mediaRow(name)]}});
+  server.job={output:name};
+  await click('chat','one');
+  await click('reattach',name);
+  await click('talk');
+  assert.equal(calls.find(c=>c.path==='/api/talk_start').body.frame,name);
+  const button={dataset:{id:name},remove(){this.removed=true}};
+  el('talkTurns').querySelectorAll=()=>[button];
+  await click('files');
+  await click('deleteMedia',name);
+  await click('confirmDeleteMedia',name);
+  assert.ok(button.removed);
+  assert.doesNotMatch(el('talkFrame').innerHTML,/animation\.png/);
+  assert.match(el('talkVideoLabel').textContent,/removed/);
+  await server.say('Can you hear me?');
+  assert.equal(calls.find(c=>c.path==='/api/talk_turn').body.frame,'');
+  await click('endTalk');
+  const job={topic:'one',mode:'comfy',state:'done',created:500,events:[],files:[],prompt:'Create a landscape'};
+  server.messages=[{...job,output:older},{...job,output:'',removedFrame:true,removedMedia:true}];
+  await click('chat','one');
+  await click('comfy');
+  await click('renderType','auto-animate');
+  assert.match(el('page').innerHTML,/Media removed from Relay Files/);
+  assert.match(el('chips').innerHTML,/previous image was removed/);
+  assert.doesNotMatch(el('chips').innerHTML,/Latest in this chat · old/);
+  assert.doesNotMatch(el('page').innerHTML,/animation\.png/);
 });
 
 test('explicit project switch reloads with authentication intact, aborts uploads and revokes old downloads',async()=>{

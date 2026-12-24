@@ -1,5 +1,9 @@
 # Relay change history
 
+## Delete images and videos in Files · December 23, 2026
+
+- In Personal on the PC, use the trash button beside an image or MP4. Check the filename and choose **Delete permanently**. This removes the selected Relay Files copy, including its preview and chat download controls. Other copies and chat text stay in place.
+
 ## Auto routing, research and image follow-ups · December 23, 2026
 
 - Start a Personal chat in Auto. Choose a manual tool only when needed and keep that choice for the chat. See the model used for a complex text request in the activity log.

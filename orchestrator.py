@@ -96,9 +96,10 @@ def recent_frame(core,topic):
     """Stay in the selected Personal chat. Don't silently replace a lost or ambiguous photo."""
     if not topic:
         return []
-    for row in core.many("""SELECT output,files FROM jobs WHERE project='owner' AND topic=?
+    for row in core.many("""SELECT output,files,json_extract(context,'$.removedFrame') removed FROM jobs WHERE project='owner' AND topic=?
                             AND origin='desktop' AND state IN ('done','failed','review')
-                            AND (output<>'' OR files<>'[]') ORDER BY created DESC,rowid DESC""",topic):
+                            AND (output<>'' OR files<>'[]' OR json_extract(context,'$.removedFrame'))
+                            ORDER BY created DESC,rowid DESC""",topic):
         output=row["output"]
         names=[name for name in json.loads(row["files"] or "[]") if Path(name).suffix.lower() in FRAME_TYPES]
         if output and Path(output).suffix.lower() in FRAME_TYPES:
@@ -109,6 +110,7 @@ def recent_frame(core,topic):
                   any(f["name"]==names[0] for f in core.desk.listing()),
                   "The previous image is unavailable. Choose a first frame or attach it again.")
             return names
+        check(not row["removed"],"The previous image was deleted. Choose a first frame or attach another image.")
     return []
 
 

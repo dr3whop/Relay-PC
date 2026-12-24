@@ -131,6 +131,7 @@
 .talk-video summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .talk-video .render-frame{font-size:13px;margin-bottom:6px}
 .talk-video select{min-width:0}
+.listrow [data-do=deleteMedia]{color:var(--red)}
 /* Live jobs have one fresh target. Keep the action and access level visible
    together, including while the composer tools give way to the recording bar. */
 .live-hint,.live-status{border-radius:12px;padding:12px 14px;font-size:14px;background:var(--soft);color:var(--green)}

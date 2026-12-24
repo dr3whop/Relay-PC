@@ -4,6 +4,10 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Removing media · December 23, 2026
+
+Personal Files required Explorer to remove an image or rendered MP4. The new trash action confirms a single saved copy. A test using an invalid project selection exposed a scope check that only excluded known named projects. Require the exact Personal workspace for removal and web image imports. Tested a changed version, hard link, busy job, duplicate confirmation, same-name reupload and failed delete. A disposable Windows render was removed through Relay with the source still present. See [build and recovery](BUILD.md#delete-a-saved-image-or-render).
+
 ## Conversation and media · December 23, 2026
 
 | Symptom | Resolution | Retest |
