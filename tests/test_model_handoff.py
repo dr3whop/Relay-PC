@@ -6,6 +6,7 @@ from unittest import TestCase, mock
 
 from model import Studio, Stopped
 import model_handoff as handoff
+from qwen_runtime import NINE, ORA
 from relay import Relay
 
 
@@ -123,6 +124,117 @@ class ModelHandoffTests(TestCase):
         row=self.core.job(jid)
         self.assertEqual(row["state"],"done",row["error"])
         return row
+
+    def fallback(self):
+        self.core.persist("model",ORA)
+        self.catalog=[entry(ORA,18),dict(entry(NINE,9),loaded_instances=[dict(id=NINE)]),
+                      entry("qwen4-35b-a3b-uncensored-heretic-v3",36)]
+
+    def test_resident_fallback_skips_automatic_upgrade_and_next_turn_returns_to_ora(self):
+        self.fallback()
+        job=self.finish(self.queue())
+        self.assertIn("handoff",job["context"])
+        self.assertEqual(job["context"]["roleMap"]["roles"]["chat"]["selected"],ORA)
+        self.assertEqual((job["model"],self.calls[-1][1]["model"],self.core.pref("model")),(NINE,NINE,ORA))
+        self.assertIn(NINE,str(job["events"]))
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+        self.catalog[1]["loaded_instances"]=[]
+        self.catalog[0]["loaded_instances"]=[dict(id=ORA)]
+        self.calls.clear()
+        job=self.finish(self.queue("What is the capital of Spain?",topic=job["topic"]))
+        self.assertEqual((job["model"],self.calls[-1][1]["model"]),(ORA,ORA))
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+
+    def test_requested_reasoning_with_a_subject_is_answered_by_the_assigned_model(self):
+        self.fallback()
+        prompt="Use the reasoning model to explain the water cycle."
+        self.assertEqual(self.finish(self.queue(prompt))["model"],NINE)
+        sent=self.calls[-1][1]["messages"]
+        self.assertIn("Relay has already handled model selection",sent[0]["content"])
+        self.assertIn(prompt,sent[-1]["content"])
+        self.assertEqual(self.finish(self.queue("Explain evaporation."))["model"],NINE)
+        self.assertNotIn("Relay has already handled model selection",self.calls[-1][1]["messages"][0]["content"])
+
+    def test_fallback_for_office_and_same_as_chat_agent_honors_queued_roles(self):
+        self.fallback()
+        ticket=self.core.dispatch("submit",dict(mode="docx",saveCopy=True,requestId="c"*32,
+            prompt="Use the reasoning model to explain friction."),"desktop",self.auth)
+        self.assertEqual(self.finish(ticket["id"])["model"],NINE)
+        def agent():
+            return self.core.dispatch("submit",dict(mode="agent",prompt="Explain friction."),"desktop",self.auth)["id"]
+        task=agent()
+        self.core.persist("agent_model",ORA)
+        self.assertEqual(self.finish(task)["model"],NINE)
+        self.assertTrue(self.calls[-1][1]["tools"])
+        self.assertNotIn("/api/v1/models/load",[r for r,_ in self.calls])
+        self.calls.clear()
+        task=agent()
+        self.core.persist("agent_model","")
+        self.assertEqual(self.finish(task)["model"],ORA)
+        self.assertEqual([r for r,_ in self.calls],["/v1/chat/completions"])
+        self.catalog[1]["capabilities"]["trained_for_tool_use"]=False
+        task=agent()
+        self.calls.clear()
+        self.core.process_one()
+        self.assertEqual(self.core.job(task)["state"],"failed")
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models"])
+
+    def test_explicit_reasoning_handoff_can_run_without_resident_chat(self):
+        self.fallback()
+        self.catalog=[entry("specific",13,True)]
+        self.core.persist("reasoning_model","specific")
+        job=self.finish(self.queue())
+        self.assertEqual(job["model"],"specific-loaded")
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+
+    def test_no_replay_if_ora_returns_during_a_failed_fallback_stream(self):
+        self.fallback()
+        def stream(route,*args,**kwargs):
+            conn,res=self.request(route,*args,**kwargs)
+            if route=="/v1/chat/completions":
+                self.catalog[0]["loaded_instances"]=[dict(id=ORA)]
+                res=io.BytesIO(b'data: {"choices":[{"delta":{"content":"Partial answer"}}]}\n'
+                               b'data: {"error":"Interrupted"}\n')
+                res.getheader=lambda *a:"text/event-stream"
+            return conn,res
+        self.http.side_effect=stream
+        task=self.queue("Explain friction.")
+        self.core.process_one()
+        job=self.core.job(task)
+        self.assertEqual((job["state"],job["answer"],job["model"]),("failed","Partial answer",NINE))
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+
+    def test_unavailable_or_cancelled_catalog_never_starts_generation(self):
+        self.fallback()
+        self.catalog[1]["loaded_instances"]=[]
+        task=self.queue()
+        self.core.process_one()
+        self.assertEqual(self.core.job(task)["state"],"failed")
+        self.fallback()
+        task=self.queue()
+        def cancel(*args,**kwargs):
+            reply=self.request(*args,**kwargs)
+            with self.core.lock:
+                self.core.cancel_task(task)
+            return reply
+        self.http.side_effect=cancel
+        self.core.process_one()
+        self.assertEqual(self.core.job(task)["state"],"cancelled")
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models"]*2)
+
+    def test_recurring_and_offline_selections_stay_pinned(self):
+        self.fallback()
+        task=self.queue("Explain friction.")
+        meta=self.core.job(task)["context"]
+        meta["recurrence"]={"id":"synthetic"}
+        self.core.update(task,context=json.dumps(meta))
+        with mock.patch("recurrences.validate"):
+            self.assertEqual(self.finish(task)["model"],ORA)
+        with mock.patch.object(self.core,"offline",True):
+            self.core.persist("model",ORA)
+            task=self.core.dispatch("submit",dict(mode="chat",prompt="Explain friction."),"desktop",self.auth)["id"]
+            self.assertEqual(self.finish(task)["model"],ORA)
+        self.assertEqual([r for r,_ in self.calls],["/v1/chat/completions"]*2)
 
     def test_simple_request_keeps_chat_complex_one_loads_runs_and_releases_just_its_instance(self):
         self.assertEqual(self.finish(self.queue("What is the capital of Spain?"))["model"],"chat")

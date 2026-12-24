@@ -54,6 +54,39 @@ class ReplyTests(TestCase):
         self.assertEqual(self.job["prompt"],"Open Firefox")
         self.assertIsNone(self.core.studio.active)
 
+    def test_long_spoken_reply_ends_at_a_sentence_or_word_boundary(self):
+        first="Trees stop making chlorophyll. The green color fades."
+        self.reply["message"]["content"]=first+" More detail "*36
+        self.assertEqual(self.answer(),first)
+        self.reply["message"]["content"]="orange "*48
+        shortened=self.answer()
+        self.assertLessEqual(len(shortened),300)
+        self.assertTrue(shortened.endswith("orange…"))
+        self.reply["message"]["content"]="a"*299+"."
+        self.assertEqual(self.answer(),self.reply["message"]["content"])
+        self.reply["message"]["content"]=first+" More detail "*36+"<unsafe>"
+        self.assertIn("selected window",self.answer())
+
+    def test_automatic_voice_previews_long_answers_without_changing_display_text(self):
+        stopped=lambda: False
+        first="Water evaporates when the sun heats it."
+        clause="Sunlight provides the energy for the water cycle"
+        with mock.patch.object(talk.voice_settings,"audio",return_value=b"wave") as voice:
+            for message,prefix in ((first+" More details"*24,first),
+                                   (clause+": "+"vapor rises, "*25,clause),
+                                   ("evaporation "*24,"evaporation"),(first,first)):
+                result=talk.speak(self.core,dict(message=message),stopped)
+                self.assertEqual(result["message"],message)
+                self.assertIn("audio",result)
+                played=voice.call_args.args[1]
+                self.assertIs(voice.call_args.args[2],stopped)
+                self.assertTrue(played.startswith(prefix))
+                self.assertLessEqual(len(played),220)
+                if message==first:
+                    self.assertEqual(played,message)
+                else:
+                    self.assertIn("on screen",played)
+
     def test_no_reservation_or_no_loaded_instance_never_starts_another_model(self):
         self.channel.reserved = False
         self.assertIn("selected window",self.answer())

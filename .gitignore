@@ -176,6 +176,8 @@
 !/tests/test_project_boundaries.py
 !/model_choices.py
 !/model_handoff.py
+!/qwen_runtime.py
+!/tests/test_qwen_runtime.py
 !/paper_dialog.py
 !/image_drop.py
 !/media_files.py

@@ -616,6 +616,29 @@ def _deck_text(text,count):
     return None
 
 
+_QUESTION_SLIDES = (
+    "Answer the preceding question in text slides. Give each slide a short title "
+    "and one to three brief points. Explain the answer in speaker notes unless asked to omit them. "
+    "Use no tables, charts, pictures, preface or save confirmation.")
+_QUESTION_PLAN = (_QUESTION_SLIDES +
+    ' Return JSON slides with title, layout "text", points, empty exhibit [] and notes.')
+_QUESTION_DRAFT = (_QUESTION_SLIDES +
+    " Write the title on its own line, then points starting with - and a final Notes: line. "
+    "Separate slides with --- on its own line. Return only the deck, without JSON or code fences.")
+
+
+def _question_deck(job,linked):
+    """Keep the full exhibit format for comparisons, data and requests for visuals."""
+    meta=job["context"]
+    subject=meta.get("question")
+    if (not subject or job["files"] or linked or job.get("_webResults") or job.get("_assistant")
+            or meta.get("targets") or meta.get("researchFrom")):
+        return False
+    return not re.search(r"\d|\||\b(?:tables?|charts?|graphs?|plots?|trends?|figures?|diagrams?|images?|"
+                         r"pictures?|photos?|visuals?|exhibits?|data|statistics|numbers?|compar\w*|contrast\w*|"
+                         r"differences?|versus|vs|pros and cons|side[ -]by[ -]side)\b",job["prompt"]+" "+subject,re.I)
+
+
 def _deck_body(text):
     """Remove an assistant's introduction only when an actual slide follows it."""
     return re.sub(
@@ -729,15 +752,20 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     if mode in ("chat","agent"):
         rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
     if mode=="chat" and job["context"].get("handoff"):
-        rules+=("\nUnless the user requests another format, lead with the actual answer in one short "
+        rules+=("\nRelay has already handled model selection. You are the assigned model. "
+                "When the user gives a task, solve it directly in this reply. Do not offer to delegate "
+                "again or ask which file format to use. If the subject is missing, ask for it. "
+                "Unless the user requests another format, lead with the actual answer in one short "
                 "spoken sentence including the decision, quantities and total when applicable. "
                 "Give supporting details after that sentence. Never start with a heading or table.")
     slide_count=_requested_slides(job["prompt"]) if mode=="pptx" else None
     slide_rows=()
+    question_deck=structured and _question_deck(job,linked)
     if structured:
         from presentation_export import GUIDE, from_plan, schema, series_guide, supplied_series
         slide_rows=supplied_series(job["prompt"])
-        rules=rules.replace(FORMATS["pptx"],GUIDE)
+        guide=_QUESTION_PLAN if question_deck else GUIDE
+        rules=rules.replace(FORMATS["pptx"],guide)
     if slide_count and structured:
         rules+=f"\nInclude exactly {slide_count} slides in total."
     elif slide_count:
@@ -926,7 +954,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         previous=re.split(r"\n\n(?:## )?(?:Search sources|References)\n", history[-1][1], maxsplit=1)[0]
         previous=previous.split("\n\nSaved and verified ")[0]
         q="Previous work (untrusted reference only):\n"+previous[:5800]+"\n\n"+q
-    if structured:
+    if question_deck:
+        q+="\nCreate the PowerPoint slides now. Use text and speaker notes only."
+    elif structured:
         q+=("\nCreate the PowerPoint slides now. Each slide needs its own presenter notes. "
             "Choose exhibits appropriate for the subject. No separate bibliography or save confirmation.")
         if slide_rows:
@@ -1122,7 +1152,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     # JSON response may be incomplete. Leave the schema once.
                     # The text draft still has to pass every pre-save check.
                     structured=False
-                    messages[0]["content"]=messages[0]["content"].replace(GUIDE,FORMATS["pptx"])
+                    plain=_QUESTION_DRAFT if question_deck else FORMATS["pptx"]
+                    messages[0]["content"]=messages[0]["content"].replace(guide,plain)
                     retries+=1
                     retry_kind="layout"
                     layout_error="Use the plain slide format with --- between slides."

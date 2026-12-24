@@ -1359,9 +1359,27 @@ class Relay:
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
-            elif (meta.get("handoff") and project==projects.OWNER and job["origin"]=="desktop"
-                  and not self.offline and isinstance(self.studio,Studio) and self.desktop_session(job["actor"])):
-                chosen=reservation.enter_context(model_handoff.borrow(self.studio,job,log,live.status,cancelled))
+            elif (project==projects.OWNER and job["origin"]=="desktop" and not self.offline
+                  and "recurrence" not in meta and isinstance(self.studio,Studio)):
+                import qwen_runtime
+                roles=meta.get("roleMap",{}).get("roles",{})
+                handoff=meta.get("handoff") and self.desktop_session(job["actor"])
+                selected=roles["reasoning"]["selected"] if handoff else ""
+                def borrow():
+                    return reservation.enter_context(model_handoff.borrow(self.studio,job,log,live.status,cancelled))
+                # An explicit handoff can run even when neither Chat model is resident.
+                chosen=borrow() if selected else job["model"]
+                agent=job["mode"]=="agent"
+                if (chosen==job["model"]==qwen_runtime.ORA and selected!=chosen and not meta.get("printLogSha256")
+                        and (job["mode"] in ("chat","docx","pptx","xlsx") or agent and roles.get("tools",{}).get("auto"))):
+                    chosen=qwen_runtime.resolve(self.studio,chosen,cancelled,tools=agent)
+                    if chosen==qwen_runtime.NINE:
+                        log("Ora is not loaded · Using the local fallback "+chosen)
+                # Never use the fallback as a starting point for an automatic upgrade.
+                if handoff and not selected and chosen==job["model"]:
+                    chosen=borrow()
+                if cancelled():
+                    raise Stopped()
                 if chosen!=job["model"]:
                     job["model"]=chosen
                     self.update(jid,model=chosen)
