@@ -283,6 +283,10 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
     model = _loaded(studio, job["context"].get("vision_model"))
     model_chosen(model)
     prompt = job["prompt"]
+    if not task.guide:
+        import live_game
+        if live_game.requested(prompt):
+            return live_game.run(task,studio,model,stage,log,cancelled,guard,commit,guidance)
     request = {"user_request":prompt}
     multi = False
     progress = _Progress(guard, log, stage)

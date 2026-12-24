@@ -343,7 +343,7 @@ def _read_client(selected, method):
     return struct.unpack("<II", raw[:8]), raw[8:]
 
 
-def capture(selected, *, guard=None, stage=None, preferred="print"):
+def capture(selected, *, guard=None, stage=None, preferred="print", reader=None):
     """Retry observation only. Never replay a submitted action to recover a screenshot."""
     api = native()
     methods = ("graphics","print","graphics","print") if preferred=="graphics" else (
@@ -364,7 +364,7 @@ def capture(selected, *, guard=None, stage=None, preferred="print"):
             verify(api, selected)
         focus = focused_control(api, selected.handle)
         try:
-            size, jpeg = _read_client(selected, method)
+            size, jpeg = (reader or _read_client)(selected, method)
             if guard:
                 guard()
             verify(api, selected)
@@ -424,7 +424,7 @@ def records(device, action, position):
     raise ValueError("Unknown Desktop action.")
 
 
-def apply_step(selected, frame, action, stage, guard, commit, *, activate=True):
+def apply_step(selected, frame, action, stage, guard, commit, *, activate=True, game=None):
     """Activate once. Never pull focus back from the user during an automatic run."""
     from noca_win.inputs import WindowsInput
     api = native()
@@ -443,10 +443,17 @@ def apply_step(selected, frame, action, stage, guard, commit, *, activate=True):
             raise ValueError("The selected window did not come to the front. No input sent.")
         stage(f"Switch to {selected.name} · {int(left)+1}s left")
         time.sleep(.1)
-    stage("Checking the selected window before input")
-    time.sleep(.2)
-    guard()
-    current = capture(selected, guard=guard, stage=stage, preferred=frame.method)
+    if game is None:
+        stage("Checking the selected window before input")
+        time.sleep(.2)
+        guard()
+        current = capture(selected, guard=guard, stage=stage, preferred=frame.method)
+    else:
+        if (activate or selected != game.selected or selected.app.casefold()!="firefox.exe"
+                or action.get("action")!="key" or action.get("key") not in ("left","right","up","down")):
+            raise ValueError("This game only allows arrow keys in the selected Firefox window.")
+        current = game.confirm(frame)
+        guard()
     rect = client_rect(api, hwnd)
     position = None
     if "x" in action:

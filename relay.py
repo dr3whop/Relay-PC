@@ -24,7 +24,7 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from desk import APPS, Desk, SIZES, check
 from status import snapshot
-from speech import MAX_BYTES as MAX_AUDIO_BYTES, transcribe
+from speech import MAX_BYTES as MAX_AUDIO_BYTES, MODEL as SPEECH_MODEL, transcribe
 from voice_service import VoiceService
 from gpu_queue import GPUQueue, Cancelled as GPUCancelled
 from desktop import Desktop, EXPIRED as DESKTOP_EXPIRED
@@ -32,6 +32,7 @@ import desktop_learning
 from desktop_stop import emergency_stop
 import window_control
 import live_desktop
+import live_game_control
 import live_overlay
 import operations
 import document_operations as documents
@@ -318,6 +319,10 @@ class Relay:
         task=self.desktop.tasks.get(row["id"])
         if (row["state"] in ("queued","running") and session and task and task.live and
                 task.choice.owner==session["id"] and task.choice.scope==scope):
+            control=getattr(task,"game_control",None)
+            if (control and control.ready and row["state"]=="running" and self.running==row["id"]
+                    and task.expires>time.monotonic()):
+                row["liveGame"]=True
             if scope=="entire":
                 row["liveWindow"]="Entire desktop"
             elif task.choice.target is not None:
@@ -463,9 +468,10 @@ class Relay:
         threads=conversations.recent(self,project)
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
+        live_available=bool(personal and workspace and not self.offline and sys.platform=="win32")
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
                     desktopMethods=bool(personal and not self.offline),
-                    liveDesktop=bool(personal and workspace and not self.offline and sys.platform=="win32"),
+                    liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -717,6 +723,8 @@ class Relay:
             for jid,task in list(self.desktop.tasks.items()):
                 if task.choice.owner==owner or task.expires<=now or not self.desktop_session(task.choice.owner):
                     self.desktop.tasks.pop(jid)
+                    if getattr(task,"game_control",None):
+                        task.game_control.close()
                     self.update(jid,state="failed",error=DESKTOP_EXPIRED,plan=None)
                     if self.running==jid:
                         self.running=None
@@ -730,6 +738,8 @@ class Relay:
     def cancel_task(self, jid):
         """Caller holds the Relay lock, which also gates the native input batch."""
         task=self.desktop.tasks.pop(jid,None)
+        if getattr(task,"game_control",None):
+            task.game_control.close()
         if task and task.automatic and not task.live:
             self.desktop.revoke(task.choice.owner,task.choice.topic)
         self.update(jid,state="cancelled",plan=None)
@@ -774,6 +784,9 @@ class Relay:
             with self.lock:
                 guard()
                 check(not is_live or not task.guide,"Guide cannot send input.")
+                control=getattr(task,"game_control",None)
+                if control:
+                    control.before_input()
                 return send()
         def model_chosen(model):
             with self.lock:
@@ -808,9 +821,10 @@ class Relay:
                         with live_overlay.watch(target,on_takeover) as guidance:
                             check(time.monotonic() < task.arm_by,
                                   "Live Desktop could not start immediately. Choose the target again.")
-                            result=live_desktop.run(task,self.studio,job,live.status,log,cancelled,
-                                                    guard,commit,model_chosen,guidance)
-                            guard()
+                            with live_game_control.attach(self,task,job,guard,stop):
+                                result=live_desktop.run(task,self.studio,job,live.status,log,cancelled,
+                                                        guard,commit,model_chosen,guidance)
+                                guard()
                         guidance=None
                     else:
                         practice=desktop_learning.begin(self,job,task)
@@ -1094,6 +1108,10 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="live_game":
+            check(pc and session and project==projects.OWNER and not self.offline,
+                  "Use Live game control on this PC in Personal.")
+            return live_game_control.dispatch(self,session,d)
         if name=="recurrences":
             check(pc and not named,"Open Schedules in Personal on the PC.")
             result=recurrences.dispatch(self,session,d)

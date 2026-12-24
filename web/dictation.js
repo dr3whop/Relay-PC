@@ -12,11 +12,203 @@ async function voiceSamples(blob){
     const input=audio.getChannelData(channel);
     for(let i=0;i<count;i++)mono[i]+=input[i]/audio.numberOfChannels;
   }
+  return voicePCM(mono,rate);
+}
+
+function voicePCM(mono,rate){
+  const ratio=rate/16000,count=Math.floor(mono.length/ratio);
   const pcm=new DataView(new ArrayBuffer(count*2));
   for(let i=0;i<count;i++){
-    pcm.setInt16(i*2,Math.round(Math.max(-1,Math.min(1,mono[i]))*32767),true);
+    const start=Math.floor(i*ratio),end=Math.max(start+1,Math.floor((i+1)*ratio));
+    let sum=0;
+    for(let j=start;j<end;j++)sum+=mono[j];
+    pcm.setInt16(i*2,Math.round(Math.max(-1,Math.min(1,sum/(end-start)))*32767),true);
   }
   return pcm.buffer;
+}
+
+// Also loaded as a same-origin AudioWorklet. Count audio frames, not DOM timers,
+// so switching to Firefox doesn't stretch a short command into a long recording.
+if(typeof AudioWorkletProcessor!=='undefined'){
+  registerProcessor('relay-game-voice',class extends AudioWorkletProcessor{
+    constructor(){
+      super();
+      this.ring=new Float32Array(5*sampleRate);
+      this.at=this.length=this.voiced=this.quiet=0;
+      this.port.onmessage=()=>{
+        this.pending=false;
+        const next=this.waiting;
+        this.waiting=null;
+        if(next&&currentTime<next.expires)this.send(next.clip);
+      };
+    }
+    send(clip){
+      this.pending=true;
+      this.port.postMessage(clip,[clip.buffer]);
+    }
+    process([input]){
+      // Keep segmenting through recognition. Resuming mid-sentence could turn
+      // "don't move left" into "left". Queue only one fresh, complete follow-up.
+      if(this.waiting&&currentTime>=this.waiting.expires)this.waiting=null;
+      const frame=input?.[0];
+      if(!frame)return true;
+      let power=0;
+      for(const sample of frame){
+        power+=sample*sample;
+        this.ring[this.at++]=sample;
+        if(this.at===this.ring.length)this.at=0;
+      }
+      if(power>frame.length*0.012**2){
+        this.voiced+=frame.length;
+        this.quiet=0;
+      }else this.quiet+=frame.length;
+      if(!this.voiced)return true;
+      this.length+=frame.length;
+      if(this.quiet<sampleRate*0.42)return true;
+      // Reject clicks and long conversations. Never split a sentence at a
+      // timeout and accidentally execute a word from the middle of it.
+      if(this.voiced>=sampleRate*0.08&&this.length<=sampleRate*4.5){
+        const clip=new Float32Array(this.length+Math.round(sampleRate*0.18));
+        const start=this.at-clip.length;
+        if(start<0)clip.set(this.ring.subarray(start));
+        clip.set(this.ring.subarray(Math.max(0,start),this.at),Math.max(0,-start));
+        if(this.pending)this.waiting={clip,expires:currentTime+3};
+        else this.send(clip);
+      }
+      this.length=this.voiced=this.quiet=0;
+      return true;
+    }
+  });
+}
+
+function gameVoiceCommand(text){
+  // Match whole utterances. Never forward arbitrary words or use the formatter.
+  const words=text.toLowerCase().trim().replace(/^relay[, ]+/, '').replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+  const direct=words.match(/^(?:(?:go|move|slide) )?(up|down|left|right)$/)
+    ||words.match(/^(pause|resume|stop)(?: (?:the )?game)?$/);
+  if(direct)return direct[1];
+  if(words==='continue')return 'resume';
+  if(['status','what are you doing','how are you doing'].includes(words))return 'status';
+  if(['why','why that move','why did you do that'].includes(words))return 'why';
+}
+
+function setupGameTalk(){
+  let current=null;
+  function show(s,message){
+    if(current!==s)return;
+    s.message=message;
+    const state=$('gameTalkState');
+    if(state)state.textContent=message;
+  }
+  function stop(reason='Microphone off.'){
+    const s=current;
+    if(!s)return;
+    show(s,reason);
+    current=null;
+    clearTimeout(s.limit);
+    clearTimeout(s.watchdog);
+    clearTimeout(s.commandTimeout);
+    s.controller.abort();
+    s.stream?.getTracks().forEach(track=>track.stop());
+    s.source?.disconnect();
+    s.node?.port.close();
+    s.context?.close().catch(()=>{});
+    for(const id of ['gameTalkOff','gameTalkHelp']){
+      const node=$(id);
+      if(node)node.hidden=true;
+    }
+  }
+  window.addEventListener('pagehide',()=>stop());
+  document.addEventListener('freeze',()=>stop());
+  function watch(s,ms){
+    clearTimeout(s.watchdog);
+    s.deadline=Date.now()+ms;
+    s.watchdog=setTimeout(()=>{if(current===s)stop('Microphone off. Game progress timed out.')},ms);
+  }
+  function ready(s){
+    if(current!==s)return false;
+    if(Date.now()>=s.deadline||Date.now()>=s.expires){
+      stop('Microphone off. Session expired.');
+      return false;
+    }
+    return true;
+  }
+  async function heard(s,clip){
+    if(!ready(s))return;
+    const signal=s.controller.signal;
+    show(s,'Transcribing on this PC…');
+    // A hung recognition request must not keep the mic busy or issue a much
+    // later command after the user has assumed it was missed.
+    s.commandTimeout=setTimeout(()=>{
+      if(current===s)stop('Microphone off. Voice control timed out.');
+    },15000);
+    try{
+      const {text}=await api('transcribe',{},voicePCM(clip,s.context.sampleRate),signal);
+      if(!ready(s))return;
+      const command=gameVoiceCommand(text),heard='“'+text.slice(0,100)+'”';
+      if(!command)return show(s,'Listening · '+heard+' · No matching command.');
+      const result=await api('live_game',{id:s.id,command},null,signal);
+      if(!ready(s))return;
+      if(command==='stop')return stop(heard+' · '+result.message+' Microphone off.');
+      show(s,(result.paused?'Paused · ':'')+'Listening · '+heard+' · '+result.message);
+    }catch(error){
+      if(current!==s)return;
+      if(/^(No (speech|sound) detected|Relay is still transcribing)/.test(error.message))
+        show(s,'Listening · Please repeat the command.');
+      else stop('Microphone off. '+error.message);
+    }finally{
+      clearTimeout(s.commandTimeout);
+      if(current===s)s.node.port.postMessage('next');
+    }
+  }
+  async function prepare(){
+    if(current||!window.AudioContext||!window.AudioWorkletNode||!navigator.mediaDevices?.getUserMedia)
+      throw Error('2048 voice controls need microphone and Web Audio support. Turn them off to play without voice.');
+    const s=current={controller:new AbortController(),expires:Date.now()+45*60*1000,
+      message:'Microphone on · Waiting for the 2048 board…'};
+    s.limit=setTimeout(()=>{if(current===s)stop('Microphone off. Session expired.')},45*60*1000);
+    watch(s,60000);
+    try{
+      s.context=new window.AudioContext();
+      if(!s.context.audioWorklet)throw Error();
+      const mic=navigator.mediaDevices.getUserMedia({audio:{channelCount:1,noiseSuppression:true},video:false})
+        .then(stream=>{
+          if(!ready(s))return stream.getTracks().forEach(track=>track.stop());
+          s.stream=stream;
+          for(const track of stream.getTracks())track.addEventListener('ended',()=>{
+            if(current===s)stop('Microphone disconnected.');
+          });
+        });
+      const aborted=new Promise((_,reject)=>s.controller.signal.addEventListener('abort',()=>reject(Error()),{once:true}));
+      await Promise.race([aborted,Promise.all([mic,s.context.resume(),s.context.audioWorklet.addModule('/dictation.js')])]);
+      if(!ready(s))throw Error();
+      s.node=new window.AudioWorkletNode(s.context,'relay-game-voice',{numberOfOutputs:0,channelCount:1,channelCountMode:'explicit'});
+      s.node.onprocessorerror=()=>{if(current===s)stop('Microphone off. Audio processing stopped.')};
+      s.node.port.onmessage=event=>heard(s,event.data);
+      s.source=s.context.createMediaStreamSource(s.stream);
+      watch(s,30000);
+    }catch{
+      if(current===s)stop();
+      throw Error('Could not start 2048 voice controls. Check microphone permission or turn off voice controls and try again.');
+    }
+  }
+  function sync(job){
+    const s=current;
+    if(!s?.id||!ready(s))return;
+    if(!job||job.id!==s.id||job.mode!=='desktop'||job.desktopLive!==true||job.desktopGuide!==false
+      ||!['queued','running'].includes(job.state))return stop();
+    if(job.state!=='running'||job.liveGame!==true){
+      if(s.listening)stop();
+      return;
+    }
+    watch(s,12000);
+    if(s.listening)return;
+    try{s.source.connect(s.node)}catch{return stop('Microphone off. Could not read the audio stream.')}
+    s.listening=true;
+    show(s,'Listening for a command…');
+  }
+  return {prepare,stop,sync,bind(id){if(current&&id)current.id=id},
+    get active(){return !!current},get id(){return current?.id},get message(){return current?.message}};
 }
 
 function setupDictation(){
@@ -203,7 +395,8 @@ function setupDictation(){
   }
 
   async function start(prompt,tools,hold=false){
-    if(current||busy||isUploading||!data||!prompt||prompt.readOnly||!tools)return;
+    if(current||busy||isUploading||!data||!prompt||prompt.readOnly||!tools||
+      (typeof gameTalk!=='undefined'&&gameTalk?.active))return;
     if(typeof readAloud!=='undefined')readAloud?.stop();
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder||!window.OfflineAudioContext){
       notify('Dictation needs microphone support at the local PC address or your private HTTPS link.');
