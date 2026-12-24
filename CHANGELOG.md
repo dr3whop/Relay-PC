@@ -1,5 +1,10 @@
 # Relay change history
 
+## Default cinematic model and length guidance · December 24, 2026
+
+- New cinematic jobs choose LTX-2.3 when the two pinned model files are present. The composer keeps manual Wan selections, and existing jobs retain their original model. Standalone video controls are unchanged.
+- The clip composer explains the 30-second limit and suggests how to edit two or three sections into a longer trailer. [Duration and setup](docs/BUILD.md#duration-and-default-selection-checks)
+
 ## Cinematic quality and local narration · December 24, 2026
 
 - Compare Wan 2.2 Standard, Cinematic or Full with LTX-2.3 Cinematic using the same storyboard and reference images. The editor preserves the selected frame rate and verifies the complete 30-second download.

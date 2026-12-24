@@ -1117,7 +1117,7 @@ test('Cinematic quality is explicit and changes the retry ID without disturbing 
     quality('unsupported');
     server.submitError='Response lost';
     await click('send');
-    assert.equal(Object.hasOwn(sent[0],'movieQuality'),false);
+    assert.equal(sent[0].movieQuality,'standard');
     quality('wan');
     assert.match(el('chips').innerHTML,/Native 720p.*GPU time.*4 steps with compatible adapters.*20/);
     assert.match(el('chips').innerHTML,/<details id="movieShots"[^>]*open/);
@@ -1148,6 +1148,68 @@ test('Cinematic quality is explicit and changes the retry ID without disturbing 
     assert.match(el('chips').innerHTML,/value="" selected>Wan 2\.2 Standard/);
     assert.doesNotMatch(el('chips').innerHTML,/value="narrated" selected/);
   }
+});
+
+test('Fresh cinematic clips select installed LTX and explain the trailer length without a duration control',async()=>{
+  for(const movieDefaultQuality of ['ltx','','unknown',undefined]){
+    const home={...autoHome,movieDefaultQuality,movieNarrator:'am_michael'};
+    const {el,click,sent}=await browser(new Map(),[],false,true,{home});
+    await click('comfy');await click('renderType','auto-movie');
+    const html=el('chips').innerHTML;
+    if(movieDefaultQuality==='ltx'){
+      assert.match(html,/value="ltx" selected>LTX-2\.3 Cinematic/);
+      assert.match(html,/5 seconds per shot.*30 seconds including a 5-second title.*1 minute.*90 seconds.*external editor.*55 or 80 seconds/);
+      assert.doesNotMatch(el('below').textContent,/Install the LTX/);
+      assert.match(el('below').textContent,/missing starting images.*Wan models/);
+    }else{
+      assert.match(html,/value="" selected>Wan 2\.2 Standard/);
+      assert.doesNotMatch(html,/55 or 80 seconds/);
+    }
+    assert.doesNotMatch(html,/renderSeconds|Video length/);
+    el('prompt').value='A sailor returns home at dawn.';
+    await click('send');
+    assert.equal(sent[0].movieQuality,movieDefaultQuality==='ltx'?'ltx':'standard');
+    assert.equal(sent[0].movieVoice,'am_michael');
+    assert.equal(sent[0].videoSeconds,undefined);
+  }
+});
+
+test('Wan Standard overrides installed LTX through rerenders and retries until a fresh clip',async()=>{
+  const {el,click,sent,server,home,poll}=await browser(new Map(),[],false,true,
+    {home:{...autoHome,movieDefaultQuality:'ltx',movieScores:['drama']}});
+  await click('comfy');await click('renderType','auto-movie');
+  const pick=(id,value)=>{el(id).value=value;el(id).onchange()};
+  server.submitError='Reply lost';
+  el('prompt').value='The last ferry heads into a storm.';
+  await click('send');
+  assert.equal(sent[0].movieQuality,'ltx');
+  pick('renderMovieQuality','');
+  pick('renderSoundtrack','drama');
+  pick('movieShot0','first.webp');
+  home.movieScores=['drama','adventure'];
+  await poll().run();
+  assert.match(el('chips').innerHTML,/value="" selected>Wan 2\.2 Standard/);
+  await click('send');
+  assert.equal(sent[1].movieQuality,'standard');
+  assert.equal(sent[1].movieScore,'drama');
+  assert.deepEqual(sent[1].files,['first.webp']);
+  assert.notEqual(sent[0].requestId,sent[1].requestId);
+  home.movieDefaultQuality='';
+  await poll().run();
+  await click('send');
+  assert.deepEqual(sent[2],sent[1]);
+  home.movieDefaultQuality='ltx';
+  await poll().run();
+  server.submitError='';
+  await click('send');
+  assert.deepEqual(sent[3],sent[1]);
+  assert.match(el('chips').innerHTML,/value="ltx" selected>LTX-2\.3 Cinematic/);
+  pick('renderMovieQuality','wan-full');
+  home.movieDefaultQuality='';
+  await poll().run();
+  assert.match(el('chips').innerHTML,/value="wan-full" selected/);
+  await click('renderType','auto-video');await click('renderType','auto-movie');
+  assert.match(el('chips').innerHTML,/value="" selected>Wan 2\.2 Standard/);
 });
 
 test('Cinematic clip offers installed scores, explicit silence, local narration or a single WAV',async()=>{
@@ -1222,7 +1284,7 @@ test('A fresh cinematic clip defaults to a recognized installed narrator and sta
     }
     el('prompt').value='A lighthouse keeper spots a fishing boat.';
     await click('send');
-    assert.equal(sent[0].movieQuality,undefined);
+    assert.equal(sent[0].movieQuality,'standard');
     assert.equal(sent[0].movieScore,installed?'narrated':undefined);
     assert.equal(sent[0].movieVoice,installed?movieNarrator:undefined);
   }
@@ -1328,7 +1390,7 @@ test('Leaving Cinematic clip drops advanced settings and ignores stale audio and
   el('prompt').value='A sailor at sea in a storm.';
   await click('send');
   assert.equal(sent[0].movieScore,undefined);
-  assert.equal(sent[0].movieQuality,undefined);
+  assert.equal(sent[0].movieQuality,'standard');
   assert.equal(sent[0].movieVoice,undefined);
 });
 
@@ -1558,6 +1620,26 @@ test('Reuse requires the same quality as the last finished movie and resets on a
   assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"[^>]*checked/);
   await click('send');
   assert.equal(sent[2].reuseMovie,undefined);
+});
+
+test('Installed LTX reuses only LTX shots until Standard is explicitly selected for a Standard cut',async()=>{
+  for(const movieQuality of ['ltx','standard',undefined]){
+    const {el,click,server,sent}=await browser(new Map(),[],false,true,{home:{...autoHome,movieDefaultQuality:'ltx'}});
+    const id='d'.repeat(24);
+    server.messages=[{id,topic:'one',mode:'comfy',option:'auto-movie',movieQuality,
+      output:'Relay-render-'+id+'.mp4',state:'done',events:[],files:[],created:1000,prompt:'A ship at sea.'}];
+    await click('chat','one');await click('comfy');await click('renderType','auto-movie');
+    if(movieQuality!=='ltx'){
+      assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"/);
+      el('renderMovieQuality').value='';el('renderMovieQuality').onchange();
+    }
+    assert.match(el('chips').innerHTML,/id="reuseMovie"/);
+    el('reuseMovie').checked=true;el('reuseMovie').onchange();
+    el('prompt').value='Change the final shot.';
+    await click('send');
+    assert.equal(sent[0].movieQuality,movieQuality||'standard');
+    assert.equal(sent[0].reuseMovie,id);
+  }
 });
 
 test('Wan Full and Wan Cinematic cannot reuse each other’s renders at the same resolution',async()=>{

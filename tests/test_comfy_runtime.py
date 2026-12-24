@@ -53,6 +53,25 @@ class ComfyStartupTests(TestCase):
         self.assertTrue(0<=seconds<=.6)
         self.now += seconds
 
+    def test_movie_default_checks_both_local_files_without_starting_a_worker(self):
+        import ltx_auto
+        files = (("checkpoints",ltx_auto.CHECKPOINT,3),("text_encoders",ltx_auto.ENCODER,4))
+        with mock.patch.object(ltx_auto,"DEFAULT_FILES",files):
+            self.assertEqual(runtime.default_movie_quality(),"")
+            for folder, name, size in files:
+                path = self.app/"models"/folder/name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"x"*(size-1))
+                self.assertEqual(runtime.default_movie_quality(),"")
+                path.write_bytes(b"x"*size)
+            self.assertEqual(runtime.default_movie_quality(),"ltx")
+            with mock.patch.object(runtime,"root",side_effect=PermissionError):
+                self.assertEqual(runtime.default_movie_quality(),"")
+            with mock.patch.object(runtime,"root",side_effect=ValueError):
+                self.assertEqual(runtime.default_movie_quality(),"")
+        self.http.assert_not_called()
+        self.launch.assert_not_called()
+
     def ready(self):
         runtime.ready(self.guard,self.stage)
         for call in self.http.call_args_list:

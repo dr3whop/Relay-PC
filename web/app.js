@@ -365,7 +365,7 @@ function resetDraft(){
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
-  shotFrames.fill('');moviePanelOpen=false;movieQuality='';movieScore=null;movieVoice='';reuseMovie='';
+  shotFrames.fill('');moviePanelOpen=false;movieQuality=null;movieScore=null;movieVoice='';reuseMovie='';
   files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
@@ -387,8 +387,13 @@ const movieQualities=new Map([
   ['wan-full',{label:'Wan 2.2 Full · 720p · 16 fps · Very slow',
     hint:'Native 720p with 20 steps per shot and no adapters. Allow much more GPU time.'}],
   ['ltx',{label:'LTX-2.3 Cinematic · 1280 × 704 · 24 fps',
-    hint:'Relay creates missing starting images and fits the footage to 720p. Allow extra GPU time.'}]
+    hint:'Relay creates missing starting images and exports at 720p. '+
+      'LTX generates 5 seconds per shot. Each cut is 30 seconds including a 5-second title. '+
+      'For a longer trailer, aim for 1 minute and stay under 90 seconds. '+
+      'Join two or three cuts in an external editor and keep only the last title for 55 or 80 seconds.'}]
 ]);
+const ltxInstalled=()=>data?.movieDefaultQuality==='ltx';
+const savedQuality=quality=>quality==='standard'?'':quality;
 const movieVoices=new Map([
   ['qwen','Qwen3-TTS · Dramatic trailer (TTS-Audio-Suite)'],
   ['af_heart','Geeky Kokoro · Heart'],
@@ -398,8 +403,8 @@ const movieVoices=new Map([
 const scoreLabels=new Map([['suspense','Suspense'],['adventure','Adventure'],['drama','Drama']]);
 const installedScores=()=>Array.isArray(data?.movieScores)?[...scoreLabels.keys()].filter(key=>data.movieScores.includes(key)):[];
 const installedNarrator=()=>movieVoices.has(data?.movieNarrator)?data.movieNarrator:'';
-// Only null is a fresh choice. The empty string explicitly selects automatic music or silence.
-let shotFrames=Array(6).fill(''),moviePanelOpen=false,movieQuality='',movieScore=null,movieVoice='',reuseMovie='';
+// Only null is a fresh choice. Empty strings select Wan Standard and automatic music or silence.
+let shotFrames=Array(6).fill(''),moviePanelOpen=false,movieQuality=null,movieScore=null,movieVoice='',reuseMovie='';
 let videoSeconds=0,generateFrame=false;
 function recentFrame(){
   if(!autoComfy()||view!=='chat'||!current)return {};
@@ -479,7 +484,7 @@ function chooseMode(next,workflow){
   mode=next;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
   if(!movieRender()){
-    movieQuality='';
+    movieQuality=null;
     movieVoice='';
     reuseMovie='';
     if(movieScore==='narrated')movieScore=null;
@@ -1398,11 +1403,12 @@ function previousMovie(){
   for(let i=topicData.length-1;i>=0;i--){
     const row=topicData[i];
     if(row.topic===current&&!row.removedMedia&&finishedMovie(row))
-      return (row.movieQuality??'')===movieQuality?row.id:'';
+      return (savedQuality(row.movieQuality)??'')===movieQuality?row.id:'';
   }
   return '';
 }
 function movieOptions(){
+  if(movieQuality===null)movieQuality=ltxInstalled()?'ltx':'';
   const previous=previousMovie();
   if(reuseMovie!==previous)reuseMovie='';
   const problem=syncMovieFiles();
@@ -1602,7 +1608,8 @@ function renderComposer(){
         'You can also attach one WAV up to 8 MB. '):
       videoRender()?'For a single silent shot, describe one scene and one movement. ':'';
     $('below').textContent=guidance+(movie&&movieQuality==='ltx'?
-      'Install the LTX-2.3 model files before sending. Relay starts ComfyUI on this PC. '+
+      (ltxInstalled()?'':'Install the LTX-2.3 model files before sending. ')+
+      'Relay starts ComfyUI on this PC. '+
       'To create missing starting images, Relay may download up to 36 GB of Wan models from Hugging Face.':downloadNote);
     $('prompt').placeholder=movie?'Describe the story for a 30-second cinematic clip…':
       option==='auto-image'?'Describe the image to create…':option==='auto-video'?
@@ -2096,8 +2103,9 @@ function renderChat(){
   const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
     const {answer,links}=webResult(j.answer,j.sources);
+    const quality=movieQualities.get(savedQuality(j.movieQuality));
     const duration=j.mode!=='comfy'?'':j.option==='auto-movie'?' · Cinematic clip (30s)'+
-      (movieQualities.has(j.movieQuality)?' · '+movieQualities.get(j.movieQuality).label:''):
+      (quality?' · '+quality.label:''):
       [5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':
       (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
@@ -2304,6 +2312,7 @@ async function refresh(force=false,skipThread=false){
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     else if(prev?.autoComfy!==data.autoComfy||prev?.autoRoute!==data.autoRoute||
+      (movieRender()&&prev?.movieDefaultQuality!==data.movieDefaultQuality)||
       JSON.stringify(prev?.movieScores)!==JSON.stringify(data.movieScores)||
       (mode==='comfy'&&['auto-animate','auto-movie'].includes(option)&&filesChanged))renderComposer();
     renderSidebar();
@@ -2658,7 +2667,8 @@ async function submit(options={}){
     }
     if(kind==='comfy'&&movieRender()){
       body.files=[...new Set(files)];
-      if(movieQuality)body.movieQuality=movieQuality;
+      // Keep the selected model and retry identity stable if the local inventory changes.
+      body.movieQuality=movieQuality||'standard';
       if(shotFrames.some(Boolean))body.shotFrames=shotFrames.slice(0,shotFrames[5]?6:5);
       if(movieScore&&!body.files.some(soundtrack))body.movieScore=movieScore;
       if(body.movieScore==='narrated')body.movieVoice=movieVoice;

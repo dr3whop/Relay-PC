@@ -1310,9 +1310,11 @@ class Jobs(TestCase):
         prompt=("A radio operator hears an old signal. "*135+
                 "\n\nGive me the premise and a movie clip for this story.")
         self.core.planner=mock.Mock(side_effect=AssertionError("Movie requests have an explicit destination."))
-        with mock.patch("movie_sound.installed",return_value="am_michael"):
+        with mock.patch("movie_sound.installed",return_value="am_michael"), \
+             mock.patch("comfy_runtime.default_movie_quality",return_value="ltx"):
             job=self.core.job(self.submit(prompt)["id"])
         self.assertEqual((job["mode"],job["option"],job["prompt"]),("comfy","auto-movie",prompt))
+        self.assertEqual(job["context"]["movieQuality"],"ltx")
         self.assertTrue(job["context"]["movieNarration"])
         self.assertEqual(job["context"]["movieVoice"],"am_michael")
         self.assertNotIn("videoSeconds",job["context"])

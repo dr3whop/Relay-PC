@@ -535,6 +535,7 @@ class Relay:
                     voiceSettings=voice_settings.settings(self) if live_available else None,
                     autoRoute=live_available,autoComfy=live_available,
                     movieScores=movie_jobs.score_choices(self) if live_available else [],
+                    movieDefaultQuality=comfy_runtime.default_movie_quality() if live_available else "",
                     movieNarrator=movie_jobs.movie_sound.installed() if live_available else "",
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
@@ -631,7 +632,7 @@ class Relay:
               "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
         if movie:
-            check("movieQuality" not in d or d["movieQuality"] in ("wan","wan-full","ltx"),
+            check("movieQuality" not in d or d["movieQuality"] in ("standard","wan","wan-full","ltx"),
                   "Choose an available cinematic quality.")
             images=[f for f in files if Path(f).suffix.lower() in IMAGE_TYPES]
             board=movie_plan.storyboard(prompt)
@@ -747,13 +748,19 @@ class Relay:
                         meta["movieVoice"]=d.get("movieVoice",default_voice or "qwen")
                     if not board:
                         meta["directMovie"]=True
-                    if "movieQuality" in d:
-                        meta["movieQuality"]=d["movieQuality"]
+                    # Pin the model at submission. Missing quality in a saved job is legacy Wan Standard.
+                    quality=d.get("movieQuality")
                     if "reuseMovie" in d:
                         prior=movie_jobs.previous_movie(self,topic,actor,d["reuseMovie"])
-                        check(prior.get("movieQuality")==meta.get("movieQuality"),
+                        previous_quality=prior.get("movieQuality","standard")
+                        check(quality is None or quality==previous_quality,
                               "Reuse matching shots only at the same video quality.")
+                        quality=previous_quality
                         meta["reuseMovie"]=d["reuseMovie"]
+                    elif quality is None:
+                        quality=comfy_runtime.default_movie_quality()
+                    if quality and quality!="standard":
+                        meta["movieQuality"]=quality
                     check(board or model,"Select a local chat model in Settings to plan the shots.")
                 elif files:
                     meta["initialFrame"]=hashlib.sha256(raw).hexdigest()
