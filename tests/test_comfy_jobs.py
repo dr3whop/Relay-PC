@@ -172,7 +172,7 @@ class ComfyJobTests(TestCase):
             self.approve()
         summary, name = self.execute()
         self.assertIn("Saved and verified", summary)
-        self.assertEqual(name, f"Relay-render-{self.jid}.png")
+        self.assertEqual(name, "Sample.png")
         self.assertEqual(self.core.desk.read(name), PNG)
         self.assertEqual(self.core.job(self.jid)["output"], name)
         self.assertIsNone(self.core.job(self.jid)["plan"])
@@ -378,16 +378,19 @@ class ComfyJobTests(TestCase):
         self.assertEqual(len(self.core.desk.listing()), 1)
 
     def test_existing_file_and_altered_or_deleted_saved_image_are_never_overwritten(self):
+        self.core.update(self.jid, prompt="Please make an image of a blue fox at dawn, watercolor")
         self.approve()
-        dest = self.core.desk.files / f"Relay-render-{self.jid}.png"
-        dest.write_bytes(b"preexisting")
-        with self.assertRaises(ValueError):
-            self.execute()
-        self.assertEqual(dest.read_bytes(), b"preexisting")
-        dest.unlink()
+        initial = self.core.desk.files / "Blue fox at dawn.png"
+        initial.write_bytes(b"preexisting")
+        _, name = self.execute()
+        self.assertEqual(initial.read_bytes(), b"preexisting")
+        self.assertEqual(name, "Blue fox at dawn (2).png")
+        dest = self.core.desk.files / name
+        self.assertEqual(dest.read_bytes(), PNG)
+        initial.unlink()
         self.restart()
         self.recheck()
-        self.execute()
+        self.assertEqual(self.execute()[1], name)
         before = len(self.calls)
         dest.write_bytes(b"changed")
         with self.assertRaises(ValueError):
@@ -399,6 +402,21 @@ class ComfyJobTests(TestCase):
         self.assertFalse(dest.exists())
         self.assertEqual(len(self.calls), before)
         self.assertEqual(sum(method == "POST" for _, method, _ in self.calls), 1)
+
+    def test_descriptive_names_remain_bound_to_their_job_and_respect_reserved_receipts(self):
+        self.approve()
+        other = self.review()
+        self.core.sql("""INSERT INTO comfy_jobs
+            (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,output,state)
+            VALUES(?,?,'owner',8193,'test.json','a','b','9','Sample.png','publishing')""", other, self.actor)
+        self.assertEqual(self.execute()[1], "Sample (2).png")
+        job = self.core.job(self.jid)
+        op = self.receipt()
+        legacy = f"Relay-render-{self.jid}.png"
+        self.assertEqual(jobs._verify_name(job, op | {"output":legacy}), legacy)
+        for bad in ("Other.png", f"Relay-render-{other}.png", "Sample (1).png", "../Sample.png"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                jobs._verify_name(job, op | {"output":bad})
 
     def test_reused_queue_id_is_never_imported_into_a_second_job(self):
         self.approve()

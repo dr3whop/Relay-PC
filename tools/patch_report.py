@@ -147,7 +147,7 @@ def revision():
     for directory in ("", "noca_win", "web", "tools", "tests"):
         for path in sorted((ROOT / directory).glob("*")):
             if path.is_file() and (path.suffix.lower() in {".py", ".cmd", ".js", ".css", ".html"}
-                                   or path.name in {"requirements.txt", "required_tests.json"}):
+                                   or path.name in {"requirements.txt", "required_tests.json", "voice_en.txt"}):
                 digest.update(path.relative_to(ROOT).as_posix().encode("utf-8") + b"\0")
                 digest.update(sha256(path.read_bytes()).digest())
     return digest.hexdigest()[:16]

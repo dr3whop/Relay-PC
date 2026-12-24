@@ -157,6 +157,30 @@ class NavigationTests(TestCase):
             self.execute("Set the status to Ready")
         self.win.apply_step.assert_not_called()
 
+    def test_site_keeps_browser_and_domain_together_before_splitting(self):
+        app = App("Firefox", "firefox.exe")
+        navigation.apps.catalog.return_value = [app]
+        self.win.current_target.return_value = Target(5,55,555,app.path,"Example — Mozilla Firefox")
+        with mock.patch("desktop_browser.windows", self.win), mock.patch("desktop_browser._new_tab") as launch:
+            result = self.execute("Open Firefox and go to example.org.")
+        launch.assert_called_once_with(app, "firefox", host="example.org")
+        self.assertIn("Firefox", result)
+        self.launch.assert_not_called()
+        self.vision.assert_not_called()
+        self.win.apply_step.assert_not_called()
+
+    def test_indirect_website_intent_is_checked_before_desktop_splitting(self):
+        app=App("Firefox","firefox.exe")
+        navigation.apps.catalog.return_value=[app]
+        self.win.current_target.return_value=Target(5,55,555,app.path,"Example — Mozilla Firefox")
+        prompt="I'd like example.org in front of me, in a fresh Firefox tab."
+        with mock.patch("desktop_browser.windows",self.win), mock.patch("desktop_browser._new_tab") as launch, \
+             mock.patch("task_planning.website",return_value="visit") as classify:
+            self.assertIn("example.org",self.execute(prompt))
+        self.assertEqual(classify.call_args.args[1:3],("planner",prompt))
+        launch.assert_called_once_with(app,"firefox",host="example.org")
+        self.assertFalse(self.vision.called or self.win.apply_step.called or self.launch.called)
+
     def test_mixed_search_and_visual_goal_then_window_switch(self):
         search = "Open a new tab in Firefox and go to google.com and look up youtube"
         def searched(nav,part):
@@ -219,6 +243,20 @@ class NavigationTests(TestCase):
             self.execute("Switch to Notepad")
         self.launch.assert_not_called()
         self.win.activate.assert_not_called()
+
+    def test_spoken_app_name_with_article_and_question_mark(self):
+        self.win.desktop_windows.return_value = [NUMBER]
+        self.assertEqual(self.execute("Bring up the calculator?"), "Calculator is in front.")
+        self.win.activate.assert_called_once_with(NUMBER, self.guard, self.commit)
+        self.launch.assert_not_called()
+        self.vision.assert_not_called()
+
+    def test_canonical_app_must_match_one_installed_program(self):
+        for entries in ([], [NOTEPAD, App("Notepad","other.exe")]):
+            navigation.apps.catalog.return_value=entries
+            with self.assertRaisesRegex(ValueError,"installed"):
+                self.execute("Open Notepad")
+        self.assertFalse(self.launch.called or self.win.capture.called or self.win.apply_step.called)
 
     def test_guard_and_commit_can_stop_a_launch(self):
         self.guard.side_effect = Stopped()

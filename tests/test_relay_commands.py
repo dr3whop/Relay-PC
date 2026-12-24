@@ -26,6 +26,10 @@ class CommandTests(TestCase):
         self.check(("voice","af_bella"),"Use Bella’s voice.",voices=catalog)
 
     def test_natural_and_male_or_female_choices_use_only_the_catalog(self):
+        additional=[dict(name=n,id=n.lower()) for n in ("Sarah","Puck","Emma","George")]
+        self.check(("voice","sarah"),"Sound less robotic",voices=VOICES+additional)
+        self.check(("voice","puck"),"Use a male voice",voices=additional)
+        self.check(("voice","emma"),"Use a female voice",voices=additional[2:])
         self.check(("voice","heart"),"Sound less robotic","Can you make your voice sound more natural?",
                    "Talk more naturally","I’d like a more natural voice","Use a female voice",
                    "Speak in a woman’s voice","Can you sound less like a robot?",
@@ -79,6 +83,23 @@ class CommandTests(TestCase):
                    "What can you change about yourself?", "Can you edit your own source code?",
                    "Modify your own code to keep my preferences.", "Change your settings",
                    "What settings can I change?", "Change how you talk", "Adjust your voice pitch")
+
+    def test_direct_learning_questions_and_program_suggestions_only(self):
+        self.check(("improvement",None),"How can you improve yourself?", "What have you learned?",
+                   "Can you self-improve?", "Can you improve yourself?", "How can you improve?",
+                   "Are you learning?", "How do you learn from your mistakes?",
+                   "What can you do to improve yourself?", "Give me a suggestion on how you can improve.",
+                   "Hey Relay, what have you learned from your mistakes?", "Suggest an improvement.",
+                   "What can you improve about yourself?", "How could you improve your reasoning?",
+                   "How can you improve your own program?", "How can you reason better?",
+                   "Could you suggest an improvement to Relay?", "Suggest an improvement to your code.",
+                   "Give me a suggestion on how you can improve yourself.")
+        self.check(None,"What have you learned about Jupiter?", "Suggest an improvement to my program",
+                   "How can I improve my reasoning?", "Tell me how to improve a program",
+                   "What have you learned and what should I read?", "What have you learned? Open Firefox",
+                   "Suggest an improvement, then change your code", "Don't suggest an improvement",
+                   "If possible suggest an improvement", "Say ‘What have you learned?’",
+                   "How can you improve yourself and reset my voice?")
 
     def test_no_instructions_from_examples_conditions_or_other_people(self):
         self.check(None, None, 5, [], "  ", "switch to Bella"+" "*550,

@@ -1,5 +1,16 @@
 "use strict";
 
+// The server binds the numbered subject to the job and verifies the original
+// file. Keep older, ID-based receipts bound to their exact job as well.
+function validRenderImage(id,name){
+  if(typeof name!=='string'||name.length>220||Array.from(name).length>110)return false;
+  if(!/\.(png|jpe?g|webp|bmp|gif)$/.test(name))return false;
+  const stem=name.slice(0,name.lastIndexOf('.'));
+  return stem==='Relay-render-'+id||
+    (/^[\p{L}\p{N}\p{M}]+(?: [\p{L}\p{N}\p{M}]+)*(?: \((?:[2-9]|[1-9]\d{1,3}|10000)\))?$/u.test(stem)&&
+      !/^(?:CON|PRN|NUL|AUX|(?:LPT|COM)[0-9¹²³])$/i.test(stem));
+}
+
 // The authorized server receipt is the only source of render state. This
 // renderer never reads the prompt, submits a workflow or polls ComfyUI.
 function renderReceipt(job){
@@ -22,8 +33,7 @@ function renderReceipt(job){
   // Never convert the potentially 64-bit seed to a JavaScript Number.
   if(seed!==null&&(typeof seed!=='string'||!/^(0|[1-9]\d{0,19})$/.test(seed)||BigInt(seed)>=2n**64n))return invalid;
   const saved=state==='saved'&&job.state==='done'&&accepted&&typeof output==='string'&&
-    output===job.output&&(video?output==='Relay-render-'+job.id+'.mp4':/^Relay-render-[a-f0-9]{24}\.(png|jpe?g|webp|bmp|gif)$/.test(output))&&
-    output.startsWith('Relay-render-'+job.id+'.');
+    output===job.output&&(video?output==='Relay-render-'+job.id+'.mp4':validRenderImage(job.id,output));
   const recheck=stopped&&accepted&&receipt.canRecheck===true&&!data.offline&&
     ['pending','unresolved','publishing','saved'].includes(state);
   const stopLimit='Stop ends Relay’s checks. ComfyUI may keep rendering.';

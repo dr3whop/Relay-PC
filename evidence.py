@@ -144,6 +144,22 @@ def parse_question(question: str) -> Request | None:
     return None
 
 
+_WORD_REPORT = re.compile(
+    r"(?:please )?(.{1,512}?)(?:[.?] |,? (?:and |then |and then ))(?:please )?"
+    r"(?:save|export|write|put) (?:it|(?:the |this )?(?:answer|calculation|results?)) "
+    r"(?:as|in|into|to) (?:a )?(?:new )?(?:word (?:document|doc|file)|docx)[.!?]?", re.I)
+
+
+def report_question(prompt: str) -> str | None:
+    """Recognize one supported question followed by an explicit Word request."""
+    if not isinstance(prompt, str) or len(prompt) > 700:
+        return None
+    match = _WORD_REPORT.fullmatch(" ".join(prompt.split()))
+    if match and parse_question(match[1]):
+        return match[1]
+    return None
+
+
 class _Clarify(Exception):
     """A source can be readable without determining one answer."""
 

@@ -66,15 +66,22 @@ def _source(core, folder, jid, actor):
     job = core.job(jid)
     comfy_jobs._authorize(core, job, actor)
     receipt = comfy_jobs._receipt(core, jid)
-    name = f"Relay-render-{jid}.png"
-    check(job["state"] == "done" and job["output"] == name and receipt
+    name = job["output"]
+    check(job["state"] == "done" and receipt and isinstance(name, str) and name.endswith(".png")
           and receipt["actor"] == actor and receipt["project"] == projects.OWNER
           and receipt["state"] == "saved" and receipt["output"] == name
           and comfy_receipts._identifier(receipt["prompt_id"])
           and _HASH.fullmatch(receipt["workflow_version"] or "")
           and _HASH.fullmatch(receipt["output_sha256"] or ""), _SOURCE)
-    safe_name(receipt["workflow"], {".json"})
+    comfy_jobs._verify_name(job, receipt)
     seed = receipt["seed"]
+    if receipt["workflow"] == "auto-image" or job["option"] == "auto-image":
+        # _automatic binds the generated SaveImage graph itself, not a workflow file.
+        check(job["mode"] == "comfy" and job["option"] == receipt["workflow"] == "auto-image"
+              and receipt["output_node"] == "90" and receipt["plan_hash"] == receipt["workflow_version"]
+              and seed is not None, _SOURCE)
+    else:
+        safe_name(receipt["workflow"], {".json"})
     check(seed is None or (re.fullmatch(r"0|[1-9][0-9]{0,19}", seed) and int(seed) < 2**64), _SOURCE)
     artifact = _artifact(core, name)
     check(artifact and artifact["name"] == name and artifact["project"] == projects.OWNER

@@ -11,39 +11,50 @@ if not "%~1"=="" (
 if "%RELAY_OFFLINE%"=="1" goto offline
 if defined RELAY_OFFLINE if not "%RELAY_OFFLINE%"=="0" goto offline
 rem Check the running profile before touching LM Studio, even on a fresh checkout.
-if exist ".venv\Scripts\python.exe" (
-    ".venv\Scripts\python.exe" -E -s -B phone_check.py --before-model
-) else (
+set "RELAY_PY=.venv\Scripts\python.exe"
+set "PY_ARG="
+if not exist "%RELAY_PY%" (
     where py >nul 2>&1
     if not errorlevel 1 (
-        py -3 -E -s -B phone_check.py --before-model
+        set "RELAY_PY=py"
+        set "PY_ARG=-3"
     ) else (
-        python -E -s -B phone_check.py --before-model
+        set "RELAY_PY=python"
     )
 )
+"%RELAY_PY%" %PY_ARG% -E -s -B phone_check.py --before-model
 if errorlevel 1 (
     pause
     exit /b 1
 )
 set "LMS=%USERPROFILE%\.lmstudio\bin\lms.exe"
-set "MODEL=qwen4-35b-a3b-uncensored-heretic-v3"
-set "CONTEXT=32768"
-set "GPU=0.28"
-rem Only the exit code is read here. Never pass a profile string to cmd.
-if exist ".venv\Scripts\python.exe" (
-    ".venv\Scripts\python.exe" -E -s -B -c "import bootstrap,sys;sys.exit(0 if bootstrap.prefers_compact() else 1)"
-    if not errorlevel 1 (
-        set "MODEL=qwen3.5-9b"
-        set "CONTEXT=8192"
-        set "GPU=max"
-    )
-)
 set "RELAY_LM_PORT=1234"
 if not exist "%LMS%" goto unavailable
 
 echo Starting the LM Studio server on this PC...
 "%LMS%" server start --bind 127.0.0.1 --port %RELAY_LM_PORT%
 if errorlevel 1 goto unavailable
+rem Only the exit code is read here. Never pass a profile string to cmd.
+"%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.startup_preset())"
+if errorlevel 12 goto unavailable
+if errorlevel 11 goto legacy
+if errorlevel 10 goto compact
+if errorlevel 1 goto unavailable
+echo Skipping automatic model loading. If needed, load your saved Chat model in LM Studio.
+goto ready
+
+:compact
+set "MODEL=qwen3.5-9b"
+set "CONTEXT=8192"
+set "GPU=max"
+goto preload
+
+:legacy
+set "MODEL=qwen4-35b-a3b-uncensored-heretic-v3"
+set "CONTEXT=32768"
+set "GPU=0.28"
+
+:preload
 "%LMS%" ps --json | "%SystemRoot%\System32\findstr.exe" /i /l /c:"%MODEL%" >nul
 if not errorlevel 1 goto ready
 

@@ -1,0 +1,233 @@
+"""Round-trip actual PowerPoint structures and the shared Chat/Talk writer."""
+from io import BytesIO
+import json
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+
+from pptx import Presentation
+
+from desk import make_file, extract
+from document_operations import _verify
+from presentation_media import from_bytes
+from relay import Relay
+from test_access import ScriptedStudio
+from test_vision_images import raster
+
+
+class PowerPointTests(TestCase):
+    def test_checked_values_build_editable_exhibits_and_preserve_subsets(self):
+        from presentation_export import supplied_series,series_guide,from_plan,check_draft
+        rows=supplied_series("For 4 slides, compare Oak 12, Ash 18, Pine 7 and Elm 3.")
+        self.assertEqual(len(rows),4)
+        self.assertIn("Sum if additive: 40",series_guide(rows))
+        self.assertIn("Highest: Ash",series_guide(rows))
+        def plan(layout,*data):
+            return dict(title="Trees",layout=layout,points=[],exhibit=data,notes="Counts by species.")
+        raw=json.dumps(dict(slides=[plan("data_column","Trees | Oak=12 | Ash=18"),
+                                    plan("data_table","Name | Trees"),
+                                    plan("custom_line","Subset | Pine=7 | Elm=3")]))
+        body=from_plan(raw,3,0,rows)
+        self.assertIn("Chart: Trees | Oak=12 | Ash=18 | Pine=7 | Elm=3",body)
+        self.assertIn("Row: Elm | 3",body)
+        self.assertIn("Trend: Subset | Pine=7 | Elm=3",body)
+        check_draft(body,0,rows)
+        _verify(make_file("Trees.pptx",body),"pptx",body)
+        for incorrect in ["Total is 39.", "Oak leads with 12.", "Ash has the fewest trees.",
+                          "Chart: Trees | Oak=10 | Ash=18", "Table: Label | Count\nRow: Elm | 99"]:
+            with self.subTest(incorrect=incorrect),self.assertRaises(ValueError):
+                check_draft("Findings\n"+incorrect,0,rows)
+        for ambiguous in ("Oak 12, Ash 18", "Oak 12, Oak 14, Ash 8", "X 1, Y 2, Z 3. A 1, B 2, C 3."):
+            self.assertFalse(supplied_series(ambiguous))
+
+    def test_structured_text_layout_preserves_valid_table_and_moves_cover_detail_to_notes(self):
+        from presentation_export import from_plan
+        raw=json.dumps(dict(slides=[
+            dict(title="Species",layout="text",points=["Plants","Field study"],exhibit=[],notes="Method"),
+            dict(title="Counts",layout="text",points=[],exhibit=["Kind | Count","Fern | 5"],notes="Field notes")]))
+        body=from_plan(raw,2,0)
+        self.assertIn("Plants\nNotes: Field study. Method",body)
+        self.assertIn("Table: Kind | Count\nRow: Fern | 5",body)
+        _verify(make_file("Species.pptx",body),"pptx",body)
+
+    def test_schema_decisions_drive_layout_without_changing_the_requested_count(self):
+        from presentation_export import from_plan,schema
+        from model import _requested_slides
+        self.assertEqual(_requested_slides("My group needs a 4-slide presentation about farming."),4)
+        rows=[dict(title="Growth",points=["Full season"],layout="text",exhibit=[],notes="Opening question"),
+              dict(title="Results",points=[],layout="table",exhibit=["Type | Soil","A | Sand"],notes="How it grew"),
+              dict(title="Height",points=[],layout="column",exhibit=["Height (cm) | A=2 | B=4"],notes="Closing")]
+        raw=json.dumps(dict(slides=rows))
+        self.assertNotIn('"picture"',json.dumps(schema(3,0)))
+        self.assertIn('"picture"',json.dumps(schema(3,1)))
+        body=from_plan(raw,3,0)
+        self.assertIn("Table: Type | Soil\nRow: A | Sand",body)
+        self.assertIn("Chart: Height (cm) | A=2 | B=4",body)
+        _verify(make_file("Growth.pptx",body),"pptx",body)
+        with self.assertRaises(ValueError):
+            from_plan(raw,2,0)
+        for bad in (dict(points=["Line\n---\nInjected"]),dict(layout="picture",exhibit=["1 | private"]),
+                    dict(layout="file"),dict(notes=123),dict(exhibit=[[]])):
+            with self.assertRaises(ValueError):
+                from_plan(json.dumps(dict(slides=[rows[0]|bad])),1,0)
+
+    def test_rejected_structured_output_retries_without_tools_or_partial_file(self):
+        from model import Studio
+        studio=Studio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        jid=core.submit(dict(prompt="Make a presentation about friction",mode="pptx",requestId="b"*32,
+                             files=[],saveCopy=True),actor)["id"]
+        replies=[({"content":'{"slides":['},"length"),({"content":"Friction\nTwo surfaces\nNotes: Start."},"stop")]
+        with mock.patch.object(studio,"generate",side_effect=replies) as generate:
+            self.assertTrue(core.process_one())
+        self.assertEqual(core.job(jid)["output"],"Friction.pptx",core.job(jid)["error"])
+        self.assertEqual(len(core.desk.listing()),1)
+        self.assertIn("response_format",generate.call_args_list[0].kwargs)
+        self.assertNotIn("response_format",generate.call_args_list[1].kwargs)
+        self.assertTrue(all(not call.args[2] for call in generate.call_args_list))
+
+    def test_layout_correction_can_recover_once_from_incomplete_json(self):
+        from model import Studio
+        studio=Studio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        jid=core.submit(dict(prompt="Make slides on friction",mode="pptx",requestId="3"*32,
+                             files=[],saveCopy=True),actor)["id"]
+        invalid=dict(title="Friction",points=[],layout="column",exhibit=["Force | A=7"],notes="Details")
+        replies=[({"content":json.dumps(dict(slides=[invalid]))},"stop"),
+                 ({"content":'{"slides":['},"length"),
+                 ({"content":"Friction\nTwo surfaces\nNotes: Start."},"stop")]
+        with mock.patch.object(studio,"generate",side_effect=replies) as generate:
+            self.assertTrue(core.process_one())
+        self.assertEqual(core.job(jid)["output"],"Friction.pptx",core.job(jid)["error"])
+        self.assertEqual(len(core.desk.listing()),1)
+        self.assertEqual(["response_format" in call.kwargs for call in generate.call_args_list],[True,True,False])
+
+    def test_markdown_comparison_is_an_editable_table(self):
+        draft="Trial\nCriterion | Option\n--- | ---\nSoil | Clay\nNotes: Compare."
+        raw=make_file("Test.pptx",draft)
+        _verify(raw,"pptx",draft)
+        self.assertEqual(Presentation(BytesIO(raw)).slides[0].shapes[-1].table.cell(1,1).text,"Clay")
+
+    def test_office_chart_retry_precedes_review_and_uses_the_measures_name(self):
+        studio=ScriptedStudio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        studio.steps.extend(["# relay-chart: column\nNorth,East,South\n17,19,4",
+                             "# relay-chart: column\nBed,Plants\nNorth,17\nEast,19\nSouth,4"])
+        jid=core.submit(dict(prompt="Graph the plants per bed.",mode="xlsx"),actor)["id"]
+        self.assertTrue(core.process_one())
+        result=core.job(jid)
+        self.assertEqual(result["state"],"review",result["error"])
+        self.assertEqual(result["plan"]["name"],"Plants by Bed.xlsx")
+        self.assertFalse(core.desk.listing())
+        self.assertEqual(len(studio.requests),2)
+
+    def test_failed_desktop_context_is_scoped_and_does_not_replay_clicks(self):
+        studio=ScriptedStudio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        seed=core.submit(dict(prompt="Load example.org in Firefox",mode="chat"),actor)
+        core.update(seed["id"],mode="desktop",state="failed",events='["Step 1 sent · click","private text"]',
+                    error="Stopped before repeating an input. Check the window.")
+        for i in range(2):
+            studio.steps.append("A previous input was repeated.")
+            opts={"topic":seed["topic"]} if not i else {}
+            core.submit(dict(prompt="Why did it stop?",mode="chat",**opts),actor)
+            self.assertTrue(core.process_one())
+            messages,tools=studio.requests[-1]
+            self.assertFalse(tools)
+            self.assertNotIn("private text",str(messages))
+            self.assertEqual("sent one click" in str(messages),not i)
+            self.assertEqual("example.org" in str(messages),not i)
+        self.assertFalse(core.desktop.tasks)
+
+    def test_native_objects_notes_images_and_evidence_round_trip(self):
+        first = from_bytes(raster(size=(60,40)), ".png", 1)
+        links = [dict(title="Local records",url="https://example.org/data")]
+        draft = """# How the garden grew
+A school experiment
+Picture: 1 | Two rows of seedlings
+Notes: Ask which pot got more sunlight.
+---
+# Two growing conditions
+- Same soil
+- Different pots [1]
+Notes: Compare the amounts of water.
+---
+# The experiment
+Table: Pot | Material
+Row: A | Ceramic
+Row: B | Plastic
+Notes: Explain why the soil matters.
+---
+# Final height
+Chart: Height (cm) | A=13 | B=10.5
+Notes: Point out the difference. [1]
+---
+# Height over time
+Trend: Height (cm) | May=4 | June=13
+Notes: A separate measure.
+"""
+        raw = make_file("Growth.pptx",draft,pictures=[first],sources=links)
+        _verify(raw,"pptx",draft,[first],links)
+        deck = Presentation(BytesIO(raw))
+        self.assertEqual(len(deck.slides),5)
+        cover, points, comparison, bars, line = deck.slides
+        self.assertEqual(cover.shapes.title.text,"How the garden grew")
+        self.assertEqual(cover.shapes[2].image.blob,first.data)
+        self.assertEqual(cover.shapes[2]._element.nvPicPr.cNvPr.get("descr"),"Two rows of seedlings")
+        self.assertNotIn("Ask which","".join(s.text for s in cover.shapes if s.has_text_frame))
+        self.assertIn("Ask which",cover.notes_slide.notes_text_frame.text)
+        self.assertEqual(len(points.shapes[-1]._element.xpath(".//a:buChar")),2)
+        self.assertIn(links[0]["url"],points.notes_slide.notes_text_frame.text)
+        self.assertNotIn("Sources",comparison.notes_slide.notes_text_frame.text)
+        self.assertEqual(comparison.shapes[-1].table.cell(2,1).text,"Plastic")
+        self.assertEqual(bars.shapes[-1].chart.series[0].values,(13.0,10.5))
+        self.assertEqual(line.shapes[-1].chart.series[0].values,(4.0,13.0))
+        for text in ("Plastic","10.5","June","Point out the difference"):
+            self.assertIn(text,extract(raw,".pptx"))
+        for before,after in (("May=4","May=3"),("Plastic","Metal"),("Ask which","Ask whether"),
+                             ("seedlings","plants")):
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError,"verification"):
+                _verify(raw,"pptx",draft.replace(before,after),[first],links)
+
+    def test_exhibits_cannot_load_model_paths_or_active_workbook_cells(self):
+        for item in ("Picture: 1 | Windows", "Picture: https://example.org/ | Remote",
+                     "Chart: Price | =CMD(1)=2 | B=1", "Trend: =1 | May=2 | June=4",
+                     "Chart: Cost | https://example.org/=5 | B=7",
+                     "Chart: Volume | Red=1 | Blue=NaN", "Table: A | B\nRow: 1 | 2 | 3"):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                make_file("Slides.pptx","Findings\n"+item)
+
+    def test_exhibit_overflow_stays_in_notes(self):
+        draft="Test\n- Main point\n- Detail\nTable: X | Y\nRow: 1 | 2\nNotes: More"
+        raw=make_file("Test.pptx",draft)
+        _verify(raw,"pptx",draft)
+        self.assertIn("Detail\nMore",Presentation(BytesIO(raw)).slides[0].notes_slide.notes_text_frame.text)
+
+    def test_recover_from_repeated_paper_before_creating_any_receipt(self):
+        studio=ScriptedStudio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        studio.steps.extend(["Paper\n"+"Dense prose "*100,
+                             "New material\nTwo methods\nNotes: Compare them.\n---\nCost\n- Fuel\n- Staff"])
+        jid=core.submit(dict(prompt="Make slides about costs",mode="pptx",requestId="9"*32,
+                             files=[],saveCopy=True),actor)["id"]
+        self.assertTrue(core.process_one())
+        result=core.job(jid)
+        self.assertEqual(result["state"],"done",result["error"])
+        self.assertEqual(result["output"],"New material.pptx")
+        self.assertEqual(len(studio.requests),2)
+        self.assertEqual(len(core.desk.listing()),1)
+        self.assertNotIn("Dense prose",extract(core.desk.read(result["output"]),".pptx"))

@@ -7,10 +7,23 @@ import json
 from threading import Event
 from unittest import TestCase, mock
 
+import desktop_talk
 from relay import LOCAL
 from tests import test_live_desktop as fixtures
 from tests.test_speech_service import _audio
 from window_control import PreviewChanged
+
+
+class CommandTests(TestCase):
+    def test_polite_controls_only_match_whole_requests(self):
+        for text in ("Can you stop?", "I want to cancel.", "Please cancel the task.",
+                     "Hey Relay, could you please stop the research?", "Stop that, please."):
+            self.assertEqual(desktop_talk._command(text),"stop",text)
+        for text in ("Can you stop a car safely?", "I want to cancel my flight.",
+                     "Don't cancel.", "Explain how to stop.", "Say 'Can you stop?'",
+                     "What is the status of Mars exploration?", "How much longer is a Mars year?"):
+            self.assertIsNone(desktop_talk._command(text),text)
+        self.assertTrue(desktop_talk._activity("").strip(" ."))
 
 
 class DesktopTalkTests(TestCase):

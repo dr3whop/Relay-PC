@@ -293,6 +293,51 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.monitor.call_count,1)
         self.assertFalse(self.sent)
 
+    def test_polite_website_request_uses_one_direct_tab_without_clicks(self):
+        from dataclasses import replace
+        import desktop_apps
+        app=desktop_apps.App("Firefox","firefox.exe")
+        page=replace(prior.EDITOR,app="firefox.exe",title="Example Domain — Mozilla Firefox")
+        prompt="Open up Firefox and go to example.com for me?"
+        self.submit(**self.entire(prompt=prompt))
+        with patch("task_planning.website",return_value="visit") as classify, \
+             patch("desktop_apps.catalog",return_value=[app]), \
+             patch("window_control.desktop_windows",return_value=[]), \
+             patch("window_control.current_target",return_value=page), \
+             patch("desktop_browser._new_tab") as launch, \
+             patch("live_desktop._choose_window",side_effect=AssertionError("Do not click through a browser")):
+            result=self.run_steps()
+        self.assertEqual(result["state"],"done",result)
+        self.assertIn("example.com",result["answer"])
+        self.assertEqual(classify.call_args.args[2],prompt)
+        launch.assert_called_once_with(app,"firefox",host="example.com")
+        self.assertFalse(self.propose.called or self.sent)
+
+    def test_site_ambiguity_cannot_fall_through_to_desktop_input(self):
+        for prompt,intent in (("I changed my mind, leave example.org closed.","negated"),
+                              ("Bring up example.org in Chrome, then subscribe.","multiple"),
+                              ("Can example.org be opened with Firefox?","advice"),
+                              ("Could you bring example.org up in Edge?",None)):
+            self.submit(**self.entire(prompt=prompt))
+            with patch("task_planning.website",return_value=intent), \
+                 patch("window_control.desktop_windows",return_value=[]), patch("desktop_browser._new_tab") as tab:
+                result=self.run_steps()
+            self.assertEqual(result["state"],"failed",result)
+            self.assertFalse(tab.called or self.propose.called or self.sent or self.capture.called)
+
+    def test_website_does_not_expand_guide_or_window_authority(self):
+        prompt = "Open Firefox and go to example.org"
+        frame = prior.window_control.Frame((800,600),b"screen",method="desktop")
+        with patch("desktop_browser._new_tab") as launch, patch("live_desktop._desktop_frame",return_value=frame):
+            self.submit(**self.entire(desktopGuide=True, prompt=prompt))
+            self.assertEqual(self.run_steps()["state"], "done")
+            self.submit(prompt=prompt, window=self.pc("desktop_windows")["windows"][0]["id"])
+            result = self.run_steps(dict(action="key", key="enter", explanation="Submit the form."))
+            self.assertEqual(result["state"], "failed")
+            self.assertIn("submission", result["error"])
+            launch.assert_not_called()
+        self.assertFalse(self.sent)
+
     def test_live_search_uses_verified_browser_path_before_window_choice(self):
         text="Open Firefox and search Google for YouTube"
         self.submit(**self.entire(prompt=text))

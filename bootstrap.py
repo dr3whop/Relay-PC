@@ -13,20 +13,29 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 
 
-def prefers_compact():
-    """Read the PC's saved Chat choice without creating or migrating a profile."""
+# Exit codes consumed by Start with Qwen.cmd. Ordinary Python failures (1, 2)
+# must never be mistaken for a request to load a model.
+MANUAL, COMPACT, LEGACY = 0, 10, 11
+
+
+def startup_preset():
+    """Return a fixed launcher code without exporting preference text to cmd."""
     root = os.getenv("LOCALAPPDATA")
     if not root:
-        return False
+        return MANUAL
     from profile_preflight import read_profile
     try:
         with read_profile(Path(root) / "RelayPC") as conn:
             if conn is None:
-                return False
+                return LEGACY
             row = conn.execute("SELECT v FROM prefs WHERE k='model'").fetchone()
-            return row == ("qwen3.5-9b",)
     except (OSError, ValueError, sqlite3.Error):
-        return False
+        return MANUAL
+    if row == ("qwen3.5-9b",):
+        return COMPACT
+    if row is None or row == ("qwen4-35b-a3b-uncensored-heretic-v3",):
+        return LEGACY
+    return MANUAL
 
 
 def interpreter(env):

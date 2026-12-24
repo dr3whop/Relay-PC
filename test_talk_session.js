@@ -17,7 +17,7 @@ function fixture(){
   const server={talk_start:{id:'session'},talk_status:{active:true,state:'listening',job:''},
     transcribe:{text:'What is a bookmark?'},talk_turn:{message:'A saved link.'},
     talk_access:({desktop})=>({desktop}),talk_result:{message:'Done.'},talk_end:{}};
-  const c={calls:[],events:[],ends:[],timers:new Map(),server,players:[],track:{
+  const c={calls:[],events:[],ends:[],timers:new Map(),server,players:[],gains:[],track:{
     stop(){this.stopped=true},addEventListener(name,fn){this[name]=fn}
   }};
   c.sent=name=>c.calls.filter(x=>x.name===name);
@@ -35,21 +35,34 @@ function fixture(){
   };
   class AudioContext{
     sampleRate=16000;
+    currentTime=7;
     destination={};
     async resume(){}
     async close(){c.closed=true}
     audioWorklet={addModule:async()=>vm.runInNewContext(src,{sampleRate:16000,currentTime:0,
       AudioWorkletProcessor:class{port={}},registerProcessor:(_,P)=>{c.Processor=P}})};
-    createMediaStreamSource(){return {connect(){c.connected=true},disconnect(){c.connected=false}}}
+    createMediaStreamSource(){return {connect(target){c.capture=target;c.connected=true},disconnect(){c.connected=false}}}
+    createGain(){
+      const output={gain:{
+        value:1,
+        cancelScheduledValues(time){this.cancelled=time},
+        setValueAtTime(value,time){this.start=[value,time]},
+        linearRampToValueAtTime(value,time){this.value=value;this.until=time}
+      },connect(target){this.target=target},disconnect(){this.disconnected=true}};
+      c.gains.push(output);
+      return output;
+    }
     async decodeAudioData(){return c.decode??{duration:1}}
     createBufferSource(){
-      const player={connect(){},disconnect(){},start(){this.playing=true},stop(){this.playing=false}};
+      const player={connect(target){this.target=target},disconnect(){},start(){this.playing=true},stop(){this.playing=false}};
       c.players.push(player);
       return player;
     }
   }
   class AudioWorkletNode{
     constructor(context,name,options){
+      c.worklet=this;
+      c.context=context;
       const worklet=new c.Processor(options);
       this.port={postMessage:data=>worklet.port.onmessage({data}),close(){c.portClosed=true}};
       worklet.port.postMessage=data=>{
@@ -107,6 +120,61 @@ test('standalone Talk requests the microphone in the click and stays open for fo
   assert.equal(c.ends.length,1);
   assert.deepEqual(c.sent('talk_end')[0].body,{id:'session'});
   assert.equal(c.timers.size,0);
+});
+
+test('Talk volume adjusts replies and announcements without changing capture',async()=>{
+  const c=fixture();
+  assert.equal(c.talk.setVolume(37.5),true);
+  for(const bad of [true,null,undefined,NaN,Infinity,-Infinity,-1,101,'50'])
+    assert.equal(c.talk.setVolume(bad),false);
+  await c.start();
+  assert.equal(c.gains.length,0);
+  assert.equal(c.capture,c.worklet);
+  c.server.talk_turn={message:'Looking it up.',audio:'UklGRg==',job:'one'};
+  await c.speak('Research Hubble.');
+  const [output]=c.gains;
+  assert.equal(c.players[0].target,output);
+  assert.equal(output.target,c.context.destination);
+  assert.equal(output.gain.value,.375);
+  assert.equal(c.talk.setVolume(0),true);
+  assert.equal(output.gain.cancelled,c.context.currentTime);
+  assert.deepEqual(output.gain.start,[.375,c.context.currentTime]);
+  assert.ok(output.gain.until>c.context.currentTime&&output.gain.until<c.context.currentTime+.1);
+  assert.equal(output.gain.value,0);
+  assert.equal(c.talk.setVolume('100'),false);
+  assert.equal(c.players[0].playing,true);
+  assert.equal(c.players.length,1);
+  assert.equal(c.capture,c.worklet);
+  assert.equal(c.connected,true);
+  c.players[0].onended();
+  c.sample(0,.4);
+  await settle();
+  c.server.talk_status={active:true,state:'result',job:'one'};
+  c.server.talk_result={message:'Hubble orbits Earth.',audio:'UklGRg=='};
+  await c.poll();
+  assert.equal(c.gains.length,1);
+  assert.equal(c.players[1].target,output);
+  assert.equal(output.gain.value,0);
+  assert.equal(c.talk.setVolume(100),true);
+  assert.equal(output.gain.value,1);
+  assert.equal(c.players[1].playing,true);
+  c.talk.setSpoken(false);
+  assert.equal(c.players[1].playing,false);
+  c.talk.setVolume(45);
+  c.sample(0,.4);
+  await settle();
+  await c.speak('What did it find?');
+  assert.equal(c.players.length,2);
+  assert.equal(c.sent('talk_turn').length,2);
+  assert.ok(new Int16Array(c.sent('transcribe')[1].file).includes(Math.round(.2*32767)));
+  c.talk.stop();
+  assert.ok(output.disconnected);
+  c.server.talk_status={active:true,state:'listening',job:''};
+  await c.start();
+  await c.speak('Another question.');
+  assert.equal(c.gains.length,2);
+  assert.equal(c.gains[1].gain.value,.45);
+  c.talk.stop();
 });
 
 test('standalone Talk keeps both parts of a request across a 1.6 second thinking pause by default',async()=>{
@@ -417,11 +485,117 @@ test('standalone Talk immediately revokes access and discards stale transcriptio
   await c.speak('Open another tab');
   await c.talk.setDesktop(false);
   assert.deepEqual(c.sent('talk_access').map(x=>x.body.desktop),[true,false]);
+  assert.equal(c.sent('transcribe')[0].signal.aborted,true);
+  assert.equal(c.sent('talk_status')[0].signal.aborted,false);
+  // Only the heartbeat watchdog remains, not the old recognition timeout.
+  assert.equal([...c.timers.values()].filter(ms=>ms===15000).length,1);
   pendingClip.resolve({text:'Open an app'});
   await settle();
   assert.equal(c.sent('talk_turn').length,0);
   await c.speak('Are you there?');
   assert.equal(c.sent('talk_turn')[0].body.desktop,false);
+  c.talk.stop();
+});
+
+test('revoking desktop drops a clip still crossing the audio port, even after a new grant',async()=>{
+  for(const regrant of [false,true]){
+    const c=fixture();
+    await c.start();
+    await c.talk.setDesktop(true);
+    c.holdClip=true;
+    await c.speak('Write a report.');
+    await c.talk.setDesktop(false);
+    if(regrant)await c.talk.setDesktop(true);
+    c.holdClip=false;
+    c.deliver();
+    await settle();
+    assert.equal(c.sent('transcribe').length,0);
+    await c.speak('How is the research going?');
+    assert.deepEqual(c.sent('talk_turn').map(x=>x.body),[
+      {id:'session',text:'How is the research going?',desktop:regrant}
+    ]);
+    c.talk.stop();
+  }
+});
+
+async function finishDuringAcknowledgement(){
+  const c=fixture();
+  await c.start();
+  await c.talk.setDesktop(true);
+  c.server.talk_turn={message:'Looking it up.',job:'one',audio:'UklGRg=='};
+  await c.speak('Research Hubble.');
+  c.server.talk_status={active:true,state:'result',job:'one'};
+  c.server.talk_result={message:'Hubble orbits Earth.',topic:'one',audio:'UklGRg==',desktopTask:false};
+  await c.poll();
+  c.sample(-.4,.3);
+  c.players[0].onended();
+  await settle();
+  assert.deepEqual(c.events.filter(e=>e.reply).map(e=>e.reply),['Looking it up.','Hubble orbits Earth.']);
+  assert.equal(c.players.length,1);
+  return c;
+}
+
+test('a fast task result speaks once after the acknowledgement and its echo have finished',async()=>{
+  const c=await finishDuringAcknowledgement();
+  c.sample(0,.2);
+  assert.equal(c.players.length,1);
+  c.sample(0,.15);
+  await settle();
+  assert.equal(c.players.length,2);
+  assert.ok(c.players[1].playing);
+  await c.poll();
+  c.sample(-.4,.4);
+  c.players[1].onended();
+  c.sample(0,.4);
+  await settle();
+  assert.equal(c.sent('talk_result').length,1);
+  assert.equal(c.sent('transcribe').length,1);
+  assert.equal(c.events.at(-1).status,'listening');
+  c.talk.stop();
+  assert.equal(c.timers.size,0);
+});
+
+test('a waiting announcement yields to overlap, pause, mute, revocation and end',async()=>{
+  for(const action of ['overlap','pause','mute','revoke','timeout','end']){
+    const c=await finishDuringAcknowledgement();
+    if(action==='overlap')c.sample(.35,.25);
+    if(action==='pause'){c.talk.setPaused(true);c.talk.setPaused(false)}
+    if(action==='mute'){c.talk.setSpoken(false);c.talk.setSpoken(true)}
+    if(action==='revoke')await c.talk.setDesktop(false);
+    if(action==='timeout')await c.fire(1500);
+    if(action==='end')c.talk.stop();
+    c.sample(0,.5);
+    await settle();
+    assert.equal(c.players.length,1,action);
+    assert.equal(c.sent('transcribe').length,1);
+    if(action==='overlap')assert.match(c.events.at(-1).message,/please repeat/);
+    if(action!=='end'){
+      c.server.talk_turn={message:'I heard your direction.'};
+      await c.speak('Include the launch date.');
+      assert.equal(c.sent('talk_turn')[1].body.text,'Include the launch date.');
+    }
+    c.talk.stop();
+    assert.equal(c.timers.size,0);
+  }
+});
+
+test('a queued spoken direction survives completion during a slow acknowledgement',async()=>{
+  const c=fixture(),ack=pending();
+  await c.start();
+  c.server.talk_turn=ack.promise;
+  await c.speak('Research Hubble.');
+  await c.speak('Use those findings for a paper.');
+  c.server.talk_status={active:true,state:'result',job:'research'};
+  c.server.talk_result={message:'Sources ready.',topic:'one',audio:'UklGRg=='};
+  await c.poll();
+  c.server.talk_turn={message:'Writing the paper.'};
+  ack.resolve({message:'Checking the sources.',audio:'UklGRg==',job:'research'});
+  await settle();
+  assert.deepEqual(c.sent('talk_turn').map(x=>x.body.text),['Research Hubble.','Use those findings for a paper.']);
+  assert.equal(c.sent('talk_result').length,1);
+  assert.equal(c.players.length,0);
+  assert.deepEqual(c.events.filter(x=>x.reply).map(x=>x.reply),
+    ['Checking the sources.','Sources ready.','Writing the paper.']);
   c.talk.stop();
 });
 
@@ -477,6 +651,32 @@ test('Talk displays a previous result once and keeps a newer completion when the
   assert.equal(c.players.length,0);
   assert.ok(c.talk.active);
   c.talk.stop();
+});
+
+test('revoking desktop preserves only completed non-desktop results, without late audio or settings',async()=>{
+  for(const route of ['talk_result','talk_turn'])for(const desktopTask of [false,true]){
+    const c=fixture();
+    await c.start();
+    await c.talk.setDesktop(true);
+    const completion=pending();
+    c.server[route]=completion.promise;
+    if(route==='talk_result'){
+      c.server.talk_status={active:true,state:'result',job:'first'};
+      await c.poll();
+    }else await c.speak('What did you find?');
+    assert.equal(c.sent(route).length,1);
+    await c.talk.setDesktop(false);
+    const saved={message:'Task complete.',desktopTask,topic:'first',audio:'UklGRg==',voiceSettings:{spoken:false}};
+    completion.resolve(route==='talk_result'?saved:{message:'New reply.',previous:saved});
+    await settle();
+    await c.poll();
+    assert.deepEqual(c.events.filter(e=>e.reply).map(e=>e.reply),desktopTask?[]:['Task complete.']);
+    assert.equal(c.sent(route).length,1);
+    assert.equal(c.players.length,0);
+    assert.equal(c.events.some(e=>e.voiceSettings),false);
+    assert.ok(c.talk.active);
+    c.talk.stop();
+  }
 });
 
 test('native Escape ends standalone Talk in a hidden tab even while playing a reply',async()=>{

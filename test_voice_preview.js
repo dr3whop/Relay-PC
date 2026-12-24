@@ -64,6 +64,24 @@ test('settings preview needs a click, sends no text, and releases its local audi
   assert.equal(x.timers.size,0);
   assert.equal(x.ctx.data.voiceSettings.spoken,false);
 });
+test('preview uses the latest reply volume while loading and playing',async()=>{
+  const x=fixture();
+  x.preview.toggle(x.button);
+  x.preview.setVolume(35);
+  x.calls[0].resolve(response());
+  await tick();
+  assert.equal(x.played[0].volume,.35);
+  x.preview.setVolume(0);
+  assert.equal(x.played[0].volume,0);
+  for(const level of [-5,101,NaN,null,'50'])x.preview.setVolume(level);
+  assert.equal(x.played[0].volume,0);
+  x.preview.setVolume(100);
+  assert.equal(x.played[0].volume,1);
+  assert.equal(x.played.length,1);
+  assert.equal(x.calls.length,1);
+  assert.equal(x.calls[0].signal.aborted,false);
+  x.preview.stop();
+});
 test('preview stays silent on hidden, stale, disconnected, recording or non-personal settings',async()=>{
   for(const change of [
     x=>x.ctx.ticket='',x=>x.ctx.personalPC=()=>false,x=>x.ctx.changingProject=true,

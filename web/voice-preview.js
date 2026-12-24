@@ -3,7 +3,12 @@
 // Only an explicit Settings click requests a fixed local sample. The server
 // chooses the sentence and voice. Never pass typed text or a URL to playback.
 function setupVoicePreview(){
-  let current=null;
+  let current=null,volume=1;
+  function setVolume(percent){
+    if(!Number.isFinite(percent)||percent<0||percent>100)return;
+    volume=percent/100;
+    if(current?.audio)current.audio.volume=volume;
+  }
   function stop(){
     const p=current;
     if(!p)return;
@@ -52,6 +57,7 @@ function setupVoicePreview(){
       if(!ready(p))return finish();
       const blob=sample(response.audio);
       p.audio=new Audio();
+      p.audio.volume=volume;
       p.audio.onended=finish;
       p.audio.onerror=fail;
       p.url=URL.createObjectURL(blob);
@@ -75,5 +81,5 @@ function setupVoicePreview(){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
   window.addEventListener('pagehide',stop);
-  return {stop,toggle};
+  return {stop,toggle,setVolume};
 }

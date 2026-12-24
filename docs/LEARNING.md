@@ -2,7 +2,49 @@
 
 [Roadmap](PLAN.md) · [Issue #22](https://github.com/dr3whop/Relay-PC/issues/22) · [Test pack](EVALUATION.md) · [Model upgrades](MODEL_UPGRADES.md) · [Patch report](PATCH_TEMPLATE.md)
 
-**Available now.** [Local review reminders](WORKSPACE.md#what-improved) use past checked corrections to reinforce simple arithmetic and explicit answer formats. A separate print-log practice trial uses invented rows. The broader procedure learning described below remains a design. Keep model weights and application code unchanged during learning.
+## Improve Relay's source
+
+The number on the right of **Memory** shows how many improvements are waiting for review. It counts suggestions in the current project plus any pending source proposal in Personal. Opening the tab keeps the count visible. Approving a change or dismissing a source proposal updates it. The badge disappears at zero.
+
+In **Personal → Memory → Improve Relay**, leave **Focus** blank and select **Find an improvement**. The local model chooses an area, reads code and proposes original edits. Or type a goal such as “Make it easier to tell why my task stopped.” You can do this before Relay has collected any examples.
+
+1. Read **What Relay will do**, **What will change** and **Why it matters**. Check the affected filenames and the number of lines added and removed. Choose **Review changes**. The model can misread code, so compare its explanation with the full diff. Pay attention to removed conditions, tests and permissions. Dismiss any proposal you don't trust.
+2. **Approve, test & install** authorizes that exact change for everyone on the PC. The new code and tests run with your Windows account's access. The test copy and temporary profile help isolate ordinary mistakes. Malicious code could still access your account. Relay cannot undo outside actions performed by an approved program.
+3. Relay runs the regression suite on a separate copy. **Cancel** while drafting or testing to stop. Failed tests block installation. If the checks pass, Relay backs up the stopped app and data, updates the reviewed files and restarts. Reload the page. If startup fails, Relay restores the prior version. Review the installed diff and check the intended behavior yourself.
+
+**Automatic suggestions** is off initially. When enabled, Relay can propose a change while idle after at least ten new eligible Personal tasks and six hours since enabling or the last review. It needs a current PC session, project memory and unpaused learning. The model receives an optional focus, source excerpts and aggregate task counts. Chat text, uploaded documents and tool output are excluded. Automatic suggestions still require explicit review and approval.
+
+Ask **“How can you improve yourself?”** in Personal Auto or Talk for the pending proposal's explanation. Relay gives you the plan, the expected difference in behavior and the reason it might help. The PC review screen keeps these details visible beside the proposed code. If the explanation changes, review the new version first. The installed record keeps the explanation that accompanied your approval.
+
+This feature uses the standard Windows Git installation, local model, Python environment and Node. Each review can edit up to three tracked source files with up to six replacements. Supported formats are Python, JavaScript, CSS, HTML, SVG, JSON and Windows command scripts. Installed changes stay local in the working tree. The scoped answer functions under **What improved** remain available separately. Pausing or resetting project learning does not uninstall PC-wide source changes.
+
+## Recover a source update
+
+Select **Roll back Relay → Restore previous version** while idle. Relay restores the matching pre-update profile, including its chats and files. It preserves newer data separately in the revision folder. Review that data before discarding any backup. Rollback applies to the latest installed revision first.
+
+If the UI is unavailable, stop Relay and [preserve the current files and profile](RELEASES.md#back-up-and-recover). In `%LOCALAPPDATA%\RelayDevelopment\SourceUpdates`, use the installation folder whose revision's `plan.json` matches this checkout. Read the active revision from `status.json` or the interrupted slot from `pending.json`. From the app folder run `.\.venv\Scripts\python.exe -I -B "<revision folder>\recover.py" --restore-stopped` using that exact local recovery copy. Start Relay normally after success. Unexpected source changes or damaged backups require comparing the preserved versions before retrying. See [how the updater works](BUILD.md#general-source-improvements).
+
+## What Relay learns today
+
+Ask **“How can you improve yourself?”** or **“What have you learned?”** in Personal Auto or Talk. Open **Memory → What improved** for all recent checks in the selected project. Relay checks eligible first turns as you work. No rating, extra training process or idle model call is needed.
+
+- **After a correction**, a new PC Chat or Agent conversation can use a [fixed reminder](WORKSPACE.md#what-improved) for a matching check. Supported checks cover simple arithmetic, multi-step integer calculations, word and bullet counts, and JSON syntax. Each calculation starts from the current numbers. A previous answer never becomes a fact about the next question.
+- **After repeated misses**, Relay suggests a specific program change from a small set of proposals. Expand the example to see a synthetic test and expected result. Two misses in the last five graded first attempts for one check and mode trigger a suggestion, even if fewer than five attempts exist. A corrected draft still counts as a first miss. Three consecutive graded first passes clear the suggestion. Unknown drafts do not count toward either threshold.
+- **To judge progress**, look at first passes, corrections and unresolved attempts separately. A paragraph with several numbers is an unknown first attempt even if the calculator can provide the final number. A format check does not grade facts. The reminder count shows what happened on later attempts. [A paired comparison](EVALUATION.md#multi-step-arithmetic-comparison) helps test whether a reminder made a difference.
+
+The history covers up to 64 eligible requests per project for 90 days, filtered to the current profile and model settings. One request can have two checks. Deleting a chat removes its evidence. Pause learning to stop collection and use. Reset learned changes to remove the project's learning history and reminders. Ordinary chat replies, including a summary you ask for in Chat, stay in their conversations. Temporary chats, paired devices, attachments, actions and memory-off work do not contribute to these counts.
+
+## Approve a change to Relay's code
+
+On the signed-in PC, open **Memory → What improved → Review code** when a suggestion appears. Check the proposed Python function, the example, the expected result and where it will run. Selecting **Approve & test** authorizes just that version. Chat, Talk and paired devices cannot approve changes.
+
+Relay writes a private Python file, reads it back and runs seven or eight local checks. When every check passes, Relay switches to that function for new matching requests in the same project, mode, profile and model settings. For example, after the multi-step calculator change, “Calculate (9 + 3) × 4. Return only a number.” gives 48 directly. Removing the parentheses gives 21. Requests for explanations still go to the model.
+
+**Code changes** shows the result. A failed installation leaves the built-in behavior in place. Relay rechecks the function before use. A missing or altered file, execution error, failed request using a formatting change or unresolved final format check restores the original behavior. Choose **Roll back** while idle to restore it yourself. Past answers stay in their chats. Trying again requires a new approval.
+
+Pause suspends use. Reset removes the project's approvals. Deleting either supporting chat or reaching 90 days from the older miss retires the change. Inactive files contain only the reviewed function and cannot run through Relay. The five supported changes use templates shipped with Relay. They cannot edit the rest of Relay, grant access, change model weights or replace tests. See [implementation and recovery](BUILD.md#owner-approved-code-improvements).
+
+The print-log trial still runs separately on invented rows. The broader procedure learning below remains a design.
 
 ## What it should feel like
 
@@ -38,7 +80,7 @@ Use an independent check appropriate to the claim. For a percentage, a calculato
 5. **Apply between tasks** to the matching owner, project and task type. Save the previous version. Disable and revert on a new confirmed regression, then block the same failed revision from automatic reactivation. Undo changes future behavior and does not reverse completed actions. Keep a one-line reason.
 6. **After a model or runtime change**, carry over the cases and explicit preferences. Recheck model-dependent strategies against the new configuration before enabling them. Keep required validation in force throughout. A new model may no longer need an old workaround.
 
-Automatic learning cannot rewrite program files, run generated patches, modify model weights, install software, widen app permissions, disable required checks, change network access or silently replace a model. If the fix requires engineering, prepare a private reproduction and a proposed patch report. Keep it out of GitHub until intentionally shared.
+Automatic learning cannot rewrite program files, run generated patches, modify model weights, install software, widen app permissions, disable required checks, change network access or silently replace a model. The [answer functions](#approve-a-change-to-relays-code) and [source-wide updates](#improve-relays-source) both require explicit PC approval. Keep proposals out of GitHub until intentionally shared.
 
 ## Local records and controls
 

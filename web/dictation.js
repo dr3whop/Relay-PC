@@ -52,13 +52,12 @@ if(typeof AudioWorkletProcessor!=='undefined'){
             this.captureEpoch=data.captureEpoch;
             if(this.micPaused)this.clearCapture();
           }
-          return;
-        }
-        if(data==='discard'){
-          // Revocation must discard partial words, queued clips and pre-roll.
-          this.clearCapture();
-          this.rearming=false;
-          this.changing=this.muted=true;
+          if(this.standalone&&data?.discard===true){
+            this.captureEpoch=data.captureEpoch;
+            this.clearCapture();
+            this.rearming=false;
+            this.changing=this.muted=true;
+          }
           return;
         }
         if(data==='unhold'){
@@ -197,7 +196,18 @@ function gameVoiceCommand(text){
 }
 
 function setupGameTalk(){
-  let current=null;
+  let current=null,volume=100;
+  const repeatNotice='If you spoke while I was finishing, please repeat that.';
+  function discardCapture(s){
+    // Invalidate even a completed clip still crossing the audio port. Abort
+    // recognition independently of the heartbeat and any submitted turn.
+    s.session.captureEpoch++;
+    s.session.clip=null;
+    if(s.recognition){
+      clearTimeout(s.commandTimeout);
+      s.recognition.abort();
+    }
+  }
   function setPauseSeconds(seconds){
     const s=current;
     if(!s?.session||!validTalkPause(seconds))return false;
@@ -214,14 +224,9 @@ function setupGameTalk(){
     if(paused){
       // Leave the session, tasks, results and heartbeat running. Cancel only
       // recognition that has not yet submitted a turn and silence playback.
-      session.captureEpoch++;
-      session.clip=null;
+      discardCapture(s);
       for(const track of s.stream.getTracks())track.enabled=false;
       s.source.disconnect();
-      if(s.recognition){
-        clearTimeout(s.commandTimeout);
-        s.recognition.abort();
-      }
       s.finishReply?.();
     }
     s.node.port.postMessage({micPaused:paused,captureEpoch:session.captureEpoch});
@@ -240,6 +245,20 @@ function setupGameTalk(){
     s.spoken=enabled;
     s.audioRevision++;
     if(!enabled)s.finishReply?.();
+  }
+  function setVolume(percent){
+    if(!Number.isFinite(percent)||percent<0||percent>100)return false;
+    volume=percent;
+    const s=current;
+    if(s?.replyGain){
+      // Resume from the current level on fast slider movements. A short
+      // linear ramp avoids clicks and reaches exact silence at zero.
+      const gain=s.replyGain.gain,now=s.context.currentTime,level=gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(level,now);
+      gain.linearRampToValueAtTime(volume/100,now+.015);
+    }
+    return true;
   }
   function show(s,message,status='listening'){
     if(current!==s||(s.session?.micPaused&&status!=='paused'))return;
@@ -267,6 +286,7 @@ function setupGameTalk(){
     s.finishReply?.();
     s.stream?.getTracks().forEach(track=>track.stop());
     s.source?.disconnect();
+    s.replyGain?.disconnect();
     s.node?.port.close();
     s.context?.close().catch(()=>{});
     if(s.session){
@@ -308,7 +328,8 @@ function setupGameTalk(){
       buffer=await s.context.decodeAudioData(bytes.buffer);
       if(!(buffer.duration>0&&buffer.duration<=90))return false;
     }catch{return false}
-    if(!ready(s)||!s.spoken||s.audioRevision!==audioRevision||s.session?.revision!==revision||s.session?.changing||s.session?.clip)return false;
+    if(!ready(s)||!s.spoken||s.audioRevision!==audioRevision||s.session?.revision!==revision||
+        s.session?.changing||s.session?.clip||s.repeatNeeded)return false;
     clearTimeout(s.commandTimeout);
     return new Promise(resolve=>{
       let source,timer;
@@ -316,6 +337,7 @@ function setupGameTalk(){
         if(s.finishReply!==finish)return;
         clearTimeout(timer);
         s.finishReply=s.startReply=null;
+        s.waitingAnnouncement=false;
         if(source){
           source.onended=null;
           if(!played)try{source.stop()}catch{} // start() may have failed
@@ -333,16 +355,25 @@ function setupGameTalk(){
         clearTimeout(timer);
         timer=setTimeout(finish,buffer.duration*1000+2000);
         try{
+          if(!s.replyGain){
+            const output=s.context.createGain();
+            output.gain.value=volume/100;
+            output.connect(s.context.destination);
+            s.replyGain=output;
+          }
           source=s.context.createBufferSource();
           source.buffer=buffer;
-          source.connect(s.context.destination);
+          source.connect(s.replyGain);
           source.onended=()=>finish(true);
           show(s,s.session?'':'Speaking · '+message,'speaking');
           source.start();
         }catch{finish()}
       };
       timer=setTimeout(finish,1500);
-      s.node.port.postMessage(announcement?'announce':'speak');
+      // A fast result can arrive during the acknowledgement's echo tail.
+      // Wait for quiet, then ask the worklet to check for new speech again.
+      if(announcement&&s.rearming)s.waitingAnnouncement=true;
+      else s.node.port.postMessage(announcement?'announce':'speak');
     });
   }
   async function converse(s,transcript){
@@ -442,7 +473,13 @@ function setupGameTalk(){
         if(data==='repeat'||data==='rearmed'){
           if(s.rearming){
             s.rearming=false;
-            if(!s.session.changing)show(s,data==='repeat'?'If you spoke while I was finishing, please repeat that.':'');
+            s.repeatNeeded=data==='repeat';
+            if(s.waitingAnnouncement){
+              s.waitingAnnouncement=false;
+              if(!s.repeatNeeded)return s.node.port.postMessage('announce');
+              s.finishReply?.();
+            }
+            if(!s.session.changing)show(s,s.repeatNeeded?repeatNotice:'');
           }
           return;
         }
@@ -511,6 +548,7 @@ function setupGameTalk(){
   }
   async function sessionTurn(s,route,body){
     const session=s.session,revision=session.revision,audioRevision=s.audioRevision;
+    s.repeatNeeded=false;
     show(s,'','thinking');
     clearTimeout(s.commandTimeout);
     s.commandTimeout=setTimeout(()=>{
@@ -520,7 +558,13 @@ function setupGameTalk(){
       const result=await api(route,{id:session.id,...body},null,s.controller.signal);
       if(!ready(s))return;
       if(result.stopped)return stop('Conversation ended.');
-      if(session.revision!==revision)return;
+      if(session.revision!==revision){
+        // The server already consumed this result. Revoking desktop access
+        // leaves unrelated tasks running, so preserve their captions only.
+        const saved=route==='talk_result'?result:result.previous;
+        if(saved?.desktopTask===false)showTaskResult(session,saved);
+        return;
+      }
       const fresh=audioRevision===s.audioRevision;
       if(fresh&&result.voiceSettings){
         setSpoken(result.voiceSettings.spoken);
@@ -536,6 +580,7 @@ function setupGameTalk(){
       const played=fresh&&await speak(s,result.audio,result.message,route==='talk_result');
       if(ready(s)&&session.revision===revision){
         if(s.rearming)show(s,'Wait for Listening before speaking.','rearming');
+        else if(s.repeatNeeded)show(s,repeatNotice);
         else show(s,played||!result.message?'':'Text only');
       }
     }finally{
@@ -590,9 +635,9 @@ function setupGameTalk(){
         // Revocation never waits for the end of a reply or for silence.
         s.finishReply?.();
         s.rearming=false;
-        session.clip=null;
+        discardCapture(s);
         session.desktop=false;
-        s.node.port.postMessage('discard');
+        s.node.port.postMessage({discard:true,captureEpoch:session.captureEpoch});
       }
       session.revision++;
       sent=true;
@@ -634,7 +679,8 @@ function setupGameTalk(){
     s.listening=true;
     show(s,s.desktop?'Listening · Ask Relay about this task.':'Listening for a command…');
   }
-  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setPauseSeconds,setPaused,bind(id){if(current&&!current.session&&id)current.id=id},
+  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setVolume,setPauseSeconds,setPaused,
+    bind(id){if(current&&!current.session&&id)current.id=id},
     get standalone(){return !!current?.session},
     get active(){return !!current},get id(){return current?.id},get message(){return current?.message}};
 }

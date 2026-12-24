@@ -21,6 +21,7 @@ async function client(){
     transcript:'Where are you in the task?',result:reply,decoded:{duration:1},clock:0};
   class AudioContext{
     sampleRate=16000;
+    get currentTime(){return c.clock}
     destination={};
     async resume(){c.resumed=true}
     async close(){c.closed=true}
@@ -31,6 +32,11 @@ async function client(){
     }};
     createMediaStreamSource(){
       return {connect:()=>{c.connected=true},disconnect:()=>{c.connected=false}};
+    }
+    createGain(){
+      return c.output={gain:{value:1,cancelScheduledValues(){},setValueAtTime(){},
+        linearRampToValueAtTime(value){this.value=value}},
+        connect(target){this.connectedTo=target},disconnect(){this.disconnected=true}};
     }
     async decodeAudioData(bytes){
       c.input=Buffer.from(bytes).toString();
@@ -110,10 +116,28 @@ test('desktop talk waits for the authorized worker and submits complete ordinary
   assert.equal(c.calls[1].file,null);
   assert.equal(c.input,'RIFF');
   assert.equal(c.resumed,true);
-  assert.equal(c.players[0].connectedTo,c.context.destination);
+  assert.equal(c.players[0].connectedTo,c.output);
+  assert.equal(c.output.connectedTo,c.context.destination);
+  assert.equal(c.output.gain.value,1);
   assert.equal(c.players[0].started,true);
   assert.match(c.talk.message,/Speaking.*Looking for the window/);
   c.talk.stop();
+});
+
+test('desktop Talk cancels playback at zero volume and releases the output gain',async()=>{
+  const c=await client();
+  c.talk.sync(job);
+  c.talk.setVolume(0);
+  await c.phrase();
+  assert.equal(c.players[0].connectedTo,c.output);
+  assert.equal(c.output.gain.value,0);
+  assert.ok(c.players[0].started&&c.processor.muted);
+  await c.phrase();
+  assert.equal(c.calls.length,2);
+  c.talk.stop();
+  assert.ok(c.players[0].stopped&&c.players[0].disconnected);
+  assert.ok(c.output.disconnected&&c.closed&&c.track.stopped);
+  assert.equal(c.timers.size,0);
 });
 
 test('desktop replies wait for the audio gate and reject microphone echoes and partial speech',async()=>{

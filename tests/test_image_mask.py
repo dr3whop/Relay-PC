@@ -72,6 +72,34 @@ class MaskTests(TestCase):
         self.app.register_artifact(self.name, "owner", self.digest)
         self.app.sql("UPDATE comfy_jobs SET output_sha256=?", self.digest)
 
+    def test_numbered_subject_source_still_requires_the_matching_saved_job(self):
+        name = "Summer sky (2).png"
+        self.source.rename(self.source.with_name(name))
+        self.app.sql("UPDATE artifacts SET name=?, normalized=?", name, name.casefold())
+        self.app.sql("UPDATE jobs SET prompt=?, output=?", "Draw a picture of a summer sky", name)
+        self.app.sql("UPDATE comfy_jobs SET output=?", name)
+        self.assertEqual(self.call()["source"], name)
+        self.assertTrue(self.call("save")["verified"])
+        self.app.sql("UPDATE jobs SET prompt=?", "Draw a stormy sea")
+        with self.assertRaises(ValueError):
+            self.call()
+
+    def test_legacy_auto_image_requires_the_bound_save_node_and_matching_receipt(self):
+        self.app.sql("UPDATE jobs SET option='auto-image'")
+        self.app.sql("UPDATE comfy_jobs SET workflow='auto-image',output_node='90',plan_hash=workflow_version")
+        self.assertEqual(self.call()["source"], self.name)
+        for table, field, value in (("jobs", "option", "auto-video"), ("jobs", "mode", "agent"),
+                                    ("comfy_jobs", "output_node", "9"), ("comfy_jobs", "seed", None),
+                                    ("comfy_jobs", "workflow", "other.json"), ("comfy_jobs", "plan_hash", "0"*64),
+                                    ("comfy_jobs", "output_sha256", "1"*64), ("comfy_jobs", "file_id", "1:2")):
+            with self.subTest(field=field):
+                old = self.app.one(f"SELECT {field} FROM {table}")[field]
+                self.app.sql(f"UPDATE {table} SET {field}=?", value)
+                with self.assertRaises(ValueError):
+                    self.call()
+                self.app.sql(f"UPDATE {table} SET {field}=?", old)
+        self.assertTrue(self.call("save")["verified"])
+
     def test_precise_opaque_fill_exact_provenance_and_repeat_after_restart(self):
         info = self.call()
         self.assertEqual((info["sourceWidth"], info["sourceHeight"]), (8, 4))

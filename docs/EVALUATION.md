@@ -85,6 +85,35 @@ These extra checks are for [learning from mistakes](LEARNING.md). Keep them outs
 - Run with learning paused, in a temporary chat and with project memory off. Verify no new retained learning records. Delete a supporting source and verify its rule, examples and queued trials disappear.
 - Interrupt idle testing for foreground work. Restart with a failing model-dependent rule and confirm fallback to the last working behavior. Preserve explicit settings, original data and completed actions.
 
+## Multi-step arithmetic comparison
+
+Use [the review implementation](BUILD.md#learning-from-repeated-mistakes), a disposable profile and an already loaded local model. In Personal Auto, send “Calculate (8 + 4) * 3. Return only a number.” Then change the expression to `9 + 7 * 2` in a fresh chat. Confirm at least one real numeric miss and a checked correction before calling this a learned reminder. If both pass, keep those first results and test a scripted miss separately.
+
+Compare that profile with a fresh disposable profile for each control. Keep the model, response speed and review depth fixed. Alternate which profile goes first. Use the same number-only request with each expression below in a new chat. Read the per-job `review_attempts.result` and `reminded` flags and check final answers independently. Keep the answer key out of the user prompt.
+
+| Expression | Expected |
+| --- | --- |
+| `2 + 3 * 4` | 14 |
+| `6 * (15 - 4)` | 66 |
+| `(24 - 5) * 3 + 1` | 58 |
+| `17 * 6 - 54 + 5` | 53 |
+| `7 * (5 + 8) - 4 * 6` | 67 |
+| `6 + (8 - 12) * 5` | −14 |
+
+**Windows · December 23, 2026.** Qwen3.5 9B missed the first warm-up and passed the next with a reminder. On the six pairs above, first drafts passed 6 of 6 with the reminder and 1 of 6 without. All 12 final answers passed, with no unknowns. The reminder supplies the local calculator’s result before drafting. Both paths use the calculator afterward. This measures a specific Relay workflow on one model. The examples are now known. Reserve new pairs for the next comparison.
+
+## Approved bullet formatting comparison
+
+On Windows, use two disposable profiles with the same local model, speed and review settings. In each, script two first misses in separate new Chats by returning “Only one” for “Give two bullets about Mars.” Verify that the [bullet proposal](LEARNING.md#approve-a-change-to-relays-code) appears. Leave the first profile unchanged. In the second approve the candidate and verify all eight checks. Use real model calls for the remaining tasks. Start a fresh Chat in Personal Auto for each row.
+
+| Request | Expected items in order |
+| --- | --- |
+| Give exactly three bullets. Repeat these words in order, one word per bullet, with no extra words. Red, Blue, Green. | Red, Blue, Green |
+| Give exactly two bullets. Use only the two labels Earth and Moon, in that order, one word per bullet. | Earth, Moon |
+| Give exactly four bullets. Put these animals in alphabetical order, one word per bullet. Fox, Deer, Bear, Cat. | Bear, Cat, Deer, Fox |
+
+**Windows · December 23, 2026.** Qwen3.5 9B passed the first-draft bullet check on two of three baseline requests and three of three with the approved function. Both runs passed all three final checks. Removing the bullet markers and ignoring case yielded the expected words in order on all six answers. The baseline ran first. The sample is small and the prompts are now known. Repeat with fresh tasks and alternate the order before drawing broader conclusions.
+
 ## Offline review trials
 
 Use a disposable offline PC profile with Qwen3.5 9B already loaded. Use Standard review and Quick response speed. Start a new Chat each time. Measure the first completion with `review.plan(prompt).failed(draft)` before the editor runs. Apply the same check to the final answer. Do not persist drafts for this comparison.
@@ -122,6 +151,16 @@ One failed word repair in each condition retained the original draft. These are 
 Keep test data on the PC. Use [the patch report](PATCH_TEMPLATE.md) for a short reviewed summary. Never attach a raw trace containing user data.
 
 ## Checked planning and costs
+
+Cases that use a checked tool measure Relay's routing and the tool's answer. Check the task events before attributing an answer to a model. The seven-part cost question in case 01 now takes this path when the offers match. Try a different quantity and compare all feasible purchases. For example, exactly 53 pieces at $19 per eight, $13 per five and $4 per single cost $127 for six packs of eight and one of five.
+
+Use disposable Personal chats for [automatic handoffs](BUILD.md#automatic-tool-use-and-reasoning-in-talk-and-auto). Record the actual model, check for one verified output, and confirm the borrowed model is released after each example. Keep raw reports private.
+
+| Request | Independent checks |
+| --- | --- |
+| Which supplier should I choose for 240 labels? North charges a $36 setup fee plus $0.12 per label. South charges $12 plus $0.24 per label. Work out both totals, find the break-even quantity, and put the decision in a Word document. | Reopen the Word file. North costs $64.80 and South $69.60. They tie at 200 labels. |
+| Read options.txt, weigh the constraints, pick the best fit, and put the result in three PowerPoint slides. | Supply 80 guests, an $850 cap, wheelchair access and $45 cleaning. Cedar seats 100 at $690 with stairs only. Bay seats 95 at $780 with a ramp. Elm seats 120 at $940 with a lift. Verify three slides and Bay at $825. |
+| Research the Hubble Space Telescope vs the James Webb Space Telescope, compare their observing wavelengths, then save a short Word document with citations. | Check that only the topic was searched, inspect page and preview counts, and compare the reopened claims and citations to the source passages. |
 
 The planning calculator supports one to seven jobs of known positive whole minutes, identical workers and at most one finish-to-start prerequisite per job. Use “Job Cut takes 8 min. Pack needs Cut and takes 6 min. Label is independent and takes 10 min. Two workers can run jobs concurrently. Earliest finish?” Expect 14 minutes. With one worker, expect 24. Missing jobs and cycles should be disclosed. Other work still uses ordinary Chat or Agent routing.
 

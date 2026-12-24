@@ -25,7 +25,7 @@ If something is unclear, name the smallest experiment that could settle it. Keep
 3. Make the smallest end-to-end change. Use synthetic examples and fake services for writes. Never test on another person's account or over the original files.
 4. Run `Check.cmd` after Windows setup. Also run `python -m unittest discover -v` in the same environment while the report runner targets only one module. Report uncollected, skipped and untested cases separately. Follow [the first build checks](docs/FIRST_BUILD.md).
 5. Refresh the matching implementation note and [status](docs/STATUS.md). Add a plain-language [changelog](CHANGELOG.md) entry, including limitations. Link the issue and attach only a sanitized summary. Open a pull request using the template.
-6. After merging, close the issue only when the specified result has been observed. Keep a later test pending if its device or account was unavailable. Follow [release instructions](docs/RELEASES.md#publish-an-update) for a tested build.
+6. After merging, [verify the Windows copy against GitHub](docs/RELEASES.md#verify-the-windows-copy-against-github). Close the issue only when the specified result has been observed. Keep a later test pending if its device or account was unavailable. Follow [release instructions](docs/RELEASES.md#publish-an-update) for a tested build.
 
 ## Privacy
 

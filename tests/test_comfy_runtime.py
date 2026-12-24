@@ -285,7 +285,8 @@ class AutomaticComfyTests(TestCase):
             self.assertEqual(receipt["seed"],self.seed)
             self.assertIn(self.seed,row["answer"])
             self.assertEqual(row["output"],receipt["output"])
-            self.assertEqual(row["output"],"Relay-render-"+self.jid+self.extension)
+            expected = "Synthetic local image.png" if self.option=="auto-image" else "Relay-render-"+self.jid+self.extension
+            self.assertEqual(row["output"],expected)
             self.assertEqual(self.core.desk.read(row["output"]),self.result)
             self.assertEqual(self.core.one("SELECT project,sha256 FROM artifacts WHERE name=?",row["output"]),
                              dict(project="owner",sha256=sha256(self.result).hexdigest()))
@@ -354,6 +355,20 @@ class AutomaticComfyTests(TestCase):
         self.ensure.assert_not_called()
         with self.assertRaises(ValueError):
             self.api("action",action="retry",id=self.jid)
+
+    def test_named_auto_image_supports_thumbnail_and_verified_mask_without_another_render(self):
+        self.submit()
+        row = self.process()
+        calls = list(self.calls)
+        self.assertTrue(self.api("thumbnail", name=row["output"])["src"].startswith("data:image/"))
+        source = self.api("image_mask", op="source", id=self.jid)
+        self.assertEqual(source["source"], "Synthetic local image.png")
+        self.assertEqual(source["sourceSha256"], sha256(PNG).hexdigest())
+        result = self.api("image_mask", op="save", id=self.jid, sourceSha256=source["sourceSha256"],
+                          color="#123456", rect=dict(x=1, y=1, width=3, height=2, sourceWidth=8, sourceHeight=4))
+        self.assertTrue(result["verified"])
+        self.assertEqual(self.core.desk.read(row["output"]), PNG)
+        self.assertEqual(self.calls, calls)
 
     def test_five_second_video_survives_restart_and_receipt_binds_timed_graph(self):
         self.submit("video",seconds=5)

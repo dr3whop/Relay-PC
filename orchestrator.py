@@ -2,39 +2,169 @@
 import json
 import re
 import secrets
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 from desk import check
 import projects
 import project_spaces
+import relay_commands
+import model_handoff
+import task_planning
 import document_operations
+import evidence as calculations
 import voice_settings
 import web_lookup
+import web_pages
+import web_research
 from vision_images import IMAGE_TYPES
 FRAME_TYPES=frozenset({".png",".jpg",".jpeg",".webp"})
 
 
 _LEAD = re.compile(r"^(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:could|can|would|will) you |i (?:want|need) you to |please )*(?:go ahead and )?",re.I)
 _CREATE = re.compile(r"^(?:make|create|generate|design|draw|produce|render|build|paint|give|write|prepare|draft|put together|i want|i need|turn|convert|export|save|put)\b",re.I)
-_WEB = re.compile(r"^(?:search (?:the (?:web|internet)|online|google|bing)|google|look up|research|find (?:me )?(?:online|on the web)|browse the web|check online|find (?:me )?(?:the )?latest)\b",re.I)
+_WEB = re.compile(r"^(?:search (?:the (?:web|internet)|online|bing)|look up|find (?:me )?(?:online|on the web)|browse the web|check online|find (?:me )?(?:the )?latest)\b",re.I)
+GOOGLE_SEARCH = re.compile(r"(?:please\s+)?search\s+(?:on\s+)?google\s+for\s+(?P<query>.+)", re.I)
+_ON_GOOGLE = re.compile(r"(?:look up|search(?: for)?|find) (.+?) on google[.?!]*", re.I)
+_USE_GOOGLE = re.compile(r"use google to (?:look up|search(?: for)?|find) (.+)", re.I)
+_POINT = re.compile(r"where (?:should|do|can) i click\b.*\bon (?:my|this|the) (?:screen|desktop)[.?!]*", re.I)
+_DEEP = re.compile(r"^"+web_lookup.RESEARCH+r"\b",re.I)
+_RESEARCH_REQUEST = re.compile(
+    r"^(i(?: (?:just )?(?:want|need)|(?:'d| would) like)(?: (?:you )?to)? )?"
+    +web_lookup.RESEARCH+r"\b[ ,:]*(?:(?:on the (?:web|internet)|online) )?(?:(?:for|about|on|into) )?",re.I)
+_ARTICLE = re.compile(
+    r"^(?:find|locate|get|show|pull up|look up|search(?: the web| online)? for)(?: me)? "
+    r"(?:(?:an?|the|some) )?(?:(?:web|online) )?articles?(?: on the (?:web|internet)| online)?"
+    r"(?: (?:about|on|regarding|for) |(?=[.?!]| [-*•] |$))",re.I)
+_MORE = re.compile(r"(?:dig deeper|go deeper|(?:do )?more research|research (?:it |this |that )?(?:further|more)|"
+                   r"find (?:me )?more sources)(?: (?:on|into) (?:it|this|that|the same topic))?[.!?]*",re.I)
+_NO_WEB = re.compile(r"\b(?:offline|local only|keep (?:it|this|that) local|(?:answer|reply) (?:only )?from memory|"
+                     r"no (?:web|internet|network|browsing|search(?:es|ing)?|lookups?|online)|"
+                     r"(?:do not|don't|never|without|avoid) (?:open|visit|fetch|read|access|follow)(?:ing)?\b|"
+                     r"(?:never|do not|don't|without|avoid|don't need to) (?:\w+ ){0,3}"
+                     r"(?:web|internet|online|brows\w*|search\w*|research\w*|look(?:ing)? (?:\w+ ){0,3}up))\b",re.I)
+_FRESH = re.compile(
+    r"\b(?:latest|newest|current(?:ly)?(?! model\b)|most recent|this (?:week|month|year)|today|yesterday|right now|"
+    r"as of \d{4}|weather (?:for|in)|still (?:available|supported|open|maintained)|release date|"
+    r"official (?:docs|documentation|guidance|requirements)|(?:with|cite|include|provide) (?:reliable )?(?:sources|citations))\b"
+    r"|^(?:who (?:won|(?:is|'s) (?:the )?(?:ceo|president|prime minister|governor|mayor|chair|director))\b|"
+    r"how much (?:is|does)\b.+\b(?:cost|selling for)\b|when is (?:the )?next\b)",re.I)
+_SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
+                        r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
+                        r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
+_HOW_TO = re.compile(r"^how (?:do|can) I ((?:use|enable|disable|set up|configure|install|add|change|"
+                     r"create|export|import|turn on|turn off)\b.+ (?:in|on|with|using) [\w.+-]+(?: [\w.+-]+){0,3})[?.!]*$",re.I)
 _DESKTOP = re.compile(r"^(?:open|launch|start|switch (?:back )?to|bring up|focus|click|double.click|scroll|type|press|navigate to|visit|go to|close (?:the )?(?:tab|window|app)|play 2048|use (?:firefox|chrome|edge))\b",re.I)
 _GUIDE = re.compile(r"^(?:what(?:'s| is| do you see) (?:(?:currently|visible|open) )?on (?:my |the )?(?:screen|desktop)|(?:read|describe|look at|check) (?:my |the )?(?:screen|desktop)|show me where to click)\b",re.I)
-_FILE = re.compile(r"^(?:open|read|summarize|analyse|analyze|inspect|review|explain|compare|extract|check|look at|calculate|edit|update|change)\b",re.I)
+_FILE = re.compile(r"^(?:open|read|summari[sz]e|analyse|analyze|inspect|review|explain|compare|extract|check|look at|calculate|edit|update|change)\b",re.I)
 _SOURCE = re.compile(r"\b(?:files?|document|attachment|workbook|spreadsheet|csv|pdf|xlsx|docx|pptx|png|jpg|jpeg|txt|json|md|tsv|log)\b",re.I)
-_OUTPUT = re.compile(r"\b(?P<pptx>slides?|powerpoint|slide deck|presentation|pptx)\b|\b(?P<xlsx>excel|workbook|spreadsheet|xlsx)\b|\b(?P<docx>word document|word doc|docx|in word)\b",re.I)
-_THEN = re.compile(r"(?:[,.;]\s*|\s+)(?:and\s+)?(?:then\s+)?(?=(?:make|create|give|write|produce|build|generate|prepare|draft|turn|convert|export|save|put)\s)",re.I)
+_FORMAT = r"(?:an? )?(?:csv|pdf|xlsx|docx|pptx|png|jpg|jpeg|txt|json|md|tsv|image|text)(?: files?| formats?)?"
+_FORMAT_QUESTION = re.compile(
+    rf"(?:explain (?:what {_FORMAT} (?:is|are)|{_FORMAT})"
+    rf"|(?:compare|explain the difference between) {_FORMAT} (?:and|with|to|vs\.?|versus) {_FORMAT})[.?!]*",re.I)
+_OUTPUT = re.compile(r"\b(?P<pptx>slides?|powerpoint|slide deck|presentation|pptx)\b|\b(?P<xlsx>excel|workbook|spreadsheet|xlsx)\b|\b(?P<docx>word document|word doc|docx|in(?:to)? word)\b",re.I)
+_FIND_SOURCES = re.compile(r"^find (?:me )?(?:(two|three|four|five|[2-5]) )?"
+                           r"(?:(?:reliable|credible|public|official) )?sources (?:about|on|for) ",re.I)
+_THEN = re.compile(r"(?:[,.;?!]\s*|\s+)(?:and\s+)?(?:then\s+)?(?=(?:make|create|give|write|produce|build|generate|prepare|draft|turn|convert|export|save|put)\s)",re.I)
+# Match the whole delivery clause. A conjunction alone can join two research subjects.
+_SUMMARY_COUNT = r"(?:a|a few|one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+_RESEARCH_SUMMARY = (
+    r"(?:please )?(?:(?:briefly )?(?:summari[sz]e(?: (?:it|this|that|them|the results|the findings))?"
+    r"|sum (?:it|this|that|them) up)(?: briefly| in (?:plain english|simple terms)| in "+_SUMMARY_COUNT+r" (?:short |brief )?"
+    r"(?:paragraphs?|sentences?|bullet points?|bullets?|words?|lines?))?"
+    r"|give me (?:a (?:quick |brief |short )?(?:summary|overview)|"+_SUMMARY_COUNT+r" (?:key |main )?"
+    r"(?:takeaways?|bullet points?|bullets?)))(?: with (?:sources|citations))?(?:,? please)?")
+_SUMMARY_TAIL = re.compile(r"(?:[,.;?!] +(?:and )?(?:then )?| and (?:then )?| then )"+_RESEARCH_SUMMARY+r"[.!?]*$",re.I)
+_LOCAL_REFERENCE = re.compile(
+    r"\b(?:earlier|last|local|internal|personal|meetings?|transcripts?|notes?|minutes|messages?|"
+    r"e-?mails?|chats?|logs?|records?|reports?|tax returns?|projects?|issues?|tickets?|calendar|"
+    r"pc|computer|device|workspaces?|screenshots?|clipboard|then|send|post|forward|print|"
+    r"upload|download|install|delete|run|execute|paste)\b",re.I)
+_OFFICE_STEP = re.compile(
+    r"(?:^|[,.;?!] +| (?:and|then) )(?:and )?(?:then )?(?:please )?"
+    r"(make|create|write|produce|generate|prepare|draft|turn|convert|export|save|put|compare|summari[sz]e) ",re.I)
+_OFFICE_QUESTION = re.compile(r"^(?:what|which|who|why|when|how (?:many|much|long)|at|work out|weigh|evaluate|decide|choose|recommend)\b",re.I)
+_PRIOR_RESULT = r"(?:this|that|the|those|these|your previous) (?:research|findings|comparison|results|sources|article|response|answer)"
+_RESEARCH_REFERENCE = re.compile(
+    r"^(?:use|take|turn|convert|save|put|summari[sz]e|compare) (?:"+_PRIOR_RESULT+r"\b"
+    r"|(?:this|that|it|them) (?:in|into|as|and)\b)"
+    r"|\b(?:about|on|from|using|based on|of|summari[sz]ing) (?:"+_PRIOR_RESULT+r"|it|that|this|them)[.?!]*$",re.I)
 _LOCAL = re.compile(r"\b(?:my (?:files?|documents?|notes?|account|password|email|inbox)|this (?:file|attachment|document)|the attached|(?:last|previous) (?:chat|conversation))\b|\.(?:pdf|docx|xlsx|pptx|csv|txt|jpg|png)\b",re.I)
 _PERSONAL = re.compile(r"\b(?:i|my|our|we|mine|us here|you (?:said|told)|clipboard|inbox|calendar appointment|contact list|chat history|this (?:conversation|screen|desktop|computer|chat)|on screen|offline|attached|attachments?|files?|folders?|directories|saved|invoice|payroll)\b",re.I)
-_ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would)|what if|pretend|imagine|explain how|start (?:with|by explaining)|open[- ]source|type of|press release)\b",re.I)
+_ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would|should|could|might)|what if|pretend|imagine|explain how|"
+                     r"i (?:just )?(?:want|need) to (?:know|understand|learn|find out)|"
+                     r"(?:give me|i want|i need) (?:steps|a guide|information|advice) (?:on|about|for|to)|"
+                     r"start (?:with|by explaining)|open[- ]source|type of|press release)\b",re.I)
 _WRITING = re.compile(r"\b(?:script|description|instructions|review|list|story|summary|paper|poem|article|tutorial|outline|explanation|essay|email|letter|caption|tips|blog post|code|game|prompt|ideas?|plan|report|comparison|recommendations?)\b",re.I)
 _FILLER = re.compile(r"^(?:(?:yeah|yep|yes|okay|ok|sure|alright|well|so|um|uh|actually|now)[,!. ]+){1,6}",re.I)
+_WIKI_VERB = (r"^(?:(?:pull (?:me )?up|bring (?:me )?up|show|give|get|find|fetch|open|look up|search(?: for)?|"
+              r"link(?: me)? to|send|summari[sz]e|read)(?: me)? )?")
 _WIKI = re.compile(
-    r"^(?:(?:pull (?:me )?up|bring (?:me )?up|show|give|get|find|fetch|open|look up|search(?: for)?|"
-    r"link(?: me)? to|send|summari[sz]e|read)(?: me)? )?(?:(?:a|an|the|its|that|this) )?"
+    _WIKI_VERB+r"(?:(?:a|an|the|its|that|this) )?"
     r"(?:(?:link|url) (?:for|to) (?:the )?)?wiki(?:pedia)?(?: (?:article|page|entry|link))?"
     r"(?: (?:about|for|on|of|regarding))?(?: (.*))?$",re.I)
+_WIKI_ITEM = re.compile(
+    _WIKI_VERB+r"(?:an?|the|its|that|this) (?:article|page|entry|link) "
+    r"(?:(?:on|in|from) wiki(?:pedia)?(?: (?:about|for|on|of|regarding) (.+))?|"
+    r"(?:about|for|on|of|regarding) (.+?) (?:on|in|from) wiki(?:pedia)?)",re.I)
+_WIKI_RETRY = re.compile(
+    r"^(?:(?:i think )?you(?:'re| are) (?:getting lost|confused) when i ask you to |"
+    r"i (?:just |already )?asked you to |(?:no[, ]+)?i (?:meant|wanted) (?:you to )?)",re.I)
 _ON_WIKI = re.compile(r"^(?:look up|find|show me|search for|pull (?:me )?up|open) (.+?) (?:on|in|from) wiki(?:pedia)?$",re.I)
 _REFERENCE = re.compile(r"(?:(?:it|this|that|them|the same thing|the same|that one|this one)|"
                         r"(?:this|that|the|the same|our) (?:subject|topic|one|article|research|information|same topic))",re.I)
+_REPEAT = re.compile(r"(?:(?:search(?: (?:the web|online))?(?: for)?|look up|find) "
+                     r"(?:it|that|this|them|that topic|what I (?:just )?asked(?: for)?)|"
+                     r"(?:do|run) (?:the|that) search|search again)(?: again|,? please| like I asked)?[.?!]*",re.I)
+_REMINDER = re.compile(r"(?:just )?(?:like|as) I (?:already |just )?asked(?: you)?(?: to)?[.?!]*",re.I)
+_REPLY = re.compile(r"\b(?:you (?:just )?(?:said|told me|mentioned|wrote|gave me|sent|shared)|"
+                    r"did you (?:just )?(?:say|mean|tell me|mention)|"
+                    r"(?:your|(?:your|the) (?:last|previous)) (?:answer|reply|response))\b",re.I)
+_SUMMARY = re.compile(
+    r"(?:summari[sz]e|explain|review) (?:it|this|that|the article)(?: to me)?"
+    r"(?: again| further| more simply| in (?:simpler? (?:terms|words)|plain English|more detail|"
+    r"(?:one|two|three|four|five|\d+) (?:sentences?|bullet points?|words?|paragraphs?)))?(?:,? please)?[.!?]*",re.I)
+_ORDINALS = ("first","second","third","fourth","fifth","last")
+_LINK = re.compile(
+    r"(?P<verb>show|give|send|share|repeat|list|paste|what(?:'s| is| was| were| are)|where(?:'s| is| was)|"
+    r"open|pull up|search for|find|look up|read|summari[sz]e|review|check|explain|look at|what (?:does|did|do))"
+    r"(?: me)? (?:(?:that|this|the|those|these|your|its) )?"
+    r"(?:(first|second|third|fourth|fifth|last) )?(?:wiki(?:pedia)? )?(?:links?|urls?|sources?|pages?|articles?)"
+    r"(?: (?:number )?#?(\d{1,3}))?"
+    r"(?: (?:that )?you (?:just )?(?:sent|gave|showed|shared|posted|mentioned|provided|found)(?: (?:me|us))?)?"
+    r"(?: again|,? please| for me)?(?: (?:say|says|contain|tell us)(?: about .+)?)?[.!?]*",re.I)
+_WIKI_NAME = re.compile(r"\bwiki(?:pedia)?\b",re.I)
+_TOPIC_QUESTION = re.compile(
+    r"^(?:are you familiar with|have you (?:ever )?heard (?:of|about)|do you know(?: (?:anything )?about| of)?|"
+    r"what (?:do you know|can you tell me) about|tell me(?: more)? about|how about|(?:let's |let us )?"
+    r"(?:talk about|discuss|switch(?: (?:the )?(?:topics?|subjects?))? to|move on to|change the (?:subject|topic) to)|"
+    r"what(?:'s| is| are| about)|who(?:'s| is| was)|describe|explain) (.+)",re.I)
+_CONTINUE = re.compile(
+    r"(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please|thanks|thank you|great|cool|interesting|nice|got it|"
+    r"that(?:'s| is) (?:cool|interesting|great)|go on|go ahead|keep going|continue|tell me more|"
+    r"what else(?: can you tell me)?|anything else|why|how so|how come|then what|and then|what happened next|more details|say more|"
+    r"i (?:really )?(?:like|love|remember|enjoyed) (?:it|that|that show|that episode))"
+    r"(?:,? (?:please|thanks|thank you|tell me more))?|"
+    r"(?:(?:remind me|do you remember) )?what (?:(?:were|are) we|we (?:are|were)|we're) "
+    r"(?:just )?(?:talking about|discussing)(?: again)?)",re.I)
+_REFERENT = re.compile(r"\b(?:it|its|itself|they|them|their|those|he|his|him|she|her|that|this|these)\b",re.I)
+_DETAIL = re.compile(
+    r"\b(?:(?:the|a|an) (?:main |other |first |last |best |original |lead |favorite )?"
+    r"(?:characters?(?:'s name)?|cast|creators?|plot|setting|premise|storyline|show|series|episodes?|seasons?|"
+    r"writers?|authors?|directors?|ending|title|name|details?|history|origin|purpose|reason)"
+    r"(?: (?:about|(?:first |last )?(?:air|aired|released|published)|run|start|premiere))?|"
+    r"how many (?:episodes|seasons|characters)(?: are there| were (?:there|made))?|"
+    r"(?:was|is|did) the (?:show|series) (?:end|cancelled|canceled|renewed|popular|successful))$",re.I)
+_MEDIA_NAME = re.compile(
+    r"^(?:(?:an?|the) )?(?:(?:animated )?(?:(?:tv|television) )?(?:show|series)|cartoon|movie|film|book)"
+    r"(?: (?:called|named))?(?: |$)",re.I)
+_UNCLEAR_SUBJECT = re.compile(
+    r"\b(?:and|or|vs|versus|between|also|but|instead|else|both|another|other|something|anything|"
+    r"who|what|how|which|where|when|why|can|could|would|should|please|not|don't|"
+    r"you|your|me|he|she|they|their|this|these|that|those|it|its|them|him|her|"
+    r"previous|before|above|same|topic|subject|article|link|page|email|phone|contact|confidential|"
+    r"login|pin|passphrase|username|code|bank|payment|card|key|identifier|ssn|social security|patient|"
+    r"medical record)\b|\d(?:[ -]?\d){3}",re.I)
 _PAPER = re.compile(
     r"^(?:(?:i(?:'d like| (?:just )?(?:need|want))(?: (?:you )?to)? )?"
     r"(?:write|make|draft|prepare|put together|generate|create|finish|do|give|produce)(?: me)? |"
@@ -63,13 +193,78 @@ def _request(prompt):
 
 
 def wiki_topic(request):
-    """None means ordinary search. An empty topic needs a known public subject."""
+    """None means ordinary search. An empty topic needs a scoped subject."""
+    if not _WIKI_NAME.search(request):
+        return None
+    request=_WIKI_RETRY.sub("",request,count=1)
     first=re.sub(r"^find (?:me )?", "show me ",request,flags=re.I)
     first=_subject(first).strip(" ,.!?")
+    first=re.sub(r",? (?:please|for me)$","",first,flags=re.I)
+    first=re.sub(r"^(pull|bring) ((?:the |a )?wiki(?:pedia)?(?: (?:article|page|entry))?) up\b(?: for me\b)?",
+                 r"\1 up \2",first,flags=re.I)
+    if _WIKI_NAME.search(first) and _LINK.fullmatch(first):
+        return ""
+    # In "an article from Wikipedia", article names the item, not the subject.
+    item=_WIKI_ITEM.fullmatch(first)
+    if item:
+        return item[1] or item[2] or ""
+    correction=re.fullmatch(r"i was asking about (.+?) and (?:i )?wanted (?:an? |the )?"
+                            r"wiki(?:pedia)? (?:article|page|entry)",first,re.I)
+    if correction:
+        return correction[1]
     if re.match(r"^wiki(?:pedia)?\b(?! (?:article|page|entry|link|for|on|about)\b)",first,re.I):
         return None
     match=_ON_WIKI.fullmatch(first) or _WIKI.fullmatch(first)
     return (match[1] or "").strip() if match else None
+
+
+def source_request(request):
+    """Parse a reference only. Source selection requires a saved result in the current chat."""
+    match=_LINK.fullmatch(request)
+    if not match:
+        return None
+    verb,word,number=match.groups()
+    check(not (word and number),"Choose one source number.")
+    index=int(number) if number else None
+    if word:
+        index=-1 if word.lower()=="last" else _ORDINALS.index(word.lower())+1
+    action="show"
+    if verb.lower() in ("open","pull up"):
+        action="open"
+    elif re.match(r"read|summari[sz]e|review|check|explain|look at|what d",verb,re.I):
+        action="read"
+    return action,index
+
+
+def reply_followup(text):
+    return bool(_REPLY.search(text) or _SUMMARY.fullmatch(_request(text)))
+
+
+def _explanation(text):
+    # In a dictation bullet, "address whether" is an instruction. Keep checking
+    # the rest of the sentence. This normalization is never used for a web query.
+    return re.sub(r"\s+[-*•] address (?=whether |why |how )"," ",text,flags=re.I)
+
+
+def about_source(text,meta,answer=""):
+    """Use shared terms only to keep an existing reference, never to compose a query."""
+    text=_explanation(text)
+    if (_NO_WEB.search(text) or _LOCAL.search(text) or _SENSITIVE.search(text)
+            or not re.match(r"^(?:what|how|where|why|who|when|which|does|do|is|are|tell me|explain)\b",text,re.I)):
+        return False
+    words={w for w in web_lookup._terms(text) if len(w)>=4}
+    words-=set("tell more explain mean have about there much something else would could from with into happen".split())
+    return bool(words & web_lookup._terms(answer.partition("\n\nSearch sources\n")[0])) or any(
+        words & web_lookup._terms(row["title"]+" "+row["snippet"]) for row in meta.get("webEvidence",[]))
+
+
+def research_followup(text):
+    """An explanatory follow-up may reuse saved evidence locally, never start a search."""
+    text=_explanation(text)
+    return (len(text)<=500 and re.match(r"^(?:explain|tell me about|what|why|where|when|how|which|does|do|is|are)\b",text,re.I)
+            and not (_PERSONAL.search(text) or _SENSITIVE.search(text) or _LOCAL.search(text)
+                     or _NO_WEB.search(text) or _SOURCE.search(text) or _REPLY.search(text)
+                     or "://" in text))
 
 
 def paper_topic(request):
@@ -98,6 +293,17 @@ def research_paper(request):
 
 class MissingPaperTopic(ValueError):
     """Talk can collect the subject in the next user turn."""
+
+
+class MissingPaperSources(MissingPaperTopic):
+    """A cited paper needs research, even if the writing request came separately."""
+
+
+def _needs_citations(prompt):
+    return (re.search(r"\b(?:citations?|cite (?:the |your )?sources|with (?:sources|references)|"
+                      r"bibliography|works cited)\b",prompt,re.I) and not re.search(
+        r"\b(?:no|without|do not|don't|skip|omit) (?:\w+ ){0,2}(?:citations?|sources?|references?|cite)\b",
+        prompt,re.I))
 
 
 def video_seconds(prompt,selection=None):
@@ -138,9 +344,55 @@ def recent_frame(core,topic):
 
 
 def _subject(prompt):
+    delivery=_SUMMARY_TAIL.search(prompt)
+    if delivery:
+        prompt=prompt[:delivery.start()]
     first = _THEN.split(prompt,maxsplit=1)[0].strip(" ,.;")
+    first = re.split(r"(?:[,;.?!] +| (?:and|then) )(?:and )?(?:then )?compare\b",first,1,flags=re.I)[0]
     first = re.split(r"[,;]?\s+(?:and |then )?(?:summarize|summarise|explain|tell me|give me|include|cite|compare (?:it|them) (?:to|with))\b", first,1,flags=re.I)[0]
+    if _FIND_SOURCES.match(first):
+        return _FIND_SOURCES.sub("",first,count=1).rstrip(" ,;")
     return re.sub(r"^find (?!(?:me )?(?:the )?(?:latest|sources)\b)(?:me )?","", first,flags=re.I)
+
+
+def requested_sources(prompt,results):
+    """Rank the retrieved passages locally before limiting a numbered source request."""
+    request=_request(prompt)
+    match=_FIND_SOURCES.match(request)
+    if not match or not match[1]:
+        return results
+    count=match[1].lower()
+    limit=int(count) if count.isdigit() else 2+("two","three","four","five").index(count)
+    check(len(results)>=limit,f"I found fewer than {limit} sources. Try a broader public topic.")
+    first=_THEN.split(request,maxsplit=1)[0]
+    focus=re.search(r"\b(?:explain|describe|analy[sz]e|discuss)\s+([^,.;?!]+)",first,re.I)
+    if focus:
+        terms=web_lookup._terms(focus[1])-{"and","with","from"}
+        def rank(row):
+            words=web_lookup._terms(row["title"]+" "+row["snippet"])
+            return row.get("kind")!="page",-len(terms & words)
+        results=sorted(results,key=rank)
+    return results[:limit]
+
+
+def _office_step(request):
+    """Recognize a final, explicit document request without using its instructions as a search topic."""
+    steps = list(_OFFICE_STEP.finditer(request))
+    if not steps:
+        return None
+    step = steps[-1]
+    tail = request[step.end():]
+    output = _OUTPUT.search(tail)
+    if not output or output.start() >= 100 or re.search(
+            r"\b(?:image|video|photo|picture|illustration|logo|animation|story|tutorial|article) (?:of|about|for|showing)\b",
+            tail[:output.start()],re.I):
+        return None
+    if step[1].lower() in ("compare","summarize","summarise"):
+        if not re.search(r"\b(?:in|into|as) ",tail[:output.end()],re.I):
+            return None
+    elif not step.start():
+        return None  # A standalone creation request already has its own route.
+    return output.lastgroup
 
 
 def research_topic(prompt):
@@ -148,44 +400,269 @@ def research_topic(prompt):
     first=_subject(prompt)
     check(first and not (_LOCAL.search(first) or _PERSONAL.search(first)),
           "Give me a short public topic to search without personal files or chat references.")
+    # Dictation can include a heading followed by the actual instruction.
+    # Extract only a repeated public research request, never a different tool.
+    if _DEEP.match(first):
+        parts=re.split(r"[,.;:!?]\s+(?=(?:do|conduct|perform|run) (?:some |a )?(?:deep )?research\b)",
+                       first,flags=re.I)
+        if len(parts)==2 and re.search(r"\b(?:say|ask|try|request|prompt|example)\s*[,.:!?]?$",parts[0],re.I):
+            subject=web_lookup._topic(parts[1])
+            check(_standalone_public(subject),"What public topic should I research?")
+            return "Research "+subject
     return first
+
+
+def _standalone_public(request):
+    """Check a literal public request before implicit lookup or browser search."""
+    if (len(request)>300 or _LOCAL.search(request) or _PERSONAL.search(request) or _SENSITIVE.search(request)
+            or re.search(r"[;@]|[.?!]\s+|://|\b(?:story|poem|joke|song|draft|fiction|rewrite|pretend)\b",request,re.I)
+            or _SOURCE.search(request)):
+        return False
+    try:
+        web_lookup._topic(request)
+    except ValueError:
+        return False
+    return True
+
+
+def _look_into(request):
+    """Return a public request, an empty string for local chat, or None for ordinary routing."""
+    if not request.casefold().startswith("look into "):
+        return None
+    delivery=_SUMMARY_TAIL.search(request)
+    office=""
+    if not delivery and (step:=_THEN.search(request)) and _PAPER.fullmatch(request[step.end():].rstrip(" .?!")):
+        # The real writing instructions stay in the job. Canonicalize only the route.
+        delivery=step
+        office=" and write a paper"
+    elif not delivery and (step:=_OFFICE_STEP.search(request)):
+        # Keep only an explicit final format, never another action or additional source.
+        tail=request[step.end():]
+        if (_office_step(request) and not _PERSONAL.search(tail)
+                and re.fullmatch(r"(?:me )?"+_DESTINATION+r"(?:,? please)?[.!?]*",tail,re.I)):
+            delivery=step
+            office=" and "+request[step.start(1):]
+    topic=request[len("look into "):delivery.start() if delivery else None].strip(" .?!")
+    # Screen the whole phrase. A quoted instruction or possessive can't become
+    # public just because the planner picked a shorter substring like a name.
+    if (not re.fullmatch(r"[^\W\d_][\w -]{1,99}",topic) or not _standalone_public(topic)
+            or _LOCAL_REFERENCE.search(topic) or _subject(topic)!=topic):
+        return ""
+    for part in re.split(r" (?:and|vs|versus) ",topic,flags=re.I):
+        if (not part or _UNCLEAR_SUBJECT.search(part) or _DESKTOP.match(part) or _FILE.match(part)
+                or _CREATE.match(part) or _WEB.match(part) or _DEEP.match(part)):
+            return ""
+    return "Research "+topic+office if delivery else None
+
+
+def _topic_words(text):
+    words=_request(text).strip(" ,.!?")
+    return re.sub(r"^(?:(?:can|could) we|i (?:want|would like) to) (?=talk about |discuss |switch |change the |move on to )",
+                  "",words,flags=re.I)
+
+
+def _request_topic(text):
+    """Keep dictation labels out of queries. Only accept a repeated topic if it agrees."""
+    first,*details=re.split(r"(?<=[.?!]) [-*•] | [-*•] (?=(?:focus on |topic:))",text,flags=re.I)
+    topic=_subject(first).strip(" ,.!?")
+    topic=re.sub(r" (?:on the (?:web|internet)|online)$","",topic,flags=re.I)
+    for detail in details:
+        detail=detail.strip(" .?!")
+        if re.fullmatch(r"focus on (?:web|online) articles?|include (?:a |the )?(?:links?|sources?|citations?)",detail,re.I):
+            continue
+        label=re.fullmatch(r"topic: *(.+)",detail,re.I)
+        if not label or (topic and label[1].casefold()!=topic.casefold()):
+            return ""
+        topic=topic or label[1]
+    return topic if _standalone_public(topic) else ""
+
+
+def _article_topic(request):
+    """None means ordinary routing. An empty string means no unambiguous public topic."""
+    match=_ARTICLE.match(request)
+    return _request_topic(request[match.end():]) if match else None
+
+
+def single_article(prompt):
+    """A plain request for one link needs no model. Preserve analysis and writing requests."""
+    request=_request(prompt)
+    match=_ARTICLE.match(request)
+    return bool(match and re.search(r"\barticle\b",match[0],re.I) and _article_topic(request)
+                and not (_THEN.search(request) or _SUMMARY_TAIL.search(request) or re.search(
+                    r"\b(?:summari[sz]e|summary|explain|discuss|compare|analy[sz]e|describe|review|"
+                    r"read|write|tell me|give me|outline|translate)\b",request,re.I)))
+
+
+def conversation_subject(text):
+    """Only a single screened user phrase may introduce a conversational subject."""
+    if not text or len(text)>200:
+        return ""
+    question=_topic_words(text)
+    match=_TOPIC_QUESTION.fullmatch(question)
+    if not match or _NO_WEB.search(question) or not _standalone_public(question):
+        return ""
+    subject=re.sub(r"^(?:what|who) (.+) (?:is|was|are)$",r"\1",match[1],flags=re.I)
+    subject=_MEDIA_NAME.sub("",subject,count=1).strip("\"“”")
+    if (not re.fullmatch(r"[^\W\d_][\w' -]{1,79}",subject) or len(subject.split())>8
+            or _REFERENCE.fullmatch(subject) or _UNCLEAR_SUBJECT.search(subject)
+            or not web_lookup._terms(subject)):
+        return ""
+    return subject
+
+
+def _related_explanation(text,source,answer):
+    """A deliberate change of subject takes precedence over incidental page mentions."""
+    words=_topic_words(text)
+    if (not source or not source.get("deepResearch") or not research_followup(text)
+            or re.match(r"^(?:tell me about|what about|how about)\b",words,re.I)):
+        return False
+    return about_source(text,source,answer)
+
+
+def advance_subject(text,current,source,answer=""):
+    """Return the current topic and whether a verified source still applies."""
+    words=_topic_words(text)
+    if _CONTINUE.fullmatch(words) or _CONTINUE.fullmatch(text.strip(" ,.!?")):
+        return current,True
+    if (_NO_WEB.search(words) or _SENSITIVE.search(_explanation(words)) or _LOCAL.search(words)
+            or re.search(r"\b(?:something (?:else|different)|(?:new|different) (?:subject|topic)|"
+                         r"(?:the|that|this) other (?!characters?\b)|forget (?:about )?(?:it|that)|never mind)\b",words,re.I)):
+        return "",False
+    if reply_followup(text) or _related_explanation(text,source,answer):
+        return current,True
+    if not _standalone_public(words):
+        return "",False
+    # Resolve references before extracting a title from e.g. "What is it about?"
+    if _DETAIL.search(words) or (_REFERENT.search(words) and not re.search(r"\b(?:and|or|instead)\b",words,re.I)):
+        return current,True
+    named=conversation_subject(text)
+    if _TOPIC_QUESTION.match(words):
+        if not named:
+            return "",False
+        if named.casefold()==current.casefold():
+            return current,True
+        # A definition may be about a term from the page. Keep the original
+        # query for links. A deliberate introduction always changes subject.
+        if source and re.match(r"^(?:what(?:'s| is| are)|define|explain)\b",words,re.I) and about_source(text,source):
+            return current,True
+        return named,False
+    if (current and current.casefold() in words.casefold()) or (source and about_source(text,source)):
+        return current,True
+    return "",False
+
+
+def public_google_query(query):
+    """Apply the same public-topic limits to Talk, Auto and direct desktop requests."""
+    query = query.replace("’", "'")
+    return (len(query) <= 240 and not _NO_WEB.search(query)
+            and not re.search(r"\b(?:do not|don't|never|without|avoid|no) (?:\w+ ){0,3}google\b",query,re.I)
+            and not _REPLY.search(query)
+            and _standalone_public(query))
 
 
 def route(prompt, files=()):
     """Only user words are eligible. Never route a model response or a web snippet."""
+    if relay_commands.capability(prompt):
+        return "chat",prompt
     request = _request(prompt)
     lowered = request.casefold()
-    if not request or _ADVICE.match(request):
+    if model_handoff.SWITCH.match(request):
+        return "chat",prompt
+    if not request:
+        return "chat",prompt
+    allow_web=not _NO_WEB.search(request)
+    how=_HOW_TO.fullmatch(request) if allow_web and not files else None
+    if how and _standalone_public("How to "+how[1]):
+        return "web","How to "+how[1]
+    if _ADVICE.match(request):
         return "chat",prompt
     explicit = re.match(r"^(?:on (?:my |the )?(?:pc|desktop|computer)|desktop(?: task)?|use my (?:pc|desktop|computer) to)[,: ]+(.+)",request,re.I)
+    command = _LEAD.sub("",explicit[1],count=1).strip() if explicit else request
+    # Treat Google as a verb only in a direct request. "Google Drive is slow" is a statement.
+    alternative = _ON_GOOGLE.fullmatch(command) or _USE_GOOGLE.fullmatch(command)
+    if alternative:
+        command = "Search Google for " + alternative[1]
+    elif (command.casefold().startswith("google ") and
+          re.search(r"\b(?:(?:can|could|would|will) you|please) (?:please )?google ",prompt,re.I)):
+        command = "Search Google for " + re.sub(r" for me[.?!]*$", "", command[7:], flags=re.I)
+    google = GOOGLE_SEARCH.fullmatch(command)
+    if google:
+        if allow_web and not files and public_google_query(google["query"]):
+            return "desktop",command
+        return "chat",prompt
     if explicit:
-        command=_LEAD.sub("",explicit[1],count=1).strip()
         if _ADVICE.match(command):
             return "chat",prompt
         if _GUIDE.match(command) or re.match(r"^(?:what|where|why|how|describe|read|show me)\b",command,re.I):
             return "guide",command
         return "desktop",command
-    if _GUIDE.match(request):
+    if _GUIDE.match(request) or _POINT.fullmatch(request):
         return "guide",request
+    lookup=_look_into(request)
+    if lookup is not None:
+        if not lookup or not allow_web or files:
+            return "chat",prompt
+        return ("docx" if research_paper(lookup) else "web"),lookup
+    destination = _office_step(request)
+    if not files:
+        if not allow_web and not destination and re.search(r"\b(?:link|url|source|page|article)s?\b",request,re.I):
+            return "chat",prompt
+        if allow_web and _LINK.fullmatch(request):
+            return ("web" if _WIKI_NAME.search(request) else "source"),request
+        if allow_web and (_REPEAT.fullmatch(request) or _REMINDER.fullmatch(request)):
+            return "repeat",request
+        if _REPLY.search(request) and not (_SOURCE.search(request) or _DESKTOP.match(request) or _CREATE.match(request)):
+            return "chat",prompt
+    subject=_subject(request)
+    if allow_web and "://" in subject and (_DEEP.match(request) or _WEB.match(request) or re.match(
+            r"^(?:https?://|what (?:does|do)\b.+\bsay about\b|"
+            r"(?:read|summari[sz]e|compare|check|review|explain|analy[sz]e|look at)\b)",request,re.I)):
+        return "web",request
+    if allow_web and _MORE.fullmatch(request):
+        return "web",request
     if research_paper(request):
         return "docx",request
     wiki=wiki_topic(request)
     if wiki is not None:
-        if files or _PERSONAL.search(wiki) or _LOCAL.search(wiki):
+        if not allow_web or files or _PERSONAL.search(wiki) or _LOCAL.search(wiki) or _SENSITIVE.search(wiki):
             return "chat",prompt
         return "web",request
-    if _WEB.match(request) and not (_PERSONAL.search(_subject(request)) or _LOCAL.search(_subject(request))):
+    if allow_web and not files and not _LOCAL.search(subject) and not _PAPER.match(request):
+        research=_RESEARCH_REQUEST.match(request)
+        if research and (research[1] or re.search(r" [-*•] (?:topic:|focus on )",request,re.I)):
+            topic=_request_topic(request[research.end():])
+        else:
+            topic=_article_topic(request)
+        if topic is not None:
+            if not topic:
+                return "chat",prompt
+            # Only canonicalize the search step. Preserve any requested output and
+            # leave the complete user message in the job for the model and history.
+            output=_THEN.search(request)
+            return "web","Research "+topic+(request[output.start():] if output else "")
+    if allow_web and (_WEB.match(request) or _DEEP.match(request)) and not (
+            _PERSONAL.search(subject) or _LOCAL.search(subject) or _SENSITIVE.search(subject)):
         return "web",request
     if re.match(r"^(?:find|locate|search for)\b",lowered):
         if re.search(r"\S+\.(?:png|jpg|jpeg|webp|csv|xlsx|docx|pptx|txt|md|pdf)\b",request,re.I):
             return "file",prompt
         if _LOCAL.search(request) or re.search(r"\b(?:folder|directory|saved|(?:in|on) (?:my|this|the) (?:pc|computer|desktop|folder|drive))\b",lowered):
             return "agent",prompt
-        if not files and not _SOURCE.search(request) and not _PERSONAL.search(request):
+        if (allow_web and destination and not files and _FIND_SOURCES.match(request)
+                and _standalone_public(subject) and not _PERSONAL.search(request) and not _SENSITIVE.search(request)):
             return "web",request
-    if re.match(r"^(?:write|draft|give|create|make|generate|prepare)\b",lowered) and re.search(
-            r"\b(?:script|prompt|instructions|code|description|ideas?|tutorial|outline|plan) (?:for|to|about|of)\b|\b(?:video|movie|image|animation) (?:script|prompt|ideas?|tutorial|description|outline)\b",lowered):
+        if allow_web and not files and not _SOURCE.search(request) and not _PERSONAL.search(request) and not _SENSITIVE.search(request):
+            return "web",request
+    if re.match(r"^(?:write|draft|give|create|make|generate|prepare|i want|i need)\b",lowered) and re.search(
+            r"\b(?:script|prompt|instructions|code|description|ideas?|tutorial|outline|plan) (?:for|to|about|of)\b"
+            r"|\b(?:video|movie|image|animation) (?:script|prompt|ideas?|tutorial|description|outline)\b",lowered):
         return "chat",prompt
+    if destination and (_OFFICE_QUESTION.match(request) or _FILE.match(request) or _RESEARCH_REFERENCE.search(request)):
+        if (allow_web and not files and _FRESH.search(request) and re.match(r"^(?:compare|what|which|when|who)\b",request,re.I)
+                and not _RESEARCH_REFERENCE.search(subject) and _standalone_public(subject)
+                and not (_LOCAL.search(request) or _SENSITIVE.search(request) or _PERSONAL.search(request))):
+            return "web", request
+        return destination, prompt
     if re.match(r"^(?:animate|(?:turn|convert|make) .{1,90} into (?:a )?(?:(?:\d+|five|ten)[ -]seconds? )?(?:video|clip)|"
                 r"(?:(?:do|make|create|generate|render|i want|i need) (?:me )?(?:an? )?)?"
                 r"(?:(?:\d+|five|ten)[ -]seconds? )?image[ -]to[ -]video|"
@@ -203,7 +680,7 @@ def route(prompt, files=()):
             return output.lastgroup,prompt
         media=re.search(r"\b(?:video|movie|animation|motion clip|image|illustration|picture|photo|painting|portrait|poster|wallpaper|logo)\b",subject)
         if media and (_WRITING.search(subject[:media.start()]) or
-                      re.match(r" (?:games?|reviews?|editors?|players?|files? list|analysis|templates?|links?)\b",subject[media.end():])):
+                      re.match(r" (?:games?|reviews?|editors?|players?|files? list|analysis|templates?|links?|cameras?)\b",subject[media.end():])):
             return "chat",prompt
         if media and media[0] in ("video","movie","animation","motion clip"):
             if files or re.search(r"\b(?:from|of|using|with|out of) (?:(?:this|that|my|the|an?|the last|the previous) (?:image|photo|picture|still)|it|this|that)\b",lowered):
@@ -216,12 +693,29 @@ def route(prompt, files=()):
     if re.match(r"^(?:what|which|describe|analy[sz]e|identify|explain|read|review|inspect|look at)\b",lowered) and re.search(
             r"\b(?:this|that|the|my|last|previous|attached) (?:image|photo|picture|screenshot)\b",lowered):
         return "image-question",prompt
-    if _FILE.match(request) and (files or _SOURCE.search(request) or re.search(r"\b(?:it|this|that|the last one)\b",lowered)):
-        return "file",prompt
+    if _FILE.match(request):
+        if files:
+            return "file",prompt
+        # A format name or a pronoun in an explanation is not itself a file reference.
+        if _FORMAT_QUESTION.fullmatch(request):
+            return "chat",prompt
+        if _SOURCE.search(request):
+            return "file",prompt
+        if re.search(r"\b(?:it|this|that|the last one)\b",lowered):
+            if (re.match(r"^explain (?:why|what|when|where|whether)\b",lowered) or
+                    (model_handoff.declined(request) and not re.match(r"^\w+ (?:it|this|that|the last one)\b",lowered))):
+                return "chat",prompt
+            return "file",prompt
     if _DESKTOP.match(request):
         return "desktop",request
-    if not files and not (_LOCAL.search(request) or _PERSONAL.search(request)) and re.search(
-            r"\b(?:search the web|look (?:this |it )?up online|find (?:me )?sources|latest news|current (?:price|weather|news|score)|(?:what|who|when|where|which)\b.{0,70}\b(?:the latest|currently|as of today|right now|this week))\b",lowered):
+    if not allow_web:
+        return "chat",prompt
+    if (not files and _FRESH.search(request) and _standalone_public(request)
+            and re.match(r"^(?:what|who|which|when|where|how|is|are|does|did|has|have|can|why|"
+                         r"show|tell|compare|explain|give|list|weather|latest|current)\b",request,re.I)):
+        return "web",request
+    if not files and not (_LOCAL.search(request) or _PERSONAL.search(request) or _SENSITIVE.search(request)) and re.search(
+            r"\b(?:search the web|look (?:this |it )?up online|find (?:me )?sources)\b",lowered):
         return "web",request
     return "chat",prompt
 
@@ -269,32 +763,583 @@ def source_files(core,topic,prompt,kind,supplied):
     return []
 
 
-def _previous_search(core,actor,topic,anchor):
-    """Only the latest completed, same-owner public lookup can supply an implicit subject."""
+def _previous_turn(core,actor,topic,anchor,*,focus="",immediate=False):
+    """Read the latest scoped task and at most one direct reference to a source."""
     if not topic or anchor=="":
         return None
-    row=core.one("""SELECT id,actor,origin,project,state,context FROM jobs WHERE topic=?
-                    ORDER BY created DESC,rowid DESC LIMIT 1""",topic)
+    fields="SELECT id,actor,origin,project,state,context,prompt,mode,files,created FROM jobs WHERE topic=?"
+    row=core.one(fields+" ORDER BY created DESC,rowid DESC LIMIT 1",topic)
     if (not row or row["actor"]!=actor or row["project"]!=projects.OWNER or row["origin"]!="desktop"
-            or row["state"]!="done" or (anchor is not None and row["id"]!=anchor)):
+            or (anchor is not None and row["id"]!=anchor)):
         return None
-    meta=json.loads(row["context"])
-    if meta.get("webQuery") and meta.get("webEvidence"):
-        return row["id"],web_lookup._topic(research_topic(meta["webQuery"]))
+    meta=row["context"]=json.loads(row["context"])
+    if anchor is not None or immediate or row["state"]!="done" or not meta.get("autoChat"):
+        return row
+    if focus:
+        # An article on a subtopic can use only the immediately adjacent
+        # public research and one local explanation, never a carried link.
+        if (row["files"]!="[]" or not research_followup(_request(row["prompt"]))
+                or not web_lookup._terms(focus) <= web_lookup._terms(row["prompt"])):
+            return row
+        parent=core.one(fields+" ORDER BY created DESC,rowid DESC LIMIT 1 OFFSET 1",topic)
+        if (not parent or parent["actor"]!=actor or parent["project"]!=projects.OWNER
+                or parent["origin"]!="desktop" or parent["state"]!="done"):
+            return row
+        context=parent["context"]=json.loads(parent["context"])
+        if context.get("webEvidence") and context.get("deepResearch"):
+            terms=web_lookup._terms(_public_topic(context))
+            if terms and terms <= web_lookup._terms(core.job(row["id"])["answer"]):
+                parent["continued"]=True
+                return parent
+        return row
+    if not meta.get("subjectSource"):
+        return row
+    saved=core.one(fields+" AND id=? AND actor=? AND project=? AND origin='desktop' AND state='done'",
+                   topic,meta["subjectSource"],actor,projects.OWNER)
+    if not saved:
+        return None
+    saved["context"]=json.loads(saved["context"])
+    return saved if saved["context"].get("webEvidence") and saved["context"].get("webQuery") else None
+
+
+def _public_topic(meta):
+    query=meta.get("webQuery","")
+    return "" if not query or "://" in query else web_lookup._topic(research_topic(query))
+
+
+def source_subject(meta):
+    """Only the original public query can label a lookup, never a title or excerpt."""
+    try:
+        subject=_public_topic(meta)
+    except ValueError:
+        return ""
+    return subject if len(subject)<=80 else ""
+
+
+def _chat_subject(row):
+    if not row or row["state"]!="done" or not row["context"].get("autoChat"):
+        return ""
+    meta=row["context"]
+    # Tasks from the previous build carried the Auto marker alone.
+    return meta["conversationSubject"] if "conversationSubject" in meta else conversation_subject(row["prompt"])
+
+
+def auto_context(core,actor,topic,prompt):
+    """Called under the submission lock for eligible plain Personal Auto jobs."""
+    prior=_previous_turn(core,actor,topic,None)
+    meta=prior["context"] if prior and prior["state"]=="done" else {}
+    source=meta if meta.get("webEvidence") and meta.get("webQuery") else None
+    current=source_subject(source) if source else _chat_subject(prior)
+    subject,keep=advance_subject(prompt,current,source)
+    context=dict(autoChat=True,conversationSubject=subject)
+    if source and keep:
+        context["subjectSource"]=prior["id"]
+    return context
+
+
+def selected_sources(meta,action,index):
+    """Keep displayed numbers stable. Never fall through to reading a different link."""
+    rows=meta.get("webEvidence",[])
+    check(rows and len(rows)==len(source_links(meta)),"Please paste the public link to use.")
+    if index is not None:
+        check(index==-1 or 1<=index<=len(rows),"Choose a source number from the last result.")
+        return [rows[-1 if index==-1 else index-1]]
+    check(action=="show" or len(rows)==1,
+          "Which link? Say the source number, for example, ‘Read the second link.’")
+    return rows
+
+
+def quoted_url(answer,index):
+    """Repeat plain text only. A model URL is never a source, fetch target or desktop command."""
+    links=[]
+    for match in re.finditer(r"https://[^\s<>\"']+",answer,re.I):
+        url=match[0].rstrip(".,;!?")
+        if url.endswith(")") and url.count(")")>url.count("("):
+            url=url[:-1]
+        if web_pages.allowed(url) and url not in links:
+            links.append(url)
+        if len(links)>=5:
+            break
+    check(links,"I don't have a saved link for that. Please paste the public URL.")
+    if index is not None:
+        check(index==-1 or 1<=index<=len(links),"Choose a link number from the last answer.")
+        links=[links[-1 if index==-1 else index-1]]
+    return "From my previous reply (unverified)\n"+"\n".join(links)
 
 
 def source_links(meta):
     """Display links come only from the worker. Never parse URLs from model prose."""
-    return [dict(title=item["title"],url=item["url"]) for item in meta.get("webEvidence",[])
-            if item.get("url") and web_lookup._link(item["url"])==item["url"]]
+    links=[]
+    for item in meta.get("webEvidence",[]):
+        if not item.get("url") or web_lookup._link(item["url"])!=item["url"]:
+            continue
+        link=dict(title=item["title"],url=item["url"])
+        if item.get("kind") in ("page","preview"):
+            link.update(kind=item["kind"],excerpt=item["snippet"],accessed=item["accessed"])
+        links.append(link)
+    return links
 
 
-def submit(core,session,data,*,anchor=None):
+@dataclass(frozen=True)
+class Decision:
+    kind: str
+    request: str
+    reasoning: bool=False
+    paper: bool=False
+    preview: bool=False
+    lookup: str=""
+    evidence: str=""
+    question: str=""
+    prior: str=""
+    grant_revision: int|None=None
+
+
+def eligible_question(prompt):
+    """A handoff may reuse a short user question, never a command or an assistant's answer."""
+    request=_request(prompt)
+    return (bool(re.match(r"^(?:why|how|whether|what|who|where|when|which|explain|describe|tell me about)\b",request,re.I))
+            and not re.search(r"\b(?:it|this|that|these|those|they|them|its|their|pin|passphrase|ssn|"
+                              r"confidential|payment|bank|patient|login)\b",request,re.I)
+            and not model_handoff.declined(prompt) and _standalone_public(prompt))
+
+
+def _last_question(row,*,searched=False):
+    if not (row and row["state"]=="done" and row["mode"]=="chat" and row["files"]=="[]"
+            and 0<=time.time()-row["created"]<120):
+        return ""
+    meta=row["context"]
+    if searched:
+        # Only the original Personal lookup can supply a question and its sources.
+        sources=meta.get("webEvidence")
+        if (not meta.get("personalAuto") or not meta.get("webQuery") or not sources
+                or meta.get("researchFrom") or meta.get("researchUpdates") or meta.get("assistantProfile")
+                or not isinstance(sources,list) or not all(
+                    isinstance(s,dict) and s.get("url") and web_lookup._link(s["url"])==s["url"]
+                    and isinstance(s.get("title"),str) and isinstance(s.get("snippet"),str) for s in sources)):
+            return ""
+    elif not meta.get("autoChat"):
+        return ""
+    return question_for_handoff(row["prompt"])
+
+
+def _embedded_question(prompt):
+    """A leading clause can introduce a public question, regardless of the verb used."""
+    text=_request(prompt).strip(" .?!")
+    if (len(text)>200 or _NO_WEB.search(prompt) or _ADVICE.match(text) or _INFORMATION.match(text)
+            or _LOCAL_REFERENCE.search(prompt)
+            or _PRIVATE_SUBJECT.search(prompt) or _NO_ACTION.search(text) or _CHAT_ONLY.search(text)
+            or not _standalone_public(prompt) or re.search(
+                r"\b(?:not|never|don't|avoid|without|instead|if|imagine|wonder|wondering|"
+                r"ignore|remember|repeat|translate|tell|explain|describe|show|teach|say)\b",text,re.I)):
+        return ""
+    match=re.fullmatch(r"(?:[^\W\d_]+[ ,]+){1,5}((?:how|why|whether|when|where|who|which|what)\s+.{3,})",text,re.I)
+    if not match:
+        return ""
+    question=match[1]
+    return question if eligible_question(question) else ""
+
+
+def question_for_handoff(prompt):
+    if _NO_WEB.search(prompt):
+        return ""
+    return prompt if eligible_question(prompt) else _embedded_question(prompt)
+
+
+def _opening_question(text):
+    """Speech may combine the public question and personal output instructions."""
+    parts=re.split(r"[.!?;,]\s+",text,1)
+    if len(parts)!=2 or not _needs_citations(parts[1]):
+        return ""
+    if _PRIVATE_PAPER.search(text) or _NO_WEB.search(text):
+        return ""
+    subject=question_for_handoff(parts[0])
+    if _LOCAL_REFERENCE.search(parts[0]):
+        return ""
+    named=_named_subject(parts[1])
+    if named and named.casefold() not in subject.casefold():
+        return ""
+    return subject
+
+
+def _same_question(topic,question,lead):
+    """Even if the planner paraphrases, only the screened original can go to search."""
+    if topic.casefold() in (question.casefold(),lead.casefold()):
+        return True
+    terms=web_lookup._terms(question)
+    return len(terms)>=2 and terms==web_lookup._terms(topic)
+
+
+_LOOKUP = re.compile(r"\b(?:research|dig into|look into|look up|search|investigate|"
+                     r"consult|gather|check online|find sources|with citations)\b",re.I)
+_NO_ACTION = re.compile(r"\b(?:don't|do not|never|without|avoid|instead of) (?:\w+ ){0,2}"
+                        r"(?:creat\w+|mak\w+|writ\w+|generat\w+|render\w+|produc\w+)\b",re.I)
+_OFFICE = ("docx","pptx","xlsx")
+# An output format mentioned as the audience for a piece of text is not an export.
+_TEXT_PART = re.compile(
+    r"^(?:suggest|recommend|give me|write|draft|generate|create|i want|i need) "
+    r"(?:(?:a|an|the|some|one|two|three|four|five|\d+) )?(?:(?:short|brief|possible|good|catchy) )?"
+    r"(?:titles?|headlines?|captions?|prompts?|outlines?|ideas?|talking points) (?:for|about|to)\b",re.I)
+_TEXT_FORMAT = re.compile(
+    r"\b(?:reply|respond|answer|return)(?: only)? (?:in|with|as) (?:plain text|json|csv|markdown)\b",re.I)
+_QUESTION_REF = r"(?:(?:the )?answer to )?(?:my (?:last|previous|preceding) question|what I (?:just )?asked)"
+_DESTINATION = (r"(?:(?:an?|the|some|my|new|short|brief|draft|simple|editable|powerpoint|\d+[- ]slide) ){0,4}"
+                r"(?:slides?|slide deck|deck|presentation|pptx|powerpoint|excel|workbook|spreadsheet|xlsx|"
+                r"word document|word doc|docx|word|memo|report)")
+_REVIEW_ONLY = (r"(?:preview only|draft only|as a draft|for (?:my )?review(?: only|(?=(?:,? please)?[.!?]*$))|"
+                r"before (?:you save|saving)(?: it| anything)?|"
+                r"let me review (?:it|this) first|(?:don't save|do not save|without saving)(?: it)?)")
+_QUESTION_EXPORT = re.compile(
+    r"(?:(?:put|turn|convert|make) "+_QUESTION_REF+r" (?:into|in|as) (?P<after>"+_DESTINATION+r")"
+    r"|(?:create|make|prepare|draft|write|build|give me) (?P<before>"+_DESTINATION+r") "
+    r"(?:from|based on|about|for) "+_QUESTION_REF+r")"
+    r"(?:[,.!?;]? (?:(?:and|but) )?(?:please,? )?"+_REVIEW_ONLY+r")?(?:,? please)?[.!?]*",re.I)
+
+
+def _question_export(text):
+    """Bind an explicit format change to an eligible user question, never an old command."""
+    match=_QUESTION_EXPORT.fullmatch(text)
+    if not match:
+        return None
+    description=match["after"] or match["before"]
+    dest=_OUTPUT.search(description)
+    if dest:
+        return dest.lastgroup
+    return "pptx" if description.casefold().endswith("deck") else "docx"
+
+
+_CHAT_ONLY = re.compile(r"\b(?:(?:just|only) (?:reply|answer|respond|in chat|chat|text)|"
+                        r"(?:reply|answer|respond) (?:only )?in (?:the )?chat|"
+                        r"no (?:need (?:for|to)|files?|documents?|exports?|downloads?)|"
+                        r"(?:don't|do not|never|without) (?:\w+ ){0,2}(?:export|download)\w*)\b",re.I)
+_INFORMATION = re.compile(r"^(?:(?:why|how|when|what (?:is|are|was|were|would|should)|where|who|which|did|does|is|are|was|were|would i|"
+                          r"could i|can i|tell me (?:if|whether|how)|describe how|explain how)\b|"
+                          r"(?:tell|give) me (?:a |an )?(?:joke|example|ideas?|tips?)\b)",re.I)
+_PRIVATE_SUBJECT = re.compile(r"\b(?:pin|passphrase|ssn|confidential|payment|bank|patient|login)\b",re.I)
+
+
+def plan_turn(core,actor,data,*,anchor=None,spoken_question="",cancelled=None,research=None):
+    """Plan outside the job lock. A prior ID is a scope check, never model output."""
     with core.lock:
-        return _submit(core,session,data,anchor)
+        revision=document_operations._grant(core)["revision"]
+    decision=_decide(core,actor,data,anchor,spoken_question,cancelled,research)
+    return replace(decision,grant_revision=revision)
 
 
-def _submit(core,session,data,anchor):
+def _website(core,actor,prompt,cancelled):
+    from desktop_browser import plan_website
+
+    def classify(text):
+        if not core.planner:
+            return None
+        with core.lock:
+            project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
+            model=core.pref("model")
+        if not model:
+            return None
+        stop=cancelled or core.stopping.is_set
+        plan=core.planner(core,model,dict(website=True,request=text),stop)
+        check(not stop(),"The request stopped.")
+        return plan.result if plan else None
+
+    return plan_website(prompt,classify)
+
+
+def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
+    prompt=data["prompt"]
+    files=data.get("files",[])
+    kind,request=route(prompt,files)
+    direct=Decision(kind,request)
+    text=_request(prompt)
+    if core.offline:
+        return Decision("chat",prompt)
+    if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
+            and (calculations.parse_question(prompt) or calculations.report_question(prompt)
+                 or projects.workbook_request(data,prompt,files) is not None)):
+        return direct
+    if _CHAT_ONLY.search(text) or _NO_ACTION.search(text):
+        if kind=="web":
+            return direct
+        if kind in (*_OFFICE,"image","video","animate","agent","chat","desktop","guide"):
+            return Decision("chat",prompt)
+    if kind in ("chat","file","image","video","animate",*_OFFICE):
+        part=_TEXT_PART.match(text)
+        reply=_TEXT_FORMAT.search(text)
+        if (part or reply) and not _office_step(text):
+            # Keep source resolution and any explicit task preceding a reply format.
+            if kind=="file" or (reply and not part and kind!="chat"
+                                and route(text[:reply.start()].rstrip(" ,."),files)[0]==kind):
+                return direct
+            return Decision("chat",prompt)
+    # A rejected "look into" request must stay local even if a model selects a public fragment.
+    opening=_opening_question(text) if kind in ("chat","file",*_OFFICE) and not files and not research else ""
+    embedded=_embedded_question(prompt) if kind=="chat" and not files and not research and not opening else ""
+    if kind=="chat" and _look_into(text) is not None and not (opening or embedded):
+        return direct
+    # A public lookup ending in a summary already specifies both steps.
+    if kind=="web" and _SUMMARY_TAIL.search(text) and not _office_step(text):
+        return direct
+    app=None
+    if (kind in ("chat","desktop") and not files and not research and not data.get("assistantProfile")
+            and not relay_commands.capability(prompt)):
+        site=_website(core,actor,prompt,cancelled)
+        if site is not None:
+            return Decision("desktop",site) if site else Decision("chat",prompt)
+        from desktop_navigation import literal_app
+        app=literal_app(prompt)
+    revisit=not files and model_handoff.PREVIOUS_QUESTION.fullmatch(text)
+    reuse=(_question_export(text) if not files and not research and not data.get("assistantProfile")
+           and kind in ("chat","agent",*_OFFICE) and len(prompt)<=4000 else None)
+    if (not revisit and not reuse and (not core.planner or len(prompt)>4000 or (
+            kind not in ("chat","web","file","agent","image",*_OFFICE) and not app)
+            or data.get("assistantProfile") or core.checked_answer(prompt) is not None
+            or (kind=="web" and (wiki_topic(request) is not None or _MORE.fullmatch(request)
+                                 or "://" in request or _office_step(request)))
+            or (kind=="docx" and research_paper(request))
+            or (kind=="file" and not files and _SOURCE.search(text) and not opening)
+            or (kind=="agent" and not files))):
+        return direct
+    with core.lock:
+        project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
+        model=research["roleMap"]["roles"]["chat"]["selected"] if research else core.pref("model")
+        row=_previous_turn(core,actor["id"],data.get("topic",""),anchor,immediate=bool(reuse)) if not files else None
+        meta=research or (row["context"] if row and row["state"]=="done" else {})
+        evidence=meta.get("webQuery","") if meta.get("webEvidence") else ""
+        question=spoken_question if anchor is not None else _last_question(row)
+        prior=row["id"] if row else ""
+    if revisit:
+        return Decision("revisit",request,question=question,prior=prior)
+    if reuse:
+        check(not (cancelled or core.stopping.is_set)(),"The request stopped.")
+        if question and (anchor is None or (anchor=="" and eligible_question(question))):
+            return Decision(reuse,request,question=question,prior=prior,preview=_draft(prompt))
+        # A saved search can survive intervening replies and spoken turns. Only
+        # a direct, fresh typed question can reuse its own worker-supplied links.
+        if anchor is None and evidence and (question:=_last_question(row,searched=True)):
+            return Decision(reuse,request,question=question,evidence=prior,prior=prior,preview=_draft(prompt))
+        return Decision("missing",prompt)
+    if not model:
+        return direct
+    # Public queries must be grounded in the current request and pass the original
+    # privacy checks. A destination or a previous turn can never opt into a search.
+    if app or evidence or question:
+        embedded=""
+    allow=bool(not research and not files and not (_NO_WEB.search(text) or _LOCAL.search(text) or _SENSITIVE.search(text)
+               or _PRIVATE_SUBJECT.search(text) or web_lookup._PRIVATE.search(text))
+               and (kind=="web" or opening or embedded or (_LOOKUP.search(text) and not _PERSONAL.search(text))))
+    inputs=dict(research=evidence[:240],question=question,attachments=len(files),
+                request=prompt,allow_lookup=allow)
+    if app:
+        inputs["app"]=True
+    stop=cancelled or core.stopping.is_set
+    suggestion=core.planner(core,model,inputs,stop)
+    check(not stop(),"The request stopped.")
+    if not suggestion:
+        return direct
+    goal,basis=suggestion.result,suggestion.basis
+    if goal in task_planning._APP_RESULTS:
+        if (not app or basis!="current" or suggestion.topic or suggestion.preview
+                or _ADVICE.match(text) or _INFORMATION.match(text)
+                or re.search(r"""["“”`]|(?<!\w)['‘]|\b(?:if|unless|never|not|don't|didn't|avoid|instead|without|whether|closed|cancel|stop|defer|later)\b""",text.replace("’","'"),re.I)):
+            return Decision("chat",prompt)
+        if goal=="app_task":
+            return direct  # A model cannot authorize a new desktop sequence.
+        if re.search(r"\b(?:click|type|paste|write|create|send|download|submit|run|search|visit|sign in)\b",text,re.I):
+            return Decision("chat",prompt)
+        return Decision("desktop",("Switch to " if goal=="focus" else "Open ")+app)
+    if app and kind=="desktop":
+        # A completed file can be the goal even when the user starts by
+        # mentioning an application. Keep the normal evidence and copy checks.
+        if goal not in (*_OFFICE,"paper","capabilities"):
+            return Decision("chat",prompt)
+        kind="chat"
+        direct=Decision("chat",prompt)
+    # A picture can be one element of the requested deliverable. Only the
+    # presentation decision may reinterpret an initial image-generation route.
+    if kind=="image" and goal!="pptx":
+        return direct
+    # Advice and negative examples aren't requests to produce a file.
+    reasoning=suggestion.reasoning and not model_handoff.declined(prompt)
+    if goal=="capabilities":
+        return direct if files else Decision("capabilities",prompt)
+    if (goal!="answer" and _ADVICE.match(text) and not opening) or _FORMAT_QUESTION.fullmatch(text):
+        return direct
+    if (kind=="chat" and goal not in ("answer","revisit") and _INFORMATION.match(text) and not opening
+            and not re.search(r"\b(?:and|then) (?:please )?(?:make|give|prepare|write|create|produce|deliver|save)\b",text,re.I)):
+        return direct
+    if goal=="revisit" and not files and not model_handoff.declined(prompt):
+        return Decision("revisit",prompt,question=question,prior=prior)
+    if goal in ("image","video","animate"):
+        if (kind=="chat" and not files and basis=="current" and not suggestion.preview
+                and not _WRITING.search(text) and not _SOURCE.search(text)
+                and re.search(r"\b(?:image|sketch|drawing|illustration|portrait|poster|animation|clip|video|picture|photo)\b",
+                              text,re.I)):
+            return Decision(goal,prompt)
+        return direct
+    if kind in _OFFICE:
+        # Keep an explicit destination and all deterministic file/calculation checks.
+        if goal not in ("paper",kind) or (goal=="paper" and kind!="docx"):
+            return direct
+    if goal=="answer" and kind not in ("chat","web"):
+        return direct
+    output="docx" if goal=="paper" else goal if goal in _OFFICE else kind
+    options=dict(reasoning=reasoning,paper=goal=="paper",preview=suggestion.preview)
+    if files:
+        return Decision(output,request,**options)
+    if kind=="web" and goal=="answer":
+        # Accept a narrower literal subject when the local model and public
+        # request parser independently identify the same embedded instruction.
+        if allow and basis=="new_lookup" and _DEEP.match(request):
+            subject=suggestion.topic.strip(" .!?")
+            first=_subject(request)
+            if (subject and first.casefold().endswith(subject.casefold()) and _standalone_public(subject)
+                    and not _REFERENCE.fullmatch(subject) and not _PERSONAL.search(first)):
+                prefix=first[:-len(subject)]
+                if re.search(r"[,;:.!?] +"+web_lookup.RESEARCH+r" +(?:on |about |into )?(?:the )?$",prefix,re.I):
+                    return Decision("web",request,lookup=subject,reasoning=reasoning)
+        return Decision(kind,request,reasoning=reasoning)
+    if basis=="new_lookup":
+        subject=suggestion.topic.strip(" .!?")
+        if opening:
+            lead=re.split(r"[.!?;,]\s+",text,1)[0]
+            if output not in _OFFICE or not _same_question(subject,opening,lead):
+                return direct
+            subject=opening
+        if embedded:
+            if goal!="answer" or not _same_question(subject,embedded,text.strip(" .!?")):
+                return direct
+            subject=embedded
+        if output in _OFFICE and _lookup_only(request,subject):
+            # A literal lookup or request for a summary has no separate file
+            # instruction. An incorrect paper prediction must not create a copy.
+            return direct
+        if (allow and subject and re.search(r"(?<!\w)"+re.escape(subject)+r"(?!\w)",text,re.I)
+                and not _REFERENCE.fullmatch(subject) and _standalone_public(subject)):
+            return Decision("web" if output=="chat" else output,request,lookup=subject,**options)
+        if evidence and subject and subject.casefold() in evidence.casefold():
+            basis="saved_sources"
+        else:
+            return direct
+    if output in _OFFICE and ((basis=="missing" and _named_subject(text)) or
+                              (evidence and _changed_subject(text,meta))):
+        return Decision(output,request,**options)
+    if basis=="saved_sources" and evidence and kind!="web":
+        return Decision(output,request,evidence=prior,**options)
+    if (goal=="paper" and question and not evidence and _needs_citations(prompt)
+            and not (_named_subject(text) or _PRIVATE_PAPER.search(text) or _NO_WEB.search(text))
+            and (basis in ("previous_question","missing") or
+                 re.search(r"\b(?:this|that|those|it|these|the findings|the topic)\b",text,re.I))):
+        # A local question can be proposed for confirmation. It is never itself evidence.
+        return Decision("docx",request,question=question,prior=prior,**options)
+    if basis=="previous_question" and question and (output in _OFFICE or reasoning):
+        return Decision(output,request,question=question,prior=prior,**options)
+    if kind=="web":
+        # Retain the public-topic parser when the model missed a lookup.
+        return direct
+    if (basis in ("missing","previous_question","saved_sources") and output in _OFFICE
+            and kind not in _OFFICE):
+        if evidence and basis=="missing":
+            return Decision(output,request,evidence=prior,**options)
+        return Decision("missing",prompt,paper=goal=="paper")
+    return Decision(output,request,**options)
+
+
+class ResearchUpdate(Exception):
+    """An active research answer needs a new decision before the next inference."""
+
+
+def _draft(prompt):
+    text=" ".join(prompt.replace("’","'").split())
+    return bool(re.search(r"\b(?:draft|"+_REVIEW_ONLY+r")\b",text,re.I))
+
+
+def _lookup_only(request,subject):
+    if not subject:
+        return True
+    head,found,tail=request.casefold().partition(subject.casefold())
+    if not found or not (_LOOKUP.match(head) or _WEB.match(head) or _DEEP.match(head)):
+        return False
+    tail=tail.strip(" .!?,;")
+    return not tail or bool(re.fullmatch(
+        r"(?:and )?(?:then )?(?:"+_RESEARCH_SUMMARY+r"|with (?:sources|citations))",tail))
+
+
+def _named_subject(text):
+    match=re.search(r"\b(?:paper|essay|report|assignment|presentation|slides?|deck|document|"
+                    r"spreadsheet|workbook|memo|piece)\s+(?:on|about|regarding)\s+([^.,;!?]+)",text,re.I)
+    if not match:
+        return ""
+    subject=re.split(r"\s+(?:for|with|using|based on|and then)\s+",match[1],1,flags=re.I)[0]
+    if _REFERENCE.fullmatch(subject) or re.fullmatch(_PRIOR_RESULT,subject,re.I):
+        return ""
+    return subject
+
+
+def _changed_subject(text,meta):
+    """A newly named subject needs a connection to the sources before we cite them."""
+    terms=web_lookup._terms(_named_subject(text))
+    return bool(terms and not terms & web_lookup._terms(meta["webQuery"]) and not any(
+        terms & web_lookup._terms(page["title"]+" "+page["snippet"]) for page in meta["webEvidence"]))
+
+
+def redirect_research(core,job,live,cancelled):
+    """Only the owner may redirect the same running research to an Office deliverable."""
+    meta=job["context"]
+    actor=dict(id=job["actor"],_version=live.version)
+    note=live.pending[-1]
+    decision=plan_turn(core,actor,dict(prompt=note),research=meta,cancelled=cancelled)
+    mode=decision.kind if decision.kind in _OFFICE else "chat"
+    check(mode=="chat" or not _changed_subject(note,meta),
+          "These sources cover a different subject. Start a new request for the new topic.")
+    with core.lock:
+        check(not cancelled(),"Research stopped.")
+        project_spaces.require_current(core,actor,projects.OWNER,live.version)
+        current=core.job(job["id"])
+        check(current["state"]=="running" and current["actor"]==actor["id"] and
+              meta.get("webEvidence") and meta.get("webQuery"),"The research changed. Please try again.")
+        prompt=current["prompt"]
+        fields=dict(mode=mode,state="queued",answer="",model=meta["roleMap"]["roles"]["chat"]["selected"])
+        meta["researchUpdates"]=live.revisions
+        if mode=="xlsx":
+            meta["draftOnly"]=True
+        if mode=="docx" and (decision.paper or paper_topic(_request(note)) is not None):
+            meta["paper"]=True
+        if mode in document_operations.FORMATS:
+            grant=document_operations._grant(core)
+            if grant==live.copy_grant and grant.get("enabled") and not (decision.preview or _draft(prompt)):
+                data=dict(mode=mode,saveCopy=True,prompt=prompt,topic=job["topic"],
+                          requestId=job["request_id"] or secrets.token_hex(16))
+                copy=document_operations.prepare(core,data,actor["id"],projects.OWNER,"desktop")
+                if job["request_id"]:
+                    copy["digest"]=job["request_hash"]
+                else:
+                    fields.update(request_id=copy["request"],request_hash=copy["digest"])
+                meta.update(owner=actor["id"],document=copy)
+            else:
+                meta["draftOnly"]=True
+        if model_handoff.declined(prompt):
+            meta.pop("handoff",None)
+        elif mode in _OFFICE or decision.reasoning:
+            meta["handoff"]="Research and document synthesis" if mode in _OFFICE else "Local task planning"
+        core.update(job["id"],context=json.dumps(meta),**fields)
+        core.wake.set()
+
+
+def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
+    if decision is None:
+        with core.lock:
+            # Check actor, mode and ledger before asking even the local model.
+            prepared=_prepare(core,session,data)
+            if isinstance(prepared,dict):
+                return prepared
+        decision=plan_turn(core,session,data)
+    with core.lock:
+        prepared=_prepare(core,session,data)
+        if isinstance(prepared,dict):
+            return prepared
+        return _submit(core,session,*prepared,anchor,spoken_subject,decision)
+
+
+def _prepare(core,session,data):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     check(session and not core.offline and data.get("mode","chat")=="chat"
           and data.get("autoRoute") is True and type(data.get("allowDesktopOnce",False)) is bool
@@ -324,48 +1369,177 @@ def _submit(core,session,data,anchor):
     if not d.get("files") and voice_settings.recognize(core,prompt):
         d.pop("assistantProfile",None)
         return core.submit(d,session,routed_key=routed_key,setting=True)
-    kind,request = route(prompt,d.get("files"))
     topic = d.get("topic","")
     check(isinstance(topic,str),"Invalid chat.")
-    previous=_previous_search(core,session["id"],topic,anchor) if not d.get("files") else None
+    check(isinstance(d.get("files",[]),list),"Choose attached files.")
+    return d,consent,routed_key
+
+
+def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
+    prompt,topic=d["prompt"],d.get("topic","")
+    kind,request=decision.kind,decision.request
+    follow=kind=="chat" and research_followup(_request(prompt)) and not d.get("assistantProfile")
+    needs_previous=(kind in ("web","repeat","source","file","docx","pptx","xlsx","revisit")
+                    or follow or decision.evidence or decision.prior) and not d.get("files")
+    wiki=wiki_topic(request) if kind=="web" else None
+    link=_LINK.fullmatch(request) if wiki is not None else None
+    focus=_article_topic(_request(prompt)) if kind=="web" and wiki is None else ""
+    searched=bool(decision.prior and decision.evidence)
+    prior=_previous_turn(core,session["id"],topic,anchor,
+                         focus=focus,immediate=searched or (follow and not decision.evidence)) if needs_previous else None
+    meta=prior["context"] if prior else {}
+    previous=bool(prior and prior["state"]=="done" and meta.get("webEvidence") and meta.get("webQuery"))
+    if decision.prior:
+        check(prior and prior["id"]==decision.prior,"The conversation changed. Ask again.")
+    if searched:
+        check(anchor is None and decision.question and decision.question==_last_question(prior,searched=True),
+              "Please repeat the original question.")
+    elif decision.question and anchor is None:
+        check(decision.question==_last_question(prior),"Please repeat the original question.")
+    if kind=="revisit":
+        check(decision.question,"What question should I give the reasoning model?")
+        return core.submit(dict(mode="chat",prompt="Use the reasoning model to answer this question. "+
+                                decision.question),session,routed_key=routed_key)
+    if kind=="missing":
+        if decision.paper:
+            if _needs_citations(prompt) and not _NO_WEB.search(prompt):
+                raise MissingPaperSources("I need verified sources for that paper. What public topic should I research?")
+            raise MissingPaperTopic("I can hand the research to the writer for a Word paper. What should the paper be about?")
+        raise ValueError("What subject or source should I use for that?")
+    if kind=="capabilities":
+        return core.submit(d,session,routed_key=routed_key,setting=True,capabilities=True)
+    if link and previous and meta.get("wikipedia"):
+        kind="source"
+    elif link and (link[2] or link[3] or re.search(r"\b(?:you|your|again|that|this|those|these)\b",request,re.I)):
+        raise ValueError("Which public topic or Wikipedia link should I use? Please name it.")
+    if previous and kind=="file" and re.fullmatch(r"open (?:it|that|this)[.!?]*",_request(request),re.I):
+        kind,request="source","open that link"
     if kind!="chat":
         d.pop("assistantProfile",None)
     search = False
     article = False
+    deep = False
     research_from = ""
+    related = ""
+    source=None
     combined=research_paper(request) if kind=="docx" else None
-    if combined:
+    if decision.evidence:
+        check(previous and prior["id"]==decision.evidence,"The research changed. Please check the sources again.")
+        research_from=prior["id"]
+    elif decision.lookup:
+        search="Research "+research_topic(decision.lookup)
+        deep=True
+    elif (follow and previous and prior["mode"]=="chat" and prior["files"]=="[]"
+            and meta.get("deepResearch") and not meta.get("researchFrom")
+            and _related_explanation(_request(prompt),meta,core.job(prior["id"])["answer"])):
+        research_from=prior["id"]
+    elif combined:
         subject,_=combined
-        check(not d.get("files") and not _PRIVATE_PAPER.search(request),
+        check(not d.get("files") and not (_PRIVATE_PAPER.search(request) or _NO_WEB.search(request) or _SENSITIVE.search(subject)),
               "Give me a public research topic separately, or ask for a paper without web research.")
         if not subject and not previous:
             raise MissingPaperTopic("What public topic should I research for the paper?")
         if subject:
             search="Research "+research_topic(subject)
+            deep=True
         else:
-            research_from=previous[0]
+            research_from=prior["id"]
+    elif kind=="source":
+        action,index=source_request(request)
+        if previous:
+            selected_sources(meta,action,index)
+        else:
+            check(action=="show" and prior and prior["state"]=="done" and prior["mode"]=="chat"
+                  and prior["files"]=="[]","I don't have a saved source here. Please paste the public link.")
+            quoted_url(core.job(prior["id"])["answer"],index)
+            action="quote"
+        research_from=prior["id"]
+        source=(action,index)
+    elif kind=="repeat":
+        retry=(prior and prior["state"]=="failed" and prior["mode"]=="chat" and meta.get("webQuery")
+               and not meta.get("webEvidence") and not meta.get("researchFrom"))
+        if previous and _REMINDER.fullmatch(request):
+            research_from=prior["id"]
+            source=("show",None)
+        else:
+            check((previous or retry) and _public_topic(meta),
+                  "Please name the public topic you want me to search for.")
+            search=_public_topic(meta)
+            article=bool(meta.get("wikipedia"))
+            deep=bool(meta.get("deepResearch")) and not article
+            related=meta.get("relatedTopic","") if deep else ""
     elif kind=="web":
-        wiki=wiki_topic(request)
-        article=wiki is not None
-        query=wiki if article else research_topic(request)
-        if not query or _REFERENCE.fullmatch(web_lookup._topic(query)):
-            check(previous,"What public topic should I look up? Please name it.")
-            query=previous[1]
-        search=research_topic(query)
-        parts=_THEN.split(request,maxsplit=1)
-        if len(parts)==2:
-            destination,_=route(parts[1])
-            if destination in ("docx","xlsx","pptx"):
-                kind=destination
-    elif kind=="file" and previous and re.fullmatch(r"(?:summari[sz]e|explain|review) (?:it|this|that|the article)[.!?]?",_request(request),re.I):
+        if "://" in _subject(request):
+            search=" ".join(web_research.addresses(_subject(request)))
+            deep=True
+        elif _MORE.fullmatch(request):
+            check(previous and _public_topic(meta),"What public topic should I research further?")
+            research_from=prior["id"]
+            deep=True
+        else:
+            article=wiki is not None
+            query=wiki if article else research_topic(request)
+            if not query or _REFERENCE.fullmatch(web_lookup._topic(query)):
+                query=_public_topic(meta) if previous else ""
+                if article and not previous:
+                    query=spoken_subject if anchor is not None else _chat_subject(prior)
+                check(query,"What public topic should I look up on Wikipedia? Try “Wikipedia about Saturn.”"
+                      if article else "What public topic should I look up? Please name it.")
+            search=research_topic(query)
+            deep=not article and bool(_DEEP.match(request) or _FRESH.search(request) or _FIND_SOURCES.match(request)
+                                      or request.lower().startswith("how to "))
+            # Keep only an already public subject. A local follow-up can point to
+            # the evidence but its words never become part of the next search.
+            if deep and previous and prior["mode"]=="chat" and prior["files"]=="[]" and focus:
+                subject=_public_topic(meta)
+                focus=web_lookup._topic(search)
+                words=web_lookup._terms(focus)
+                same=(prior.get("continued") or (meta.get("researchFrom") and words <= web_lookup._terms(prior["prompt"]))
+                      or words <= web_lookup._terms(core.job(prior["id"])["answer"].partition("\n\nSearch sources\n")[0])
+                      or any(words <= web_lookup._terms(r["title"]+" "+r["snippet"]) for r in meta["webEvidence"]))
+                if (words-web_lookup._terms(subject) and same and subject and _standalone_public(subject)
+                        and not re.search(r"\bsite:",subject,re.I)
+                        and not _REFERENCE.fullmatch(subject)):
+                    related=subject
+        if not (_CHAT_ONLY.search(_request(prompt)) or _NO_ACTION.search(_request(prompt))):
+            parts=_THEN.split(request,maxsplit=1)
+            output=_office_step(request)
+            if output:
+                kind=output
+            elif len(parts)==2:
+                destination,_=route(parts[1])
+                if destination in _OFFICE:
+                    kind=destination
+    elif (kind in ("docx","xlsx","pptx") and not d.get("files") and not _LOCAL.search(request)
+          and _RESEARCH_REFERENCE.search(_request(request))):
+        if previous:
+            research_from=prior["id"]
+        elif re.search(r"\b(?:that|this|those|these) (?:research|findings|sources)\b",request,re.I):
+            raise ValueError("Please research the topic in this conversation first.")
+    elif kind=="file" and _SUMMARY.fullmatch(_request(request)) and (previous or (
+            prior and prior["state"]=="done" and prior["mode"]=="chat" and prior["files"]=="[]")):
         kind="chat"
-        research_from=previous[0]
+        if previous:
+            research_from=prior["id"]
     paper=paper_topic(_THEN.split(request)[-1]) if kind=="docx" else None
-    if paper is not None and not (search or research_from or d.get("files")):
+    if (kind=="docx" and (decision.paper or paper is not None) and _needs_citations(prompt)
+            and not (search or research_from or d.get("files"))):
+        if previous and not (_changed_subject(prompt,meta) or _LOCAL.search(prompt)):
+            research_from=prior["id"]
+        elif _NO_WEB.search(prompt) or _PRIVATE_PAPER.search(prompt):
+            raise ValueError("Please attach the sources to cite in the paper.")
+        elif decision.question and question_for_handoff(decision.question):
+            subject=decision.question.strip(" .?!")
+            if anchor is None:
+                raise MissingPaperSources(f'I need verified sources. You can ask me to research “{subject}” and write the cited paper.')
+            raise MissingPaperSources(f'I need verified sources. Should I research “{subject}” and write the paper with citations?')
+        else:
+            raise MissingPaperSources("I don't have verified sources for that paper. What public topic should I research?")
+    if paper is not None and not (search or research_from or d.get("files") or decision.question):
         if not paper or _REFERENCE.fullmatch(paper):
             if not previous:
                 raise MissingPaperTopic("What should the paper be about?")
-            research_from=previous[0]
+            research_from=prior["id"]
     if kind in ("desktop","guide"):
         check(not d.get("files"),"Describe how to use the attachment in Chat first.")
         with core.lock:
@@ -383,9 +1557,13 @@ def _submit(core,session,data,anchor):
     if kind=="image-question" and not d.get("files"):
         d["files"]=recent_frame(core,topic)
         check(d["files"],"Attach the image or select it in First frame.")
-    if kind in ("docx","xlsx","pptx") and not search and (
-            _FILE.match(request) or re.search(r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I)):
-        source_kind="file"
+    if kind in ("docx","xlsx","pptx") and not (search or research_from):
+        local_comparison = (re.match(r"^(?:compare|calculate)\b",request,re.I)
+                            and not _SOURCE.search(_THEN.split(request,maxsplit=1)[0])
+                            and not _RESEARCH_REFERENCE.search(request))
+        if (_FILE.match(request) and not local_comparison) or re.search(
+                r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I):
+            source_kind="file"
     if not (source_kind=="animate" and d.get("generateFrame") is True):
         d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))
     if kind in ("image","video","animate","agent","docx","pptx","xlsx"):
@@ -393,12 +1571,17 @@ def _submit(core,session,data,anchor):
             d.pop("draft",None)
         d["mode"] = kind
         if kind in document_operations.FORMATS:
-            draft=re.search(r"\b(?:draft|preview only|don't save|do not save|without saving)\b",prompt,re.I)
+            draft=decision.preview or _draft(prompt) or (decision.grant_revision is not None and
+                  decision.grant_revision!=document_operations._grant(core)["revision"])
             d["saveCopy"]=not draft and document_operations.enabled(core)
             if d["saveCopy"] and not routed_key[0]:
                 d["requestId"]=secrets.token_hex(16)
                 routed_key=projects.request_key(d)
+        if kind=="xlsx" and (decision.preview or _draft(prompt)):
+            d["saveCopy"]=False
         if kind in ("image","video","animate"):
             d.update(mode="comfy",option="auto-"+kind)
     return core.submit(d,session,search=search,routed_key=routed_key,article=article,
-                       paper=paper is not None,research_from=research_from)
+                       paper=decision.paper or paper is not None,research_from=research_from,deep=deep,
+                       source_request=source,planned_reasoning=decision.reasoning,question=decision.question,
+                       related=related)

@@ -7,6 +7,12 @@ from desk import extract
 from relay import Relay, key
 from test_access import ScriptedStudio
 import document_operations
+import evidence
+
+
+SAMPLES = Path(__file__).resolve().parents[1] / "docs" / "samples"
+QUESTION = "At $20/kg what did all the extra filament cost?"
+REPORT = QUESTION + " Save the calculation in a Word document."
 
 
 class OwnerJobTests(TestCase):
@@ -29,6 +35,76 @@ class OwnerJobTests(TestCase):
 
     def call(self, route, **body):
         return self.core.dispatch(route, body, "desktop", self.session)
+
+    def test_print_log_word_request_matches_one_calculation_only(self):
+        self.assertEqual(evidence.report_question(REPORT), QUESTION.rstrip("?"))
+        self.assertIsNone(evidence.parse_question(REPORT))
+        for prompt in (QUESTION, REPORT + " Then open it.", REPORT.replace("Save", "Don't save"),
+                       REPORT.replace("Word", "PDF"), REPORT.replace("$20/kg", "20"),
+                       "Describe the table. Save the calculation in a Word document."):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(evidence.report_question(prompt))
+
+    def test_checked_print_log_word_copy_reopens_without_a_model(self):
+        self.core.persist("model", "")
+        raw = (SAMPLES / "print-log.csv").read_bytes()
+        name = self.core.upload("log.csv", raw, "owner")
+        request = dict(mode="chat", autoRoute=True, prompt=REPORT, files=[name], requestId="a"*32)
+        with mock.patch.object(self.core.gpu, "reserve", side_effect=AssertionError("GPU requested")):
+            ticket = self.call("submit", **request)
+            self.assertTrue(self.core.process_one())
+        job = self.core.job(ticket["id"])
+        self.assertEqual(job["mode"], "docx")
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertNotIn("handoff", job["context"])
+        self.assertIn("Checked print log cells and arithmetic", job["events"])
+        self.assertTrue(document_operations.has_receipt(self.core, job["id"]))
+        saved = self.core.desk.read(job["output"])
+        body = extract(saved, ".docx")
+        for item in ("log.csv", "B2:B4", "C2:C4", "690 g − 600 g = 90 g", "0.09 kg × $20/kg = $1.80"):
+            self.assertIn(item, body)
+        self.assertEqual(self.core.desk.read(name), raw)
+        self.restart()
+        self.assertEqual(self.call("submit", **request), ticket)
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(self.core.desk.read(job["output"]), saved)
+        self.assertFalse(self.studio.requests)
+
+    def test_checked_word_draft_respects_review_and_stale_source(self):
+        draft = key()
+        self.call("access", op="auto", enabled=True, draft=draft)
+        name = self.core.upload("log.xlsx", (SAMPLES / "print-log.xlsx").read_bytes(), "owner")
+        prompt = "What share of the total extra grams came from the parts tray? Save the result in a Word document."
+        ticket = self.call("submit", mode="docx", prompt=prompt, files=[name], draft=draft, saveCopy=False)
+        self.assertTrue(self.core.process_one())
+        job = self.core.job(ticket["id"])
+        self.assertEqual(job["state"], "review", job["error"])
+        self.assertIn("66 g ÷ 90 g × 100 = 73.3%", job["plan"]["content"])
+        self.assertTrue(self.call("access", op="status", topic=job["topic"])["auto"])
+        (self.core.desk.files / name).write_bytes(self.core.desk.read(name) + b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.call("action", id=job["id"], action="approve")
+        self.assertEqual(len(self.core.desk.listing()), 1)
+        self.assertFalse(self.studio.requests)
+
+    def test_checked_word_report_rejects_ambiguous_or_changed_data(self):
+        raw = b"Part,Planned_g,Used_g\nStand,5,6\nTray,10,8\n"
+        name = self.core.upload("log.csv", raw, "owner")
+        for files in ([], [name, name]):
+            with self.assertRaisesRegex(ValueError, "one CSV"):
+                self.call("submit", **(self.request | dict(prompt=REPORT, files=files)))
+        for letter, error in (("a", "net difference"), ("b", "changed")):
+            request = self.request | dict(prompt=REPORT, files=[name], requestId=letter*32)
+            ticket = self.call("submit", **request)
+            if letter == "b":
+                (self.core.desk.files / name).write_bytes(raw.replace(b"10,8", b"10,13"))
+            self.assertTrue(self.core.process_one())
+            job = self.core.job(ticket["id"])
+            self.assertEqual(job["state"], "failed")
+            self.assertIn(error, job["error"])
+            self.assertFalse(job["output"] or document_operations.has_receipt(self.core, job["id"]))
+        self.assertEqual(len(self.core.desk.listing()), 1)
+        self.assertFalse(self.studio.requests)
 
     def test_submit_once_reopen_both_office_files_after_restart(self):
         for mode, content, request_id in (("docx","# Verified\n- One","b"*32),

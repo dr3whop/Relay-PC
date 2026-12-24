@@ -1,4 +1,6 @@
 """Small read-only public search. Never visit, execute or follow a result URL."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -31,14 +33,73 @@ _PRIVATE = re.compile(
     r"|(?:access_token|refresh_token|client_secret|x-amz-signature|auth|key|sig)="
     r"|\b(?:bearer\s+\S+|gh[porsu]_\w{12,}|github_pat_\w+|sk-[\w-]{12,}|AKIA[A-Z0-9]{16}"
     r"|eyJ[\w-]+\.[\w-]+\.[\w-]+)|-----begin .{0,30}private key", re.I)
+RESEARCH = (r"(?:(?:(?:do|conduct|perform|run|give me) )?(?:some |a )?(?:(?:deep|in[- ]depth|thorough|detailed) )?"
+            r"(?:web )?research|(?:do |give me |take )?(?:a )?deep dive|dig deeper|research further|"
+            r"fact[- ]check|verify online|investigate online)")
 _LEAD = re.compile(
     r"^(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:could|can|would|will) you |i (?:want|need) you to |please |go ahead and )*"
     r"(?:(?:search (?:the (?:web|internet)|online|google|bing)|browse the web|check online|"
-    r"find(?: me)? (?:online|on the web|sources)|research|look up|google)\b[ ,:]*(?:(?:for|about|on) )?)?", re.I)
+    r"find(?: me)? (?:online|on the web|sources)|"+RESEARCH+r"|look up|google)\b[ ,:]*(?:(?:for|about|on|into) )?)?", re.I)
 _NEWS = re.compile(r"\b(?:news|headlines?|this week|today|yesterday|breaking|latest updates?)\b", re.I)
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 _IGNORE = set(("the a an is of on in for to how what why where when who which do does are find me latest "
                "current news today this week as official it i can please right now currently online about").split())
+_TRACE = ContextVar("public_search",default=None)
+_NAMES = {"web":"Bing","news":"Bing News","wiki":"Wikipedia","article":"Wikipedia"}
+_REASONS = {
+    "timeout":"timed out", "connection":"couldn't be reached", "limited":"reported a rate limit",
+    "unavailable":"didn't accept the request", "invalid":"returned an unreadable response",
+    "empty":"returned no results", "filtered":"returned no links that passed the safety and relevance checks",
+    "matched":"returned links outside the requested site or topic",
+}
+_FAILED = "I couldn't verify any relevant search results"
+_WIKI_FAILED = "I couldn't verify a matching Wikipedia article"
+_RETRIED = "I retried with different wording"
+_TRY_TOPIC = "Try a more specific topic or paste a public link"
+_TRY_LATER = "Try again later or paste a public link"
+_DETAILS = {(provider,outcome):f"{name} {reason}" for provider,name in _NAMES.items()
+            for outcome,reason in _REASONS.items()}
+
+
+def is_diagnostic(text):
+    """Talk can speak these complete application sentences, never arbitrary exception text."""
+    if type(text) is not str or len(text)>800 or not text.endswith("."):
+        return False
+    parts = text[:-1].split(". ")
+    if len(parts)<2 or parts[0] not in (_FAILED,_WIKI_FAILED) or parts[-1] not in (_TRY_TOPIC,_TRY_LATER):
+        return False
+    details = parts[2:-1] if parts[1]==_RETRIED else parts[1:-1]
+    return len(details)<=6 and all(detail in _DETAILS.values() for detail in details)
+
+
+class _Trace:
+    """Only fixed provider and outcome codes. Never retain queries, responses or exception text."""
+    def __init__(self,status):
+        self.status = status
+        self.attempts = []
+        self.retried = False
+
+    def message(self,wikipedia=False):
+        """Describe a lookup that exhausted its options, including later research filters."""
+        sentences = [_WIKI_FAILED if wikipedia else _FAILED]
+        if self.retried:
+            sentences.append(_RETRIED)
+        # Report the last outcome per provider. Earlier passes can disagree and Talk is brief.
+        sentences.extend(_DETAILS[key] for key in dict(self.attempts).items())
+        topical = any(outcome in ("filtered","empty","matched") for _,outcome in self.attempts)
+        sentences.append(_TRY_TOPIC if topical or not self.attempts else _TRY_LATER)
+        return ". ".join(sentences)+"."
+
+
+@contextmanager
+def diagnostics(status=None):
+    """Scope feedback to one job, including all passes of deep research."""
+    trace = _Trace(status)
+    token = _TRACE.set(trace)
+    try:
+        yield trace
+    finally:
+        _TRACE.reset(token)
 
 
 def _guard(cancelled, end):
@@ -50,10 +111,11 @@ def _guard(cancelled, end):
 
 def _topic(query):
     if (type(query) is not str or not 1<=len(query)<=512 or not query.isprintable()
-            or _PRIVATE.search(unquote(unquote(query))) or not unquote(unquote(query)).isprintable()):
+            or "://" in unquote(unquote(query)) or _PRIVATE.search(unquote(unquote(query)))
+            or not unquote(unquote(query)).isprintable()):
         raise ValueError("Use a short public search topic without private paths, addresses or credentials.")
     topic = _LEAD.sub("", " ".join(query.split()), count=1)
-    topic = re.sub(r"\s+(?:on the web|online|and (?:include|give me|cite) (?:the )?sources)[.?!]?$","",topic,flags=re.I)
+    topic = re.sub(r"\s+(?:on the web|online|in depth|with (?:sources|citations)|and (?:include|give me|cite) (?:the )?sources)[.?!]?$","",topic,flags=re.I)
     topic = re.sub(r"^find (?:me )?(?:the )?(?=latest\b)","",topic,flags=re.I).strip(" ,:?.!")
     topic = re.sub(r"^(?:what(?:'s| is| are)|who (?:is|are)|show me|search for)\s+","",topic,flags=re.I)
     topic = re.sub(r"^(?:the|a|an)\s+","",topic,flags=re.I)
@@ -91,7 +153,9 @@ def _fetch(provider, topic, cancelled, end):
         _guard(cancelled,deadline)
         response = conn.getresponse()
         mime = response.getheader("Content-Type","").split(";")[0].strip().lower()
-        if (response.status!=200 or mime not in allowed or response.getheader("Content-Encoding","identity")!="identity"
+        if response.status!=200:
+            raise HTTPException(response.status)
+        if (mime not in allowed or response.getheader("Content-Encoding","identity")!="identity"
                 or int(response.getheader("Content-Length","0")) > _LIMIT):
             return ""
         data = bytearray()
@@ -117,7 +181,9 @@ def _bounded_fetch(provider,topic,cancelled,end):
         nonlocal data
         try:
             data = _fetch(provider,topic,abort.is_set,deadline)
-        except (Stopped,OSError,HTTPException,ValueError):
+        except (OSError,HTTPException) as exc:
+            data = exc
+        except (Stopped,ValueError):
             pass
         finally:
             done.set()
@@ -126,6 +192,8 @@ def _bounded_fetch(provider,topic,cancelled,end):
     try:
         while not done.wait(.05):
             _guard(cancelled,deadline)
+        if isinstance(data,Exception):
+            raise data
         return data
     finally:
         abort.set()
@@ -195,6 +263,8 @@ def _link(raw):
 def _rows(provider, data):
     if provider=="article":
         pages = json.loads(data)["query"]["pages"]
+        if not isinstance(pages,list):
+            raise ValueError()
         # The generator's search rank is in index, not the order of pages.
         ranked = [p for p in pages[:4] if isinstance(p,dict) and p.get("ns")==0
                   and type(p.get("index")) is int and "missing" not in p
@@ -204,14 +274,19 @@ def _rows(provider, data):
         return
     if provider=="wiki":
         items = json.loads(data)["query"]["search"]
+        if not isinstance(items,list):
+            raise ValueError()
         for row in items[:12]:
             if isinstance(row,dict) and type(row.get("title")) is str:
                 path = quote(row["title"].replace(" ","_"),safe="()")
                 yield row["title"],"https://en.wikipedia.org/wiki/"+path,row.get("snippet"),""
         return
     if "\0" in data or re.search(r"<!\s*(?:DOCTYPE|ENTITY)",data,re.I):
-        return
-    for item in ElementTree.fromstring(data).findall("channel/item")[:24]:
+        raise ValueError()
+    channel = ElementTree.fromstring(data).find("channel")
+    if channel is None:
+        raise ValueError()
+    for item in channel.findall("item")[:24]:
         date = ""
         if provider=="news" and item.findtext("pubDate"):
             try:
@@ -223,14 +298,20 @@ def _rows(provider, data):
 
 def _terms(value):
     words = set(re.findall(r"\w+",value.casefold())) - _IGNORE
-    return {w.removesuffix("s") if len(w)>4 and not w.endswith("ss") else w for w in words}
+    def singular(word):
+        if len(word)<=4 or word.endswith(("ss","us","is")):
+            return word
+        if word.endswith("ies"):
+            return word[:-3]+"y"
+        return word.removesuffix("s")
+    return {singular(w) for w in words}
 
 
-def _article_results(provider, data, topic):
+def _article_results(provider, rows, topic):
     """Only accept an article URL and matching title returned together by a provider."""
     terms = _terms(topic)
     matches = []
-    for title,link,body,_ in _rows(provider,data):
+    for title,link,body,_ in rows:
         url = _link(link)
         parts = urlsplit(url)
         if parts.netloc!="en.wikipedia.org" or not parts.path.startswith("/wiki/") or parts.query:
@@ -252,11 +333,24 @@ def _article_results(provider, data, topic):
     return [item for _,item in matches[:1]]
 
 
-def _results(provider, data, topic):
-    terms = _terms(topic)
+def _publisher(host):
+    """Ranking hints only. A domain cannot establish that a source is authoritative."""
+    institution = re.search(r"(?:^|\.)([^.]+\.(?:gov|edu|int|(?:ac|gov|edu)\.[a-z]{2}))$",host)
+    if institution:
+        return 0,institution[1]
+    if host=="wikipedia.org" or host.endswith(".wikipedia.org"):
+        return 2,"wikipedia.org"
+    return (0 if host.startswith(("docs.","developer.")) else 1),host.removeprefix("www.")
+
+
+def _results(rows, topic):
+    sites = re.findall(r"(?:^|\s)site:(\S+)",topic,re.I)
+    site = sites[0].lower() if sites else ""
+    terms = _terms(re.sub(r"(?:^|\s)site:\S+", "", topic, flags=re.I))
     matches = []
     seen = set()
-    for title,link,body,date in _rows(provider,data):
+    publishers = set()
+    for title,link,body,date in rows:
         url = _link(link)
         if not url or url in seen:
             continue
@@ -269,42 +363,111 @@ def _results(provider, data, topic):
             continue
         seen.add(url)
         host = urlsplit(url).hostname
-        primary = host.endswith((".gov",".edu")) or host.startswith(("docs.","developer."))
-        matches.append((score,primary,dict(title=title,url=url,snippet=date+snippet)))
-    matches.sort(key=lambda row:row[:2],reverse=True)
-    return [item for _,_,item in matches[:5]]
+        if site and host!=site and not host.endswith("."+site):
+            continue
+        priority,publisher = _publisher(host)
+        repeat = (score,publisher) in publishers
+        publishers.add((score,publisher))
+        matches.append((-score,priority,repeat,dict(title=title,url=url,snippet=date+snippet)))
+    matches.sort(key=lambda row:row[:3])
+    return [row[-1] for row in matches[:5]]
 
 
-def _lookup(query, cancelled, *, article):
+def _alternate(topic):
+    """Simplify question wording or try a phrase. Retain site filters and explicit constraints."""
+    words = topic.split()
+    sites = [word for word in words if word.lower().startswith("site:")]
+    subject = [word for word in words if word not in sites]
+    if len(sites)>1 or any('"' in w or ":" in w or w.startswith(("-","+")) or w=="OR" for w in subject):
+        return ""
+    short = [w for w in subject if w.casefold() not in {"the","a","an","how","what","why","do","does","are","is"}]
+    if not _terms(" ".join(short)):
+        return ""
+    phrase = " ".join(short)
+    if short==subject:
+        phrase = f'"{phrase}"' if len(short)>1 else phrase+" overview"
+    retry = " ".join([phrase,*sites])
+    try:
+        _topic(retry)
+    except ValueError:
+        return ""
+    return retry if retry!=topic else ""
+
+
+def _attempt(provider, request, topic, article, cancelled, end):
+    try:
+        _guard(cancelled,end)
+        data = _bounded_fetch(provider,request,cancelled,end)
+        _guard(cancelled,end)
+    except TimeoutError:
+        return [],"timeout"
+    except OSError:
+        return [],"connection"
+    except HTTPException as exc:
+        return [],"limited" if exc.args==(429,) else "unavailable"
+    try:
+        rows = list(_rows(provider,data))
+        if not rows:
+            return [],"empty"
+        results = _article_results(provider,rows,topic) if article else _results(rows,topic)
+        return results,"matched" if results else "filtered"
+    except (ValueError,KeyError,TypeError,ElementTree.ParseError,RecursionError):
+        return [],"invalid"
+
+
+def _lookup(query, cancelled, *, article, deadline=None, score_for=None):
     if os.getenv("RELAY_OFFLINE")=="1":
         raise ValueError("Web search is unavailable in offline mode.")
     topic = _topic(query)
-    end = monotonic()+8
+    relevance = _topic(score_for) if score_for is not None else topic
+    end = deadline if deadline is not None else monotonic()+8
+    trace = _TRACE.get() or _Trace(None)
+    # A second planned topic is recovery only if no usable hits arrived on the first pass.
+    recovering = deadline is not None and bool(trace.attempts) and all(
+        outcome!="matched" for _,outcome in trace.attempts)
     if article:
         providers = ("article","web")
-        parse = _article_results
     else:
         providers = ("news","web") if _NEWS.search(topic) else ("web","wiki")
-        parse = _results
-    for provider in providers:
-        try:
-            _guard(cancelled,end)
-            request = topic+" site:en.wikipedia.org" if article and provider=="web" else topic
-            data = _bounded_fetch(provider,request,cancelled,end)
-            _guard(cancelled,end)
-            results = parse(provider,data,topic) if data else []
+    # Deep research already plans alternate queries under its own shared deadline.
+    retry = _alternate(topic) if not article and deadline is None else ""
+    for subject in (topic,retry):
+        if not subject or not providers:
+            break
+        if subject!=topic:
+            if monotonic()>=end:
+                break
+            trace.retried = True
+            if trace.status:
+                trace.status("Trying another search with different wording")
+        available = []
+        for provider in providers:
+            # A later deep-research pass must also respect an earlier rate limit.
+            if (provider,"limited") in trace.attempts:
+                continue
+            if os.getenv("RELAY_OFFLINE")=="1":
+                raise ValueError("Web search is unavailable in offline mode.")
+            if recovering and monotonic()<end:
+                trace.retried = True
+            request = subject+" site:en.wikipedia.org" if article and provider=="web" else subject
+            # Always score against the original topic. No looser relevance checks on retries.
+            results,outcome = _attempt(provider,request,relevance,article,cancelled,end)
+            trace.attempts.append((provider,outcome))
             if results:
                 return results
-        except (OSError,HTTPException,ValueError,KeyError,TypeError,ElementTree.ParseError,RecursionError):
-            continue
+            if outcome in ("empty","filtered"):
+                available.append(provider)
+            if monotonic()>=end:
+                break
+        providers = available
     if cancelled():
         raise Stopped()
     return []
 
 
-def search(query, cancelled):
+def search(query, cancelled, *, deadline=None, score_for=None):
     """Return short, untrusted evidence. Empty means no provider gave a usable result."""
-    return _lookup(query,cancelled,article=False)
+    return _lookup(query,cancelled,article=False,deadline=deadline,score_for=score_for)
 
 
 def wikipedia(query, cancelled):

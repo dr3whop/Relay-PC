@@ -18,6 +18,7 @@ import comfy_receipts as receipts
 import comfy_runtime
 from desk import SIZES, check, safe_name
 import operations
+from output_names import available_name, descriptive_name, matches_name
 import projects
 from vision_images import IMAGE_TYPES, validate_image
 import workspace_files as files
@@ -258,12 +259,28 @@ def _ack(core, jid, result):
         return _receipt(core, jid)
 
 
+def _image_name(job, ext):
+    # Only use the owner's request, never the generated workflow text or server filename.
+    return descriptive_name(job["prompt"], ext, "Illustration")
+
+
+def _verify_name(job, op):
+    """Accept the exact legacy ID or the numbered subject of this particular image job."""
+    check(job["id"] == op["job_id"], _OUTPUT_CHANGED)
+    video = op["workflow"] in ("auto-video", "auto-animate")
+    name = safe_name(op["output"], {".mp4"} if video else IMAGE_TYPES)
+    ext = Path(name).suffix.lower()
+    if name != f"Relay-render-{job['id']}{ext}":
+        check(not video, _OUTPUT_CHANGED)
+        check(matches_name(_image_name(job, ext), name), _OUTPUT_CHANGED)
+    return name
+
+
 def _record(core, folder, op, seconds):
     """Reopen the exact published file, including after interruption. Never recreate it."""
     video = op["workflow"] in ("auto-video","auto-animate")
-    name = safe_name(op["output"], {".mp4"} if video else IMAGE_TYPES)
+    name = _verify_name(core.job(op["job_id"]), op)
     ext = Path(name).suffix.lower()
-    check(name == f"Relay-render-{op['job_id']}{ext}", _OUTPUT_CHANGED)
     path = folder / name
     check(path.exists() and operations._file_id(path) == op["file_id"], _OUTPUT_CHANGED)
     data = files._read(path, SIZES, full=True)[0]
@@ -296,11 +313,8 @@ def _publish(core, folder, op, image, guard, seconds):
     else:
         validate_image(image.raw, ext)
     jid = op["job_id"]
-    name = f"Relay-render-{jid}{ext}"
-    dest = folder / name
     with core.lock:
         guard()
-        files._require_absent(dest)
         stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
     temp = Path(stream.name)
     try:
@@ -311,6 +325,15 @@ def _publish(core, folder, op, image, guard, seconds):
             check(files._read(temp, SIZES, full=True)[0] == image.raw, "The staged image changed.")
             check(sum(item["size"] for item in core.desk.listing()) + len(image.raw) <= 512 * 1024 * 1024,
                   "Make room in Relay Files before importing this image.")
+            name = f"Relay-render-{jid}{ext}"
+            if not video:
+                def taken(candidate):
+                    return (os.path.lexists(folder / candidate)
+                            or core.one("SELECT 1 FROM artifacts WHERE normalized=?", candidate.casefold())
+                            or core.one("SELECT 1 FROM comfy_jobs WHERE output=?", candidate))
+                name = available_name(_image_name(core.job(jid), ext), taken)
+            dest = folder / name
+            files._require_absent(dest)
             check(not core.one("SELECT 1 FROM artifacts WHERE normalized=?", name.casefold()), _OUTPUT_CHANGED)
             guard()
             claim = core.sql("""UPDATE comfy_jobs SET state='publishing',output=?,output_sha256=?,file_id=?,seed=?

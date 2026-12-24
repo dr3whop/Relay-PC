@@ -14,6 +14,18 @@ Talk treated roughly 0.42 seconds of quiet as a completed turn. A research reque
 
 [Compact Talk](BUILD.md#compact-talk-and-confirmed-writing) waits through thinking pauses, moves configuration behind a gear and resolves a confirmed paper through the document worker. Simulated input verified timing, cancellation during recognition, text results while paused and rejection of stale confirmations. A live text replay with public research and local models produced a Word file that reopened. Physical microphone timing remains to be checked.
 
+## Reading public pages · #12, #18 · December 23, 2026
+
+Search previews left the model without the original passages. The first [page reader](BUILD.md#deep-web-research-on-the-pc) also returned site menus and a telescope comparison included a contact lens brand. Prefer article prose and require more than one matching topic word for longer subjects. The repeat check found NASA and Smithsonian mission text and removed the unrelated result. A Blender how-to test found the app manual after placing the app name before the feature in search. A source can still miss a step or date. Expand the excerpt and open the original to check it.
+
+## Learning suggestions · #22 · December 23, 2026
+
+Five answer templates could not address a request to improve other source files. [General source review](BUILD.md#general-source-improvements) gives the local model a tracked inventory and requires the PC owner to approve its exact diff. The first disposable trial rejected two launcher rehearsals because the worker could not find its own local launcher. Restoring normal command resolution inside the test copy fixed both. The Windows runner also waits for child processes to release temporary folders after cancellation. Thirty repeated cancellations completed successfully.
+
+The initial suggestions stopped at an example test. [PC approval](BUILD.md#owner-approved-code-improvements) now lets Relay write and test the reviewed Python function. A failed test kept the original path active. In a disposable profile, changing an installed file caused rollback before generation. The local model answered the request once. The installed profile received no trial approvals.
+
+“How can you improve yourself?” opened voice help. A saved reminder also gave no indication of how often later drafts passed. [Direct questions and Memory](BUILD.md#learning-from-repeated-mistakes) now use per-check results from eligible completed jobs. A simulated second miss produced a private program suggestion with an example test. Reopening preserved it, deleting support changed the counts and three clean first attempts retired the suggestion. See the [local model comparison](EVALUATION.md#multi-step-arithmetic-comparison) for a separate check with real drafts.
+
 ## Removing media · December 23, 2026
 
 Personal Files required Explorer to remove an image or rendered MP4. The new trash action confirms a single saved copy. A test using an invalid project selection exposed a scope check that only excluded known named projects. Require the exact Personal workspace for removal and web image imports. Tested a changed version, hard link, busy job, duplicate confirmation, same-name reupload and failed delete. A disposable Windows render was removed through Relay with the source still present. See [build and recovery](BUILD.md#delete-a-saved-image-or-render).

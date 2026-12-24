@@ -35,8 +35,9 @@ function panel(){
   let draft='draft1';
   const ctx={
     data:{pc:true,offline:false,workbookCopies:true,model:'test',workflows:[{name:'<flow>.json'}]},
-    current:'',ticket:'session1',liveDialog:'',
-    pcFiles:{auto:false,request:()=>({draft})},
+    current:'',ticket:'session1',liveDialog:'',crypto:require('node:crypto').webcrypto,
+    pcFiles:{auto:false,request:()=>({draft}),restore:value=>{server.access=value}},
+    showRepositoryJob:job=>{server.followed=job},
     $:id=>nodes[id], I:name=>'<svg>'+name+'</svg>',
     esc:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
     when:t=>'time '+t,
@@ -56,6 +57,12 @@ function panel(){
       calls.push({route,body:structuredClone(body),file});
       if(server.intercept)return server.intercept(route,body,file);
       if(route.startsWith('import_snapshot?name='))return mail;
+      if(route==='repository')return {id:'job',topic:body.topic||'new'};
+      if(route==='access'&&body.op==='pick')return {path:'C:\\sample'};
+      if(route==='access'&&body.op==='add'){
+        server.folders.push({id:'sample',path:body.path,write:body.write,full:false});
+        return {roots:server.folders,auto:false};
+      }
       assert.equal(route,'connections');
       switch(body.op){
         case 'list':return structuredClone({snapshots:server.snapshots,folders:server.folders});
@@ -78,6 +85,115 @@ function panel(){
   return {open:app.open,ctx,server,calls,alerts,nodes,click,choose,
           changeDraft:value=>{draft=value},html:()=>nodes.connectionPanel.innerHTML};
 }
+
+function coding(){
+  const p=panel();
+  Object.assign(p.ctx.data,{repositoryCoding:true,workspace:{project:'owner',version:1}});
+  p.server.folders[1].write=true;
+  Object.assign(p.nodes,{repoRoot:{value:''},repoGoal:{value:'Fix tax rounding'},repoPath:{value:'billing.py'},
+    repoTest:{value:''},repoSupport:{value:''},repoSymbol:{value:''},repoSave:{checked:false,disabled:true},
+    repoForm:{disabled:false},repoRun:{textContent:''}});
+  return p;
+}
+
+test('Code shortcut picks a folder without granting access until explicitly requested',async()=>{
+  const p=coding();
+  p.ctx.data.repositoryCopy='C:\\sample\\Relay-Code';
+  await p.open(true);
+  assert.doesNotMatch(p.html(),/Mail &amp; calendar|Entire drive/);
+  assert.match(p.html(),/Grant read &amp; write/);
+  assert.match(p.html(),/Use Relay copy/);
+  await p.click('self');
+  assert.equal(p.nodes.repoRoot.value,p.ctx.data.repositoryCopy);
+  assert.equal(p.calls.length,1);
+  await p.click('pick');
+  assert.equal(p.nodes.repoRoot.value,'C:\\sample');
+  assert.deepEqual(p.calls.map(c=>c.body.op),['list','pick']);
+  await Promise.all([p.click('grant'),p.click('grant')]);
+  assert.equal(p.calls.filter(c=>c.route==='access'&&c.body.op==='add').length,1);
+  assert.deepEqual(p.calls[2].body,{op:'add',draft:'draft1',topic:'',path:'C:\\sample',write:true});
+  assert.deepEqual(p.server.access.roots.at(-1),{id:'sample',path:'C:\\sample',write:true,full:false});
+  assert.match(p.html(),/sample/);
+  assert.ok(!p.calls.some(c=>c.route==='repository'));
+});
+
+test('Coding request binds the inspected writable branch to the active chat and selected inputs only',async()=>{
+  const p=coding();
+  p.ctx.current='chat1';
+  await p.open();
+  await p.click('git',1);
+  assert.match(p.html(),/Code with Relay/);
+  assert.match(p.html(),/syntax only/i);
+  assert.match(p.html(),/id="repoSave" disabled/);
+  p.nodes.repoTest.value=' tests/test_billing.py ';
+  p.nodes.connectionPanel.input({target:p.nodes.repoTest});
+  assert.equal(p.nodes.repoSave.disabled,false);
+  p.nodes.repoSave.checked=true;
+  p.nodes.repoSymbol.value='Invoice.round';
+  p.nodes.repoSupport.value='price.py\n\n fees.py ';
+  await Promise.all([p.click('code'),p.click('code')]);
+  assert.equal(p.calls.length,3);
+  const {route,body}=p.calls[2];
+  assert.equal(route,'repository');
+  assert.match(body.requestId,/^[0-9a-f]{32}$/);
+  assert.deepEqual(body,{root:'folder',branch:'main&feature',commit:'abc123',path:'billing.py',symbol:'Invoice.round',
+    test:'tests/test_billing.py',support:['price.py','fees.py'],save:true,topic:'chat1',draft:'',
+    prompt:'Fix tax rounding',requestId:body.requestId});
+  assert.equal(p.server.followed.topic,'chat1');
+});
+
+test('Code never auto-saves syntax checks and a lost acknowledgment reuses the request ID',async()=>{
+  const p=coding();
+  await p.open(true);
+  await p.click('git',1);
+  p.nodes.repoSave.checked=true;
+  p.nodes.connectionPanel.input({target:p.nodes.repoTest});
+  assert.equal(p.nodes.repoSave.checked,false);
+  p.nodes.repoSave.checked=true;
+  p.server.intercept=()=>{throw Error('Network interruption')};
+  await p.click('code');
+  assert.equal(p.nodes.repoForm.disabled,false);
+  assert.equal(p.calls[2].body.save,false);
+  assert.match(p.html(),/repoGoal/);
+  await p.click('code');
+  assert.deepEqual(p.calls[3].body,p.calls[2].body);
+  p.nodes.repoGoal.value='Recheck tax rounding';
+  await p.click('code');
+  assert.notEqual(p.calls[4].body.requestId,p.calls[2].body.requestId);
+});
+
+test('Coding controls require a writable attached branch and Personal on a supported PC',async()=>{
+  for(const change of [p=>p.server.folders[1].write=false,p=>p.server.repository.detached=true,
+                      p=>p.server.repository.commit=null,p=>p.ctx.data.offline=true,
+                      p=>p.ctx.data.workspace.project='other',p=>p.ctx.data.repositoryCoding=false]){
+    const p=coding();
+    change(p);
+    await p.open();
+    if(p.calls.length)await p.click('git',1);
+    if(p.calls.length)assert.doesNotMatch(p.html(),/repoGoal/);
+    if(p.calls.length)await p.click('code');
+    assert.ok(!p.calls.some(c=>c.route==='repository'));
+  }
+});
+
+test('Coding checks inputs and ignores late results after a project or dialog change',async()=>{
+  for(const change of [p=>p.ctx.data.workspace.version++,p=>p.ctx.liveDialog='settings',p=>p.changeDraft('other')]){
+    const p=coding(),wait=deferred();
+    await p.open(true);
+    await p.click('git',1);
+    p.nodes.repoSupport.value='a.py\nb.py\nc.py\nd.py\ne.py';
+    await p.click('code');
+    assert.match(p.alerts.at(-1),/four/i);
+    assert.equal(p.calls.length,2);
+    p.nodes.repoSupport.value='';
+    p.server.intercept=()=>wait.promise;
+    const running=p.click('code');
+    change(p);
+    wait.resolve({id:'job',topic:'new'});
+    await running;
+    assert.equal(p.server.followed,undefined);
+  }
+});
 
 test('Connections requires an unlocked PC and never lists another device',async()=>{
   const p=panel();

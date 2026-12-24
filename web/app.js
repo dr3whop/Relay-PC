@@ -10,6 +10,7 @@ const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${t
 const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
 modes.desktop=['Desktop','Monitor','Work across apps with full access or choose one window.'];
 modes.live=['Live Desktop','ScanLine','Get guidance or let Relay act across apps or in one window for one task.'];
+modes.code=['Code with Relay','Code2','Write and test Python in a local Git repository.'];
 const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Review',applying:'Applying',failed:'Failed',cancelled:'Stopped'};
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
@@ -60,13 +61,17 @@ const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
 const library=typeof setupLibrary==='function'?setupLibrary():null;
-const learning=typeof setupLearning==='function'?setupLearning():null;
+const learning=typeof setupLearning==='function'?setupLearning(watchImprovementCount):null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
 const assistantProfiles=typeof setupAssistantProfiles==='function'?setupAssistantProfiles():null;
 const recurrences=typeof setupRecurrences==='function'?setupRecurrences():null;
 const readAloud=typeof setupReadAloud==='function'?setupReadAloud():null;
 const voicePreview=typeof setupVoicePreview==='function'?setupVoicePreview():null;
+const replyVolumeKey='relay.talkVolume';
+const storedVolume=preference(replyVolumeKey);
+let replyVolume=/^(?:\d{1,2}|100)$/.test(storedVolume)?Number(storedVolume):100;
+applyReplyVolume();
 const imageMask=typeof setupImageMask==='function'?setupImageMask():null;
 const videoFrame=typeof setupVideoFrame==='function'?setupVideoFrame({attach:file=>uploadFiles([file])}):null;
 const localForm=typeof setupLocalForm==='function'?setupLocalForm():null;
@@ -76,7 +81,8 @@ const replyStyle=typeof setupReplyStyle==='function'?setupReplyStyle({
 }):null;
 let ignoreStyle=false;
 const githubIssues=typeof setupGitHubIssues==='function'?setupGitHubIssues():null;
-const connections=typeof setupConnections==='function'?setupConnections():null;
+const connections=typeof setupConnections==='function'?setupConnections(
+  ()=>!branchDraft&&!desktopMode()&&!isUploading&&!voice.active&&!busy&&!changingProject):null;
 const cropper=typeof setupCrop==='function'?setupCrop({
   popup,closePop,download:(name,signal)=>api('download',{name},null,signal),deriveOnServer:true
 }):null;
@@ -321,10 +327,27 @@ function shortModel(){
   let id=(mode==='agent'&&data.agent_model)||data.model||'';
   return id.replace(/^.*\//,'').replace(/-uncensored-heretic-v3(-gguf)?/i,' · Heretic').replace(/\.gguf$/,'')||'Choose model'
 }
+let countSequence=0,lastCount=0;
+const validCount=n=>Number.isSafeInteger(n)&&n>=0&&n<=11;
+// The home poll and both review panels can finish out of order.
+function watchImprovementCount(){
+  const seq=++countSequence;
+  return count=>{
+    if(seq<lastCount||data?.pc!==true||!validCount(count))return;
+    lastCount=seq;
+    if(count===data.improvementCount)return;
+    data.improvementCount=count;
+    renderSidebar();
+  };
+}
 function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
-  $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
+  const waiting=data.pc===true&&validCount(data.improvementCount)?data.improvementCount:0;
+  $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',waiting]].map(([v,ic,t,n])=>{
+    const label=v==='memory'&&n?` aria-label="Memory, ${n} improvement${n===1?'':'s'} waiting for review"`:'';
+    return `<button data-do="${v}" class="${view===v?'active':''}"${label}>${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`;
+  }).join('');
   if(canStartTalk())$('nav').insertAdjacentHTML('afterbegin',`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`);
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
@@ -386,7 +409,7 @@ function videoLength(id,seconds,disabled=false){
 const downloadNote='Relay starts ComfyUI on your PC and downloads missing models from Hugging Face (up to 65 GB). Each download is checked against a pinned version.';
 function toolNotes(){
   const notes=[];
-  if(autoRoute())notes.push('Web searches send public queries to Bing or Wikipedia. Office requests can save new files in Relay Files or prepare drafts for review.');
+  if(autoRoute())notes.push('Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
   if(autoComfy())notes.push('Images and videos start ComfyUI and may download missing pinned models (up to 65 GB).');
   return notes.join(' ');
 }
@@ -680,8 +703,33 @@ function showPreviews(){
     if(observer)observer.observe(node);else preview(node);
   }
 }
-// Settings and Talk use the same server preferences. The microphone and
-// permission to operate the desktop are separate from speech playback.
+// Reply volume belongs to this browser's audio output. Moving the slider
+// should never cancel a preview, send a settings request or restart speech.
+function applyReplyVolume(){
+  gameTalk?.setVolume?.(replyVolume);
+  voicePreview?.setVolume?.(replyVolume);
+}
+function syncReplyVolume(){
+  function sync(where,get){
+    const slider=get(where+'Volume');
+    if(!slider)return;
+    slider.value=String(replyVolume);
+    slider.setAttribute('aria-valuetext',replyVolume+'%');
+    get(where+'VolumeValue').textContent=replyVolume+'%';
+    slider.oninput=()=>{
+      const level=Number(slider.value);
+      if(Number.isInteger(level)&&level>=0&&level<=100){
+        replyVolume=level;
+        applyReplyVolume();
+        preference(replyVolumeKey,String(level));
+      }
+      syncReplyVolume();
+    };
+  }
+  if(liveDialog==='settings')sync('settings',$);
+  if(talkPanel)sync('talk',talkPanel.get);
+}
+// Voice, speed and spoken replies use the shared Personal preferences.
 let voiceVersion=0,voiceSaving=null;
 function voiceControls(where){
   if(!personalPC()||!data.voiceSettings)return '';
@@ -690,6 +738,11 @@ function voiceControls(where){
       <label class="speak-check"><input id="settingsSpoken" type="checkbox" aria-describedby="settingsSpeakHint">Spoken replies</label>
       ${voicePreview?'<button type="button" class="secondary mini" id="voicePreview" aria-pressed="false">Preview voice</button>':''}
     </div>`:''}
+    <div class="reply-volume">
+      <label for="${where}Volume">Reply volume</label>
+      <input id="${where}Volume" type="range" min="0" max="100" step="1">
+      <span id="${where}VolumeValue" aria-hidden="true"></span>
+    </div>
     <div class="speech-choices">
       <label>Voice<select id="${where}Voice"></select></label>
       <label>Speaking speed<select id="${where}Speed"></select></label>
@@ -737,6 +790,7 @@ function syncVoiceControls(){
   }
   if(liveDialog==='settings')sync('settings',$);
   if(talkPanel)sync('talk',talkPanel.get);
+  if(prefs)syncReplyVolume();
 }
 function receiveVoiceSettings(prefs){
   if(!personalPC()||!prefs)return;
@@ -798,18 +852,26 @@ function publicHTTPS(url){
     /\.(?:local|localhost|lan|internal|home|corp|intranet|localdomain|ts\.net|onion|arpa|private|nip\.io|sslip\.io|localtest\.me|test|invalid|example)$/.test(host))return;
   return parsed;
 }
-// Only structured results from Relay's search provider become links. Keep
-// prose (including any markdown or URLs supplied by the model) as text.
+function webExcerpt({kind,excerpt,accessed}){
+  const label=kind==='page'?'Page excerpt':kind==='preview'?'Search preview':'';
+  if(!label||typeof excerpt!=='string'||!excerpt.trim())return '';
+  const date=typeof accessed==='string'&&/^\d{4}-\d\d-\d\d$/.test(accessed)
+    ?` <small>· Accessed ${accessed} UTC</small>`:'';
+  // Keep publisher markup, links and instructions inert in both Chat and Talk.
+  return `<details><summary>${label}${date}</summary><p dir="auto">${esc(Array.from(excerpt).slice(0,1250).join(''))}</p></details>`;
+}
+// Only structured results from Relay become links. Keep prose (including
+// any markdown or URLs supplied by the model) as text.
 function webResult(answer,sources){
   if(!Array.isArray(sources)||!sources.length)return {answer,links:''};
   const rows=[],references=[];
-  for(const item of sources.slice(0,5)){
+  for(const [index,item] of sources.slice(0,5).entries()){
     const {title,url}=item||{};
     const parsed=publicHTTPS(url);
     if(!parsed||typeof title!=='string'||!title.trim()||Array.from(title).length>255)continue;
-    references.push(`[${references.length+1}] ${title} — ${url}`);
+    references.push(`[${index+1}] ${title} — ${url}`);
     rows.push(`<li><a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">
-      <bdi>${esc(title)}</bdi> <small>${esc(parsed.hostname)} ↗</small></a></li>`);
+      <b>[${index+1}]</b> <bdi>${esc(title)}</bdi> <small>${esc(parsed.hostname)} ↗</small></a>${webExcerpt(item)}</li>`);
   }
   // Keep the stored and copied answer intact. Hide only the exact duplicate
   // bibliography appended by the server, and only if every link rendered.
@@ -1636,6 +1698,18 @@ function bindDesktopStep(job){
 }
 function review(j){
   if(j.mode==='desktop')return desktopStep(j);
+  if(j.mode==='code'){
+    const p=j.plan;
+    if(!data.pc||p?.kind!=='repository')return '<p class="hint">Review this change in the original PC session.</p>';
+    return `<section class="approval card stack pc-review" aria-label="Review code change">
+      <div class="row">${I('Code2')}<h3>${p.operation==='Edit'?'Edit':'Create'} <bdi>${esc(p.path)}</bdi>?</h3></div>
+      <p class="small">${p.test?'Tested with <bdi>'+esc(p.test)+'</bdi>.':'Only syntax was checked. Review the behavior before using this code.'}
+        ${p.operation==='Edit'?'Relay backs up the original before saving.':''}</p>
+      <pre tabindex="0" aria-label="Proposed changes" dir="ltr">${esc(p.diff)}</pre>
+      <details><summary>Proposed file</summary><pre tabindex="0" dir="ltr">${esc(p.content)}</pre></details>
+      <div class="row wrap">${btn('approve','Save changes','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div>
+    </section>`;
+  }
   const p=j.plan;if(!p)return '';
   if(p.kind==='pc_write')return pcFiles.review(j);
   return `<div class="approval card stack"><div class="row">${I('ShieldCheck')}<h3>${p.kind==='write_file'?'Create':p.kind==='open_app'?'Open':'Queue'} ${esc(p.name)}?</h3></div>
@@ -1644,7 +1718,7 @@ function review(j){
    ${p.kind==='write_file'&&data.pc&&!pcFiles.auto?`<div class="pc-always"><p class="small">Allow automatic writes in this chat, including writable PC locations. Send in Word and Slides still creates a draft for review. Untrusted content could cause unwanted changes.</p>${btn('allowChat','Save & allow writes for this chat','Pencil','secondary',j.id)}</div>`:''}</div>`
 }
 const streaming=job=>job?.state==='running'||job?.state==='queued';
-const canSteer=job=>job?.state==='running'&&job.mode!=='desktop'&&job.can_steer===true;
+const canSteer=job=>job?.state==='running'&&!['desktop','code'].includes(job.mode)&&job.can_steer===true;
 function elapsed(seconds){
   const n=Math.max(0,Math.floor(seconds||0));
   return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
@@ -1835,13 +1909,14 @@ function renderChat(){
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(answer)}</div>`:''}
+     ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
      ${j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${!['desktop','code'].includes(j.mode)&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -1900,6 +1975,19 @@ globalThis.window?.addEventListener?.('keydown',event=>{
   event.preventDefault();
   setSidebarOverlay(false);
 },true);
+async function showRepositoryJob({id,topic}){
+  if(!id||!topic||(current&&current!==topic))throw Error('Check Tasks for the result of this request.');
+  const session=ticket;
+  closePop();
+  try{
+    // A code request uses a separate form. Keep the unsent prompt and its
+    // attachments when the draft's folder permissions move to the new chat.
+    if(!current)await navigate('chat',topic,true);
+    if(session===ticket&&current===topic)await refresh(true);
+  }catch{
+    if(session===ticket)notify('Code request accepted. Check Tasks when Relay reconnects.');
+  }finally{tick(0)}
+}
 async function navigate(v,topic='',preserve=false,gameId=null){
   if(!talkPanel&&(!gameId||gameTalk?.id!==gameId))gameTalk?.stop();
   codeCheck?.cleanup();
@@ -1926,7 +2014,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(autoRoute()&&!preserve&&(v==='new'||(v==='chat'&&topic!==current&&!gameId)))restoreOverride(v==='chat'?topic:'');
   if(view==='chat'||view==='new')$('page').replaceChildren();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
-  chatLinks.reset();pcFiles.reset();
+  if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
   renderSidebar();
   if(v==='new')hero();
@@ -1938,11 +2026,11 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(v==='analysis')await analysis?.mount();
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
-    await updateChat(true);
+    await updateChat(true,preserve);
     if(currentWork())tick(0);
   }
 }
-async function updateChat(force=false){
+async function updateChat(force=false,preserve=false){
   if(!data||view!=='chat')return;
   const req=current;
   const stamp=data.items.filter(x=>x.topic===current).map(x=>x.modified).join('|');
@@ -1951,7 +2039,7 @@ async function updateChat(force=false){
   const result=await api('thread',{topic:req});
   if(view!=='chat'||current!==req||seq!==threadRequest)return;
   if(!result.messages.length){await navigate('new');return}
-  if(!topicData.length)chatLinks.restore(result.links);
+  if(!topicData.length&&!preserve)chatLinks.restore(result.links);
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;
@@ -1960,7 +2048,7 @@ async function updateChat(force=false){
   renderChat()
 }
 async function refresh(force=false,skipThread=false){
-  const seq=++homeRequest,voiceAtRequest=voiceVersion;
+  const seq=++homeRequest,voiceAtRequest=voiceVersion,countAtRequest=++countSequence;
   const info=await api('home');
   if(!ticket||seq!==homeRequest)return;
   let prev=data;
@@ -1968,10 +2056,19 @@ async function refresh(force=false,skipThread=false){
     ||prev.draftScope!==info.draftScope))return reloadProject();
   // Restarted servers issue fresh desktop tokens even if no messages changed.
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
+  if(info.pc&&info.desktopEpoch===prev?.desktopEpoch&&countAtRequest<lastCount)info.improvementCount=prev?.improvementCount;
+  else lastCount=countAtRequest;
   // A home request that started before a spoken or manual change can be stale.
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  // A new review alone should not rebuild the page or interrupt a draft.
+  if(!force&&prev?.improvementCount!==info.improvementCount&&
+      JSON.stringify({...prev,improvementCount:info.improvementCount})===JSON.stringify(info)){
+    renderSidebar();
+    if(view==='memory')learning?.sync();
+    return;
+  }
   // Another Relay window may remove or replace a file while Talk is open.
   const filesChanged=JSON.stringify(prev?.files)!==JSON.stringify(data.files);
   if(filesChanged&&prev?.files&&data.pc&&!namedProject()){
@@ -2247,15 +2344,16 @@ async function makeQR(){
 }
 const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${k==='comfy'&&autoComfy()?'Create images or videos on your PC from a prompt.':modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
 function modesDialog(title,ids){
+  const repository=ids.includes('chat')&&connections?.coding?.()?pickMode('code','connections'):'';
   if(autoRoute()&&ids.includes('chat')){
     const label=mode==='chat'?'Automatic routing':'Use Auto';
     return popup('Tools and voice',`<div>${talkOption()}<button class="opt" data-do="choose" data-id="chat" aria-pressed="${mode==='chat'}">
       ${tile('Layers3')}<span class="grow">${label}<small>Describe the goal. Relay chooses tools and models for each request.</small></span>
-      ${I(mode==='chat'?'Check':'ChevronRight')}</button></div>
+      ${I(mode==='chat'?'Check':'ChevronRight')}</button>${repository}</div>
       <details ${mode==='chat'?'':'open'}><summary>Choose a tool for this chat</summary>
       ${ids.filter(k=>k!=='chat').map(k=>pickMode(k)).join('')}</details>`);
   }
-  popup(title,'<div>'+(ids.includes('chat')?talkOption():'')+ids.map(k=>pickMode(k)).join('')+'</div>')
+  popup(title,'<div>'+(ids.includes('chat')?talkOption():'')+ids.map(k=>pickMode(k)).join('')+repository+'</div>')
 }
 function pcTask(){
   popup('Run a PC task',`<div>${talkOption()}${pickMode('agent','taskmode')}${liveAvailable()?pickMode('live','taskmode'):''}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}</div>
@@ -2669,7 +2767,7 @@ async function handleActionClick(ev){
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
     if(a==='ignoreStyle'){ignoreStyle=!ignoreStyle;renderComposer();focusPrompt()}
-    if(a==='connections'&&data?.pc)await connections?.open();
+    if(a==='connections'&&data?.pc)await connections?.open(id==='code');
     if(a==='saveDocument'&&offerDocument())await submit({saveCopy:true});
     if(a==='documentAccess'){
       const result=await api('document_access',{enabled:!data.documentCopies});

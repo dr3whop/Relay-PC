@@ -185,7 +185,7 @@ function setupImageMask(){
       if(!fresh())return;
       w=source?.sourceWidth;h=source?.sourceHeight;
       if(![w,h].every(v=>Number.isSafeInteger(v)&&v>0&&v<=2048)||w*h<=1||
-        source.id!==id||source.source!=='Relay-render-'+id+'.png'||!hash(source.sourceSha256)||
+        source.id!==id||!validRenderImage(id,source.source)||!source.source.endsWith('.png')||!hash(source.sourceSha256)||
         !hash(source.workflowVersion)||!Array.isArray(source.edits)||source.edits.length>20||
         !source.edits.every(validEdit))throw Error(formatError);
       const blob=await api('download',{name:source.source},null,signal);

@@ -1,11 +1,217 @@
 "use strict";
 
+function learningExplanation({action,change,purpose},installed=false){
+  // Older project reminders only supplied the proposed change.
+  if(!action)return '<p>'+esc(change)+'</p>';
+  const entry=(label,text)=>'<div><dt>'+label+'</dt><dd>'+esc(text)+'</dd></div>';
+  return '<dl class="learning-explanation">'+
+    entry(installed?'What Relay did':'What Relay will do',action)+
+    entry(installed?'What changed':'What will change',change)+
+    entry('Why it matters',purpose)+'</dl>';
+}
+
+// The PC-wide source review is independent of the project's learned reminders.
+function mountSourceImprovements(anchor,current,watchCount){
+  const root=document.createElement('section');
+  root.className='card learning-card source-review';
+  root.setAttribute('aria-label','Improve Relay');
+  anchor.before(root);
+  let value=null,confirm='',goal='',controller=null,timer=null,closed=false;
+  const labels=new Map([['idle','Ready'],['generating','Looking for a change'],['proposed','Review needed'],
+    ['testing','Running tests'],['restarting','Restarting Relay'],['active','Installed'],
+    ['failed','Failed'],['reverted','Rolled back']]);
+  const busy=v=>['generating','testing','restarting'].includes(v.state);
+  const rollback=v=>v.canRollback&&!busy(v)&&v.state!=='proposed';
+  const actionErrors=new Set(['Finish current jobs, pending reviews and Talk before updating Relay.',
+    'This review changed. Refresh Improve Relay and check the current diff.',
+    'The source changed. Restart Relay before requesting a new review.',
+    'Use a focus of up to 1,000 characters.','Choose a local chat model first.']);
+  const diff=(v,title)=>'<pre dir="ltr" tabindex="0" aria-label="'+title+'"><code>'+esc(v.diff)+'</code></pre>';
+  function validExplanation(info){
+    const notes=[info?.action,info?.change,info?.purpose];
+    if(!notes.every(t=>typeof t==='string'&&t.trim()&&t.length<=800&&[...t].length<=400)||
+       new Set(notes.map(t=>t.trim().toLowerCase())).size!==3||
+       !Array.isArray(info.files)||!info.files.length||info.files.length>3)return false;
+    const seen=new Set();
+    for(const file of info.files){
+      if(typeof file?.path!=='string'||!file.path.trim()||file.path.length>1024||seen.has(file.path)||
+         ![file.added,file.removed].every(n=>Number.isSafeInteger(n)&&n>=0)||!(file.added||file.removed))return false;
+      seen.add(file.path);
+    }
+    return true;
+  }
+  function explain(v){
+    const info=v.explanation;
+    if(!info)return v.summary?'<p class="source-summary">'+esc(v.summary)+'</p>':'';
+    const files=info.files.map(f=>'<li><code dir="ltr">'+esc(f.path)+'</code>'+
+      '<span class="source-counts"><span>+'+f.added+' added</span><span>−'+f.removed+' removed</span></span></li>');
+    return learningExplanation(info,rollback(v))+
+      '<div class="source-files"><strong>Files affected</strong><ul>'+files.join('')+'</ul></div>';
+  }
+  function validate(v){
+    if(!labels.has(v?.state)||typeof v.canRollback!=='boolean'||typeof v.automatic!=='boolean'||
+       typeof v.id!=='string'||(v.id&&!/^[a-f0-9]{64}$/.test(v.id))||
+       (!v.id&&(v.canRollback||['generating','proposed','testing'].includes(v.state)))||
+       typeof v.message!=='string'||v.message.length>2000||
+       typeof v.summary!=='string'||v.summary.length>6000||
+       typeof v.diff!=='string'||v.diff.length>65536||
+       (v.explanation!=null&&!validExplanation(v.explanation))||
+       (v.state==='proposed'&&(!v.diff.trim()||!v.summary.trim()||!v.explanation)))
+      throw Error('Unexpected improvement status');
+    return v;
+  }
+  const button=(op,label,style='secondary')=>'<button type="button" class="'+style+
+    ' mini" data-improve="'+op+'">'+label+'</button>';
+  const focus=op=>root.querySelector('[data-improve="'+op+'"]')?.focus();
+  function render(error=''){
+    const v=value;
+    let body='';
+    if(v){
+      body='<div class="learning-summary"><span class="learning-label'+(v.state==='failed'?' danger':'')+
+        '">'+labels.get(v.state)+'</span><span class="small">All users on this PC</span></div>'+
+        (v.message?'<p role="status">'+esc(v.message)+'</p>':'')+explain(v);
+      if(confirm==='rollback'){
+        body+='<div class="learning-confirm"><h3>Roll back Relay?</h3>'+
+          '<p>Relay will restart with the previous code and its profile backup. Chats, files and settings '+
+          'saved since then will be preserved in a separate backup. They will no longer appear in Relay.</p>'+
+          '<div class="learning-actions">'+button('back','Cancel')+
+          button('rollback','Restore previous version','secondary danger')+'</div></div>';
+      }else if(v.state==='proposed'){
+        if(confirm==='approve'){
+          body+='<h3>Review all changes</h3><p class="small">Lines starting with − are removed. Lines starting with + are added.</p>'+
+            diff(v,'Proposed changes')+
+            '<div class="learning-confirm"><strong>Approve this change for everyone on this PC?</strong>'+
+            '<p>Code and tests can run with your Windows account privileges. Approve only code you trust.</p>'+
+            '<p>Relay tests a separate copy first. If tests pass, it installs the change and restarts. '+
+            'Failed tests leave your current version in place. If startup fails, Relay restores it automatically.</p>'+
+            '<div class="learning-actions">'+button('back','Back')+
+            button('approve','Approve, test &amp; install','primary')+'</div></div>';
+        }else body+='<div class="learning-actions">'+button('review','Review changes','primary')+
+          button('dismiss','Dismiss')+'</div>';
+      }else if(busy(v)){
+        if(v.state!=='restarting')body+='<div class="learning-actions">'+button('cancel','Cancel')+'</div>';
+        if(v.state!=='generating')body+='<p class="small">Reload this page after Relay restarts.</p>';
+      }else{
+        if(rollback(v)&&v.diff)body+='<details><summary>View installed changes</summary>'+
+          diff(v,'Installed changes')+'</details>';
+        body+='<p>Let your local model look for an improvement anywhere in Relay’s code, or give it a focus. '+
+          'You review the changes before anything runs.</p>'+
+          '<label>Focus (optional)<textarea rows="2" maxlength="1000" placeholder="Make long chat histories open faster"></textarea></label>'+
+          '<div class="learning-actions">'+button('propose','Find an improvement','primary')+
+          (rollback(v)?button('undo','Roll back Relay'):'')+'</div>';
+      }
+      if(!confirm&&!busy(v))body+='<div class="source-auto split"><div><strong id="source-auto-label">Automatic suggestions</strong>'+
+        '<p class="small">Look for improvements while idle after 10 new tasks, at most once every six hours. '+
+        'Requires memory and learning. You still approve every install.</p></div>'+
+        '<button type="button" class="secondary mini" data-improve="automatic" role="switch" '+
+        'aria-labelledby="source-auto-label" aria-checked="'+v.automatic+'">'+(v.automatic?'On':'Off')+'</button></div>';
+    }
+    root.innerHTML='<div class="split"><h2>Improve Relay</h2>'+button('status','Refresh')+'</div>'+body+
+      (error?'<p role="alert" class="danger">'+esc(error)+'</p>':'');
+    const input=root.querySelector('textarea');
+    if(input)input.value=goal;
+  }
+  async function run(body){
+    if(closed||controller||!current())return;
+    clearTimeout(timer);
+    controller=new AbortController();
+    let publish;
+    const request=payload=>{
+      publish=watchCount?.();
+      return api('improvements',payload,null,controller.signal);
+    };
+    root.setAttribute('aria-busy','true');
+    for(const b of root.querySelectorAll('button,textarea'))b.disabled=true;
+    try{
+      if(body.op==='approve'||body.op==='rollback'){
+        const latest=await request({op:'status'});
+        if(closed||!current())return;
+        validate(latest);
+        if(['id','state','diff','summary','canRollback'].some(k=>latest[k]!==value[k])||
+           JSON.stringify(latest.explanation)!==JSON.stringify(value.explanation)){
+          value=latest;
+          publish?.(value.improvementCount);
+          confirm='';
+          render('The change has been updated. Review it again before continuing.');
+          focus('status');
+          return;
+        }
+      }
+      const result=await request(body);
+      if(closed||!current())return;
+      value=validate(result);
+      publish?.(value.improvementCount);
+      confirm='';
+      if(body.op==='propose')goal='';
+      render();
+      if(body.op!=='status')focus('status');
+    }catch(e){
+      if(closed||!current())return;
+      const restart=['testing','restarting'].includes(value?.state)||['approve','rollback'].includes(body.op);
+      value=null;
+      confirm='';
+      render(actionErrors.has(e?.message)?e.message:restart?'Relay may be restarting. Reload this page to check what was installed.':
+        'Could not confirm the latest change. Refresh to check the status before trying again.');
+      focus('status');
+    }finally{
+      controller=null;
+      if(!closed&&current()){
+        root.setAttribute('aria-busy','false');
+        if(value&&busy(value))timer=setTimeout(()=>run({op:'status'}),2500);
+      }
+    }
+  }
+  root.onclick=event=>{
+    const clicked=event.target.closest('button[data-improve]');
+    if(closed||controller||!clicked||!root.contains(clicked)||!current())return;
+    const op=clicked.dataset.improve,v=value;
+    const input=root.querySelector('textarea');
+    if(input)goal=input.value;
+    if(op==='status')return run({op});
+    if(!v)return;
+    if(confirm){
+      if(op==='back'){
+        const previous=confirm;
+        confirm='';
+        render();
+        focus(previous==='approve'?'review':'undo');
+      }else if(op===confirm)return run({op,id:v.id});
+    }else if(op==='review'&&v.state==='proposed'){
+      confirm='approve';
+      render();
+      root.querySelector('pre')?.focus();
+    }else if(op==='undo'&&rollback(v)){
+      confirm='rollback';
+      render();
+      focus('back');
+    }else if((op==='dismiss'&&v.state==='proposed')||(op==='cancel'&&['generating','testing'].includes(v.state)))
+      return run({op,id:v.id});
+    else if(op==='automatic'&&!busy(v))return run({op,enabled:!v.automatic});
+    else if(op==='propose'&&!busy(v)&&v.state!=='proposed')return run({op,goal:goal.trim()});
+  };
+  root.innerHTML='<h2>Improve Relay</h2><p role="status">Checking for suggestions…</p>';
+  run({op:'status'});
+  function close(){
+    closed=true;
+    clearTimeout(timer);
+    controller?.abort();
+    root.onclick=null;
+    root.remove();
+  }
+  function sync(){
+    const input=root.querySelector('textarea');
+    if(!confirm&&value&&!busy(value)&&(!input||(!input.value&&document.activeElement!==input)))run({op:'status'});
+  }
+  return {close,sync};
+}
+
 // Only the server can schedule a practice trial. This view reads summaries
 // and sends explicit controls for the project selected by the signed-in PC.
-function setupLearning(){
+function setupLearning(watchCount){
   let mounted=null;
   const count=n=>Number.isSafeInteger(n)&&n>=0;
-  const formatNames=new Map([['bullets','bullet count'],['json','valid JSON'],['words','word count'],['arithmetic','local arithmetic']]);
+  const checkNames=new Map([['bullets','bullet count'],['json','valid JSON'],['words','word count'],
+    ['arithmetic','local arithmetic'],['expression','multi-step arithmetic']]);
   function valid(){
     const w=data?.workspace;
     return view==='memory'&&ticket&&data?.pc===true&&typeof w?.project==='string'
@@ -16,6 +222,7 @@ function setupLearning(){
     const s=mounted;
     if(!s)return;
     mounted=null;
+    s.source?.close();
     s.controller?.abort();
     s.root.onclick=null;
     s.root.replaceChildren();
@@ -24,19 +231,63 @@ function setupLearning(){
     if(mounted!==s)return false;
     const w=data?.workspace;
     if(valid()&&s.session===ticket&&s.scope===data.draftScope&&s.root===$('learningPanel')
+       &&s.improvements===(data.sourceImprovements===true)
        &&s.offline===data.offline&&s.model===data.model&&s.project===w.project&&s.version===w.version
        &&s.memory===w.memory&&s.revision===w.memoryRevision)return true;
     cleanup();
     return false;
+  }
+  function validProgress(v){
+    const rows=v.reviewProgress;
+    if(rows===undefined)return true;
+    if(!Array.isArray(rows)||rows.length>2*checkNames.size||(rows.length&&(!v.memory||!v.config)))return false;
+    const seen=new Set();
+    for(const row of rows){
+      if(!checkNames.has(row?.kind)||!['chat','agent'].includes(row.mode))return false;
+      const key=row.mode+'/'+row.kind;
+      if(seen.has(key))return false;
+      seen.add(key);
+      const {firstPass,corrected,unresolved,unknown,reminded,passedWithReminder,recentMisses,recentChecked,suggestion}=row;
+      if(![firstPass,corrected,unresolved,unknown,reminded,passedWithReminder,recentMisses,recentChecked].every(count))return false;
+      const missed=corrected+unresolved,graded=firstPass+missed;
+      if(graded+unknown<1||graded+unknown>64||passedWithReminder>Math.min(firstPass,reminded)||
+         reminded-passedWithReminder>missed||recentChecked!==Math.min(5,graded)||
+         recentMisses>Math.min(recentChecked,missed)||recentChecked-recentMisses>firstPass)return false;
+      if(suggestion!==null&&(recentMisses<2||![suggestion?.change,suggestion?.example,suggestion?.expected]
+          .every(text=>typeof text==='string'&&text.length<=300&&text.trim())))return false;
+      if(suggestion&&(suggestion.action!==undefined||suggestion.purpose!==undefined)&&
+         ![suggestion.action,suggestion.purpose].every(t=>typeof t==='string'&&t.trim()&&t.length<=300))return false;
+    }
+    return true;
+  }
+  function validCode(v){
+    const rows=v.codeChanges;
+    if(rows===undefined)return true;
+    if(!Array.isArray(rows)||rows.length>2*checkNames.size||(rows.length&&!v.config))return false;
+    const ids=new Set(),targets=new Set();
+    for(const row of rows){
+      if(!checkNames.has(row?.kind)||!['chat','agent'].includes(row.mode)||
+        !['proposed','active','failed','reverted'].includes(row.state)||
+        typeof row.id!=='string'||!/^[a-f0-9]{64}$/.test(row.id)||ids.has(row.id)||
+        typeof row.source!=='string'||row.source.length>4096||
+        (['proposed','active'].includes(row.state)&&!row.source.trim())||
+        typeof row.reason!=='string'||row.reason.length>300||!count(row.passed)||row.passed>100)return false;
+      const target=row.mode+'/'+row.kind;
+      if(targets.has(target))return false;
+      targets.add(target);
+      ids.add(row.id);
+    }
+    return true;
   }
   function validate(s,v){
     const r=v?.rule;
     if(!v||v.memory!==s.memory||v.profile!==(s.offline?'offline':'online')||
        typeof v.paused!=='boolean'||typeof v.blocked!=='boolean'||v.method!==1||
        !(v.config===null||count(v.config)&&v.config>0)||
-       (v.reviewSkills!==undefined&&(!Array.isArray(v.reviewSkills)||v.reviewSkills.length>formatNames.size||
+       !validProgress(v)||!validCode(v)||
+       (v.reviewSkills!==undefined&&(!Array.isArray(v.reviewSkills)||v.reviewSkills.length>checkNames.size||
         (v.reviewSkills.length&&(!v.memory||!v.config))||new Set(v.reviewSkills).size!==v.reviewSkills.length||
-        !v.reviewSkills.every(code=>formatNames.has(code))))||
+        !v.reviewSkills.every(code=>checkNames.has(code))))||
        (v.enabled!==undefined&&typeof v.enabled!=='boolean')||
        (r!==null&&(!v.memory||!v.config||typeof r?.id!=='string'||!/^[a-f0-9]{24}$/.test(r.id)||
         !['pending','tested','active','reverted'].includes(r.state)||r.previous!=='direct'||
@@ -45,23 +296,38 @@ function setupLearning(){
       throw Error('Unexpected learning status');
     return v;
   }
-  const button=(op,label,danger=false)=>'<button type="button" class="secondary mini'+
-    (danger?' danger':'')+'" data-learning="'+op+'">'+label+'</button>';
-  const focus=(s,op)=>s.root.querySelector('[data-learning="'+op+'"]')?.focus({preventScroll:true});
+  const button=(op,label,danger=false,target=null)=>'<button type="button" class="'+
+    (op==='confirm'&&!danger?'primary':'secondary')+' mini'+
+    (danger?' danger':'')+'" data-learning="'+op+'"'+
+    (target?' aria-label="'+label+' for '+checkName(target)+'"':'')+'>'+label+'</button>';
+  const focus=(s,op)=>s.root.querySelector('[data-learning="'+op+'"]')?.focus();
   const enabled=v=>v.memory&&!v.paused&&!v.blocked&&v.enabled!==false;
   const canToggle=v=>v.memory&&(v.paused||v.enabled!==false);
   const canUndo=v=>enabled(v)&&v.rule?.state==='active';
   const confirmations={
     undo:['Undo this rule','Return to the original calculator for future questions. Completed answers stay unchanged.'],
     forget:['Forget this case','Remove this practice result and its rule. Your original chat and attachment stay in Relay.'],
-    reset:['Reset learned changes','Remove all arithmetic and format reminders, practice cases and rules for this project across model settings and profiles. Keep your files, chats and preferences.']
+    reset:['Reset learned changes','Restore built-in code and remove approvals, arithmetic and format reminders, review results and suggestions, desktop methods, practice cases and rules for this project across model settings and profiles. Keep your files, chats and preferences.']
   };
+  const sameCheck=(a,b)=>a.mode===b.mode&&a.kind===b.kind;
+  const checkName=row=>(row.mode==='chat'?'Chat':'Agent')+' · '+checkNames.get(row.kind);
+  const evidence=(v,c)=>v.reviewProgress?.find(row=>sameCheck(c,row))?.suggestion;
+  function codeAction(v,c){
+    if(c.state==='active')return 'rollback_code:'+c.id;
+    if(v.memory&&!v.paused&&v.enabled!==false&&!v.unavailable&&c.source.trim()&&evidence(v,c))
+      return 'approve_code:'+c.id;
+  }
+  const selectedCode=(v,op)=>op&&v?.codeChanges?.find(c=>codeAction(v,c)===op);
   function controls(v){
     if(!v)return ['status'];
     const actions=['status','reset'];
     if(canToggle(v))actions.push(v.paused?'resume':'pause');
     if(v.rule)actions.push('forget');
     if(canUndo(v))actions.push('undo');
+    for(const c of v.codeChanges||[]){
+      const action=codeAction(v,c);
+      if(action)actions.push(action);
+    }
     return actions;
   }
   function description(v){
@@ -79,20 +345,88 @@ function setupLearning(){
     if(r.state==='tested')return 'The practice checks passed. Release checks are still pending. Your answers have not changed.';
     return 'The calculator missed a way of asking about extra grams. Relay could check the math after rewording the question. The original answer was not graded.';
   }
+  const codeBlock=c=>'<pre tabindex="0" aria-label="Python code"><code>'+esc(c.source)+'</code></pre>';
+  function codeHistory(v){
+    const history=v.codeChanges?.filter(c=>c.state!=='proposed');
+    if(!history?.length)return '';
+    let html='<div class="learning-progress"><h3>Code changes</h3>';
+    for(const c of history){
+      const active=c.state==='active';
+      const label=active?(v.paused||!v.memory?'Paused':'Active'):c.state==='failed'?'Failed':'Rolled back';
+      html+='<section><div class="learning-summary"><strong>'+checkName(c)+'</strong>'+
+        '<span class="learning-label'+(c.state==='failed'?' danger':'')+'">'+label+'</span></div>'+
+        '<p class="small">'+c.passed+(c.passed===1?' check':' checks')+' passed</p>'+
+        (c.reason?'<p>'+esc(c.reason)+'</p>':'');
+      if(active)html+='<details><summary>View approved code</summary>'+codeBlock(c)+'</details>'+
+        button(codeAction(v,c),'Roll back',false,c);
+      html+='</section>';
+    }
+    return html+'</div>';
+  }
+  function codeReview(v,c){
+    const rollback=c.state==='active',idea=evidence(v,c);
+    const scope='<p>'+checkName(c)+' · '+(v.profile==='offline'?'Offline':'Standard')+
+      ' · Model settings revision '+v.config+'</p>';
+    const review=rollback?'<p>Restore the built-in code for future requests. Past answers stay unchanged.</p>':
+      learningExplanation(idea)+'<p>Applies only to new matching requests in this project with the mode and model settings shown above.</p>'+
+      codeBlock(c)+'<p><strong>Example test</strong> · '+esc(idea.example)+'</p>'+
+      '<p><strong>Expected result</strong> · '+esc(idea.expected)+'</p>'+
+      '<p>Relay activates this function only if all local tests pass. It rolls back automatically if a later check fails.</p>';
+    return '<div class="learning-confirm" role="group" aria-labelledby="learnQuestion">'+
+      '<h3 id="learnQuestion" tabindex="-1">'+(rollback?'Roll back this change?':'Review code')+'</h3>'+scope+review+
+      '<div class="learning-actions">'+button('cancel','Cancel')+
+      button('confirm',rollback?'Roll back':'Approve &amp; test',rollback)+'</div></div>';
+  }
+  function reviewProgress(v){
+    const code=row=>v.codeChanges?.find(c=>sameCheck(c,row));
+    const suggested=row=>code(row)?.state==='active'?null:row.suggestion;
+    const sorted=[...v.reviewProgress].sort((a,b)=>Number(!!suggested(b))-Number(!!suggested(a)));
+    let html='<div class="learning-progress"><h3>Recent checks</h3>'+
+      '<p class="small">Up to 64 recent requests from this project in the last 90 days. Only the current model settings are shown. A format check can’t verify facts.</p>';
+    if(suggested(sorted[0]))html+='<p>Suggestions stay private. Each code change needs your approval.</p>';
+    for(const row of sorted){
+      const graded=row.firstPass+row.corrected+row.unresolved;
+      const result=graded?row.firstPass+' of '+graded+' passed on the first try':'No graded attempts yet';
+      const name=checkName(row),idea=suggested(row),candidate=code(row);
+      const action=candidate&&codeAction(v,candidate);
+      html+='<section class="learning-score"><div class="learning-summary"><strong>'+name+
+        '</strong><span>'+result+'</span></div><p class="small">'+row.corrected+' corrected · '+
+        row.unresolved+' unresolved · '+row.unknown+' unknown</p>';
+      if(row.reminded)html+='<p class="small">With a reminder, '+row.passedWithReminder+' of '+
+        row.reminded+' passed on the first try.</p>';
+      if(idea)html+='<div class="learning-idea"><p><strong>Suggested change</strong> · '+row.recentMisses+
+        ' of the last '+row.recentChecked+' graded drafts failed this check on the first try.</p>'+learningExplanation(idea)+
+        '<details><summary>Example test for '+name+'</summary><p>'+esc(idea.example)+
+        '</p><p><strong>Expected result</strong> · '+esc(idea.expected)+'</p></details>'+
+        (action?button(action,'Review code',false,candidate):'')+'</div>';
+      html+='</section>';
+    }
+    return html+'</div>';
+  }
   function render(s,note='',error=false){
     const v=s.value,r=v?.rule;
+    const change=selectedCode(v,s.confirm);
     let body='';
-    if(v){
-      const reminders=v.reviewSkills?.map(code=>formatNames.get(code))||[];
+    if(change)body=codeReview(v,change);
+    else if(v){
+      const reminders=v.reviewSkills?.map(code=>checkNames.get(code))||[];
       if(reminders.length){
         const paused=v.paused||v.enabled===false;
-        const title=v.reviewSkills.includes('arithmetic')?'Review reminders':'Format reminders';
+        const title=v.reviewSkills.some(k=>k==='arithmetic'||k==='expression')?'Review reminders':'Format reminders';
         body='<div class="learning-summary"><strong>'+title+'</strong>'+
           '<span class="learning-label">'+(paused?'Paused':'Active')+'</span></div>'+
           '<p>After correcting earlier drafts, Relay saved reminders about '+new Intl.ListFormat('en').format(reminders)+
           '. They apply only to matching requests in this project.</p>';
       }
-      if(!reminders.length||r||v.blocked||v.unavailable){
+      body+=codeHistory(v);
+      if(v.reviewProgress?.length)body+=reviewProgress(v);
+      else if(v.reviewProgress&&v.memory&&!v.paused&&!v.unavailable&&v.enabled!==false)
+        body+='<p>Relay checks arithmetic and answer formats in new Chat and Agent conversations. '+
+          'When a check fails repeatedly, Relay suggests a program change here.</p>';
+      if(v.reviewProgress&&v.memory&&s.project==='owner'&&!s.offline&&!v.paused)
+        body+='<p class="small">Ask “How can you improve yourself?” in Auto or Talk for a summary.</p>';
+      const legacyEmpty=!v.reviewProgress&&!reminders.length;
+      if(legacyEmpty||!v.memory||r||v.blocked||v.unavailable){
         const label=!v.memory?'Memory off':v.paused?'Paused':v.blocked?'Blocked':
           v.enabled===false?'Off':canUndo(v)?'Rule enabled':r?.state==='pending'?'Awaiting practice':'Practice only';
         body+='<div class="learning-summary"><strong>'+(r||v.blocked?'Print log percentages':'Project learning')+'</strong>'+
@@ -116,7 +450,8 @@ function setupLearning(){
           (canUndo(v)?button('undo','Undo rule'):'')+(r?button('forget','Forget case',true):'')+
           button('reset','Reset learned changes',true)+'</div>';
       }
-      body+='<p class="small">Calculator practice uses invented examples. Temporary chats are excluded.</p>';
+      body+='<p class="small">'+(r||!v.reviewProgress?.length?'Calculator practice uses invented examples. ':'')+
+        'Temporary chats are excluded.</p>';
     }
     s.root.innerHTML='<div class="card learning-card"><div class="split"><h2>What improved</h2>'+
       button('status','Refresh')+'</div>'+body+'<p class="learning-feedback '+(error?'danger':'small')+
@@ -124,42 +459,57 @@ function setupLearning(){
   }
   function snapshot(v){
     return JSON.stringify([v.config,v.profile,v.method,v.paused,v.memory,v.blocked,v.enabled,
-      v.revision,v.epoch,v.reviewSkills,v.rule?.revision,v.rule?.id,v.rule?.state,v.rule?.passed,v.rule?.total]);
+      v.revision,v.epoch,v.unavailable,v.reviewSkills,v.reviewProgress,v.codeChanges,
+      v.rule?.revision,v.rule?.id,v.rule?.state,v.rule?.passed,v.rule?.total]);
   }
-  async function run(s,op){
+  async function run(s,op,background=false){
     if(!current(s)||s.controller||!controls(s.value).includes(op))return;
     const controller=s.controller=new AbortController();
-    const request=body=>api('learning',body,null,controller.signal);
+    let publish;
+    const request=body=>{
+      publish=watchCount?.();
+      return api('learning',body,null,controller.signal);
+    };
     s.root.setAttribute('aria-busy','true');
     for(const b of s.root.querySelectorAll('button'))b.disabled=true;
     s.confirm=null;
     let writing=false;
     try{
-      const body={op};
-      if(op in confirmations){
+      const change=selectedCode(s.value,op);
+      const body=change?{op:change.state==='active'?'rollback_code':'approve_code',id:change.id}:{op};
+      if(change||op in confirmations){
         // A case may have been forgotten or replaced during confirmation.
         const latest=await request({op:'status'});
         if(!current(s))return;
         if(snapshot(validate(s,latest))!==snapshot(s.value)){
           s.value=latest;
+          publish?.(latest.improvementCount);
           render(s,'Learning status changed. Review the current settings before trying again.');
           focus(s,'status');
           return;
         }
-        if(op!=='reset')body.id=s.value.rule.id;
+        if(!change&&op!=='reset')body.id=s.value.rule.id;
       }
       writing=op!=='status';
       const result=await request(body);
       if(!current(s))return;
       s.value=validate(s,result);
-      render(s,writing?'Project learning settings updated.':'');
-      if(!s.initial)focus(s,op==='pause'?'resume':op==='resume'?'pause':'status');
+      publish?.(result.improvementCount);
+      if(change){
+        const updated=result.codeChanges?.find(c=>sameCheck(c,change));
+        const approving=body.op==='approve_code';
+        const applied=approving?updated?.state==='active'&&updated.source===change.source:
+          updated?.state==='reverted';
+        render(s,applied?(approving?'Code tested and activated.':'Built-in code restored.'):
+          'The change did not take effect. Check the latest status.',!applied);
+      }else render(s,writing?'Project learning settings updated.':'');
+      if(!s.initial&&!background)focus(s,op==='pause'?'resume':op==='resume'?'pause':'status');
     }catch{
       if(!current(s))return;
       s.value=null;
       render(s,writing?'Change unconfirmed. Refresh to check the current settings.':
         'Learning status unavailable. Refresh to try again.',true);
-      if(!s.initial)focus(s,'status');
+      if(!s.initial&&!background)focus(s,'status');
     }finally{
       if(current(s)){
         s.initial=false;
@@ -174,7 +524,10 @@ function setupLearning(){
     if(!root||!valid())return;
     const w=data.workspace;
     const s=mounted={root,session:ticket,scope:data.draftScope,offline:data.offline,model:data.model,
+      improvements:data.sourceImprovements===true,
       project:w.project,version:w.version,memory:w.memory,revision:w.memoryRevision,initial:true,value:null};
+    if(s.improvements&&s.offline===false&&s.project==='owner')
+      s.source=mountSourceImprovements(root,()=>current(s),watchCount);
     root.onclick=event=>{
       const clicked=event.target.closest('button[data-learning]');
       if(!clicked||!root.contains(clicked)||!current(s)||s.controller)return;
@@ -188,10 +541,12 @@ function setupLearning(){
         return;
       }
       if(!controls(s.value).includes(op))return;
-      if(op in confirmations){
+      const change=selectedCode(s.value,op);
+      if(op in confirmations||change){
         s.confirm=op;
         render(s);
-        focus(s,'cancel');
+        if(change)s.root.querySelector('#learnQuestion')?.focus();
+        else focus(s,'cancel');
         return;
       }
       return run(s,op);
@@ -199,5 +554,11 @@ function setupLearning(){
     render(s,'Checking project learning…');
     return run(s,'status');
   }
-  return {mount,cleanup};
+  function sync(){
+    const s=mounted;
+    if(!s||!current(s))return;
+    s.source?.sync();
+    if(!s.confirm)run(s,'status',true);
+  }
+  return {mount,cleanup,sync};
 }

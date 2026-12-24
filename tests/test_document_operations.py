@@ -99,7 +99,7 @@ class DocumentOperationTests(TestCase):
                 perform.assert_not_called()
                 self.assertIn("Saved and verified",result[0])
                 output = result[1]
-                self.assertEqual(output, f"Relay-{job['id']}.{job['mode']}")
+                self.assertEqual(output, "Summary.docx" if job is self.job else "Start.pptx")
                 raw = self.core.desk.read(output)
                 self.assertIn("Summary",extract(raw, "."+job["mode"]))
                 self.assertEqual(self.core.one("SELECT project FROM artifacts WHERE name=?",output)["project"],"owner")
@@ -179,7 +179,7 @@ class DocumentOperationTests(TestCase):
             with self.assertRaisesRegex(ValueError,"verification"):
                 self.execute(self.plan)
         self.assertEqual(self.copies(),[])
-        path = self.core.desk.files / f"Relay-{self.job['id']}.docx"
+        path = self.core.desk.files / "Summary.docx"
         path.write_bytes(b"unrelated")
         with self.assertRaisesRegex(ValueError,"already exists"):
             self.execute()
@@ -193,3 +193,12 @@ class DocumentOperationTests(TestCase):
             self.assertEqual(results[0],results[1])
             publish.assert_called_once()
         self.assertEqual(len(self.copies()),1)
+
+    def test_reserved_titles_are_numbered_once_and_stable_on_recovery(self):
+        (self.core.desk.files/"Summary.docx").write_bytes(b"unrelated")
+        self.assertEqual(self.execute(self.plan)[1],"Summary (2).docx")
+        other=self.create_job(dict(mode="docx",saveCopy=True,requestId="b"*32))
+        self.assertEqual(self.execute(self.draft(other,"# Summary\nAnother"),other)[1],"Summary (3).docx")
+        self.restart()
+        self.assertEqual(self.execute()[1],"Summary (2).docx")
+        self.assertEqual((self.core.desk.files/"Summary.docx").read_bytes(),b"unrelated")

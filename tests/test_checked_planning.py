@@ -7,6 +7,46 @@ from test_access import ScriptedStudio
 from tools.evaluate import CASES, score
 
 
+class PackPriceTests(TestCase):
+    prompt = ("I need exactly 53 pieces. Packs of 8 cost $19, packs of 5 cost $13, and singles cost $4. "
+              "Which mix minimizes the price? Show the quantities and total.")
+
+    def test_exact_mix_and_baseline(self):
+        answer = timing.calculate(self.prompt)
+        self.assertIn("$127.", answer)
+        self.assertIn("6 packs of 8 + 1 pack of 5", answer)
+        self.assertTrue(score("01", timing.calculate(CASES["01"][1])))
+        self.assertEqual(timing.calculate(CASES["01"][1]+" Return only the total."), "$86")
+        self.assertIn("No combination", timing.calculate(self.prompt.replace("53", "7").replace(", and singles cost $4", "")))
+
+    def test_against_enumerated_purchases(self):
+        for n in range(1, 60):
+            prompt = (f"I need exactly {n} parts. Singles cost $0.90, 3-packs cost $2.25 and "
+                      "packs of 7 cost $4.10. Find the lowest cost. Give only the total.")
+            cents = min(410*a + 225*b + 90*(n-7*a-3*b)
+                        for a in range(n//7+1) for b in range((n-7*a)//3+1))
+            expected = "$" + str(cents//100) + (f".{cents%100:02d}" if cents%100 else "")
+            self.assertEqual(timing.calculate(prompt), expected)
+
+    def test_unsupported_or_additional_instructions(self):
+        for bad in (self.prompt + " Save it.", self.prompt.replace("53", "10000"),
+                    self.prompt.replace("$19", "$19.001"), self.prompt.replace("5 cost", "8 cost"),
+                    self.prompt.replace("exactly", "at least"), self.prompt.replace("8 cost", "8.5 cost"),
+                    self.prompt.replace("$4.", "$4 with tax."), CASES["01"][1].replace("$47", "$20")):
+            self.assertIsNone(timing.calculate(bad), bad)
+
+    def test_queue_skips_inference(self):
+        with TemporaryDirectory() as folder, closing(Relay(folder, ScriptedStudio())) as core:
+            pc = core.auth("desktop", core.login("desktop", core.pin)["token"])
+            ref = core.submit(dict(mode="chat", prompt=self.prompt), pc)
+            self.assertTrue(core.process_one())
+            job = core.job(ref["id"])
+            self.assertEqual(job["state"], "done", job["error"])
+            self.assertNotIn("handoff", job["context"])
+            self.assertIn("$127.", job["answer"])
+            self.assertFalse(core.studio.requests)
+
+
 class WorkPlanningTests(TestCase):
     def test_baseline_and_unseen_durations(self):
         prompt = CASES["02"][1]

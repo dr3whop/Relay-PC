@@ -92,7 +92,11 @@ The optional review pass has no tools. It uses the same local model and a bounde
 
 ## What improved
 
+**Code changes.** On the PC, open **Memory → What improved** after two first attempts miss the same check in the last five graded tries. Select **Review code** and check the example, scope and Python function. **Approve & test** lets Relay write the function and activate it only after all checks pass. Look under **Code changes** for the result and **Roll back**. [See supported changes and automatic recovery](LEARNING.md#approve-a-change-to-relays-code).
+
 **Review reminders.** A fresh PC Chat or Agent task can teach a reminder after a wrong standalone integer or a failed format check receives a checked correction. Relay saves a fixed check name, such as bullet count, the supporting job reference and scope metadata. A later matching request uses the new count or a fresh calculation. The lesson contains no copied draft, prompt, number or model-written instructions. Normal chat history still includes the conversation. Deep review by itself cannot teach an assertion.
+
+Try “Calculate (8 + 4) * 3. Return only a number.” Expect 36. Start a new Chat and try “What is 2 + 3 * 4? Reply with only a number.” Expect 14. Relay records first and final results separately. A correct first answer needs no new reminder. Ask “What have you learned?” in Personal Auto or Talk. [Recent checks and suggestions](LEARNING.md#what-relay-learns-today) explain what changed and what still needs work.
 
 Open **Memory → What improved** to see reminders for this project and model settings. Pause learning to stop use and collection. Reset learned changes or delete the supporting chat to remove a reminder. It expires after 90 days. A reminder applies only to matching fresh turns with the same effective model, profile and configuration. Changing models, turning off memory or starting a temporary chat prevents reuse. No model weights change.
 
