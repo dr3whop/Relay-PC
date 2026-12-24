@@ -4,6 +4,16 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Browser game requests
+
+1. [desktop_sequences.split_commands](../desktop_sequences.py) recognizes a literal browser launch or switch followed by a complete generic game request. `is_game_request` shares the exact phrase check with [desktop_browser.game_options](../desktop_browser.py). Keep conditional text, quoted phrases, queries, specific sites and named games outside this shortcut.
+2. [desktop_navigation._operate](../desktop_navigation.py) asks the local model for a plan after the browser is selected. With a delegated game choice, `desktop_browser.game_plan` keeps a recognized catalog choice or defaults to the first board, currently 2048. The destination always comes from the local catalog. `open_game` checks the browser and title before reuse or a new tab. A failed tab confirmation stops the attempt.
+3. [desktop_plan.check_result](../desktop_plan.py) must see a playable board. If the first result is malformed or incomplete, capture again once before allowing the existing visual operator to continue. Stop and blocked decisions remain effective. A board reading verifies visible readiness. It does not test gameplay.
+
+No new packages, permission types or sites are required. The catalog uses [2048](https://play2048.co/) and the author's [Solo](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/solo.html) and [Mines](https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/mines.html) pages.
+
+Run `.\.venv\Scripts\python.exe -E -s -B -m unittest test_desktop_sequences test_desktop_browser test_desktop_navigation` for simulated checks. For a live test, use an idle PC with a loaded local vision model, Firefox and the normal Desktop mode. Submit “Launch Firefox, then pick a quick puzzle” with approved whole-desktop access. Expect separate confirmed parts, a known board opened or found, then visible board evidence. Ctrl+Shift+F8 interrupts the run. To isolate the test from chat history, use the temporary profile and PC session pattern in [tools/evaluate.py](../tools/evaluate.py) and call `Relay.dispatch` followed by `Relay.process_one` with native services enabled. To roll back, stop Relay and restore the preceding source following [the recovery guide](RELEASES.md#back-up-and-recover). The profile schema is unchanged.
+
 ## Reason, Execute and Learn
 
 This change uses the existing Windows launcher, local models, Pillow, SQLite and the existing Desktop and Agent permissions. Follow [the local setup](FIRST_BUILD.md) and [the Live Desktop checks](LIVE_DESKTOP.md). The storage change uses [SQLite foreign keys](https://www.sqlite.org/foreignkeys.html). No additional installation, model download or remote service is required.

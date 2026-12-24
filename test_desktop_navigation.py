@@ -50,6 +50,49 @@ class NavigationTests(TestCase):
                    dict(action="switch", index=1, explanation="Select the board."), *steps]
         self.studio.generate.side_effect = [({"content":json.dumps(s)}, "stop") for s in replies]
 
+    def game(self, *replies):
+        import desktop_browser
+        from test_desktop_browser import HOME, GAME
+        navigation.apps.catalog.return_value = [App("Firefox","firefox.exe")]
+        self.win.desktop_windows.return_value = [HOME]
+        self.win.current_target.return_value = GAME
+        self.enterContext(mock.patch.object(desktop_browser, "windows", self.win))
+        self.enterContext(mock.patch.object(desktop_browser, "time", navigation.time))
+        opened = self.enterContext(mock.patch.object(desktop_browser, "_new_tab"))
+        self.studio.generate.side_effect = [({"content":json.dumps(r)}, "stop") for r in replies]
+        return opened
+
+    def test_generic_game_plan_uses_a_catalog_board_and_rechecks_the_image(self):
+        opened = self.game(dict(goals=["Go to a game site and pick a game"]),
+                           dict(bad="reply"),dict(status="complete",evidence="Grid with two numbered tiles."))
+        result = self.execute("Open Firefox and play a game")
+        opened.assert_called_once_with(navigation.apps.catalog.return_value[0],"firefox","2048")
+        self.assertIn("2048 is ready to play",result)
+        self.assertIn("two numbered tiles",result)
+        self.assertEqual(self.win.capture.call_count,2)
+        self.assertIn("expected_result", str(self.studio.generate.call_args_list[-1]))
+        self.win.apply_step.assert_not_called()
+
+    def test_missing_game_plan_still_requires_a_visible_board(self):
+        opened = self.game({}, {}, dict(status="incomplete",evidence="Page still loading."),
+                           dict(status="blocked",evidence="Sign in required."))
+        with self.assertRaisesRegex(ValueError,"Sign in required"):
+            self.execute("Open Firefox and find a game to play")
+        opened.assert_called_once()
+        self.win.apply_step.assert_not_called()
+
+    def test_stop_while_rechecking_a_game_never_sends_an_input(self):
+        opened = self.game(dict(goals=["Choose 2048"]), {})
+        def stop_after_check(message):
+            if message.startswith("Rechecking"):
+                self.guard.side_effect = Stopped()
+        self.log.side_effect = stop_after_check
+        with self.assertRaises(Stopped):
+            self.execute("Open Firefox and play a game")
+        opened.assert_called_once()
+        self.win.capture.assert_called_once()
+        self.win.apply_step.assert_not_called()
+
     def test_incomplete_result_revises_the_plan_and_finishes_the_missing_work(self):
         click = dict(action="click",x=100,y=400,explanation="Choose Ready.")
         done = dict(action="done",explanation="Ready.")

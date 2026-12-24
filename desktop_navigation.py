@@ -8,7 +8,7 @@ import desktop_model
 import desktop_plan
 from desktop_sequences import split_commands
 import window_control as windows
-from desktop_browser import browser_search, game_options, open_game
+from desktop_browser import browser_search, game_options, game_plan, open_game
 from vision_models import select_vision
 
 
@@ -285,6 +285,8 @@ def _operate(nav, studio, planner, vision, request, cancelled):
         request = dict(request, game_options=options)
     goals = desktop_plan.plan(studio, planner, request, cancelled, nav.stage, practice=nav.practice)
     nav.guard()
+    if options:
+        goals = game_plan(options, goals)
     if goals:
         nav.log("Plan · " + " → ".join(goals)[:600])
     task = nav.task
@@ -294,19 +296,24 @@ def _operate(nav, studio, planner, vision, request, cancelled):
         if game:
             request = dict(request, expected_result=game+" · "+options[game])
             nav.stage("Checking that the game is playable")
-            observed = nav.observe()
-            try:
-                status, evidence = desktop_plan.check_result(studio, vision, request, task.history,
-                                                              desktop_plan.image_url(observed), "", cancelled)
-            except desktop_plan.InvalidDecision:
-                status, evidence = "incomplete", "Check the actual game board before claiming success."
-            nav.guard()
-            if status == "complete":
-                nav.log(f"Verified that {game} is ready to play")
-                return f"{game} is ready to play. " + evidence
-            if status == "blocked":
-                raise ValueError("Desktop needs your help. " + evidence)
-            feedback = evidence
+            for attempt in range(2):
+                if attempt:
+                    nav.log("Rechecking · Looking for the playable board before any input")
+                    nav.guard()
+                    time.sleep(.6)
+                observed = nav.observe()
+                try:
+                    status, evidence = desktop_plan.check_result(
+                        studio, vision, request, task.history, desktop_plan.image_url(observed), "", cancelled)
+                except desktop_plan.InvalidDecision:
+                    status, evidence = "incomplete", "Check the actual game board before claiming success."
+                nav.guard()
+                if status == "complete":
+                    nav.log(f"Verified that {game} is ready to play")
+                    return f"{game} is ready to play. " + evidence
+                if status == "blocked":
+                    raise ValueError("Desktop needs your help. " + evidence)
+                feedback = evidence
     retries = waits = 0
     progress = Progress()
     revisions = 0

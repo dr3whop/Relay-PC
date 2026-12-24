@@ -92,6 +92,17 @@ class BrowserTests(TestCase):
         self.open.assert_called_once_with(self.nav.apps[0],"firefox","Solo")
         self.assertEqual(self.nav.selected,grid)
 
+    def test_plan_keeps_the_catalog_choice_and_discards_model_destinations(self):
+        options = browser.game_options(HOME, "play a game")
+        for proposal, key in [(["Choose SOLO via https://example.invalid/"],"Solo"),
+                              (["Pick Mines"],"Mines"), ([], "2048"),
+                              (["Choose a game on https://example.invalid/"],"2048")]:
+            with self.subTest(key=key, proposal=proposal):
+                goals = browser.game_plan(options, proposal)
+                self.assertEqual(goals, ["Open "+key,"Verify the "+options[key]])
+        for specific in ("Play a game of chess", "Play a game at example.com"):
+            self.assertEqual(browser.game_options(HOME,specific),{})
+
     def test_new_game_in_background_firefox_is_brought_forward(self):
         other = replace(GAME,handle=33)
         self.nav.selected = HOME
