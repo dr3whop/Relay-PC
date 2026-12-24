@@ -17,6 +17,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Reading a published paper · December 24
+
+- **Try it.** Ask Personal Auto to find a published study on a public topic and summarize it. Expand the citation to compare the answer with the passages. [Build and rollback](BUILD.md#reading-a-published-paper-and-recovering-an-interrupted-answer)
+- **Windows trial.** In a disposable profile, the 35B Ora model summarized a live Science Advances paper. The verified body included methods, results and discussion. The sample size and core interpretation matched the article. A first answer included technical details, prompting a shorter default.
+- **Recovery.** Simulated a model unloading before generation, a persistent failure and a failure after a tool. With a live lookup and one simulated unload, the same prompt went to the 35B model on the second attempt. The worker returned a cited answer after one index search. Its observed hosts were the index, the article archive and local inference. A separate ordinary live run also returned a cited summary. Noninteractive Git read the public remote. Missing credentials and timeouts were simulated.
+- **Combined checks.** Passed 1,746 Python and 451 JavaScript tests with all required cases and dependencies. A release rehearsal before the display and manual retry changes verified migration, isolation and recovery. Browser display was tested in simulation. Next, confirm the installed kit and repeat the paper request on Windows. A physical microphone, a forced live model unload and a manual browser sign-in were outside this trial.
+
 ### Unpunctuated speech · December 24
 
 - **Physical retest.** The microphone joined the public question and cited assignment with a conjunction and no punctuation. Talk offered to write and then interpreted a shushing sound as another assignment.

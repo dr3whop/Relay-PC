@@ -32,6 +32,11 @@ _DEEP = re.compile(r"^"+web_lookup.RESEARCH+r"\b",re.I)
 _RESEARCH_REQUEST = re.compile(
     r"^(i(?: (?:just )?(?:want|need)|(?:'d| would) like)(?: (?:you )?to)? )?"
     +web_lookup.RESEARCH+r"\b[ ,:]*(?:(?:on the (?:web|internet)|online) )?(?:(?:for|about|on|into) )?",re.I)
+_STUDY = re.compile(
+    r"^(?:find|locate|get|show|pull up|look up|search(?: the web| online)? for)(?: me)? "
+    r"(?:(?:an?|one|the|some) )?(?:(?:peer[ -]reviewed|published|open[ -]access|scientific|academic|scholarly|research|journal) ){0,3}"
+    r"(?:papers?|stud(?:y|ies)|publications?|(?:research|journal|scientific|academic|scholarly|peer[ -]reviewed) articles?)"
+    r" (?:about|on|regarding|concerning|related to) ",re.I)
 _ARTICLE = re.compile(
     r"^(?:find|locate|get|show|pull up|look up|search(?: the web| online)? for)(?: me)? "
     r"(?:(?:an?|the|some) )?(?:(?:web|online) )?articles?(?: on the (?:web|internet)| online)?"
@@ -477,6 +482,18 @@ def _request_topic(text):
     return topic if _standalone_public(topic) else ""
 
 
+def _study_topic(request):
+    """Return only a literal public topic. A rejected study request must stay local."""
+    match=_STUDY.match(request)
+    if not match:
+        return None
+    topic=_request_topic(request[match.end():])
+    if (not topic or _NO_WEB.search(request) or _PRIVATE_SUBJECT.search(topic)
+            or _REFERENCE.fullmatch(topic) or _LOCAL_REFERENCE.search(topic)):
+        return ""
+    return topic
+
+
 def _article_topic(request):
     """None means ordinary routing. An empty string means no unambiguous public topic."""
     match=_ARTICLE.match(request)
@@ -620,6 +637,9 @@ def route(prompt, files=()):
         return "web",request
     if allow_web and _MORE.fullmatch(request):
         return "web",request
+    study=_study_topic(request)
+    if study is not None:
+        return ("web",request) if study and not files else ("chat",prompt)
     if research_paper(request):
         return "docx",request
     wiki=wiki_topic(request)
@@ -1061,6 +1081,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
+    # An explicit request for an existing study is never a request to write one.
+    if _STUDY.match(text):
+        return direct
     if _CHAT_ONLY.search(text) or _NO_ACTION.search(text):
         if kind=="web":
             return direct
@@ -1425,6 +1448,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
         d.pop("assistantProfile",None)
     search = False
     article = False
+    academic = False
     deep = False
     research_from = ""
     related = ""
@@ -1473,10 +1497,16 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                   "Please name the public topic you want me to search for.")
             search=_public_topic(meta)
             article=bool(meta.get("wikipedia"))
+            academic=bool(meta.get("academicSearch"))
             deep=bool(meta.get("deepResearch")) and not article
             related=meta.get("relatedTopic","") if deep else ""
     elif kind=="web":
-        if "://" in _subject(request):
+        study=_study_topic(request)
+        if study is not None:
+            check(study and not d.get("files"),"What public topic should I look up in a published study?")
+            search=study
+            academic=deep=True
+        elif "://" in _subject(request):
             search=" ".join(web_research.addresses(_subject(request)))
             deep=True
         elif _MORE.fullmatch(request):
@@ -1588,7 +1618,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
             d["saveCopy"]=False
         if kind in ("image","video","animate"):
             d.update(mode="comfy",option="auto-"+kind)
-    return core.submit(d,session,search=search,routed_key=routed_key,article=article,
+    return core.submit(d,session,search=search,routed_key=routed_key,article=article,academic=academic,
                        paper=decision.paper or paper is not None,research_from=research_from,deep=deep,
                        source_request=source,planned_reasoning=decision.reasoning,question=decision.question,
                        related=related)

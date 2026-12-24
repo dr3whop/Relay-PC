@@ -63,6 +63,16 @@ Before writing a profile, Relay checks the SQLite version. If the database has a
 3. For a tested build, choose the exact commit, version and compatibility notes. Draft a [GitHub Release](https://github.com/dr3whop/Relay-PC/releases) with the user-visible changes, setup requirements, checks, remaining gaps and rollback. Inspect files and distribution rights before publishing. Use a pre-release for a test build.
 4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#get-updates).
 
+## Background GitHub sync
+
+For unattended work use the GitHub connection or [tools/relay_sync.py](../tools/relay_sync.py). Run the helper from the intended checkout with `$python = '.\.venv\Scripts\python.exe'` or the path to an existing Relay interpreter. It disables [Git credential prompts](https://git-scm.com/docs/git-config), [terminal prompts](https://git-scm.com/docs/git) and [Git Credential Manager interaction](https://github.com/git-ecosystem/git-credential-manager/blob/main/docs/environment.md#gcm_interactive). Saved credentials can still work. These settings last only for the Git process and its children.
+
+1. Run `& $python -I -B tools\relay_sync.py heads` to list branches. Use `fetch` to refresh main or `fetch feature/example` to refresh a specific remote branch. Both check the Relay HTTPS origin.
+2. After reviewing the files and testing a commit, use `& $python -I -B tools\relay_sync.py push feature/example $revision` with its full hash. This checks the push destination, rejects main and checks that HEAD still matches the reviewed commit. Verify the result with `heads feature/example` before opening the pull request.
+3. If authentication fails or the result is uncertain, check the remote branch through the connected GitHub tools. Finish there if possible. Keep the tested local branch and report any remaining difference if access is unavailable. Never retry interactively in the background.
+
+Run `& $python -E -s -B -m unittest tests.test_relay_sync` for the simulated success, failure and changed-destination cases. No live account is required. To roll back the helper, revert it with its tests and instructions and use the existing GitHub connection. If a separate `git config --local credential.interactive false` safeguard was set for the clone, restore its earlier local value or use `git config --local --unset credential.interactive` if previously absent. That safeguard also affects manual Git commands in linked worktrees.
+
 ## Verify the Windows copy against GitHub
 
 Finish each tested change by checking the active PC folder against the merged public branch. Recheck setup, examples and links in the README whenever behavior changes. If another session is developing a separate feature, coordinate the merge and leave its unfinished files intact.
@@ -72,7 +82,7 @@ Run these read-only comparisons in PowerShell from the active project folder. Fe
 ```powershell
 $ErrorActionPreference = 'Stop'
 if ((git remote get-url origin) -ne 'https://github.com/dr3whop/Relay-PC.git') { throw 'Verify the Relay remote' }
-git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+& .\.venv\Scripts\python.exe -I -B tools\relay_sync.py fetch
 if ($LASTEXITCODE) { throw 'GitHub main could not be refreshed' }
 $pending = git status --porcelain --untracked-files=all
 if ($LASTEXITCODE -or $pending) { throw 'Review local changes' }

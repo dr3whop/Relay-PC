@@ -1093,7 +1093,7 @@ test('Chat auto-routing supports existing Relay Files and draft receipts without
   const {el,click,sent}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),...autoHome}});
   assert.match(el('prompt').placeholder,/search the web.*image or video/);
   assert.match(el('below').textContent,/Bing or Wikipedia.*Relay Files.*drafts.*ComfyUI.*GB/);
-  assert.match(el('below').textContent,/Auto can send public queries to Bing or Wikipedia and read public HTTPS pages.*Deep research on/);
+  assert.match(el('below').textContent,/Auto can send public queries to Bing or Wikipedia and read public HTTPS pages.*Europe PMC.*PubMed Central.*Deep research on/);
   await click('use','still.JPEG');
   await click('close');
   el('prompt').value='Animate this image';
@@ -1948,6 +1948,11 @@ test('Research shows numbered links and locally expandable page excerpts and sea
   assert.match(html,/<summary>Search preview<\/summary>.*An observatory in space\./s);
   assert.match(html,/Hubble &amp; Webb\. &lt;\/p&gt;&lt;img src=x&gt;/);
   assert.doesNotMatch(html,/## Search sources|<img src=x|href="https:\/\/other/);
+  sources[0].title='Long paper title '+ 'x'.repeat(280);
+  sources[0].excerpt='x'.repeat(4600)+'Discussion <button>Read</button>'+'x'.repeat(650)+'Beyond limit';
+  await click('chat','topic');
+  assert.match(el('page').innerHTML,/Long paper title.*Discussion &lt;button&gt;Read&lt;\/button&gt;/s);
+  assert.doesNotMatch(el('page').innerHTML,/Beyond limit|<button>Read/);
   assert.ok(server.traffic.every(r=>r.path.startsWith('/api/')));
 });
 

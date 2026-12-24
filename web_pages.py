@@ -188,11 +188,11 @@ def _passage(text,plain,title,terms):
     return snippet if len(snippet)>=35 else None
 
 
-def _read(response,conn,remaining):
+def _read(response,conn,remaining,types):
     mime = response.getheader("Content-Type","").partition(";")[0].strip().lower()
     length = response.getheader("Content-Length")
     transfer = response.getheader("Transfer-Encoding","").lower()
-    if (response.status!=200 or mime not in _TYPES
+    if (response.status!=200 or mime not in types
             or response.getheader("Content-Encoding","identity").lower()!="identity"
             or (transfer and (transfer!="chunked" or length is not None))
             or (length is not None and (not re.fullmatch("[0-9]{1,8}",length) or not 0<int(length)<=_LIMIT))):
@@ -211,7 +211,8 @@ def _read(response,conn,remaining):
     return data.decode("utf-8-sig",errors="replace"),mime
 
 
-def _download(url,topic,remaining):
+def _get(url,remaining,types):
+    """GET a prevalidated HTTPS address with a caller-specific MIME allowlist."""
     parts = urlsplit(url)
     host = parts.hostname
     path = (parts.path or "/")+("?"+parts.query if parts.query else "")
@@ -227,19 +228,34 @@ def _download(url,topic,remaining):
             conn.sock.settimeout(remaining())
             conn.request("GET",path,headers={
                 "User-Agent":"RelayPC/1.0 (Desktop research; +https://github.com/dr3whop/Relay-PC)",
-                "Accept":", ".join(_TYPES),"Accept-Encoding":"identity",
+                "Accept":", ".join(types),"Accept-Encoding":"identity",
             })
             with conn.getresponse() as response:
-                text,mime = _read(response,conn,remaining)
+                text,mime = _read(response,conn,remaining,types)
         finally:
             conn.close()
     remaining()
-    return _extract(text,mime,host,topic)
+    return text,mime
+
+
+def _download(url,topic,remaining):
+    text,mime = _get(url,remaining,_TYPES)
+    return _extract(text,mime,urlsplit(url).hostname,topic)
 
 
 def read(urls,topic,cancelled):
     """Return passages in candidate order. An empty topic requests introductions."""
-    end = monotonic()+_SECONDS
+    def candidates():
+        for url in urls:
+            if allowed(url):
+                yield url
+
+    return _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
+                    cancelled,monotonic()+_SECONDS)
+
+
+def _bounded(urls,fetch,cancelled,end):
+    """Run up to five prevalidated requests within one deadline."""
     abort = Event()
     results = Queue()
 
@@ -260,7 +276,7 @@ def read(urls,topic,cancelled):
     def worker(url):
         row = None
         try:
-            row = _download(url,topic,remaining)
+            row = fetch(url,remaining)
         except (OSError,HTTPException,ValueError,AssertionError):
             pass
         finally:
@@ -270,7 +286,7 @@ def read(urls,topic,cancelled):
     check()
     candidates = []
     for url in urls:
-        if allowed(url) and url not in candidates:
+        if url not in candidates:
             candidates.append(url)
         if len(candidates)==5:
             break
@@ -279,7 +295,7 @@ def read(urls,topic,cancelled):
     try:
         for url in candidates:
             check()
-            if not _SLOTS.acquire(blocking=False):
+            if monotonic()>=end or not _SLOTS.acquire(blocking=False):
                 break
             try:
                 Thread(target=worker,args=(url,),name="Relay public page",daemon=True).start()

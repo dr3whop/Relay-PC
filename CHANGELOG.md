@@ -1,5 +1,11 @@
 # Relay change history
 
+## Published papers and interrupted replies · December 24, 2026
+
+- Find one open research paper, read passages from its body and follow the citation. Unreadable papers stop with an explanation. The original desktop session can retry a failed study search in a new chat.
+- Relay can retry an unloaded model once before a text answer or tool call starts. Generation errors give specific guidance without displaying private server output.
+- Background GitHub sync has a noninteractive path. Research requires no GitHub account.
+
 ## Unpunctuated dictation · December 24, 2026
 
 - Talk and Chat can separate a research question from a cited writing request joined by a conjunction. Talk ignores an isolated shushing sound without speaking, starting a task or discarding a pending result.

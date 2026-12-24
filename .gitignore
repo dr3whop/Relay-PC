@@ -181,6 +181,7 @@
 !/media_files.py
 !/tests/test_media_files.py
 !/tests/test_model_handoff.py
+!/tests/test_model_recovery.py
 !/tests/test_image_drop.py
 !/model_results.py
 !/tests/test_model_choices.py
@@ -401,6 +402,8 @@
 !/docs/GITHUB_READER.md
 !/tools/release_rehearsal.py
 !/tests/test_release_rehearsal.py
+!/tools/relay_sync.py
+!/tests/test_relay_sync.py
 !/tests/test_release_accessibility.py
 !/profile_preflight.py
 !/tests/test_release_version.py
@@ -442,6 +445,8 @@
 !/tests/test_web_pages.py
 !/web_research.py
 !/tests/test_web_research.py
+!/academic_search.py
+!/tests/test_academic_search.py
 !/tests/test_comfy_runtime.py
 !/relay_commands.py
 !/tests/test_relay_commands.py
