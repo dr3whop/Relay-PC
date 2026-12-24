@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import wave
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase, mock
@@ -81,6 +82,56 @@ class MovieFrameTests(TestCase):
             with self.assertRaisesRegex(ValueError,"Shot 6"):
                 edit._montage_start("shot",6)
 
+    def test_continuity_uses_clear_late_frame_and_rejects_blank_tail(self):
+        output = Path(self.enterContext(TemporaryDirectory()))/"still.png"
+        blank = Image.new("RGB",(832,480),"black")
+        clear = blank.copy()
+        clear.paste((90,120,150),(203,83,501,399))
+        earlier = clear.copy()
+        earlier.paste((180,180,180),(300,99,409,305))
+        with mock.patch.object(edit, "_read") as read:
+            read.return_value = [earlier]*60+[blank]*8+[clear]+[blank]*8+[earlier]*3
+            self.assertEqual(edit._continuity("shot",output), {"frame":68})
+            with Image.open(output) as reference:
+                self.assertEqual(reference.format,"PNG")
+                self.assertEqual(reference.tobytes(),clear.tobytes())
+            read.return_value = [earlier]*60+[blank]*20
+            with self.assertRaisesRegex(ValueError,"clear late frame"):
+                edit._continuity("shot",output)
+
+    def test_ducking_anticipates_speech_holds_short_pauses_and_lifts_the_title(self):
+        rate = edit._RATE
+        voice = np.zeros((2,rate*30),dtype=np.float32)
+        bed = np.full_like(voice,.2)
+        voice[0,rate*3:rate*6] = .35
+        voice[0,rate*4:rate*4+rate//5] = 0
+        voice[0,rate*5] = 1
+        mixed = edit._mixdown(voice,bed)
+        self.assertLessEqual(np.max(np.abs(mixed)),.901)
+        self.assertGreater(mixed[0,rate*3],4*mixed[1,rate*3])
+        for time in (2.98,3.5,4.18,6.2):
+            self.assertLess(mixed[1,int(time*rate)],.5*mixed[1,rate*7])
+        self.assertGreater(mixed[1,rate//2],mixed[1,rate*7])
+        self.assertGreater(mixed[1,rate*26],mixed[1,rate*7])
+        silent = np.zeros_like(voice)
+        for a,b in ((silent,bed),(voice,silent)):
+            with self.assertRaisesRegex(ValueError,"audible"):
+                edit._mixdown(a,b)
+
+    def test_mixed_wav_matches_the_movie_clock_and_has_headroom(self):
+        output = Path(self.enterContext(TemporaryDirectory()))/"sound.wav"
+        levels = np.full((2,30*edit._RATE),.12,dtype=np.float32)
+        levels[:,edit._RATE] = .94
+        with mock.patch.object(edit, "_sound",return_value=levels) as source:
+            self.assertEqual(edit._mix("voice","score",str(output)), {"samples":1440000})
+            source.assert_has_calls([mock.call("voice",1440000),mock.call("score",1440000,full=True)])
+        edit.validate_wav(output.read_bytes())
+        with wave.open(str(output),"rb") as track:
+            self.assertEqual(track.getparams()[:4], (2,2,48000,1440000))
+            peak = np.abs(np.frombuffer(track.readframes(1440000),dtype="<i2")).max()
+            self.assertGreater(peak,29000)
+            self.assertLess(peak,30000)
+
     def test_decoded_closing_shots_are_checked_independently_without_fades_or_title(self):
         path = Path(self.enterContext(TemporaryDirectory()))/"fixture.mp4"
         path.write_bytes(b"fixture")
@@ -154,6 +205,28 @@ class MovieEditorTests(TestCase):
         with self.assertRaises(ValueError):
             self.run_cut()
         self.process.assert_called_once()
+
+    def test_reference_and_mix_are_create_only_and_validate_worker_results(self):
+        for helper,args,kind,valid,bad in (
+            (edit.continuity_frame,[self.shot],"continuity",{"frame":73},{"frame":2}),
+            (edit.mix,[self.shot,self.shot],"voice",{"samples":1440000},{"samples":1440})):
+            target = self.root/kind
+            def worker(*,input,timeout):
+                request = json.loads(input)
+                self.assertEqual(request[kind],str(self.shot))
+                self.assertNotEqual(request["path"],str(target))
+                Path(request["path"]).write_bytes(b"verified")
+                return json.dumps(report).encode(),None
+            self.proc.communicate.side_effect = worker
+            report = bad
+            with self.assertRaisesRegex(ValueError,"decode"):
+                helper(sys.executable,*args,target)
+            self.assertFalse(target.exists())
+            report = valid
+            self.assertEqual(helper(sys.executable,*args,target),valid)
+            self.assertEqual(target.read_bytes(),b"verified")
+            with self.assertRaisesRegex(ValueError,"new local"):
+                helper(sys.executable,*args,target)
 
     def test_stop_and_timeout_terminate_only_the_editor(self):
         self.proc.poll.return_value = None

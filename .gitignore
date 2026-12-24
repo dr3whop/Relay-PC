@@ -445,6 +445,8 @@
 !/movie_plan.py
 !/movie_edit.py
 !/movie_jobs.py
+!/movie_sound.py
+!/tests/test_movie_sound.py
 !/tests/test_movie_plan.py
 !/tests/test_movie_edit.py
 !/tests/test_movie_jobs.py

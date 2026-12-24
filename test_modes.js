@@ -1098,7 +1098,7 @@ test('Cinematic clip retries the same lost request but changes IDs with the shot
   }
 });
 
-test('Cinematic clip offers only installed local scores, explicit silence, or a single WAV',async()=>{
+test('Cinematic clip offers installed scores, explicit silence, Sound or a single WAV',async()=>{
   const track='Bells & wind.WAV';
   const home={...autoHome,files:[...autoHome.files,{name:track,size:200,ts:100}],
     movieScores:['suspense','drama','drama','<invalid>']};
@@ -1124,6 +1124,32 @@ test('Cinematic clip offers only installed local scores, explicit silence, or a 
     assert.equal(sent[0].movieScore,score);
     assert.deepEqual(sent[0].files,['still.JPEG',...files]);
     assert.deepEqual(sent[0].shotFrames,['','still.JPEG','','','']);
+  }
+});
+
+test('Only a deliberate online Sound choice requests original music and voice for this clip',async()=>{
+  for(const scores of [[],['suspense']]){
+    const home={...autoHome,movieScores:scores};
+    const {el,click,sent}=await browser(new Map(),[],false,true,{home});
+    await click('comfy');
+    await click('renderType','auto-movie');
+    assert.match(el('chips').innerHTML,/Narration \+ original music · Sound \(online\)/);
+    assert.doesNotMatch(el('chips').innerHTML,/value="sound" selected/);
+    const choose=()=>{el('renderSoundtrack').value='sound';el('renderSoundtrack').onchange()};
+    choose();
+    assert.match(el('chips').innerHTML,/value="sound" selected[^]*three narration lines and a music brief/);
+    await click('renderType','auto-video');
+    await click('renderType','auto-movie');
+    assert.doesNotMatch(el('chips').innerHTML,/value="sound" selected/);
+    choose();
+    el('prompt').value='Title: A storm\nPremise: A lighthouse\nShot 1: Water';
+    await click('send');
+    assert.equal(sent.length,0);
+    el('prompt').value='A sailor at sea in a storm.';
+    await click('send');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].movieScore,'sound');
+    assert.deepEqual(sent[0].files,[]);
   }
 });
 

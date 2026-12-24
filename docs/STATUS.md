@@ -17,6 +17,14 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Directed trailers and music · December 24
+
+- **Windows and live models.** Starting with a story and no attachments in a separate Personal profile, the local director wrote five shots and three spoken lines. Wan produced four reference images and five 832 × 480 moving shots. Shot four continued from a clear frame of the lead in shot two. The finished cut kept the lead recognizable, with some variation in lighting and a small accessory.
+- **Sound and playback.** Relay used the online Sound plugin for a new voice-over and original instrumental. The downloaded cut matched Relay Files. Decoded all 480 frames at 1280 × 720, checked motion in each shot and listened to 30 seconds of audio through the title. A separate recovery exercise retrieved the original takes and reproduced the audio exactly. A fresh video encode varied slightly. The original download was preserved.
+- **Integrated checks.** 1,892 Python tests, 467 JavaScript simulations and dependency checks passed. Simulated interruptions cover missing acknowledgments, returning characters, sound recovery and changed files. The live test used the job API. Browser controls were exercised in simulation.
+- **Use it.** In [Cinematic clip](../README.md#make-a-cinematic-clip) choose **Narration + original music · Sound (online)** and paste a story. Review [what leaves the PC, setup and rollback](BUILD.md#cinematic-clips). Other choices keep the soundtrack local.
+- **Next check.** Compare the same reference and camera move across native resolutions and sample counts. Review skin texture, handheld objects and background motion at full size. Test an actual browser reconnect during a long render.
+
 ### Cinematic clips · December 24
 
 - **Windows milestone.** The baseline passed 1,828 Python tests, 455 browser simulations and dependency checks. With a disposable profile and the existing local models, the planner returned five distinct shots and a premise. A five-second text-to-video opening decoded to 80 frames at 832 × 480. No artwork, model files, soundtracks or private prompts belong in Git.

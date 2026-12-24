@@ -731,6 +731,10 @@ class Relay:
                         meta["sourceHash"]=hashlib.sha256(story.encode()).hexdigest()
                         subject+="\n"+story
                     meta.update(movie_jobs.soundtrack_choice(self,subject,d.get("movieScore"),soundtrack))
+                    if not board:
+                        meta["directMovie"]=True
+                    check(not meta.get("movieSound") or not board,
+                          "Use Sound with a story or synopsis. Choose a WAV or local score for a fixed storyboard.")
                     if "reuseMovie" in d:
                         movie_jobs.previous_movie(self,topic,actor,d["reuseMovie"])
                         meta["reuseMovie"]=d["reuseMovie"]

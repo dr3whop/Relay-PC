@@ -169,14 +169,14 @@ def _adapters(info, family):
 
 def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
     """Return one connected API graph with a single flat output at node 90."""
-    if not isinstance(info,dict) or kind not in ("image","video","animate"):
+    if not isinstance(info,dict) or kind not in ("image","video","animate","keyframe"):
         raise ValueError("Choose an image, video or animation and connect to local ComfyUI.")
     if type(prompt) is not str or not prompt.strip() or len(prompt)>4000 or "\0" in prompt:
         raise ValueError("Enter a description of up to 4,000 characters.")
     if type(seed) is not int or not 0 <= seed < 2**64:
         raise ValueError("Choose a whole-number seed within the supported range.")
     validate_video_seconds(kind,video_seconds)
-    production = video_seconds in (5, 10)
+    production = kind=="keyframe" or video_seconds in (5, 10)
     # Wan needs 4n+1 frames. Keep the original 17-frame preview intact.
     frames = (video_seconds or 1)*_FPS + 1
     if frames>17:
@@ -227,7 +227,8 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
             pos,neg,latent = [node,0],[node,1],[node,2]
         else:
             latent = add("EmptyHunyuanLatentVideo",**size)
-        adapters = _adapters(info,family)
+        # Render the movie's reference at full quality even with fast video adapters.
+        adapters = None if kind=="keyframe" else _adapters(info,family)
         steps,cfg = (4,1.0) if adapters else (20 if production else 12,3.5)
         for i,unet in enumerate(models[family]):
             model = add("UNETLoader",unet_name=unet,weight_dtype="default")
@@ -257,7 +258,7 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None):
         images = add("LoadImage",image=source)
     else:
         images = wan("t2v",frames if kind=="video" else 1)
-    if kind=="image":
+    if kind in ("image","keyframe"):
         add("SaveImage",images=images,filename_prefix="Relay")
     else:
         if kind=="animate":

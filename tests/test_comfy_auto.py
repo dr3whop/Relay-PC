@@ -63,7 +63,7 @@ class AutomaticGraphsTests(TestCase):
         before = copy.deepcopy(self.info)
         graph = build(self.info,kind,_PROMPT,141,source,video_seconds=seconds)
         self.assertEqual(self.info,before)
-        sink = "SaveImage" if kind=="image" else "SaveVideo"
+        sink = "SaveImage" if kind in ("image","keyframe") else "SaveVideo"
         self.assertEqual(graph["90"]["class_type"],sink)
         self.assertEqual(graph["90"]["inputs"]["filename_prefix"],"Relay")
         self.assertEqual([i for i,n in graph.items() if n["class_type"].startswith("Save")],["90"])
@@ -106,6 +106,23 @@ class AutomaticGraphsTests(TestCase):
         self.assertEqual(set(_inputs(graph,"CreateVideo")[0]),{"images","fps"})
         self.assertEqual(graph["90"]["inputs"]["format"],"mp4")
         self.assertEqual(graph["90"]["inputs"]["codec"],"h264")
+
+    def test_cinematic_reference_uses_one_full_size_wan_frame_without_video_adapters(self):
+        self.checkpoints.append("sd_xl_base_1.0.safetensors")
+        self.unets[:] = _KJ
+        self.info["LoraLoaderModelOnly"]["input"]["required"]["lora_name"][0].extend(
+            f"wan2.2_t2v_lightx2v_4steps_lora_v1.1_{level}_noise.safetensors" for level in ("high","low"))
+        del self.info["SaveVideo"],self.info["VAEDecodeTiled"],self.info["ImageFromBatch"]
+        graph = self.build("keyframe")
+        self.assertEqual(_inputs(graph,"EmptyHunyuanLatentVideo"),
+                         [dict(width=832,height=480,length=1,batch_size=1)])
+        self.assertEqual([n["unet_name"] for n in _inputs(graph,"UNETLoader")],_KJ)
+        self.assertEqual([n["steps"] for n in _inputs(graph,"KSamplerAdvanced")],[20,20])
+        self.assertFalse(_inputs(graph,"LoraLoaderModelOnly"))
+        with self.assertRaises(ValueError):
+            self.build("keyframe",_IMAGE)
+        with self.assertRaises(ValueError):
+            self.build("keyframe",seconds=5)
 
     def test_dynamic_mp4_codec_follows_comfy_v3_nested_choice(self):
         fields = self.info["SaveVideo"]["input"]["required"]

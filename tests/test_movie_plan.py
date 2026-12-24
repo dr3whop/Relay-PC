@@ -20,6 +20,15 @@ _DRAFT = dict(
         dict(camera="Low angle tracking shot", action="ADA runs across the rain-slick deck toward the bow."),
         dict(camera="Wide shot, slow pull back", action="Ada and Lee watch the lighthouse go dark.")])
 
+_DIRECTION = dict(
+    _DRAFT, leadSetting="On the deck of a fishing boat at dawn",
+    shots=[*_DRAFT["shots"][:4],
+           dict(camera="Wide shot, slow pull back", action="The lighthouse goes dark above the rising waves.")],
+    narration=["A winter storm cuts the harbor off from the sea.",
+               "Ada and Lee have one chance to get home.",
+               "The only light they can follow just went out."],
+    mood="adventure", music="Driving percussion and surging strings, building to a sudden stop.")
+
 
 class MoviePlanTests(TestCase):
     def setUp(self):
@@ -108,3 +117,64 @@ class MoviePlanTests(TestCase):
         with self.assertRaisesRegex(ValueError, "chat model"):
             self.plan()
         self.studio.generate.assert_not_called()
+
+    def direct(self, *drafts):
+        self.studio.generate.side_effect = [(dict(content=json.dumps(draft)), "stop") for draft in drafts]
+        return movie_plan.direct(self.core, self.job, lambda: False)
+
+    def test_director_binds_recurring_look_and_setting_and_separates_audio(self):
+        result = self.direct(_DIRECTION)
+        self.assertEqual(result["cast"], [[], ["Ada"], ["Lee"], ["Ada"], []])
+        self.assertEqual(movie_plan.validate_direction(json.loads(json.dumps(result))), result)
+        for i, shot in enumerate(result["plan"]["shots"]):
+            self.assertEqual(_DIRECTION["leadSetting"] in shot, i in (1, 3))
+            self.assertEqual(shot.count("red coat"), int(i in (1, 3)))
+            self.assertEqual(shot.count("white beard"), int(i == 2))
+            self.assertNotIn(result["music"], shot)
+            self.assertTrue(all(line not in shot for line in result["narration"]))
+        for key in ("narration", "mood", "music"):
+            self.assertEqual(result[key], _DIRECTION[key])
+        self.assertEqual(movie_plan.storyboard(movie_plan.formatted(result["plan"])), result["plan"])
+        args, options = self.studio.generate.call_args
+        self.assertEqual(args[1][-1], {"role": "user", "content": self.job["prompt"]})
+        self.assertEqual(args[2], [])
+        schema = options["response_format"]["json_schema"]["schema"]
+        self.assertCountEqual(schema["required"], _DIRECTION)
+        self.assertEqual(schema["properties"]["narration"]["maxItems"], 3)
+        self.assertEqual((self.studio.fast, self.studio.budget), (False, 3000))
+
+    def test_director_keeps_a_story_without_people_cast_free(self):
+        shots = [dict(camera=row["camera"], action=action)
+                 for row, action in zip(_DRAFT["shots"], [
+                     "A storm rolls across the bay toward the harbor.",
+                     "A red buoy disappears beneath the swell.",
+                     "Lightning strikes an empty pier beyond the breakwater.",
+                     "The buoy bobs to the surface covered in seaweed.",
+                     "A beam of light shines through the mist."])]
+        result = self.direct(dict(_DIRECTION, shots=shots, cast=[]))
+        self.assertEqual(result["cast"], [[], [], [], [], []])
+
+    def test_director_retries_an_inconsistent_scene_before_rendering(self):
+        conflict = deepcopy(_DIRECTION)
+        conflict["shots"][3]["action"] = "Lee raises a lantern and looks toward the harbor."
+        self.assertEqual(self.direct(conflict, _DIRECTION)["cast"][3], ["Ada"])
+        self.assertEqual(self.studio.generate.call_count, 2)
+        self.assertIn("shots 2 and 4", self.studio.generate.call_args.args[1][0]["content"])
+        for changes in [dict(leadSetting="Title card"), dict(shots=_DRAFT["shots"]), dict(voice="untrusted")]:
+            invalid = dict(_DIRECTION, **changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.direct(invalid, invalid)
+        self.assertEqual((self.studio.fast, self.studio.budget), (False, 3000))
+
+    def test_resume_rechecks_identity_script_and_music(self):
+        result = self.direct(_DIRECTION)
+        lines = result["narration"]
+        for changes in [dict(cast=[[], ["Ada"], [], ["Lee"], []]),
+                        dict(cast=[[], [], ["Lee"], [], []]),
+                        dict(cast=[[], ["Ada", "Lee"], ["Lee"], ["Ada"], []]),
+                        dict(narration=lines[:2]), dict(narration=[lines[0]]*3),
+                        dict(narration=["[pause] " + lines[0], *lines[1:]]),
+                        dict(narration=[*lines[:2], "Too many words " * 6]),
+                        dict(mood="waltz"), dict(music="https://example.org/track"), dict(extra=False)]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                movie_plan.validate_direction(dict(result, **changes))
