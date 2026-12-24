@@ -1,5 +1,9 @@
 # Relay change history
 
+## Windows quick start · December 24, 2026
+
+- Documentation only. The [README](README.md) now walks through setup, a sample spreadsheet and a public search that becomes a Word draft. It explains Talk and desktop permissions, which actions use the network and which features still require the development build.
+
 ## Talk in a separate window · December 23, 2026
 
 - Use **Pop out** directly on the Talk bar. Choose **Dock** to move back into Relay with the same conversation, microphone, pause state and caption visibility. If always-on-top fails, click **Pop out** again for an ordinary browser window.

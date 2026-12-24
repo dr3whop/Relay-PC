@@ -1,4 +1,4 @@
-# Relay on Windows · December 23, 2026
+# Relay on Windows · December 24, 2026
 
 [Start here](../README.md) · [Windows implementation](WINDOWS_BUILD.md) · [Roadmap](PLAN.md) · [Change history](../CHANGELOG.md)
 
@@ -14,6 +14,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 | Pair another browser | It starts with its own workspace. Previous chats, files and notes remain accessible on the PC. |
 
 ## Implementation checkpoint
+
+### Windows quick start · December 24
+
+- **Documentation only.** The [README](../README.md) covers GitHub changes through [#64](https://github.com/dr3whop/Relay-PC/pull/64). The [development section](../README.md#development-build-only) identifies work still outside this revision.
+- **Checks.** On the source from `948a541`, the sample workbook gave differences of 12, 66 and 12 g. The simulated suites passed all 1,387 Python and 413 JavaScript tests. Dependency checks passed. [Reproduce the examples](BUILD.md#keep-the-windows-quick-start-current).
+- **Next check.** The desktop and voice checks below remain open. No new model, microphone or desktop trial was performed for this update.
 
 ### Pop out from the Talk bar · December 23
 
