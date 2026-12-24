@@ -1,5 +1,6 @@
 """The launcher can select a fixed preset without interpreting preference text."""
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,11 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import bootstrap
+from qwen_runtime import NINE, ORA
+
+
+def model(key, **extra):
+    return dict(modelKey=key, type="llm", format="gguf", deviceIdentifier=None, **extra)
 
 
 class SavedPresetTests(TestCase):
@@ -52,6 +58,9 @@ class SavedPresetTests(TestCase):
             self.assertEqual(bootstrap.startup_preset(), bootstrap.LEGACY)
             for value, expected in (
                 ("qwen3.5-9b", bootstrap.COMPACT),
+                ("qwen4-35b-a3b-ora", bootstrap.ORA_PRESET),
+                ("qwen4-35b-a3b-ora-extra", bootstrap.MANUAL),
+                ("qwen4-35b-a3b-ora & echo unexpected", bootstrap.MANUAL),
                 ("qwen4-35b-a3b-uncensored-heretic-v3", bootstrap.LEGACY),
                 ("ora", bootstrap.MANUAL),
                 ("qwen3.5-9b & echo unexpected", bootstrap.MANUAL),
@@ -62,23 +71,90 @@ class SavedPresetTests(TestCase):
                 self.assertEqual(bootstrap.startup_preset(), expected, value)
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
 
+    def simulate_ora(self, replies, expected, loads):
+        responses = []
+        for item in replies:
+            if isinstance(item, BaseException):
+                responses.append(item)
+            elif isinstance(item, int):
+                responses.append(subprocess.CompletedProcess([], item))
+            else:
+                responses.append(subprocess.CompletedProcess([], 0, stdout=json.dumps(item).encode()))
+        with mock.patch.dict(os.environ, RELAY_OFFLINE="0"), mock.patch("builtins.print") as output, \
+                mock.patch("bootstrap.subprocess.run", side_effect=responses) as run:
+            self.assertEqual(bootstrap.preload_ora(["stub.exe"]), expected)
+        self.assertEqual(run.call_count, len(replies))
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(calls[:2], [["stub.exe","ls","--json"],["stub.exe","ps","--json"]][:len(calls)])
+        self.assertEqual([cmd for cmd in calls if cmd[1]=="load"], [
+            ["stub.exe","load",key,"--context-length","8192","--gpu","max","--parallel","1","--yes"]
+            for key in loads])
+        self.assertTrue(all(cmd[1] in ("ls","ps","load") for cmd in calls))
+        return " ".join(c.args[0] for c in output.call_args_list)
+
+    def test_ora_loads_once_or_uses_the_local_9b(self):
+        installed = [model(ORA), model(NINE)]
+        ora, nine = [model(ORA, identifier=ORA)], [model(NINE, identifier=NINE)]
+        self.simulate_ora([installed, ora], 0, [])
+        self.simulate_ora([installed, [], 0, ora], 0, [ORA])
+        for replies, loads in (
+                ([installed, nine], []),
+                ([[model(ORA+"-extra"), model(NINE)], [], 0, nine], [NINE]),
+                ([installed, [], 1, [], 0, nine], [ORA,NINE]),
+                ([installed, [], 1, nine], [ORA])):
+            with self.subTest(loads=loads):
+                self.assertIn("9B fallback", self.simulate_ora(replies, 0, loads))
+
+    def test_ora_stops_on_ambiguous_busy_or_uncertain_state(self):
+        installed = [model(ORA), model(NINE)]
+        other = [model("other", identifier="other")]
+        for replies, loads in (
+                ([[], []], []),
+                ([installed, other], []),
+                ([installed, [model("other", identifier=ORA)]], []),
+                ([installed, [model(ORA, identifier=ORA+"-extra")]], []),
+                ([installed, [model(NINE, identifier=NINE), *other]], []),
+                ([installed, {"models":[]}], []),
+                ([installed + [model(ORA)], []], []),
+                ([[dict(model(ORA), deviceIdentifier="remote"), model(NINE)], []], []),
+                ([installed, [], 1, other], [ORA]),
+                ([installed, [], 0, []], [ORA]),
+                ([installed, [], 130, []], [ORA]),
+                ([installed, [], subprocess.TimeoutExpired("load", 180)], [ORA]),
+                ([installed, [], 1, subprocess.CalledProcessError(1,"ps")], [ORA]),
+                ([installed, [], 1, [], 1, []], [ORA,NINE])):
+            with self.subTest(replies=replies):
+                self.simulate_ora(replies, 1, loads)
+        with mock.patch.dict(os.environ, RELAY_OFFLINE="1"), mock.patch("bootstrap.subprocess.run") as run:
+            self.assertEqual(bootstrap.preload_ora(["stub.exe"]), 1)
+            run.assert_not_called()
+
     def test_windows_shortcut_uses_fixed_presets_and_skips_custom_models(self):
         if os.name != "nt":
             self.skipTest("Requires the Windows batch launcher")
         root = self.path.parent.parent
         self.path.parent.mkdir()
-        for name in ("bootstrap.py", "profile_preflight.py"):
+        for name in ("bootstrap.py", "profile_preflight.py", "qwen_runtime.py"):
             shutil.copyfile(bootstrap.ROOT / name, root / name)
         # Only the profile reader and batch launcher are real. The probes,
         # LM Studio and Start.cmd cannot contact or launch an actual service.
         (root / "phone_check.py").write_text(
             "import sys\nsys.exit(0 if '--before-model' in sys.argv else 1)\n")
         (root / "fake_lms.py").write_text(
-            "import sys\nprint('helper', *sys.argv[1:])\n")
+            "import json, sys\nfrom pathlib import Path\n"
+            "from qwen_runtime import ORA\n"
+            "loaded = Path('stub-ora-loaded')\n"
+            "if sys.argv[1] in ('ls','ps'):\n"
+            "    row = dict(type='llm', format='gguf', modelKey=ORA, identifier=ORA)\n"
+            "    print(json.dumps([row] if sys.argv[1]=='ls' or loaded.exists() else []))\n"
+            "else:\n"
+            "    if sys.argv[1:3]==['load',ORA]: loaded.touch()\n"
+            "    print('helper', *sys.argv[1:])\n")
         (root / "Start.cmd").write_text("@echo relay stub %*\n@exit /b 0\n")
         launch = root / "Start with Qwen.cmd"
         template = (bootstrap.ROOT / launch.name).read_text()
         template = template.replace('\n"%LMS%" ', '\n"%LMS%" -E -s -B fake_lms.py ')
+        template = template.replace(' "%LMS%"\n', ' "%LMS%" -E -s -B fake_lms.py\n')
         # For the fresh-checkout branch, resolve python.exe to the test
         # interpreter even if Windows also has a Store alias or another py.
         path = os.pathsep.join((str(Path(sys.executable).parent), str(Path(os.environ["SystemRoot"]) / "System32")))
@@ -101,6 +177,9 @@ class SavedPresetTests(TestCase):
             db.execute("CREATE TABLE prefs (k TEXT PRIMARY KEY, v TEXT)")
             db.execute("INSERT INTO prefs VALUES('model', 'qwen3.5-9b')")
             self.assertIn("helper load qwen3.5-9b --context-length 8192 --gpu max --parallel 1 --yes", run())
+            db.execute("UPDATE prefs SET v=? WHERE k='model'", (ORA,))
+            self.assertIn("helper load qwen4-35b-a3b-ora --context-length 8192 --gpu max --parallel 1 --yes", run())
+            self.assertNotIn("helper load", run())
             for value, venv in (("ora", True), ("ora & echo unexpected", False)):
                 db.execute("UPDATE prefs SET v=? WHERE k='model'", (value,))
                 output = run(venv=venv)

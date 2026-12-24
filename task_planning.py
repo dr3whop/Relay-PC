@@ -8,6 +8,7 @@ from threading import Timer
 
 from gpu_queue import Cancelled
 from model import Studio, Stopped
+import qwen_runtime
 
 
 SLIDE_SKILLS = (
@@ -224,6 +225,7 @@ def decide(core,model,inputs,cancelled):
     client.token=core.studio.token
     try:
         with core.gpu.reserve(secrets.token_hex(12),"chat",blocking=False,cancelled=cancelled):
+            model=qwen_runtime.resolve(client,model,cancelled)
             if inputs.get("website"):
                 intent=website(client,model,inputs["request"],cancelled)
                 return Plan(intent,"current","",False,False) if intent else None

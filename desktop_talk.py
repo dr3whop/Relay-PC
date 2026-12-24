@@ -19,6 +19,7 @@ import voice_settings
 from model import Studio, Stopped, visible
 import project_spaces
 import projects
+import qwen_runtime
 import window_control
 
 
@@ -232,6 +233,19 @@ def _current(core, session, jid, expected=None):
     return channel
 
 
+def _spoken_reply(result):
+    """Keep the last whole sentence that fits the speech budget."""
+    text=_plain(result,301)
+    if len(text)<=300:
+        return text
+    endings=list(re.finditer(r"""[.!?]["'”’)]?(?= )""",text))
+    if endings:
+        return text[:endings[-1].end()]
+    words=text[:300].rpartition(" ")[0]
+    check(words,_GONE)
+    return words+"…"
+
+
 def _ask(client, model, turns, cancelled):
     """One bounded local text answer, with no tools, model loads or changes to Studio."""
     conn,res = client.http("/api/v1/models",timeout=1,cancelled=cancelled)
@@ -239,9 +253,12 @@ def _ask(client, model, turns, cancelled):
         catalog = json.loads(res.read(2_000_000))["models"]
     finally:
         conn.close()
-    active = next((instance["id"] for row in catalog if row.get("type")=="llm"
-                   for instance in row.get("loaded_instances") or []
-                   if instance.get("id") and model in (row.get("key"),instance["id"])),None)
+    if model==qwen_runtime.ORA and not client.offline:
+        active=qwen_runtime.resident(catalog)
+    else:
+        active = next((instance["id"] for row in catalog if row.get("type")=="llm"
+                       for instance in row.get("loaded_instances") or []
+                       if instance.get("id") and model in (row.get("key"),instance["id"])),None)
     check(active and not cancelled(),_GONE)
     payload = dict(model=active,messages=turns,stream=False,temperature=.2,max_tokens=110)
     if re.search(r"qwen[-_]?(?:4|3[.]5)|gemma[-_]?4",model,re.I):
@@ -254,7 +271,7 @@ def _ask(client, model, turns, cancelled):
               and not message.get("function_call") and type(message.get("content")) is str,_GONE)
         result = visible(message["content"])
         check(result and not re.search(r"[<>{}]|```|(?:https?|file)://",result,re.I),_GONE)
-        return _plain(result)
+        return _spoken_reply(result)
     finally:
         conn.close()
 
@@ -295,10 +312,25 @@ def _answer(channel, text, cancelled):
         studio.desktop_turn.release()
 
 
+def _voice_preview(text):
+    """Keep automatic speech short enough for the voice worker. Display text stays intact."""
+    if len(text)<=220 or "<" in text or ">" in text:
+        return text
+    more=" There's more on screen."
+    start=text[:220-len(more)]
+    ends=list(re.finditer(r"""[.!?]["'”’)]?(?=\s)""",start))
+    if ends:
+        return start[:ends[-1].end()]+more
+    # A long sentence can have an opening clause that stands alone.
+    clauses=[m for m in re.finditer(r"[,;:](?=\s)|\s[—–]\s",start) if m.start()>=40]
+    prefix=start[:clauses[-1].start()] if clauses else start.rpartition(" ")[0]
+    return prefix.rstrip()+"…"+more if prefix.strip() else "The answer is on screen."
+
+
 def speak(core,result,cancelled):
     """Use Relay's local voice only for a server-composed answer."""
     try:
-        audio = voice_settings.audio(core,result["message"],cancelled)
+        audio = voice_settings.audio(core,_voice_preview(result["message"]),cancelled)
         if isinstance(audio,bytes) and 0<len(audio)<=local_speech.MAX_PCM+44:
             result["audio"] = base64.b64encode(audio).decode("ascii")
     except (ValueError,OSError):

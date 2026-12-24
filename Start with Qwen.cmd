@@ -36,11 +36,17 @@ echo Starting the LM Studio server on this PC...
 if errorlevel 1 goto unavailable
 rem Only the exit code is read here. Never pass a profile string to cmd.
 "%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.startup_preset())"
-if errorlevel 12 goto unavailable
+if errorlevel 13 goto unavailable
+if errorlevel 12 goto ora
 if errorlevel 11 goto legacy
 if errorlevel 10 goto compact
 if errorlevel 1 goto unavailable
 echo Skipping automatic model loading. If needed, load your saved Chat model in LM Studio.
+goto ready
+
+:ora
+"%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.preload_ora(sys.argv[1:]))" "%LMS%"
+if errorlevel 1 goto unavailable
 goto ready
 
 :compact

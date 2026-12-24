@@ -220,6 +220,8 @@ class Session:
                             else "\nDesktop actions are off for this turn. Talk settings control desktop access.")
             if style and style["length"]=="detailed":
                 rules=rules.replace("at most two short sentences","up to four short sentences")
+            else:
+                rules+="\nKeep the whole spoken reply under 32 words. Give the main answer first."
             turns = [dict(role="system",content=rules+preferences.instruction(style))]
             for question,answer in self.history:
                 turns.extend([dict(role="user",content=question),dict(role="assistant",content=answer)])

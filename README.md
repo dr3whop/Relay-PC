@@ -19,7 +19,9 @@ Start with a question and keep working in the same conversation. For example, as
 3. **Open Relay.** Run `Start.cmd` as a regular user. First setup downloads Python packages from PyPI. Keep the window open and enter the displayed code at [Relay on this PC](http://127.0.0.1:8765/).
 4. **Choose the model.** In **Settings**, click **Refresh**, select the loaded model under **Chat & documents** and click **Save model selection**. If the list is empty, [check the server and port](docs/FIRST_BUILD.md#baseline).
 
-For later starts, `Start with Qwen.cmd` can preload your saved Qwen3.5 9B or Qwen4 35B Heretic v3 preset. A new profile defaults to Heretic with this shortcut. For a custom model such as Ora, load it in LM Studio yourself. [Startup and model selection](docs/WINDOWS_BUILD.md#implementation-and-failure-handling)
+For later starts, `Start with Qwen.cmd` can preload your saved Qwen4 35B Ora, Qwen3.5 9B or Qwen4 35B Heretic v3 preset. With Ora selected, the shortcut can use 9B if Ora is unavailable or 9B is already loaded by itself. Your saved choice stays on Ora. A new profile defaults to Heretic with this shortcut. Load custom models in LM Studio. [Startup and model selection](docs/WINDOWS_BUILD.md#implementation-and-failure-handling)
+
+For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
 ## Check a spreadsheet
 

@@ -88,6 +88,45 @@ class PowerPointTests(TestCase):
         self.assertNotIn("response_format",generate.call_args_list[1].kwargs)
         self.assertTrue(all(not call.args[2] for call in generate.call_args_list))
 
+    def test_question_deck_fallback_avoids_unrequested_tables(self):
+        from model import Studio
+        studio=Studio()
+        core=Relay(self.enterContext(TemporaryDirectory()),studio)
+        self.addCleanup(core.close)
+        actor=core.auth("desktop",core.login("desktop",core.pin)["token"])
+        core.persist("model","synthetic")
+        prompt="Turn my previous question into a short slide deck for review only."
+        for request,question,table in (
+                (prompt,"Why are flamingos pink?",False),
+                (prompt,"How do flamingos and pelicans compare?",True),
+                (prompt+" Include a table.","Why are flamingos pink?",True)):
+            with self.subTest(request=request,question=question):
+                jid=core.submit(dict(prompt=request,mode="pptx",files=[],saveCopy=False),actor,
+                                question=question)["id"]
+                prompts=[]
+                def reply(model,messages,tools,*args,**kwargs):
+                    prompts.append((messages[0]["content"],messages[-1]["content"],tools))
+                    if "response_format" in kwargs:
+                        return {"content":'{"slides":['},"length"
+                    body=("Birds\nTable: Species | Diet\nRow: Flamingo | Algae" if table else
+                          "Flamingos\n- Pink feathers\nNotes: Pigments come from food.\n---\nDiet\n- Algae")
+                    return {"content":body},"stop"
+                with mock.patch.object(studio,"generate",side_effect=reply):
+                    self.assertTrue(core.process_one())
+                job=core.job(jid)
+                self.assertEqual(job["state"],"review",job["error"])
+                self.assertEqual(len(prompts),2)
+                self.assertEqual("Use a table for" in prompts[0][0],table)
+                self.assertEqual("Table: Criterion" in prompts[1][0],table)
+                for system,user,tools in prompts:
+                    self.assertIn(question,user)
+                    self.assertFalse(tools)
+                    if not table:
+                        self.assertNotIn("Choose exhibits",user)
+                self.assertIn("Notes:",prompts[1][0])
+                self.assertIn("---",prompts[1][0])
+                self.assertFalse(core.desk.listing())
+
     def test_layout_correction_can_recover_once_from_incomplete_json(self):
         from model import Studio
         studio=Studio()

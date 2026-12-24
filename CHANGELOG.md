@@ -1,5 +1,12 @@
 # Relay change history
 
+## Ora and the local 9B fallback · December 24, 2026
+
+- The Windows shortcut can load Qwen4 35B Ora or use Qwen3.5 9B as a fallback. Talk and eligible Personal tasks can use the loaded fallback without changing the saved Chat choice or replaying a request.
+- The model assigned a reasoning question now receives instructions to answer directly when the subject is clear.
+- Talk reads a shorter preview of longer replies to reduce missed audio. The displayed reply stays intact.
+- Long spoken replies end at a sentence or word boundary. A simple slide deck based on a previous question uses text and notes unless the user requests an exhibit or supplies data. [Verification and limitations](docs/STATUS.md#implementation-checkpoint)
+
 ## Published papers and interrupted replies · December 24, 2026
 
 - Find one open research paper, read passages from its body and follow the citation. Unreadable papers stop with an explanation. The original desktop session can retry a failed study search in a new chat.

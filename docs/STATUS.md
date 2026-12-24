@@ -17,6 +17,15 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Qwen4 Ora with a 9B fallback · December 24
+
+- **Try it.** Select Qwen4 35B Ora in **Chat & documents**. Use [Start with Qwen](WINDOWS_BUILD.md#implementation-and-failure-handling) on the next start. If Ora is unavailable and the verified local 9B is loaded, Talk and eligible Personal jobs can use it while keeping Ora selected. The next turn checks again. The shortcut leaves other workloads alone.
+- **Simulated checks.** All 1,763 Python tests, 451 JavaScript tests and dependency checks passed, including cold startup, ambiguous model identities, recovery, cancellation, an interrupted stream and explicit role choices. Offline and recurring jobs retain their own model selections. [Build, tests and rollback](BUILD.md#ora-startup-and-fallback)
+- **Live fallback.** The 9B answered a spoken question and a follow-up with Ora selected. The first attempt at a slide preview failed table validation. After narrowing the slide instructions, the repeat run reached review and declining it created no file.
+- **Talk on Windows.** An initial 25-turn run with other GPU activity exposed a cut-off reply, missing speech on three responses and an unnecessary offer to delegate again. The revised 26-turn run with Ora alone lasted six minutes. All 50 model requests used Ora. All 26 turns and three task results returned non-silent audio. A corrected name persisted, the deck reached review, a running job stopped and a handoff after a 125-second pause asked for a fresh question.
+- **Scope.** These tests used the live local models and Talk endpoints in disposable profiles. Eleven inputs used recorded system playback of synthetic speech, including one repeat. The rest were transcripts. The browser microphone, room acoustics and simultaneous GPU workloads still need separate checks.
+- **Integration.** A later task answer missed the local voice deadline. Automatic speech now reads a preview of replies over 220 characters. Repeating the same request returned a spoken preview and kept the complete displayed answer. Explicit Read aloud is unchanged. Check longer spoken replies under sustained system load next.
+
 ### Reading a published paper · December 24
 
 - **Try it.** Ask Personal Auto to find a published study on a public topic and summarize it. Expand the citation to compare the answer with the passages. [Build and rollback](BUILD.md#reading-a-published-paper-and-recovering-an-interrupted-answer)
