@@ -256,6 +256,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
     ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
+    ...(launch.clipboard?{navigator:{clipboard:launch.clipboard}}:{}),
     ...(launch.preview?{setupVoicePreview:()=>launch.preview}:{}),
     ...(launch.learning?{setupLearning:launch.learning}:{}),
     setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
@@ -1048,11 +1049,11 @@ test('Image to video offers only still images in Relay Files and preserves Stop 
 });
 
 test('Automatic videos accept a length or let the prompt decide, without changing image requests',async()=>{
-  for(const [kind,value,expected] of [['auto-video','5',5],['auto-animate','10',10],['auto-video','',undefined],['auto-image','5',undefined]]){
+  for(const [kind,value,expected] of [['auto-video','1',1],['auto-video','5',5],['auto-animate','10',10],['auto-video','',undefined],['auto-image','5',undefined]]){
     const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:autoHome});
     await click('comfy');
     await click('renderType','auto-video');
-    assert.match(el('chips').innerHTML,/Video length[^]*Use prompt or short preview[^]*5 seconds[^]*10 seconds/);
+    assert.match(el('chips').innerHTML,/Video length[^]*Use prompt or 5 seconds[^]*1-second preview[^]*5 seconds[^]*10 seconds/);
     el('renderSeconds').value=value;
     el('renderSeconds').onchange();
     await click('renderType',kind);
@@ -1061,9 +1062,306 @@ test('Automatic videos accept a length or let the prompt decide, without changin
     el('prompt').value='A cloud moves across the sky';
     await click('send');
     assert.equal(sent[0].videoSeconds,expected);
-    if(expected)assert.ok(el('page').innerHTML.includes('ComfyUI · '+expected+' seconds'));
+    if(expected===1)assert.match(el('page').innerHTML,/ComfyUI · 1-second preview/);
+    else if(expected)assert.ok(el('page').innerHTML.includes('ComfyUI · '+expected+' seconds'));
     assert.equal(sent[0].generateFrame,undefined);
   }
+});
+
+test('Cinematic clip retries the same lost request but changes IDs with the shot mapping or score',async()=>{
+  for(const draftScope of ['', 'cinema-scope-12345678']){
+    const home={...autoHome,draftScope,movieScores:['drama']};
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home,picker:{draft:'unused'}});
+    await click('comfy');
+    await click('renderType','auto-movie');
+    el('prompt').value='A storm rolls in over an empty lighthouse.';el('prompt').oninput();
+    const pick=(id,name)=>{el(id).value=name;el(id).onchange()};
+    pick('movieShot0','first.webp');
+    server.submitError='Response lost';
+    await click('send');await click('send');
+    assert.match(sent[0].requestId,/^[a-f0-9]{32}$/);
+    assert.equal(sent[0].draft,undefined);
+    assert.deepEqual(sent[1],sent[0]);
+    pick('movieShot3','first.webp');
+    await click('send');
+    assert.deepEqual(sent[2].files,sent[0].files);
+    assert.notDeepEqual(sent[2].shotFrames,sent[0].shotFrames);
+    assert.notEqual(sent[2].requestId,sent[0].requestId);
+    pick('renderSoundtrack','drama');
+    await click('send');
+    assert.notEqual(sent[3].requestId,sent[2].requestId);
+    assert.equal(sent[3].movieScore,'drama');
+    server.submitError='';
+    await click('send');
+    assert.deepEqual(sent[4],sent[3]);
+    assert.match(el('chips').innerHTML,/value="" selected>Automatic score/);
+  }
+});
+
+test('Cinematic clip offers only installed local scores, explicit silence, or a single WAV',async()=>{
+  const track='Bells & wind.WAV';
+  const home={...autoHome,files:[...autoHome.files,{name:track,size:200,ts:100}],
+    movieScores:['suspense','drama','drama','<invalid>']};
+  for(const [choices,score,files] of [
+    [[],undefined,[]],[['drama'],'drama',[]],[['suspense'],'suspense',[]],
+    [['adventure'],undefined,[]],[['drama','silent'],'silent',[]],
+    [['drama',track],undefined,[track]],[[track,'drama'],'drama',[]],
+    [['suspense',''],undefined,[]]]){
+    const {el,click,sent}=await browser(new Map(),[],false,true,{home});
+    assert.match(el('below').textContent,/Auto uses a matching local score/);
+    await click('comfy');
+    await click('renderType','auto-movie');
+    const soundtrack=el('chips').innerHTML.split('<details')[0];
+    assert.match(soundtrack,/value="" selected>Automatic score[^]*Suspense[^]*Drama[^]*Silent[^]*Bells &amp; wind/);
+    assert.doesNotMatch(soundtrack,/invalid|Adventure/);
+    assert.equal(soundtrack.match(/value="drama"/g).length,1);
+    for(const choice of choices){
+      el('renderSoundtrack').value=choice;el('renderSoundtrack').onchange();
+    }
+    el('movieShot1').value='still.JPEG';el('movieShot1').onchange();
+    el('prompt').value='A courier waits for a ferry.';
+    await click('send');
+    assert.equal(sent[0].movieScore,score);
+    assert.deepEqual(sent[0].files,['still.JPEG',...files]);
+    assert.deepEqual(sent[0].shotFrames,['','still.JPEG','','','']);
+  }
+});
+
+test('Cinematic clip takes a long story and one optional WAV, with playback and download bound to this job',async()=>{
+  const track='Rain & thunder.WAV',id='a'.repeat(24),output='Relay-render-'+id+'.mp4';
+  const home={...autoHome,files:[...autoHome.files,{name:track,size:182,ts:100}]};
+  const {el,click,sent,server,calls}=await browser(new Map(),[],false,true,{home});
+  await click('comfy');
+  await click('renderType','auto-video');
+  el('renderSeconds').value='10';el('renderSeconds').onchange();
+  await click('renderType','auto-movie');
+  const choices=el('chips').innerHTML;
+  assert.match(choices,/Cinematic clip \(30s\)/);
+  assert.match(choices,/Soundtrack[^]*Silent[^]*Rain &amp; thunder\.WAV/);
+  assert.doesNotMatch(choices,/Automatic score/);
+  assert.doesNotMatch(choices,/renderSeconds|renderFrame|report\.txt/);
+  assert.doesNotMatch(choices.split('<details')[0],/still\.JPEG/);
+  assert.match(el('below').textContent,/screenplay.*WAV/);
+  const select=value=>{el('renderSoundtrack').value=value;el('renderSoundtrack').onchange()};
+  select('report.txt');select('missing.wav');
+  assert.doesNotMatch(el('chips').innerHTML,/data-do="detach"/);
+  select(track);select('');
+  assert.doesNotMatch(el('chips').innerHTML,/data-do="detach"/);
+  select(track);
+  const story='The lights flicker above an empty station. '.repeat(120);
+  el('prompt').value=story;
+  server.job={id,mode:'comfy',option:'auto-movie',state:'done',output,answer:'Premise for a new thriller'};
+  await click('send');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].option,'auto-movie');
+  assert.equal(sent[0].prompt,story.trim());
+  assert.deepEqual(sent[0].files,[track]);
+  assert.equal(sent[0].movieScore,undefined);
+  assert.equal(sent[0].shotFrames,undefined);
+  assert.equal(sent[0].videoSeconds,undefined);
+  assert.equal(sent[0].generateFrame,undefined);
+  const html=el('page').innerHTML;
+  assert.match(html,/Cinematic clip \(30s\)[^]*Premise for a new thriller/);
+  assert.ok(html.includes('data-do="playRender" data-id="'+output+'"'));
+  assert.ok(html.includes('data-do="download" data-id="'+output+'"'));
+  await click('playRender',output);
+  assert.equal(calls.find(c=>c.path==='/api/download').body.name,output);
+  assert.match(el('dialogbody').innerHTML,/<video .*controls playsinline/);
+  assert.doesNotMatch(el('dialogbody').innerHTML,/\b(?:muted|loop)\b/);
+  await click('close');
+  assert.deepEqual(server.revoked,server.urls);
+  server.job.output='Relay-render-'+'b'.repeat(24)+'.mp4';
+  await click('chat','another');
+  assert.doesNotMatch(el('page').innerHTML,/data-do="playRender"|Download video/);
+});
+
+test('Cinematic clip defaults to no soundtrack and rejects unsupported attachments',async()=>{
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');
+  await click('renderType','auto-movie');
+  el('prompt').value='A lonely lighthouse keeper sees a ship.';
+  await click('use','report.txt');
+  await click('close');
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.match(el('snack').textContent,/one WAV/);
+  await click('detach','0');
+  await click('send');
+  assert.deepEqual(sent[0].files,[]);
+  assert.equal(sent[0].shotFrames,undefined);
+  assert.equal(sent[0].movieScore,undefined);
+});
+
+test('Cinematic shot references preserve gaps, file changes, reuses and an optional soundtrack',async()=>{
+  const home={...autoHome,files:[...autoHome.files,{name:'rain.wav'},{name:'wind.wav'}]};
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home});
+  await click('comfy');
+  await click('renderType','auto-movie');
+  const choices=el('chips').innerHTML;
+  assert.match(choices,/<details id="movieShots"[^>]*>[^]*Shot references \(0\/6\)/);
+  assert.doesNotMatch(choices,/<details id="movieShots"[^>]*open/);
+  assert.equal(choices.match(/id="movieShot[0-5]"/g).length,6);
+  assert.match(choices,/Title: [^]*Premise: [^]*Shot 1: [^]*Shot 5: /);
+  assert.match(choices,/Shot 6 \(optional\)[^]*Shot 6: [^]*2\.5 seconds each[^]*30 seconds/);
+  assert.doesNotMatch(choices,/reuseMovie/);
+  const shots=choices.split('<details')[1];
+  assert.match(shots,/frame &amp; sky\.png/);
+  assert.doesNotMatch(shots,/rain\.wav|wind\.wav|report\.txt/);
+  const select=(id,value)=>{el(id).value=value;el(id).onchange()};
+  el('movieShots').open=true;el('movieShots').ontoggle();
+  select('renderSoundtrack','rain.wav');
+  select('movieShot0','wind.wav');select('movieShot0','missing.png');
+  select('movieShot1','still.JPEG');select('movieShot3','still.JPEG');
+  select('movieShot2','first.webp');select('movieShot2','');
+  select('movieShot4','first.webp');select('movieShot4','frame & sky.png');
+  select('renderSoundtrack','wind.wav');
+  assert.match(el('chips').innerHTML,/<details id="movieShots"[^>]*open[^]*Shot references \(3\/6\)/);
+  assert.equal(el('chips').innerHTML.match(/data-do="detach"/g).length,3);
+  el('prompt').value='A courier waits at the ferry dock.';
+  await click('send');
+  assert.deepEqual(sent[0].files,['still.JPEG','frame & sky.png','wind.wav']);
+  assert.deepEqual(sent[0].shotFrames,['','still.JPEG','','still.JPEG','frame & sky.png']);
+  assert.match(el('chips').innerHTML,/Shot references \(0\/6\)/);
+  assert.doesNotMatch(el('chips').innerHTML,/<details id="movieShots"[^>]*open/);
+});
+
+test('Cinematic upload accepts five shots plus one WAV and keeps the other four-file limits',async()=>{
+  const {el,click,sent,uploads}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');
+  await click('renderType','auto-movie');
+  const picker=el('pick'),names=['a.png','b.jpg','c.webp','d.png','e.png'];
+  picker.files=['wind.wav',...names].map(name=>({name,size:200}));
+  await picker.onchange();
+  assert.equal(uploads.length,6);
+  assert.match(el('chips').innerHTML,/Shot references \(5\/6\)/);
+  picker.files=[{name:'extra.png',size:10},{name:'another.png',size:10}];
+  await picker.onchange();
+  assert.equal(uploads.length,6);
+  assert.match(el('snack').textContent,/six PNG/);
+  el('prompt').value='A city awakens before dawn.';
+  await click('choose','chat');
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.match(el('snack').textContent,/four files/);
+  await click('comfy');
+  await click('renderType','auto-movie');
+  await click('send');
+  assert.deepEqual(sent[0].files,['wind.wav',...names]);
+  assert.deepEqual(sent[0].shotFrames,names);
+});
+
+test('An explicit sixth storyboard shot accepts its own reference and a WAV alongside the first five',async()=>{
+  const {el,click,sent,uploads}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');
+  await click('renderType','auto-movie');
+  const frames=['a.png','b.jpg','c.webp','d.png','e.png','f.jpeg'];
+  el('pick').files=[...frames,'wind.wav'].map(name=>({name,size:200}));
+  await el('pick').onchange();
+  assert.equal(uploads.length,7);
+  assert.match(el('chips').innerHTML,/Shot references \(6\/6\)/);
+  el('prompt').value='Title: Midnight\nPremise: A messenger tracks down a missing ferry.\n'+
+    frames.slice(0,5).map((name,i)=>'Shot '+(i+1)+': A red light blinks on pier number '+(i+1)+'.').join('\n');
+  await click('send');
+  assert.match(el('snack').textContent,/Shot 6:/);
+  assert.equal(sent.length,0);
+  el('prompt').value+='\nShot 6: Headlights appear along the edge of the pier.';
+  await click('send');
+  assert.deepEqual(sent[0].files,[...frames,'wind.wav']);
+  assert.deepEqual(sent[0].shotFrames,frames);
+  assert.equal(sent[0].videoSeconds,undefined);
+});
+
+test('Copy storyboard uses the private text returned for a finished movie and omits unavailable controls',async()=>{
+  const copied=[],clipboard={writeText:async text=>copied.push(text)};
+  const {el,click,server}=await browser(new Map(),[],false,true,{home:autoHome,clipboard});
+  const id='a'.repeat(24),output='Relay-render-'+id+'.mp4';
+  const storyboard='Title: Night Lights\nPremise: A lost signal.\nShot 1: A silhouette crosses a private archway.\n';
+  server.job={id,topic:'one',mode:'comfy',option:'auto-movie',state:'done',output,storyboard,answer:'The cut is ready.'};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/Play clip[^]*data-do="copyStoryboard"[^]*Copy storyboard[^]*Download video/);
+  assert.doesNotMatch(el('page').innerHTML,/private archway/);
+  await click('copyStoryboard',id);
+  assert.deepEqual(copied,[storyboard]);
+  assert.match(el('snack').textContent,/Storyboard copied/);
+  for(const changed of [{storyboard:undefined},{storyboard:'   '},{output:''},{state:'failed'},{branched:true}]){
+    server.job={...server.job,storyboard,output,state:'done',...changed};
+    await click('chat','one');
+    assert.doesNotMatch(el('page').innerHTML,/copyStoryboard|Copy storyboard/);
+    await click('copyStoryboard',id);
+    assert.equal(copied.length,1);
+  }
+});
+
+test('Movie reuse is scoped to the latest saved movie in this chat and included in retry identity',async()=>{
+  const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:autoHome});
+  const movie=(letter,topic='one')=>{
+    const id=letter.repeat(24);
+    return {id,topic,mode:'comfy',option:'auto-movie',output:'Relay-render-'+id+'.mp4',
+      state:'done',events:[],files:[],created:1000,prompt:'A bird lands on a pier.'};
+  };
+  const latest=movie('b');
+  server.messages=[movie('a'),latest,{...movie('c'),state:'failed'},movie('d','other'),
+    {...movie('e'),output:''},{...movie('f'),option:'auto-video'}];
+  await click('chat','one');
+  await click('comfy');await click('renderType','auto-movie');
+  assert.match(el('chips').innerHTML,/id="reuseMovie"[^>]*>[^]*Reuse matching shots from the previous movie in this chat/);
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"[^>]*checked/);
+  el('prompt').value='Change the ending.';
+  server.submitError='Reply lost';
+  await click('send');
+  assert.equal(sent[0].reuseMovie,undefined);
+  el('reuseMovie').checked=true;el('reuseMovie').onchange();
+  await click('send');
+  assert.equal(sent[1].reuseMovie,latest.id);
+  assert.notEqual(sent[0].requestId,sent[1].requestId);
+  server.submitError='';
+  await click('send');
+  assert.deepEqual(sent[2],sent[1]);
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"[^>]*checked/);
+  el('reuseMovie').checked=true;el('reuseMovie').onchange();
+  await click('chat','second');
+  await click('comfy');await click('renderType','auto-movie');
+  assert.doesNotMatch(el('chips').innerHTML,/id="reuseMovie"/);
+  el('prompt').value='A brand new movie.';
+  await click('send');
+  assert.equal(sent[3].reuseMovie,undefined);
+});
+
+test('Detaching a reused movie image clears its shots, and switching modes never sends old references',async()=>{
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');
+  await click('renderType','auto-movie');
+  for(const [i,value] of [[0,'still.JPEG'],[2,'still.JPEG'],[4,'first.webp']]){
+    const picker=el('movieShot'+i);
+    picker.value=value;picker.onchange();
+  }
+  await click('detach','0');
+  assert.match(el('chips').innerHTML,/Shot references \(1\/6\)/);
+  assert.equal(el('chips').innerHTML.match(/value="first\.webp" selected/g).length,1);
+  assert.doesNotMatch(el('chips').innerHTML,/value="still\.JPEG" selected/);
+  await click('renderType','auto-animate');
+  el('prompt').value='Clouds move.';
+  await click('send');
+  assert.deepEqual(sent[0].files,['first.webp']);
+  assert.equal(sent[0].option,'auto-animate');
+  assert.equal(sent[0].shotFrames,undefined);
+});
+
+test('Stopped movies resume the same job, and removed files prevent resume',async()=>{
+  const {el,click,calls,server,sent}=await browser(new Map(),[],false,true,{home:autoHome});
+  const id='c'.repeat(24);
+  for(const state of ['cancelled','failed']){
+    server.job={id,state,mode:'comfy',option:'auto-movie'};
+    await click('chat',state);
+    assert.match(el('page').innerHTML,/data-do="retry"[^>]+>[^]*Resume movie/);
+    assert.doesNotMatch(el('page').innerHTML,/Retry in new chat|Play clip/);
+  }
+  await click('retry',id);
+  assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{action:'retry',allowChat:false,id});
+  assert.equal(sent.length,0);
+  server.job.removedMedia=true;
+  await click('chat','removed');
+  assert.doesNotMatch(el('page').innerHTML,/Resume movie|data-do="retry"/);
 });
 
 test('Image to video identifies the latest eligible frame in this chat and allows an explicit fresh frame',async()=>{

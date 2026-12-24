@@ -38,7 +38,8 @@ test('automatic receipts match the actual artifact format and offer a local vide
     const video=workflow!=='auto-image';
     if(video)f.receipt.output=f.job.output='Relay-render-'+id+'.mp4';
     const html=f.render(f.job);
-    assert.match(html,video?/Video verified/:/Image verified/);
+    assert.match(html,video?/Video file verified/:/Image file verified/);
+    if(video)assert.match(html,/checked the MP4 file.*review the visuals/);
     assert.deepEqual(f.actions.map(b=>b.action),video?['playRender','download']:['download']);
     assert.deepEqual(f.previews,video?[]:[output]);
     f.receipt.workflow=video?'auto-image':'auto-animate';
@@ -57,7 +58,7 @@ test('approval, submission and confirmed queue IDs never imply an image was save
   assert.match(pending,/Accepted · waiting for the image/);
   assert.ok(pending.includes(promptId));assert.ok(pending.includes('Study &amp; design.json'));
   assert.match(pending,/ComfyUI may keep rendering/);
-  assert.doesNotMatch(pending,/Image verified|Download image|<button/);
+  assert.doesNotMatch(pending,/Image file verified|Download image|<button/);
   receipt.state='publishing';
   assert.match(render(job),/Verifying the image in Relay Files/);
   assert.match(render(job),/Stop cannot undo a completed save/);
@@ -90,7 +91,7 @@ test('rechecks target only the original authorized Relay job after a stopped che
     assert.deepEqual(actions,[{action:'retry',target:id}]);
     assert.deepEqual(previews,[]);
     assert.match(html,/never queues a second render/);
-    assert.doesNotMatch(html,/Image verified|data-preview|Download image/);
+    assert.doesNotMatch(html,/Image file verified|data-preview|Download image/);
     assert.match(html,state==='saved'||state==='publishing'?/existing file/:/ComfyUI may still be rendering/);
     job.state='running';render(job);assert.equal(actions.length,1);
   }
@@ -102,7 +103,7 @@ test('only a matching completed output gets a preview and a download with the ex
     const name='Relay-render-'+id+'.'+ext;
     f.job.output=f.receipt.output=name;
     const html=f.render(f.job);
-    assert.match(html,/Image verified/);
+    assert.match(html,/Image file verified/);
     assert.ok(html.includes('18446744073709551615'));
     assert.ok(html.includes('Revision ffffffffffff'));
     assert.deepEqual(f.previews,[name]);
@@ -114,7 +115,7 @@ test('subject names get exact previews and downloads only when both records agre
   for(const name of ['Snowy mountains.png','Café in Paris (2).jpg','星空 (10).webp']){
     const f=fixture();saved(f);
     f.job.output=f.receipt.output=name;
-    assert.match(f.render(f.job),/Image verified/);
+    assert.match(f.render(f.job),/Image file verified/);
     assert.deepEqual(f.previews,[name]);
     assert.deepEqual(f.actions,[{action:'download',target:name}]);
   }
@@ -133,7 +134,7 @@ test('mismatched, missing, pending and unsafe outputs cannot produce an image ca
   ]){
     const f=fixture();saved(f);mutate(f);
     const html=f.render(f.job);
-    assert.doesNotMatch(html,/Image verified|data-preview|<img|<button/);
+    assert.doesNotMatch(html,/Image file verified|data-preview|<img|<button/);
     assert.equal(f.actions.length,0);assert.equal(f.previews.length,0);
   }
 });

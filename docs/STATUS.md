@@ -17,6 +17,14 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Cinematic clips · December 24
+
+- **Windows milestone.** The baseline passed 1,828 Python tests, 455 browser simulations and dependency checks. With a disposable profile and the existing local models, the planner returned five distinct shots and a premise. A five-second text-to-video opening decoded to 80 frames at 832 × 480. No artwork, model files, soundtracks or private prompts belong in Git.
+- **Playback.** A separately directed storyboard combined the opening with four image-guided shots and a prepared WAV mix. A second cut reused four checked shots, changed one and added one for the closing montage. Both exports decoded to 480 frames at 1280 × 720 with 30 seconds of stereo audio. A detail on an actor changed shape in the first close-up. Revising the prompt and replacing that shot improved the result. The motion check alone did not catch the defect.
+- **Integrated checks.** All 1,870 Python tests, 466 JavaScript tests and dependency checks passed after restoring a required browser test name. The browser checks used simulations. The live renders, review of the exported film and audio checks used actual files.
+- **Try it.** Open [Cinematic clip](../README.md#make-a-cinematic-clip) in Personal. The movie editor requires the configured ComfyUI environment. Optional scores and starting frames remain local. [Implementation, repeatable checks and rollback](BUILD.md#cinematic-clips)
+- **Next check.** Compare a new automatic plan with its finished shots across a different genre, especially returning faces and fine details. Exercise a late browser reconnect during a long render.
+
 ### Automatic image edits · December 24
 
 - **Try it.** In Personal Auto, Chat or Agent, attach a picture and request several changes. For example, ask for a new heading and a photo of a sunflower. Check the edited PNG, credit links and unchanged original. Then ask to rotate the copy.

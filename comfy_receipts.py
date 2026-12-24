@@ -182,6 +182,7 @@ class RenderImage:
     seed: int | None
     sha256: str
     raw: bytes = field(repr=False)
+    graph_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -393,7 +394,8 @@ def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None):
         validate_video(content,seconds=seconds)
     else:
         validate_image(content, Path(name).suffix.lower())
-    image = RenderImage(name, folder, node_id, seed, sha256(content).hexdigest(), content)
+    graph_hash = sha256(json.dumps({"prompt":graph},allow_nan=False).encode()).hexdigest() if graph else None
+    image = RenderImage(name, folder, node_id, seed, sha256(content).hexdigest(), content, graph_hash)
     _remaining(deadline, cancelled)
     kind = "video" if video else "image"
     return Receipt("verified", prompt_id, f"Verified one {kind} from this ComfyUI job.", image)

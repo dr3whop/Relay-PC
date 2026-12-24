@@ -365,15 +365,23 @@ function resetDraft(){
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
+  shotFrames.fill('');moviePanelOpen=false;movieScore='';reuseMovie='';
   files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
 const autoComfy=()=>personalPC()&&data.autoComfy===true;
 const autoRoute=()=>personalPC()&&data.autoRoute===true;
-const renderTypes=new Map([['auto-image','Image'],['auto-video','Text to video'],['auto-animate','Image to video']]);
+const renderTypes=new Map([['auto-image','Image'],['auto-video','Text to video'],['auto-animate','Image to video'],
+  ['auto-movie','Cinematic clip (30s)']]);
 const frameImage=name=>/\.(png|jpg|jpeg|webp)$/i.test(name);
+const soundtrack=name=>/\.wav$/i.test(name);
 const automaticRender=()=>mode==='comfy'&&autoComfy()&&renderTypes.has(option);
 const videoRender=()=>automaticRender()&&['auto-video','auto-animate'].includes(option);
+const movieRender=()=>automaticRender()&&option==='auto-movie';
+const movieFileHint='Choose up to six PNG, JPEG or WebP images and one WAV soundtrack.';
+const scoreLabels=new Map([['suspense','Suspense'],['adventure','Adventure'],['drama','Drama']]);
+const installedScores=()=>Array.isArray(data?.movieScores)?[...scoreLabels.keys()].filter(key=>data.movieScores.includes(key)):[];
+let shotFrames=Array(6).fill(''),moviePanelOpen=false,movieScore='',reuseMovie='';
 let videoSeconds=0,generateFrame=false;
 function recentFrame(){
   if(!autoComfy()||view!=='chat'||!current)return {};
@@ -398,10 +406,11 @@ function frameOptions(frame,latest,generate,talk=false){
   const item=(name,label)=>`<option value="${esc(name)}" ${name===choice?'selected':''}>${esc(label)}</option>`;
   return (automatic?item(':chat',automatic):'')+item('','Generate from my prompt')+names.map(name=>item(name,name)).join('');
 }
-function videoLength(id,seconds,disabled=false){
+function videoLength(id,seconds,disabled=false,preview=false){
   return `<label class="render-frame">Video length
     <select id="${id}" ${disabled?'disabled':''}>
-      <option value="" ${!seconds?'selected':''}>Use prompt or short preview</option>
+      <option value="" ${!seconds?'selected':''}>Use prompt or 5 seconds</option>
+      ${preview?`<option value="1" ${seconds===1?'selected':''}>1-second preview</option>`:''}
       <option value="5" ${seconds===5?'selected':''}>5 seconds</option>
       <option value="10" ${seconds===10?'selected':''}>10 seconds</option>
     </select></label>`;
@@ -412,6 +421,7 @@ function toolNotes(){
   const notes=[];
   if(autoRoute())notes.push(imageEditNote,'Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. For papers, Auto searches Europe PMC and reads PubMed Central. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
   if(autoComfy())notes.push('Generating new images or videos starts ComfyUI and may download missing pinned models (up to 65 GB).');
+  if(autoComfy()&&installedScores().length)notes.push('Auto uses a matching local score when installed. Attach a WAV or ask for a silent clip to override it.');
   return notes.join(' ');
 }
 function availableWorkflow(name){
@@ -449,6 +459,7 @@ function chooseMode(next,workflow){
   }
   mode=next;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
+  if(!movieRender())reuseMovie='';
   if(autoRoute())rememberOverride(current);
   else if(mode!=='live')preference(modeKey,mode);
   if(option)preference(workflowKey,option);
@@ -921,7 +932,7 @@ function setupTalkVideo(panel){
   const video=panel.video={
     topic:view==='chat'?current:'',latest:recentFrame(),frame:attachedFrame(),
     generateFrame:videoRender()&&option==='auto-animate'&&generateFrame&&!files.length,
-    videoSeconds:videoRender()?videoSeconds:0
+    videoSeconds:videoRender()&&videoSeconds!==1?videoSeconds:0
   };
   const frame=panel.get('talkFrame'),duration=panel.get('talkSeconds');
   frame.onchange=()=>{
@@ -1337,6 +1348,95 @@ function liveComposer(){
       'Optional. Control this game with your voice while Firefox is active. Speech stays on this PC.'}</p>
   </div>`);
 }
+// Attachments occupy the first free shot. Removing a file clears all references
+// to it without moving the remaining shots or replacing a repeated selection.
+function syncMovieFiles(){
+  const images=files.filter(frameImage),tracks=files.filter(soundtrack);
+  shotFrames=shotFrames.map(name=>images.includes(name)?name:'');
+  if(tracks.length>1||images.length>shotFrames.length||images.length+tracks.length!==files.length)return movieFileHint;
+  for(const image of images){
+    if(shotFrames.includes(image))continue;
+    const empty=shotFrames.indexOf('');
+    if(empty===-1)return 'All six shots have a starting image. Remove an attachment or change a shot first.';
+    shotFrames[empty]=image;
+  }
+  return '';
+}
+function finishedMovie(job){
+  return job.mode==='comfy'&&job.option==='auto-movie'&&job.state==='done'&&!job.branched&&
+    /^[a-f0-9]{24}$/.test(job.id)&&job.output==='Relay-render-'+job.id+'.mp4';
+}
+function canCopyStoryboard(job){
+  return personalPC()&&finishedMovie(job)&&typeof job.storyboard==='string'&&!!job.storyboard.trim();
+}
+function previousMovie(){
+  if(!movieRender()||view!=='chat'||!current)return '';
+  for(let i=topicData.length-1;i>=0;i--){
+    const row=topicData[i];
+    if(row.topic===current&&!row.removedMedia&&finishedMovie(row))return row.id;
+  }
+  return '';
+}
+function movieOptions(){
+  const previous=previousMovie();
+  if(reuseMovie!==previous)reuseMovie='';
+  const problem=syncMovieFiles();
+  if(problem){
+    $('chips').insertAdjacentHTML('beforeend','<p class="small live-warning">'+esc(problem)+'</p>');
+    return;
+  }
+  const names=[...new Set([...data.files.map(f=>f.name),...files])];
+  const track=files.find(soundtrack)||'';
+  const scores=installedScores();
+  const sound=scores.length?[['','Automatic score'],...scores.map(key=>[key,scoreLabels.get(key)]),['silent','Silent']]:[['','Silent']];
+  if(track||!scores.length)movieScore='';
+  else if(movieScore&&!scores.includes(movieScore))movieScore='silent';
+  const select=(id,label,selected,allowed,choices)=>`<label class="render-frame">${label}
+    <select id="${id}" ${busy?'disabled':''}>
+      ${[...choices,...names.filter(allowed).map(name=>[name,name])].map(([value,text])=>
+        `<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(text)}</option>`).join('')}
+    </select></label>`;
+  $('chips').insertAdjacentHTML('beforeend',`
+    ${select('renderSoundtrack','Soundtrack',track||movieScore,soundtrack,sound)}
+    <details id="movieShots" class="talk-video" ${moviePanelOpen?'open':''}>
+      <summary>Shot references (${shotFrames.filter(Boolean).length}/6) and storyboard</summary>
+      ${previous?`<label class="speak-check"><input type="checkbox" id="reuseMovie" ${reuseMovie?'checked':''} ${busy?'disabled':''}>
+        Reuse matching shots from the previous movie in this chat</label>`:''}
+      <p class="small">Choose a starting image for any shot. You can reuse an image or leave the shot to the prompt.</p>
+      ${shotFrames.map((name,i)=>select('movieShot'+i,i===5?'Shot 6 (optional)':'Shot '+(i+1),name,frameImage,[['','Use prompt']])).join('')}
+      <p class="small">To skip automatic planning and set the exact shot order, write one line per field. Use
+        <code>Title: …</code>, <code>Premise: …</code> and <code>Shot 1: …</code> through <code>Shot 5: …</code>.</p>
+      <p class="small">Add a <code>Shot 6: …</code> line for a montage. Shots 5 and 6 then play for 2.5 seconds each before the title. The clip stays 30 seconds long.</p>
+    </details>`);
+  const panel=$('movieShots');
+  panel.ontoggle=()=>{if(panel===$('movieShots'))moviePanelOpen=panel.open};
+  if(previous){
+    const reuse=$('reuseMovie');
+    reuse.onchange=()=>{
+      if(!busy&&reuse===$('reuseMovie')&&previous===previousMovie())reuseMovie=reuse.checked?previous:'';
+    };
+  }
+  function bind(id,index){
+    const picker=$(id);
+    const audio=index===undefined;
+    const allowed=audio?soundtrack:frameImage;
+    picker.onchange=()=>{
+      if(busy||!movieRender()||picker!==$(id))return;
+      const choice=picker.value;
+      const score=audio&&sound.some(([key])=>key===choice);
+      const name=score?'':choice;
+      if(name&&(!allowed(name)||!data.files.some(f=>f.name===name)&&!files.includes(name)))
+        return notify('Choose a file from Relay Files.');
+      if(audio)movieScore=score?choice:'';
+      else shotFrames[index]=name;
+      files=[...new Set([...shotFrames,audio?name:track].filter(Boolean))];
+      moviePanelOpen=panel.open;
+      frameChanged();saveDraft();renderComposer();$(id)?.focus();
+    };
+  }
+  bind('renderSoundtrack');
+  shotFrames.forEach((_,i)=>bind('movieShot'+i,i));
+}
 function renderOptions(){
   const custom=option&&!renderTypes.has(option);
   const choices=[...renderTypes].map(([key,label])=>`<button type="button" data-do="renderType" data-id="${key}"
@@ -1344,14 +1444,15 @@ function renderOptions(){
   $('chips').insertAdjacentHTML('beforeend',`<div class="render-choices" role="group" aria-label="ComfyUI creation type">
     ${choices}<button type="button" data-do="customWorkflow" aria-pressed="${!!custom}" aria-haspopup="dialog"
       ${busy?'disabled':''}>${esc(custom?option:'Custom workflow')}${I('ChevronDown')}</button></div>`);
+  if(option==='auto-movie')return movieOptions();
   if(!videoRender())return;
-  $('chips').insertAdjacentHTML('beforeend',videoLength('renderSeconds',videoSeconds,busy));
+  $('chips').insertAdjacentHTML('beforeend',videoLength('renderSeconds',videoSeconds,busy,true));
   const duration=$('renderSeconds');
   duration.onchange=()=>{
-    if(busy||!videoRender()||duration!==$('renderSeconds')||!['','5','10'].includes(duration.value))return;
+    if(busy||!videoRender()||duration!==$('renderSeconds')||!['','1','5','10'].includes(duration.value))return;
     videoSeconds=Number(duration.value);
     if(talkPanel?.video){
-      talkPanel.video.videoSeconds=videoSeconds;
+      talkPanel.video.videoSeconds=videoSeconds===1?0:videoSeconds;
       syncTalkVideo(talkPanel);
     }
   };
@@ -1438,9 +1539,15 @@ function renderComposer(){
   if(automaticRender()){
     $('clock').disabled=true;
     $('linkChats').disabled=!chatLinks.ids().length;
-    $('below').textContent=downloadNote;
-    $('prompt').placeholder=option==='auto-image'?'Describe the image to create…':option==='auto-video'?
-      'Describe the video, scene and movement…':files.length||(!generateFrame&&recentFrame().name)?'How should this image move?':'Describe the first frame and how it should move…';
+    const movie=option==='auto-movie';
+    const guidance=movie?'Paste a story or screenplay for five shots and a title card. '+
+      (installedScores().length?'Automatic score uses the local library. You can also choose Silent or attach one WAV up to 8 MB. ':
+        'For sound, attach one WAV up to 8 MB. '):
+      videoRender()?'For a single silent shot, describe one scene and one movement. ':'';
+    $('below').textContent=guidance+downloadNote;
+    $('prompt').placeholder=movie?'Describe the story for a 30-second cinematic clip…':
+      option==='auto-image'?'Describe the image to create…':option==='auto-video'?
+      'Describe the scene and camera movement…':files.length||(!generateFrame&&recentFrame().name)?'How should this image move?':'Describe the first frame and how it should move…';
   }
   if(canRoute()){
     $('prompt').placeholder=autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
@@ -1502,7 +1609,7 @@ function deletableFile(row){
   return data?.pc===true&&!namedProject()&&location.hostname==='127.0.0.1'&&
     typeof row?.mediaVersion==='string'&&!!row.mediaVersion.trim()&&typeof row.name==='string'&&
     !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name)&&
-    (isImage(row.name)||/\.(?:mp4|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
+    (isImage(row.name)||/\.(?:mp4|wav|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
 }
 function fileRows(picking=false){
   return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}
@@ -1904,12 +2011,20 @@ function retryButton(job,last){
   if(['desktop','code'].includes(job.mode)||job.branched||job.recurring||job.profileTurn||job.comfyReceipt||
      !['failed','cancelled'].includes(job.state))return '';
   if(job.removedMedia||(job.imageEdit&&job!==last))return '';
+  if(job.mode==='comfy'&&job.option==='auto-movie')
+    return personalPC()?btn('retry','Resume movie','RefreshCw','secondary mini',job.id):'';
   const label=job.imageEdit?'Retry image edit':job.workbook||job.documentCopy?'Resume verified copy':'Retry in new chat';
   return btn('retry',label,'RefreshCw','secondary mini',job.id);
 }
 function outputButton(job){
   if(!job.output||job.comfyReceipt||job.imageEdit)return '';
   const media=job.mode==='comfy'&&job.state==='done';
+  if(job.option==='auto-movie'){
+    if(!finishedMovie(job)||!personalPC())return '';
+    return btn('playRender','Play clip','Play','secondary',job.output)+
+      (canCopyStoryboard(job)?btn('copyStoryboard','Copy storyboard','Copy','secondary',job.id):'')+
+      btn('download','Download video','Download','secondary',job.output);
+  }
   if(media&&/\.mp4$/i.test(job.output))return btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
   if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
     ${imagePreview(job.output)}<span class="cut">Download image · ${esc(job.output)}</span>${I('Download')}</button>`;
@@ -1922,7 +2037,9 @@ function renderChat(){
   const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
     const {answer,links}=webResult(j.answer,j.sources);
-    const duration=j.mode==='comfy'&&[5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':'';
+    const duration=j.mode!=='comfy'?'':j.option==='auto-movie'?' · Cinematic clip (30s)':
+      [5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':
+      (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
@@ -2066,7 +2183,7 @@ async function updateChat(force=false,preserve=false){
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;
-  if(automaticRender()&&option==='auto-animate')renderComposer();
+  if(automaticRender()&&['auto-animate','auto-movie'].includes(option))renderComposer();
   if(!talkPanel)gameTalk?.sync(topicData.at(-1));
   renderChat()
 }
@@ -2127,7 +2244,8 @@ async function refresh(force=false,skipThread=false){
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
     else if(prev?.autoComfy!==data.autoComfy||prev?.autoRoute!==data.autoRoute||
-      (mode==='comfy'&&option==='auto-animate'&&filesChanged))renderComposer();
+      JSON.stringify(prev?.movieScores)!==JSON.stringify(data.movieScores)||
+      (mode==='comfy'&&['auto-animate','auto-movie'].includes(option)&&filesChanged))renderComposer();
     renderSidebar();
     if(view==='new')renderSetup();
     if(view==='tasks')tasks();
@@ -2387,7 +2505,7 @@ function comfy(){
   let paths=data.workflows.map(f=>f.name);
   popup(autoComfy()?'Custom ComfyUI workflow':'ComfyUI',`<p class="sub">Relay prepares a prompt for a trusted workflow on your PC. You can review it before it goes to ComfyUI.</p>
     ${paths.length?`<label>Local workflow<select id="flow">${opts(paths,option)}</select></label>${btn('flow','Use this workflow','Check','primary')}`:
-      autoComfy()?'<p class="hint">No custom workflows found. Choose Image, Text to video or Image to video in the composer to render automatically.</p>':'<p class="hint">No workflows found. Add a workflow on your PC first.</p>'}
+      autoComfy()?'<p class="hint">No custom workflows found. Choose Image, Text to video, Image to video or Cinematic clip in the composer to render automatically.</p>':'<p class="hint">No workflows found. Add a workflow on your PC first.</p>'}
     <details ${paths.length||autoComfy()?'':'open'}><summary>Connect a workflow</summary><ol><li>Use one SaveImage output. Set the positive CLIPTextEncode or TextOverlay text to exactly <code>{{prompt}}</code>. A TextOverlay card uses your exact message as the label.</li>
     <li>Save your own trusted workflow in API format. Put the JSON file in <code>%LOCALAPPDATA%\\RelayPC\\Workflows</code>.</li>
     <li>Run ComfyUI locally on port 8188. Refresh here and choose your file.</li></ol></details>
@@ -2399,8 +2517,11 @@ function schedule(){
   popup('Schedule this task',`<label>Start time on this device<input type="datetime-local" id="timed" value="${local}"></label><p class="sub">Set a time, then send the request. The PC must be awake with Relay and LM Studio running. Missed tasks start when Relay reopens.</p><p class="hint">One-time schedule. File saves and PC actions still wait for your approval.</p>${btn('setTime','Set time','CalendarClock','primary')}${due?btn('unschedule','Remove schedule','X'):''}`)
 }
 function attach(){
-  popup('Attach files',`<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
-  <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in ${namedProject()?'this project':'Relay Files'}. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>
+  const help=movieRender()?`<p class="hint">${movieFileHint} Each file can be up to 8 MB.</p>
+    <p class="small">Uploads stay in Relay Files. Images fill empty shots in order. Use Shot references to change them.</p>`:
+    `<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
+    <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in ${namedProject()?'this project':'Relay Files'}. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>`;
+  popup('Attach files',`${help}
   ${btn('upload','Upload from this device','Upload','primary')}
   ${data.pc&&videoFrame&&['chat','agent'].includes(mode)&&!branchDraft?btn('videoFrame','Choose a video frame','Image'):''}
   <p id="attachProgress" class="small" role="status" hidden></p>
@@ -2431,12 +2552,18 @@ async function submit(options={}){
   if(!data.model&&!route&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
+  if(!movieRender()&&files.length>4)throw Error('Keep up to four files or return to Cinematic clip.');
   if(kind==='comfy'&&renderTypes.has(option)){
     if(!autoComfy())throw Error('Automatic rendering is unavailable. Check your PC connection.');
     if(due)throw Error('Remove the scheduled time before rendering. Automatic renders run immediately.');
-    if(p.length>4000)throw Error('Keep the image or video prompt to 4,000 characters or fewer.');
+    if(p.length>4000&&option!=='auto-movie'&&option!=='auto-video')throw Error('Keep the image or video prompt to 4,000 characters or fewer.');
     if(chatLinks.ids().length||pcFiles.request().targets.length)throw Error('Remove chat links and PC file references before rendering.');
-    if(option==='auto-animate'){
+    if(option==='auto-movie'){
+      const problem=syncMovieFiles();
+      if(problem)throw Error(problem);
+      if(shotFrames[5]&&!/^[ \t]*shot 6[ \t]*:[ \t]*\S/im.test(p))
+        throw Error('Add a Shot 6: line to your storyboard or remove the sixth reference.');
+    }else if(option==='auto-animate'){
       if(files.length>1||files.some(name=>!frameImage(name)))throw Error('Choose one PNG, JPEG or WebP, or remove attachments to choose a first frame.');
       const problem=!files.length&&!generateFrame&&recentFrame().problem;
       if(problem)throw Error(problem);
@@ -2469,6 +2596,12 @@ async function submit(options={}){
       if(videoSeconds)body.videoSeconds=videoSeconds;
       if(option==='auto-animate'&&generateFrame&&!files.length)body.generateFrame=true;
     }
+    if(kind==='comfy'&&movieRender()){
+      body.files=[...new Set(files)];
+      if(shotFrames.some(Boolean))body.shotFrames=shotFrames.slice(0,shotFrames[5]?6:5);
+      if(movieScore&&!body.files.some(soundtrack))body.movieScore=movieScore;
+      if(reuseMovie&&reuseMovie===previousMovie())body.reuseMovie=reuseMovie;
+    }
     if(namedProject()){
       delete body.draft;delete body.targets;delete body.due;delete body.option;
     }
@@ -2488,8 +2621,9 @@ async function submit(options={}){
     }
     const owner=data;
     const copy=(offerWorkbook()||body.saveCopy)&&!windowChoice;
+    const render=kind==='comfy'&&automaticRender();
     const simple=!windowChoice&&!due&&!option&&(!pcFiles.hasGrant||body.saveCopy)&&!body.targets?.length;
-    if(simple&&(copy||data.draftScope)){
+    if((simple&&(copy||data.draftScope))||(render&&!pcFiles.hasGrant)){
       // A fresh page generates a new, unused folder-picker ID. Omit it for
       // grant-free submissions so an acknowledgement lost across a restart
       // resolves to the original job in the server's request ledger.
@@ -2499,17 +2633,20 @@ async function submit(options={}){
     if(route)body.autoRoute=true;
     // An ordinary Chat can create an Office copy or render. Reuse its request
     // ID on a retry even when the browser cannot save local drafts.
-    const tracked=copy||route;
+    const tracked=copy||route||render;
     const content=tracked?JSON.stringify(body):null;
     const pending=tracked&&copySubmission?.content===content?copySubmission.id:null;
-    const receipt=options.prompt?null:saveDraft(pending);
+    // Draft revisions omit render settings. A change of shot order or score
+    // is a distinct submission even when the text and filenames are identical.
+    const receipt=options.prompt?null:saveDraft(render?null:pending);
     if(tracked){
-      const id=pending||receipt?.revision||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      const id=pending||(!render&&receipt?.revision)||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       copySubmission={content,id};
       body.requestId=id;
     }else if(receipt&&simple)body.requestId=receipt.revision;
     const session=ticket,page=pageGeneration;
-    const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,chatLinks.ids(),pcFiles.request(),branchDraft]);
+    const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,
+      movieRender()?[shotFrames,movieScore,reuseMovie]:null,chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
     if(talk){
       // Request permission in the user's send gesture before another app
@@ -2578,7 +2715,8 @@ async function submit(options={}){
 function useFile(name){
   if(desktopMode())throw Error('Switch to Chat or Agent to attach a file.');
   if(files.includes(name))files=files.filter(x=>x!==name);
-  else if(files.length+pcFiles.request().targets.length<4)files.push(name);else throw Error('Attach up to four files.');
+  else if(files.length+pcFiles.request().targets.length<(movieRender()?shotFrames.length+1:4))files.push(name);
+  else throw Error(movieRender()?movieFileHint:'Attach up to four files.');
   if(frameImage(name))frameChanged();
   saveDraft();
   renderComposer();
@@ -2639,7 +2777,8 @@ async function uploadFiles(batch,paste=false,imageURL=''){
   const status=$('uploadStatus');
   try{
     const existing=justStore?0:files.length+pcFiles.request().targets.length;
-    if(batch.length+existing+(imageURL?1:0)>4)throw Error('Attach up to four files in total, including PC files.');
+    const movie=!justStore&&movieRender();
+    if(batch.length+existing+(imageURL?1:0)>(movie?shotFrames.length+1:4))throw Error(movie?movieFileHint:'Attach up to four files in total, including PC files.');
     if(batch.some(f=>f.size>8388608))throw Error('Each file must be 8 MB or smaller.');
     if(batch.some(f=>!f.size))throw Error('Choose a nonempty file.');
     const names=await Promise.all(batch.map(f=>uploadName(f,paste)));
@@ -2893,11 +3032,19 @@ async function handleActionClick(ev){
       let j=topicData.find(j=>j.id===id);
       await navigator.clipboard.writeText(j.plan?.content||j.answer);notify('Copied.')
     }
+    if(a==='copyStoryboard'){
+      const job=topicData.find(j=>j.id===id&&canCopyStoryboard(j));
+      if(!job)return;
+      await navigator.clipboard.writeText(job.storyboard);
+      notify('Storyboard copied.');
+    }
     if(a==='playRender'&&personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(id)){
       const session=ticket,page=pageGeneration;
       const clip=await api('download',{name:id});
       if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open)return;
-      popup('Video preview','<video class="render-video" id="renderVideo" controls muted loop playsinline></video>'+btn('download','Download video','Download','secondary',id),'renderVideo');
+      const movie=topicData.some(j=>j.mode==='comfy'&&j.option==='auto-movie'&&j.state==='done'&&j.output===id);
+      popup(movie?'Cinematic clip':'Video preview','<video class="render-video" id="renderVideo" controls playsinline'+
+        (movie?'':' muted loop')+'></video>'+btn('download','Download video','Download','secondary',id),'renderVideo');
       renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));
       renderName=id;
       $('renderVideo').src=renderURL;

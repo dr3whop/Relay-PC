@@ -50,6 +50,8 @@ import evidence
 import evidence_store
 import comfy_jobs
 import comfy_runtime
+import movie_jobs
+import movie_plan
 import orchestrator
 import model_handoff
 import task_planning
@@ -391,6 +393,10 @@ class Relay:
                 r["canSpeak"]=True
             if session and r["actor"]==session["id"]:
                 r.update(second_opinion.controls(self,r,meta))
+                if (project==projects.OWNER and r["state"]=="done" and r["option"]=="auto-movie"
+                        and r["mode"]=="comfy" and r["output"] and meta.get("movie")
+                        and not meta.get("branch") and self.desktop_session(session["id"])):
+                    r["storyboard"]=movie_plan.formatted(meta["movie"]["plan"])
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
                 receipt=comfy_jobs.info(self,r["id"])
                 if receipt and not (meta.get("removedMedia") and not r["output"] and receipt.get("output")):
@@ -526,6 +532,7 @@ class Relay:
                     talkSession=live_available and SPEECH_MODEL.is_file(),
                     voiceSettings=voice_settings.settings(self) if live_available else None,
                     autoRoute=live_available,autoComfy=live_available,
+                    movieScores=movie_jobs.score_choices(self) if live_available else [],
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -586,17 +593,23 @@ class Relay:
         if mode=="launch":
             check(option in APPS, "Unknown PC application.")
         label_version=None
+        if mode=="comfy" and option=="auto-video" and isinstance(d.get("prompt"),str):
+            if orchestrator.screenplay(d["prompt"]) or orchestrator.movie_request(d["prompt"]):
+                option="auto-movie"
         automatic=mode=="comfy" and option in comfy_runtime.OPTIONS
+        movie=automatic and option=="auto-movie"
         video=automatic and option in ("auto-animate","auto-video")
-        check("videoSeconds" not in d or video,"Choose an automatic video to set a duration.")
+        check(movie or not {"shotFrames","movieScore","reuseMovie"}.intersection(d),"Shot references and scores require Cinematic clip.")
+        check("videoSeconds" not in d or video,"Choose Cinematic clip (30s) for a screenplay, or send one shot."
+              if movie else "Choose an automatic video to set a duration.")
         generate_frame=d.get("generateFrame",False)
         check(type(generate_frame) is bool and (not generate_frame or
               (automatic and option=="auto-animate" and not d.get("files"))),"Choose one source for the first frame.")
         if automatic:
-            check(session and not paired and not named and not self.offline and len(d.get("prompt",""))<=4000
+            check(session and not paired and not named and not self.offline and len(d.get("prompt",""))<=(12000 if movie else 4000)
                   and not any(d.get(k) for k in ("quickLabel","targets","links","due","branch")),
                   "Use a short automatic ComfyUI request in Personal.")
-            check(not d.get("files") or (option=="auto-animate" and type(d["files"]) is list
+            check(movie or not d.get("files") or (option=="auto-animate" and type(d["files"]) is list
                   and len(d["files"])==1 and type(d["files"][0]) is str and Path(d["files"][0]).suffix.lower() in IMAGE_TYPES),
                   "Choose one starting image for image-to-video, or leave it blank.")
         elif mode=="comfy":
@@ -606,10 +619,23 @@ class Relay:
                       "Text labels use the typed message alone. Detach files and linked chats first.")
                 label_version=version
         files=d.get("files",[])
-        check(isinstance(files,list) and len(files)<=4 and all(isinstance(f,str) for f in files),
-              "Use up to four attached files.")
+        limit=7 if movie else 4
+        check(isinstance(files,list) and len(files)<=limit and all(isinstance(f,str) for f in files),
+              "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
-        seconds=orchestrator.video_seconds(prompt,d.get("videoSeconds")) if video else None
+        if movie:
+            images=[f for f in files if Path(f).suffix.lower() in IMAGE_TYPES]
+            board=movie_plan.storyboard(prompt)
+            count=len(board["shots"]) if board else 5
+            frames=d.get("shotFrames",images+[""]*(count-len(images)))
+            soundtrack=movie_jobs.inputs(files,frames)
+            if count==6 and len(frames)==5:
+                frames=frames+[""]
+            check(len(frames)==count,"Add a Shot 6 line to the storyboard to use a sixth frame.")
+            hashes={}
+        seconds=(orchestrator.video_seconds(prompt,d.get("videoSeconds")) or 5) if video else None
+        check(movie or not any(Path(f).suffix.lower()==".wav" for f in files),
+              "Use a WAV soundtrack with Cinematic clip.")
         want_open=None if retrying or d.get("branch") is not None else projects.workbook_request(d,prompt,files)
         request_id,request_hash=routed_key or projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
@@ -628,7 +654,8 @@ class Relay:
         check(isinstance(topic,str) and isinstance(links,list) and len(links)<=3
               and all(isinstance(t,str) and t!=topic for t in links) and len(set(links))==len(links),
               "Choose up to three other chats.")
-        check(isinstance(targets,list) and len(targets)+len(files)<=4,"Use up to four files in total.")
+        check(isinstance(targets,list) and len(targets)+len(files)<=limit,
+              "Choose up to six starting images and one WAV." if movie else "Use up to four files in total.")
         with self.lock:
             if request_id:
                 previous=self.one("SELECT id,topic,request_hash,project FROM jobs WHERE actor=? AND request_id=?",actor,request_id)
@@ -653,6 +680,8 @@ class Relay:
                     files=orchestrator.source_files(self,topic,prompt,"animate",[])
                 for name in files:
                     raw=projects.read(self,name,project)
+                    if movie:
+                        hashes[name]=hashlib.sha256(raw).hexdigest()
                     if image_edit:
                         image_edit["inputs"].append(dict(name=name,sha256=hashlib.sha256(raw).hexdigest()))
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
@@ -692,7 +721,21 @@ class Relay:
                 check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
                 private=True
                 meta["owner"]=actor
-                if files:
+                if movie:
+                    meta.update(shotFrames=frames,movieInputs=hashes)
+                    if not board and not files:
+                        meta.update(movie_jobs.story_source(self,topic,actor,prompt))
+                    subject=prompt
+                    if meta.get("movieSource"):
+                        story=movie_jobs._source_text(self,topic,actor,meta["movieSource"])
+                        meta["sourceHash"]=hashlib.sha256(story.encode()).hexdigest()
+                        subject+="\n"+story
+                    meta.update(movie_jobs.soundtrack_choice(self,subject,d.get("movieScore"),soundtrack))
+                    if "reuseMovie" in d:
+                        movie_jobs.previous_movie(self,topic,actor,d["reuseMovie"])
+                        meta["reuseMovie"]=d["reuseMovie"]
+                    check(board or model,"Select a local chat model in Settings to plan the shots.")
+                elif files:
                     meta["initialFrame"]=hashlib.sha256(raw).hexdigest()
                 if seconds:
                     meta["videoSeconds"]=seconds
@@ -1113,7 +1156,8 @@ class Relay:
                     label=f"{duration} seconds" if duration>1 else "Short preview"
                     log(label+(" · Starting image: "+job["files"][0] if job["files"] else " · From prompt"))
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
-                    answer,filename=comfy_jobs.execute(self,job,cancelled,log,live.status)
+                    render=movie_jobs if job["option"]=="auto-movie" else comfy_jobs
+                    answer,filename=render.execute(self,job,cancelled,log,live.status)
                     with self.lock:
                         if not cancelled():
                             self.update(jid,state="done",answer=answer,output=filename,plan=None)
@@ -1863,6 +1907,9 @@ class Relay:
                           "Review the schedule or profile before starting a new task.")
                     check(state in ("failed","cancelled"),"Only stopped jobs can be retried.")
                     check("branch" not in job["context"],"Open the original chat to branch again.")
+                    if job["mode"]=="comfy" and job["option"]=="auto-movie":
+                        check(pc,"Resume the movie on the PC.")
+                        return movie_jobs.resume(self,job,session["id"])
                     if comfy_jobs.has_receipt(self,jid):
                         check(pc,"Only the PC can recheck the original render.")
                         return comfy_jobs.recheck(self,jid,session["id"])

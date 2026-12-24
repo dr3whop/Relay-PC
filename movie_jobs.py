@@ -1,0 +1,348 @@
+"""Serialized, recoverable ComfyUI shots and one local MP4 publication."""
+from hashlib import sha256
+import json
+import os
+import re
+from pathlib import Path
+import tempfile
+import time
+
+import comfy_jobs
+import comfy_receipts
+import comfy_runtime
+from desk import SIZES, check
+import movie_edit
+import movie_plan
+import operations
+import projects
+from vision_images import IMAGE_TYPES
+import workspace_files as files
+
+
+_CHANGED = "The cinematic request or a saved shot changed. Check the originals before starting again."
+_UNKNOWN = "Submission was not confirmed. Check ComfyUI. Relay will not submit that shot again."
+_STOP = "Stopped working on the movie. A submitted shot may still finish in ComfyUI."
+
+
+def resume(core, job, actor):
+    """An explicit retry resumes this job, including accepted shots, under the same session."""
+    comfy_jobs._authorize(core, job, actor)
+    check(core.running != job["id"] and not core.one(
+        "SELECT 1 FROM jobs WHERE topic=? AND state IN ('queued','running','review','applying')",
+        job["topic"]), "Wait for the current task to finish.")
+    check(all(s.get("promptId") for s in job["context"].get("movie", {}).get("shots", [])), _UNKNOWN)
+    core.update(job["id"], state="queued", due=time.time(), error="")
+    core.wake.set()
+    return dict(id=job["id"], topic=job["topic"])
+
+
+_SCORES = ("suspense", "adventure", "drama")
+
+
+def score_choices(core):
+    """Optional, owner-installed instrumentals. No path or file data leaves the PC."""
+    folder = core.desk.root / "MovieScores"
+    try:
+        if folder.is_dir():
+            with files._folder(folder) as root:
+                return [key for key in _SCORES if (root / (key+".wav")).is_file()
+                        and files._regular((root / (key+".wav")).lstat())]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _score(core, key):
+    check(key in _SCORES, "Choose a local movie score.")
+    with files._folder(core.desk.root / "MovieScores") as root:
+        data = files._read(root / (key+".wav"), SIZES, full=True)[0]
+    movie_edit.validate_wav(data)
+    return data
+
+
+def soundtrack_choice(core, prompt, choice, attached):
+    if attached or choice == "silent":
+        check(not attached or choice is None, "Use the attached WAV or a local score.")
+        return {}
+    choices = score_choices(core)
+    if choice is None:
+        if not choices or re.search(r"\b(?:silent|mute|without (?:a )?(?:music|audio|sound|score)|"
+                                    r"no (?:music|audio|sound|score|soundtrack))\b", prompt, re.I):
+            return {}
+        if re.search(r"\b(?:thriller|horror|mystery|spy|espionage|danger|crime|attack|suspense|noir)\b", prompt, re.I):
+            choice = "suspense"
+        elif re.search(r"\b(?:adventure|explore|journey|fantasy|comedy|playful|upbeat|chase)\b", prompt, re.I):
+            choice = "adventure"
+        else:
+            choice = "drama"
+        if choice not in choices:
+            return {}
+    check(choice in choices, "Choose an available local movie score or Silent.")
+    return dict(movieScore=choice, scoreHash=sha256(_score(core, choice)).hexdigest())
+
+
+def inputs(names, frames):
+    check(isinstance(frames, list) and len(frames) in (5,6) and all(isinstance(f, str) for f in frames),
+          "Choose a starting image or leave each shot blank.")
+    images = {f for f in frames if f}
+    sounds = [f for f in names if Path(f).suffix.lower() == ".wav"]
+    check(len(sounds) <= 1 and len(names) == len(set(names)) and set(names) == images.union(sounds)
+          and all(Path(f).suffix.lower() in IMAGE_TYPES for f in images),
+          "Choose up to six shot images and one optional WAV soundtrack.")
+    return sounds[0] if sounds else None
+
+
+def _soundtrack(core, job):
+    meta = job["context"]
+    sound = inputs(job["files"], meta["shotFrames"])
+    audio = None
+    if meta.get("movieScore"):
+        audio = _score(core, meta["movieScore"])
+        check(not sound and sha256(audio).hexdigest() == meta["scoreHash"],
+              "The local score changed. Select a soundtrack again.")
+    for name in job["files"]:
+        raw = projects.read(core, name, projects.OWNER)
+        check(sha256(raw).hexdigest() == meta["movieInputs"].get(name),
+              "A starting frame or soundtrack changed. Reattach the correct file.")
+        if name == sound:
+            movie_edit.validate_wav(raw)
+            audio = raw
+    return audio
+
+
+def story_source(core, topic, actor, prompt):
+    """Resolve a short, explicit follow-up only against the preceding owner text turn."""
+    if (len(prompt) > 220 or ":" in prompt or "\n" in prompt or not re.search(
+            r"\b(?:what we (?:just )?discussed|(?:that|this|the previous|the above|my last) "
+            r"(?:story|book|novel|synopsis|screenplay|premise|plot|script)|based on (?:that|it))\b", prompt, re.I)):
+        return {}
+    row = core.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC, rowid DESC LIMIT 1", topic)
+    check(row, "Paste the story with your movie request.")
+    return {"movieSource": row["id"]}
+
+
+def _source_text(core, topic, actor, jid):
+    last = core.job(jid)
+    check(last["topic"] == topic, _CHANGED)
+    check(last["mode"] == "chat" and last["state"] == "done" and last["actor"] == actor
+          and last["project"] == projects.OWNER and last["origin"] == "desktop"
+          and not last["context"].get("removedMedia") and not last["context"].get("offline"),
+          "Paste the story into Cinematic clip in Personal.")
+    return last["prompt"][:4800] + "\n" + last["answer"][:6000]
+
+
+def previous_movie(core, topic, actor, jid):
+    """Only confirmed shots from a finished cut in this PC session and conversation."""
+    check(isinstance(jid, str) and len(jid)==24, _CHANGED)
+    prior = core.job(jid)
+    comfy_jobs._authorize(core, prior, actor)
+    check(prior["topic"] == topic and prior["state"] == "done" and prior["mode"] == "comfy"
+          and prior["option"] == "auto-movie" and prior["output"] == f"Relay-render-{jid}.mp4"
+          and not prior["context"].get("removedMedia"), _CHANGED)
+    meta = prior["context"]
+    movie = meta.get("movie", {})
+    check(movie.get("output") and movie.get("port") == comfy_runtime.port()
+          and len(movie["shots"]) == len(movie_plan.validate(movie["plan"])["shots"]), _CHANGED)
+    return meta
+
+
+def _matching_shot(core, job, movie, index):
+    meta = job["context"]
+    if not meta.get("reuseMovie"):
+        return None
+    prior = previous_movie(core, job["topic"], job["actor"], meta["reuseMovie"])
+    source = prior["movie"]
+    frame = meta["shotFrames"][index]
+    for i, prompt in enumerate(source["plan"]["shots"]):
+        old = prior["shotFrames"][i]
+        if (prompt == movie["plan"]["shots"][index]
+                and prior["movieInputs"].get(old) == meta["movieInputs"].get(frame)):
+            item = source["shots"][i]
+            check(item.get("digest") and item.get("promptId"), _CHANGED)
+            return item.copy()
+    return None
+
+
+def _shot(core, job, movie, index, save, guard, stage, stopped, log):
+    """Commit intent before network I/O. Only a confirmed ID may enter polling."""
+    rows = movie["shots"]
+    label = f"Shot {index+1} of {len(movie['plan']['shots'])}"
+    port = movie["port"]
+    if len(rows) == index and (prior := _matching_shot(core, job, movie, index)):
+        rows.append(prior)
+        save()
+        log(label + " · rechecking the matching shot from the earlier cut")
+    if len(rows) == index:
+        stage(label + " · preparing camera and subject")
+        request = dict(job, option="auto-video", prompt=movie["plan"]["shots"][index],
+                       files=[], context={"videoSeconds": 5})
+        frame = job["context"]["shotFrames"][index]
+        if frame:
+            request.update(option="auto-animate", files=[frame])
+            request["context"]["initialFrame"] = job["context"]["movieInputs"][frame]
+        graph, seed = comfy_runtime.prepare(core, request, guard, stage, stopped)
+        body = json.dumps({"prompt": graph}, allow_nan=False).encode()
+        check(len(body) <= SIZES and graph["90"]["class_type"] == "SaveVideo", _CHANGED)
+        item = dict(seed=seed, graph=sha256(body).hexdigest(), promptId=None)
+        rows.append(item)
+        save()
+        guard()
+        result = comfy_jobs._post(port, body)
+        check(result.state == "pending" and result.prompt_id, result.message)
+        check(not any(r["promptId"] == result.prompt_id for r in rows)
+              and not core.one("SELECT 1 FROM comfy_jobs WHERE port=? AND prompt_id=?", port, result.prompt_id),
+              _CHANGED)
+        item["promptId"] = result.prompt_id
+        # Keep a late acknowledgment even after Stop. No other action is authorized by it.
+        save(ack=True)
+        log(label + " · accepted by ComfyUI · " + result.prompt_id)
+    guard()
+    item = rows[index]
+    pid = item["promptId"]
+    check(pid, _UNKNOWN)
+    stage(label + " · waiting for the 5-second render")
+    result = comfy_receipts.poll(pid, port=port, cancelled=stopped, timeout=12 if "digest" in item else 3600,
+                                 interval=2, video=True, seconds=5)
+    guard()
+    if result.state != "verified" and "digest" in item:
+        raise ValueError(label + " · Check the original ComfyUI history and output before resuming.")
+    check(result.state == "verified", label + " · " + result.message)
+    clip = result.image
+    check(clip and result.prompt_id == pid and clip.node_id == "90" and clip.seed == item["seed"]
+          and clip.graph_hash == item["graph"] and sha256(clip.raw).hexdigest() == clip.sha256
+          and item.get("digest", clip.sha256) == clip.sha256, _CHANGED)
+    check(all(earlier["digest"] != clip.sha256 for earlier in rows[:index]),
+          "ComfyUI returned a duplicate shot. Check the individual renders.")
+    return clip
+
+
+def _publish(core, job, movie, save, guard, raw=None):
+    """Hash and bind the staged file before a create-only rename. Reconcile a late interruption."""
+    jid = job["id"]
+    name = f"Relay-render-{jid}.mp4"
+    with files._folder(core.desk.files) as folder, core.lock:
+        guard()
+        dest = folder / name
+        if raw is not None:
+            check(0 < len(raw) <= SIZES, "The movie exceeds the Relay Files limit.")
+            check(sum(item["size"] for item in core.desk.listing()) + len(raw) <= 512 * 1024 * 1024,
+                  "Make room in Relay Files before importing the movie.")
+            files._require_absent(dest)
+            check(not core.one("SELECT 1 FROM artifacts WHERE normalized=?", name.casefold()), _CHANGED)
+            stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
+            temp = Path(stream.name)
+            try:
+                with stream:
+                    files._write(stream, raw)
+                check(files._read(temp, SIZES, full=True)[0] == raw, _CHANGED)
+                movie["output"] = dict(digest=sha256(raw).hexdigest(), identity=operations._file_id(temp))
+                save()
+                operations._publish(temp, dest)
+            finally:
+                temp.unlink(missing_ok=True)
+        record = movie["output"]
+        check(dest.exists() and operations._file_id(dest) == record["identity"]
+              and sha256(files._read(dest, SIZES, full=True)[0]).hexdigest() == record["digest"], _CHANGED)
+        guard()
+        core.register_artifact(name, projects.OWNER, record["digest"])
+        core.update(jid, output=name)
+        return name
+
+
+def execute(core, job, cancelled, log, stage):
+    """Run inside Relay's GPU reservation. Never run model-authored nodes, paths or commands."""
+    jid, actor = job["id"], job["actor"]
+    comfy_jobs._authorize(core, job, actor)
+    check(job["mode"] == "comfy" and job["option"] == "auto-movie", _CHANGED)
+
+    def stopped():
+        return (cancelled() or core.stopping.is_set() or core.offline or core.desk.offline
+                or os.getenv("RELAY_OFFLINE") == "1" or not core.desktop_session(actor)
+                or not core.one("""SELECT 1 FROM jobs WHERE id=? AND state='running' AND actor=?
+                                AND project='owner' AND origin='desktop' AND mode='comfy' AND option='auto-movie'
+                                AND coalesce(json_extract(context,'$.offline'),0)=0""", jid, actor))
+
+    def guard():
+        check(not stopped(), _STOP)
+
+    previous = job["context"].get("movie")
+
+    def save(*, ack=False):
+        nonlocal previous
+        with core.lock:
+            if not ack:
+                guard()
+            current = core.job(jid)
+            meta = current["context"]
+            check(all(current[k] == job[k] for k in ("actor", "project", "mode", "option", "prompt", "files"))
+                  and all(meta.get(k) == job["context"].get(k) for k in ("shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie"))
+                  and meta.get("movie") == previous, _CHANGED)
+            meta["movie"] = movie
+            core.update(jid, context=json.dumps(meta))
+            previous = json.loads(json.dumps(movie))
+
+    guard()
+    audio = _soundtrack(core, job)
+    if previous:
+        movie = json.loads(json.dumps(previous))
+        movie_plan.validate(movie["plan"])
+        check(len(movie["shots"]) <= len(movie["plan"]["shots"]) and movie["port"] == comfy_runtime.port(), _CHANGED)
+    else:
+        stage("Planning five shots and a title")
+        request = job
+        if job["context"].get("movieSource"):
+            source = _source_text(core, job["topic"], actor, job["context"]["movieSource"])
+            check(sha256(source.encode()).hexdigest() == job["context"]["sourceHash"], _CHANGED)
+            request = dict(job, prompt=job["prompt"]+"\nStory material from this chat\n"+source)
+        plan = movie_plan.storyboard(job["prompt"]) or movie_plan.plan(core, request, stopped)
+        movie = dict(plan=plan, shots=[], port=comfy_runtime.port())
+        save()
+    plan = movie["plan"]
+    count = len(plan["shots"])
+    check(len(job["context"]["shotFrames"]) == count, _CHANGED)
+    if "output" in movie and not job.get("output"):
+        # If a create-only rename never happened, replay the edit from the original IDs.
+        with files._folder(core.desk.files) as folder, core.lock:
+            dest = folder / f"Relay-render-{jid}.mp4"
+            if not os.path.lexists(dest) and not core.one(
+                    "SELECT 1 FROM artifacts WHERE normalized=?", dest.name.casefold()):
+                del movie["output"]
+                save()
+    if "output" in movie:
+        name = _publish(core, job, movie, save, guard)
+    else:
+        python = comfy_runtime.interpreter(comfy_runtime.root())
+        movie_edit.preflight(python)
+        log(f"{count} shots and a title · " + plan["title"])
+        with tempfile.TemporaryDirectory(prefix="relay-movie-") as directory:
+            root = Path(directory)
+            track = root / "soundtrack.wav" if audio else None
+            if audio:
+                track.write_bytes(audio)
+            paths = []
+            for index in range(count):
+                guard()
+                clip = _shot(core, job, movie, index, save, guard, stage, stopped, log)
+                path = root / f"shot-{index}.mp4"
+                path.write_bytes(clip.raw)
+                stage(f"Checking motion and exposure in shot {index+1} of {count}")
+                try:
+                    movie_edit.check_shot(python, path, stopped=stopped)
+                except ValueError as exc:
+                    raise ValueError(f"Shot {index+1} of {count} · {exc}") from None
+                movie["shots"][index]["digest"] = clip.sha256
+                save()
+                paths.append(path)
+                log(f"Shot {index+1} of {count} · decoded and checked")
+            guard()
+            stage("Editing the shots, animating the title and checking playback")
+            target = root / "movie.mp4"
+            movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped)
+            guard()
+            _soundtrack(core, job)
+            name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
+    score = job["context"].get("movieScore")
+    sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
+    summary = (f'{plan["title"]}\n\n{plan["premise"]}\n\n30 seconds · {count} shots and a title · '
+               f'1280 × 720 export · {sound}\nFrames and motion checked. Preview to judge the story and likenesses.')
+    return summary, name

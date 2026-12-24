@@ -442,6 +442,12 @@
 !/talk_session.py
 !/tests/test_talk_session.py
 !/test_talk_session.js
+!/movie_plan.py
+!/movie_edit.py
+!/movie_jobs.py
+!/tests/test_movie_plan.py
+!/tests/test_movie_edit.py
+!/tests/test_movie_jobs.py
 !/comfy_auto.py
 !/tests/test_comfy_auto.py
 !/orchestrator.py

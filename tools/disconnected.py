@@ -106,7 +106,7 @@ def _stage(source, root):
     for wheel in (source/"wheelhouse").iterdir():
         _copy(source/"wheelhouse",wheel.name,kit/"wheelhouse"/wheel.name)
     (kit/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
-    modules = ("access bootstrap comfy_jobs comfy_receipts comfy_runtime comfy_auto comfy_assets web_lookup web_pages web_research academic_search connections crop_sources git_connection gpu_queue snapshots desk desktop desktop_apps desktop_browser desktop_model "
+    modules = ("access bootstrap comfy_jobs comfy_receipts comfy_runtime comfy_auto comfy_assets movie_plan movie_edit movie_jobs web_lookup web_pages web_research academic_search connections crop_sources git_connection gpu_queue snapshots desk desktop desktop_apps desktop_browser desktop_model "
                "live_desktop live_overlay live_game live_game_control tile_advisor tile_reader tile_capture desktop_talk talk_session orchestrator model_handoff image_drop paper_dialog "
                "desktop_learning desktop_navigation desktop_plan desktop_sequences desktop_stop dictation_format "
                "conversations document_operations edited_exports edits evidence evidence_store model model_choices model_results operations preferences projects profile_preflight relay role_registry second_opinion speech status text_ratios "

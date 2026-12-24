@@ -430,7 +430,8 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
             name = _publish(core, folder, op, result.image, guard, seconds)
     guard()
     seed = _receipt(core, jid)["seed"]
-    summary = f"Saved and verified {name} in Relay Files."
+    summary = (f"Saved {name} in Relay Files. MP4 file structure checked." if video
+               else f"Saved and verified {name} in Relay Files.")
     if seconds in (5,10):
         summary += f" Duration {seconds} seconds."
     if seed is not None:
