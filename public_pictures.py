@@ -1,5 +1,6 @@
-"""Optional, bounded Wikimedia photos for a worker's existing public research."""
+"""Bounded Wikimedia photos for public research and user-requested image edits."""
 from dataclasses import dataclass
+from functools import partial
 from html import unescape
 import json
 import os
@@ -124,7 +125,15 @@ def _license(meta):
     return label, url
 
 
-def _candidate(row, terms, evidence, article):
+def _allowed_size(width, height, edit):
+    if type(width) is not int or type(height) is not int:
+        return False
+    if edit:
+        return min(width, height) >= 384 and 2 * max(width, height) <= 5 * min(width, height)
+    return width >= 960 and height >= 540 and 0.92 <= width / height <= 2.2
+
+
+def _candidate(row, terms, evidence, article, shape=None, lead=""):
     info = row["imageinfo"][0]
     meta = info["extmetadata"]
     page = _PAGE.fullmatch(info["descriptionshorturl"])
@@ -140,12 +149,12 @@ def _candidate(row, terms, evidence, article):
         return
     description = _field(meta, "ImageDescription")[:450]
     words = web_lookup._terms(title + " " + description)
+    title_terms = web_lookup._terms(title)
     if (len(words & terms) < min(2, len(terms)) or _EXCLUDE.search(title + " " + description)
-            or not article and not terms & web_lookup._terms(title)):
+            or not article and not terms & title_terms):
         return
     width, height = info["width"], info["height"]
-    if not (type(width) is type(height) is int and width >= 960 and height >= 540
-            and 0.92 <= width / height <= 2.2):
+    if not _allowed_size(width, height, shape is not None):
         return
     # Ignore tracking parameters. The raster must name the same Commons file.
     remote = info.get("thumburl", info["url"]) if width > 1280 else info["url"]
@@ -155,8 +164,26 @@ def _candidate(row, terms, evidence, article):
             or re.search(r"[/\\?#]", unquote(match[3]))
             or unquote(match[3]).replace("_", " ") != row["title"].removeprefix("File:").replace("_", " ")):
         return
-    score = (4 * article + 3 * len(web_lookup._terms(title) & terms) + min(6, len(words & evidence))
+    score = (4 * article + 3 * len(title_terms & terms) + min(6, len(words & evidence))
              + (width >= 1280) + (license_name == "Public domain"))
+    if shape is not None:
+        # A gallery can include historical plans, component parts or photos
+        # that only mention the requested subject in passing.
+        categories = _field(meta, "Categories")
+        primary = article and row["title"].replace("_", " ") == lead
+        concise = article and len(description) <= 100 and terms <= web_lookup._terms(description)
+        if (not terms <= words or not (primary or terms & title_terms or concise)
+                or re.search(r"\b(?:plans?|sketch|schematic|cutaway|caricature|engraving)\b", title, re.I)
+                or re.search(r"\b(?:PD-Art|paintings?)\b", categories, re.I)):
+            return
+        index = row.get("index")
+        score += 18 * primary + 4 * (title_terms == terms)
+        score += 4 * (type(index) is int and 1 <= index <= 3)
+        score += 3 * bool(re.search(r"\bFeatured pictures\b", categories, re.I))
+        if (title_terms - terms) & {"seed", "seedling", "pollen", "fruit", "construction", "detail"}:
+            score -= 6
+        if shape in ("ellipse", "auto"):
+            score += (8 if shape == "ellipse" else 2) * (0.94 <= width / height <= 1.06)
     title = re.sub(r"(?:-no text| \([0-9]{9,}\))$", "", title, flags=re.I) or title
     if " " not in title and title.count("-") >= 2:
         title = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", title.replace("-", " "))
@@ -164,7 +191,7 @@ def _candidate(row, terms, evidence, article):
                             license=license_name, license_url=license_url)
 
 
-def _download(url, remaining):
+def _download(url, remaining, *, edit=False):
     if not image_drop._SLOTS.acquire(blocking=False):
         return
     try:
@@ -175,7 +202,7 @@ def _download(url, remaining):
             return
         picture = presentation_media.from_bytes(raw, ext, 1)
         remaining()
-        if picture.width >= 960 and picture.height >= 540 and 0.92 <= picture.width / picture.height <= 2.2:
+        if _allowed_size(picture.width, picture.height, edit):
             return picture
     finally:
         image_drop._SLOTS.release()
@@ -193,18 +220,55 @@ def acquire(subject, sources, cancelled) -> tuple[Photo, ...]:
         return ()
     if not topic:
         return ()
+    return _acquire(topic, evidence, cancelled)
+
+
+def acquire_edit(subject, cancelled, *, shape="auto") -> tuple[Photo, ...]:
+    """Look up only a short, user-authored subject already approved by the edit worker."""
+    if cancelled():
+        raise Stopped()
+    if (os.getenv("RELAY_OFFLINE") == "1" or shape not in ("auto", "rectangle", "ellipse")
+            or type(subject) is not str or not 1 <= len(subject) <= 80
+            or not re.fullmatch(r"[^\W_]+(?:[ '’\-][^\W_]+){0,7}", subject)
+            or _PRIVATE.search(subject)):
+        return ()
+    try:
+        topic = web_lookup._topic(subject)
+    except ValueError:
+        return ()
+    terms = web_lookup._terms(topic)
+    if not terms or not any(word.isalpha() for word in terms):
+        return ()
+    return _acquire(topic, terms, cancelled, shape)
+
+
+def _acquire(topic, evidence, cancelled, shape=None):
     start = monotonic()
     terms = web_lookup._terms(topic)
     queries = _queries(topic)
+    download = _download
+    if shape is not None:
+        # The article's representative filename is a ranking hint only.
+        # Every URL, raster and license still requires imageinfo validation.
+        queries += ("https://en.wikipedia.org/w/api.php?" + urlencode(dict(
+            action="query", format="json", formatversion=2, prop="pageimages",
+            piprop="name", titles=topic, redirects=1)),)
+        download = partial(_download, edit=True)
     photos = []
     try:
         pages = web_pages._bounded((url for url in queries if web_pages.allowed(url)),
                                    _query, cancelled, start + 4)
+        lead = ""
+        if shape is not None:
+            for item in pages.pop(queries[-1], []):
+                if isinstance(item, dict) and item.get("ns") == 0 and isinstance(item.get("pageimage"), str):
+                    lead = "File:" + item["pageimage"].replace("_", " ")
+                    break
         choices = []
         for origin, rows in pages.items():
             for row in rows:
                 try:
-                    choice = _candidate(row, terms, evidence, origin == queries[0])
+                    choice = _candidate(row, terms, evidence, origin == queries[0], shape, lead)
                 except (KeyError, TypeError, ValueError, AttributeError, IndexError):
                     continue
                 if choice:
@@ -221,7 +285,7 @@ def acquire(subject, sources, cancelled) -> tuple[Photo, ...]:
         while urls and len(photos) < 2:
             batch = urls[:2]
             urls = urls[2:]
-            images = web_pages._bounded(batch, _download, cancelled, start + 10)
+            images = web_pages._bounded(batch, download, cancelled, start + 10)
             for url, image in images.items():
                 if not any(p.data == image.data for p in photos):
                     photos.append(Photo(image.data, image.width, image.height, **picked[url]))

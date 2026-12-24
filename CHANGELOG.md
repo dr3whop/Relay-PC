@@ -1,5 +1,11 @@
 # Relay change history
 
+## Automatic picture edits · December 24, 2026
+
+- Personal Auto, Chat and Agent can apply several changes to an attached or recent picture and return a downloadable PNG. The original stays in Files.
+- When a replacement needs a photo, Relay can find a reusable Wikimedia picture from the named subject and show the credit. Additional attachments take priority. “Local only” disables lookup.
+- The editor supports compositing, text, geometry, color adjustments and simple backgrounds. Complex scenes can need manual correction. [Checks and limits](docs/STATUS.md#implementation-checkpoint)
+
 ## Delete files from Personal · December 24, 2026
 
 - The trash button beside Download now works for all 17 supported file types, including Word, PowerPoint, Excel and PDF. Relay shows the filename and asks before permanently removing its copy. Cancel returns to the list.

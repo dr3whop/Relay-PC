@@ -48,6 +48,80 @@ class PublicPictureTests(TestCase):
         self.catalog.return_value = json.dumps(dict(query=dict(pages=list(pages)))), "application/json"
         return photos.acquire(SUBJECT, SOURCES, lambda:False)
 
+    def test_edit_prefers_matching_shape_and_preserves_attribution(self):
+        disc = page("Luna full disk", 20)
+        disc["imageinfo"][0].update(width=1100, height=1100)
+        landscape = page("Luna horizon", 21)
+        self.catalog.return_value = json.dumps(dict(query=dict(
+            pages=[landscape, page("Saturn full disk"), disc]))), "application/json"
+        self.image.side_effect = lambda url, remaining: (
+            photo("gray", (1100,1100)) if "disk" in url.path else photo("orange"))
+        first, second = photos.acquire_edit("Luna", lambda:False, shape="ellipse")
+        self.assertEqual((first.width, first.height), (1100, 1100))
+        self.assertEqual((first.alt, second.alt), ("Luna full disk", "Luna horizon"))
+        self.assertEqual(first.credit, "NASA & JPL")
+        self.assertEqual(first.license, "Public domain")
+        self.assertEqual(first.url, "https://commons.wikimedia.org/?curid=20")
+        self.assertEqual(self.image.call_count, 2)
+        for call in self.catalog.call_args_list:
+            url = urlsplit(call.args[0])
+            self.assertIn(url.hostname, ("en.wikipedia.org", "commons.wikimedia.org"))
+            params = parse_qs(url.query)
+            self.assertIn(params.get("titles", params.get("gsrsearch")), (["Luna"], ["Luna filetype:bitmap"]))
+
+    def test_edit_uses_verified_article_portrait_when_search_is_unavailable(self):
+        portrait = page("Tour Nord", 31, ImageDescription="North Tower in spring")
+        portrait["imageinfo"][0].update(width=700, height=1100)
+        other = page("North Tower at night", 32)
+        def catalog(url, *_):
+            if "commons.wikimedia.org" in url:
+                raise TimeoutError()
+            rows = [dict(ns=0, pageimage="Tour_Nord.jpg")] if "prop=pageimages" in url else [other, portrait]
+            return json.dumps(dict(query=dict(pages=rows))), "application/json"
+        self.catalog.side_effect = catalog
+        self.image.side_effect = lambda url, remaining: (
+            photo("green", (700,1100)) if "Tour_Nord" in url.path else photo("orange"))
+        first, second = photos.acquire_edit("North Tower", lambda:False)
+        for call in self.catalog.call_args_list:
+            self.assertNotIn("Tour_Nord", call.args[0])
+        self.assertEqual((first.alt, first.width, first.height), ("Tour Nord", 700, 1100))
+        self.assertEqual(second.alt, "North Tower at night")
+
+    def test_edit_lead_never_bypasses_url_license_or_content_checks(self):
+        plan = page("Glacier plans", 9)
+        painting = page("Glacier painting", 10, Categories="PD-Art")
+        wrong = page("Glacier Park", 11)
+        wrong["imageinfo"][0]["url"] = "https://example.org/Glacier_Park.jpg"
+        restricted = page("Glacier", 12, Restrictions="special terms")
+        for row in (plan, painting, wrong, restricted, page("Unrelated")):
+            lead = dict(ns=0, pageimage=row["title"].removeprefix("File:"))
+            self.catalog.return_value = json.dumps(dict(query=dict(pages=[lead, row]))), "application/json"
+            self.assertEqual(photos.acquire_edit("Glacier", lambda:False), ())
+        self.image.assert_not_called()
+
+    def test_edit_rejects_private_or_malformed_queries_before_contact(self):
+        for subject in (None, "", "my home", "Private chat", "token abc", "123456", "C:/local/data",
+                        "file.png", "sample@example.com", "https://example.org/", "dog\ncat",
+                        "bearer login", "one two three four five six seven eight nine", "A"*81):
+            with self.subTest(subject=subject):
+                self.assertEqual(photos.acquire_edit(subject, lambda:False), ())
+        with mock.patch.dict("os.environ", RELAY_OFFLINE="1"):
+            self.assertEqual(photos.acquire_edit("Glacier", lambda:False), ())
+        with self.assertRaises(Stopped):
+            photos.acquire_edit("Glacier", lambda:True)
+        self.catalog.assert_not_called()
+        self.image.assert_not_called()
+
+    def test_edit_cancellation_interrupts_public_lookup(self):
+        stopped = Event()
+        def interrupt(*args):
+            stopped.set()
+            return json.dumps(dict(query=dict(pages=[page("Forest")]))), "application/json"
+        self.catalog.side_effect = interrupt
+        with self.assertRaises(Stopped):
+            photos.acquire_edit("Forest", stopped.is_set)
+        self.image.assert_not_called()
+
     def test_only_screened_terms_go_to_fixed_hosts_and_metadata_is_stripped(self):
         row = page()
         info = row["imageinfo"][0]

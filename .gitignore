@@ -22,6 +22,10 @@
 !/tests/test_output_names.py
 !/presentation_media.py
 !/public_pictures.py
+!/image_edits.py
+!/image_edit_pixels.py
+!/tests/test_image_edits.py
+!/tests/test_image_edit_pixels.py
 !/presentation_design.py
 !/presentation_export.py
 !/tests/test_paper_export.py

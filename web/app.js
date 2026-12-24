@@ -407,10 +407,11 @@ function videoLength(id,seconds,disabled=false){
     </select></label>`;
 }
 const downloadNote='Relay starts ComfyUI on your PC and downloads missing models from Hugging Face (up to 65 GB). Each download is checked against a pinned version.';
+const imageEditNote='Image edits save a copy. Relay may search Wikimedia Commons for public subjects you name. Add “local only” to skip that search.';
 function toolNotes(){
   const notes=[];
-  if(autoRoute())notes.push('Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. For papers, Auto searches Europe PMC and reads PubMed Central. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
-  if(autoComfy())notes.push('Images and videos start ComfyUI and may download missing pinned models (up to 65 GB).');
+  if(autoRoute())notes.push(imageEditNote,'Auto can send public queries to Bing or Wikipedia and read public HTTPS pages. For papers, Auto searches Europe PMC and reads PubMed Central. Try “Deep research on lunar eclipses.” Office requests can save new files in Relay Files or prepare drafts for review.');
+  if(autoComfy())notes.push('Generating new images or videos starts ComfyUI and may download missing pinned models (up to 65 GB).');
   return notes.join(' ');
 }
 function availableWorkflow(name){
@@ -420,8 +421,11 @@ function availableWorkflow(name){
 function initialWorkflow(name){
   return availableWorkflow(name)||(autoComfy()?'auto-image':'');
 }
+function canUsePersonalTools(){
+  return personalPC()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
+}
 function canRoute(){
-  return mode==='chat'&&autoRoute()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
+  return mode==='chat'&&autoRoute()&&canUsePersonalTools();
 }
 // The normal Personal composer routes each request. A manual choice belongs
 // to its chat and never restores a desktop target or grants access.
@@ -1443,6 +1447,8 @@ function renderComposer(){
     $('below').textContent=[$('below').textContent,toolNotes()].filter(Boolean).join(' ');
   }else if(mode==='chat'&&autoRoute()&&pcFiles.request().targets.length){
     $('below').textContent=[$('below').textContent,'Chat will use the selected PC files. Detach them to enable automatic tools.'].filter(Boolean).join(' ');
+  }else if(['chat','agent'].includes(mode)&&canUsePersonalTools()){
+    $('below').textContent=[$('below').textContent,imageEditNote].filter(Boolean).join(' ');
   }
   if(live)liveComposer();
   else if(desktop){
@@ -1885,8 +1891,24 @@ async function sendGuidance(id){
   }
   tick(0);
 }
+function imageEditResult(job){
+  if(!job.imageEdit||job.state!=='done'||!frameImage(job.output))return '';
+  return `<section class="render-receipt" aria-label="Edited copy">
+    <div class="rr-heading"><strong>Edited copy</strong><span>Saved in Relay Files</span></div>
+    <div class="render-output">
+      <span class="render-thumb" role="img" aria-label="Edited image preview">${imagePreview(job.output)}</span>
+      <div><bdi>${esc(job.output)}</bdi>${btn('download','Download edited image','Download','secondary',job.output)}</div>
+    </div></section>`;
+}
+function retryButton(job,last){
+  if(['desktop','code'].includes(job.mode)||job.branched||job.recurring||job.profileTurn||job.comfyReceipt||
+     !['failed','cancelled'].includes(job.state))return '';
+  if(job.removedMedia||(job.imageEdit&&job!==last))return '';
+  const label=job.imageEdit?'Retry image edit':job.workbook||job.documentCopy?'Resume verified copy':'Retry in new chat';
+  return btn('retry',label,'RefreshCw','secondary mini',job.id);
+}
 function outputButton(job){
-  if(!job.output||job.comfyReceipt)return '';
+  if(!job.output||job.comfyReceipt||job.imageEdit)return '';
   const media=job.mode==='comfy'&&job.state==='done';
   if(media&&/\.mp4$/i.test(job.output))return btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
   if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
@@ -1909,6 +1931,7 @@ function renderChat(){
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose">${rich(answer)}</div>`:''}
+     ${imageEditResult(j)}
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
@@ -1916,7 +1939,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${!['desktop','code'].includes(j.mode)&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&!j.removedMedia&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
