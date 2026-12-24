@@ -4,6 +4,16 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Desktop conversation
+
+In Personal, enable [Talk with Relay](LIVE_DESKTOP.md#talk-with-relay) for a Desktop or Live Desktop request, ask what Relay is doing and hear a short reply while the job continues. Retain required approvals. Keep the microphone off by default.
+
+1. Bind [desktop_talk.Conversation](../desktop_talk.py) to [Relay.desktop_step](../relay.py), the original PC owner, task and active project. Advertise availability and pause state in progress and thread responses. An authenticated `desktop_talk` request takes a job ID and one short utterance. Answer immediate questions from progress and map explicit pause, resume and stop commands to the worker. A pause waits on the same lock as input dispatch. Recheck eligibility on resume and discard an input interrupted at dispatch. Keep game directions inside [the existing controller](../live_game_control.py). The `desktop_resume` button accepts only the ID of an already paused regular task.
+2. For other questions, give a loaded local model a short read-only turn within the desktop reservation, serialized with [desktop_plan.generate](../desktop_plan.py). [Studio](../model.py) checks the [LM Studio catalog](https://lmstudio.ai/docs/developer/rest/list) before using the instance. Use only the task description, progress and up to three recent pairs of questions and answers. No screenshots, tools or input. Bound the wait and fall back to progress on contention. Use the existing [local speech worker](../local_speech.py) for short replies. Return text if the voice is unavailable.
+3. Extend [the composer](../web/app.js) and [dictation](../web/dictation.js) to ask once per job, capture phrases through [AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet) and play local replies. The audio thread must confirm that it has paused recognition before a reply plays. Discard the echo until 300 ms of quiet. On stop, review, navigation, expired access, lost heartbeat or disconnection release audio. No new package, database or persisted grant.
+
+Run `.\.venv\Scripts\python.exe -E -s -B -m unittest tests.test_desktop_talk tests.test_talk_model tests.test_live_game_control` and `node --test test_desktop_talk.js test_modes.js test_live_desktop.js`. Check real microphone and speaker operation separately using [the Windows exercise](LIVE_DESKTOP.md#talk-with-relay). Restore the matching source and web manifest following [the recovery guide](RELEASES.md#back-up-and-recover) to roll back.
+
 ## Playing 2048 in Live Desktop
 
 The [Live Desktop instructions](LIVE_DESKTOP.md#playing-2048-by-voice) cover the existing Firefox window, a one-task grant and optional microphone. Ordinary Desktop can [open a game](#browser-game-requests) first. The dedicated player starts with an already visible board.

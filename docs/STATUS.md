@@ -15,6 +15,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Voice during desktop tasks
+
+- **Personal on the PC.** Turn on [Talk with Relay](LIVE_DESKTOP.md#talk-with-relay) before starting regular Desktop, Live Guide or Live Act. The microphone listens between replies for one task. Questions do not approve actions. See [the implementation and tests](BUILD.md#desktop-conversation).
+- **Model checks.** Qwen3.5 9B answered two related questions about Firefox bookmarks using simulated task progress. The second answer understood a reference to the first. The existing local Whisper decoder recognized six synthesized phrases and the ordinary Desktop test worker accepted task controls while keeping directional input restricted to a game.
+- **Checks.** All 1,225 Python tests, 346 JavaScript tests and dependency checks passed. An isolated Desktop worker stayed active through two questions to Qwen and a progress request over Relay's local HTTP API. The worker finished and the spoken turns stayed out of the stored job.
+- **Still to check.** Browser microphone capture, speaker playback and an in-person conversation with another app in front. The playback and desktop actions in the conversation tests were simulated.
+
 ### Play 2048 in Firefox · Live Desktop
 
 - **Windows result.** Relay played an existing game through the real Live Act worker with a temporary PC session. After [tile recognition fixes](ISSUES.md#live-2048--december-23-2026) it played 716 consecutive moves in 182 seconds, earned 12,780 additional merge points and confirmed no legal moves remained. A separate Qwen3.5 9B Guide read the final Game Over screen, score 14,656 and highest tile 1,024. This was one game across multiple attempts. No game reset or saved Live grant.

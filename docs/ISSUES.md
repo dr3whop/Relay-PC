@@ -4,6 +4,14 @@
 
 Use a short, reproducible symptom, what changed and a retest result. Keep machine details, source text and raw reports local. Work through the next open item in the checkpoint.
 
+## Desktop conversation · December 23, 2026
+
+| Symptom | Resolution | Retest |
+| --- | --- | --- |
+| Only 2048 accepted speech while working, with replies on screen. | Attach voice to the owner of any running Desktop or Live Desktop worker and play its short replies locally. | Checked both Desktop permissions, Guide, Act, stale sessions and text fallback with isolated tests. |
+| Voice playback could trigger a new command. | Gate playback on confirmation from the audio processor and require quiet before listening again. | Simulated speech, echo and a follow-up during processing. |
+| Pausing before the first game update could leave the worker waiting after resume. | Check eligibility independently of the pause and release both waits. Add a regular Desktop resume button for lost microphones. | Reproduced the transition and verified resume, cancellation and refusal of stale input. |
+
 ## Live 2048 · December 23, 2026
 
 | Symptom | Resolution | Retest |

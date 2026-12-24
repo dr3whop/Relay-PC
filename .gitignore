@@ -387,3 +387,7 @@
 !/tests/test_tile_reader.py
 !/tests/test_live_game_control.py
 !/tests/test_live_game.py
+!/desktop_talk.py
+!/tests/test_desktop_talk.py
+!/tests/test_talk_model.py
+!/test_desktop_talk.js

@@ -8,14 +8,31 @@ pick up the new controls. **Personal → Live Desktop** is in the mode menu.
 The **Read exact text** shortcut appears with one image in a fresh Chat.
 The separate preview is optional.
 
+## Talk with Relay
+
+On the PC in **Personal**, choose **Desktop** or **Live Desktop** and select a window or the entire desktop. In Live Desktop choose **Guide me** or **Act for me**. Turn on **Talk with Relay** before you send the task, then allow microphone access if the browser asks. This choice lasts for one task, even if you have saved desktop access for the chat.
+
+Keep the Relay page open. It can listen while another app is in front. Speak in short English phrases, one at a time, then leave a brief silence. The progress panel shows what Relay heard and its reply. Wait until it finishes speaking before you ask another question. Speech takes a few seconds to recognize and play. Sometimes a quick task finishes before a reply is ready.
+
+| Say | What happens |
+| --- | --- |
+| “What are you doing?” or “What's next?” | Relay describes progress or the next check. |
+| “How do bookmarks work?” then “What's the shortcut to make one?” | The loaded local model can answer short questions using recent conversation and task context. If it is busy you may hear a progress update. |
+| “Pause” and “Resume” | Hold work at a checkpoint and continue after rechecking permission. An input already sent cannot be undone. If the mic disconnects during a regular Desktop pause, use **Resume task**. |
+| “Stop” | Cancel the task using its existing stop behavior. For immediate interruption use **Stop** or the applicable takeover shortcut. |
+
+Conversation cannot approve a pending action, change permissions or give the model new desktop instructions. Use **End conversation** to stop voice without cancelling work. In Live Desktop, moving the mouse or typing ends the task. Use voice to pause and resume there. Ctrl+Shift+F8 stops automatic Desktop or Live Desktop control.
+
+Speech stays on the PC. Nearby people can give commands and hear replies. Relay ignores microphone audio during playback to avoid hearing itself. The microphone turns off when the job ends, waits for approval, loses its connection, reaches the 45-minute voice limit or you leave the chat. Relay does not save voice turns to the chat. Dictation remains separate and still lets you review a draft. When testing, check the browser mic indicator, try a follow-up question while another app is in front, and confirm that a finished task stops playback and listening.
+
 ## Playing 2048 by voice
 
 1. Open [2048](https://play2048.co/) in its own Firefox window. Keep the entire grid visible and leave the game tab selected. Open Relay in a different window.
-2. In **Personal → Live Desktop**, choose the Firefox window and **Act for me**. Type or dictate **Play 2048 in Firefox until game over**. If you want to speak during play, turn on **2048 voice controls** before **Start control**. Allow microphone access when prompted. Leave the Relay page open.
-3. Watch the badge for the next arrow, moves and highest tile. Say **pause**, **resume**, **stop**, **status** or **why**. Try **move left**, **right**, **up** or **down** to request one legal move. When paused, say **resume** to apply a direction. The latest direction replaces any waiting one. The replies are on screen. Points from merges count only the moves played during this request.
+2. In **Personal → Live Desktop**, choose the Firefox window and **Act for me**. Type or dictate **Play 2048 in Firefox until game over**. If you want to speak during play, turn on **Talk with Relay** before **Start control**. Allow microphone access when prompted. Leave the Relay page open.
+3. Watch the badge for the next arrow, moves and highest tile. Say **pause**, **resume**, **stop**, **status** or **why**. Try **move left**, **right**, **up** or **down** to request one legal move. When paused, say **resume** to apply a direction. The latest direction replaces any waiting one. Points from merges count only the moves played during this request.
 4. For immediate takeover move the mouse, press a key or use **Ctrl+Shift+F8**. Speech recognition takes time and can miss words. The game ends at a winning 2048 tile or when no moves remain. Relay leaves the result visible. A change of focus, an unclear board or the 45-minute limit can stop play earlier. Check the screen before making a fresh request.
 
-The microphone is off by default. With voice enabled it stays on in the background for this game, including pauses. Anyone nearby may issue a command. Short speech clips go to the existing local PC transcriber once Relay confirms the board. Relay does not save recordings or voice transcripts. Progress, including some move explanations, stays in the chat. Check that the mic indicator goes away on Stop, game completion, navigation away from the chat or a lost connection. This is a limited set of commands. For other requests, stop the game and start a new task.
+Game directions require a confirmed board. Progress, including some move explanations, stays in the chat. For different desktop work, stop the game and start a new task.
 
 ## Try the preview
 
@@ -98,7 +115,7 @@ Ask “Show me the Ready button” or “Click Ready” on a local practice wind
 Guide highlights a point without clicking. Act is a separate explicit request.
 Moving the mouse, pressing a key, Stop or Ctrl+Shift+F8 must prevent further inputs.
 Relay looks at fresh window captures for each step. It uses short microphone
-recordings only for requested dictation or [optional game commands](#playing-2048-by-voice). Check the dictation draft before sending.
+recordings only for requested dictation or [optional desktop conversation](#talk-with-relay). Check the dictation draft before sending.
 Never save frames, device events or an automatic Live permission. Ordinary job
 text, model ID and action summaries stay in the PC chat.
 

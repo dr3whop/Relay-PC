@@ -6,6 +6,7 @@ import re
 import secrets
 import socket
 from http.client import HTTPConnection
+from threading import Lock
 from pathlib import Path
 from status import snapshot
 from desk import OUT_TYPES, TEXT, check, calculate, extract, safe_name, table_summary
@@ -126,6 +127,7 @@ class Studio:
         self.fast = True
         self.stage = lambda message: None
         self.budget = 4096
+        self.desktop_turn = Lock()
 
     def interrupt(self):
         # Keep the raw socket even when HTTPConnection releases a closing response.

@@ -1,12 +1,13 @@
 """Local, advisory Desktop plans and independent, read-only completion checks."""
 import base64
+from contextlib import nullcontext
 from io import BytesIO
 import json
 import re
 
 from PIL import Image, ImageDraw, ImageFont
 
-from model import Stopped, visible
+from model import Stopped, Studio, visible
 
 
 class InvalidDecision(ValueError):
@@ -104,7 +105,12 @@ def generate(studio, model, messages, cancelled, *, reason=False):
     old_fast, old_budget = studio.fast, studio.budget
     try:
         studio.fast, studio.budget = not reason, 1536 if reason else 512
-        reply, finish = studio.generate(model, messages, [], lambda *_: None, cancelled)
+        # A concurrent spoken question can borrow this task's inference slot
+        # between steps. Never overlap generations on a single local instance.
+        with studio.desktop_turn if isinstance(studio,Studio) else nullcontext():
+            if cancelled():
+                raise Stopped()
+            reply, finish = studio.generate(model, messages, [], lambda *_: None, cancelled)
     finally:
         studio.fast, studio.budget = old_fast, old_budget
     if cancelled():

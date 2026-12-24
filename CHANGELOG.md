@@ -1,5 +1,10 @@
 # Relay change history
 
+## Talk with Relay · December 23, 2026
+
+- **Talk with Relay** adds optional spoken questions and answers during Desktop and Live Desktop tasks. Ask about progress, follow up, pause, resume or stop. Regular Desktop also has a resume button if the mic disconnects.
+- Kept 2048 direction commands in the game. Fixed a pause that could get stuck while its first board became ready.
+
 ## Live Desktop 2048 · December 23, 2026
 
 - Relay can play an open Firefox 2048 board, explain a move and stop at a win or game over. Corrected the tile colors that interrupted play during Windows testing.
