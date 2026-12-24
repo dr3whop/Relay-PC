@@ -1,13 +1,17 @@
-"""Delete only disposable, explicitly confirmed media in Personal Relay Files."""
+"""Delete only disposable, explicitly confirmed copies in Personal Relay Files."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 import os
 
+from desk import OFFICE, RENDER_TYPES, make_file
+import library_index
+import orchestrator
 from relay import Relay
 from test_access import ScriptedStudio
 from test_vision_images import raster
 from tests.test_comfy_jobs import PNG
+from tests.test_source_passages import pdf
 
 
 class MediaFilesTests(TestCase):
@@ -54,23 +58,93 @@ class MediaFilesTests(TestCase):
                                "desktop",self.owner)
         self.assertEqual(self.path.read_bytes(),PNG)
 
-    def test_no_other_device_unlisted_path_project_or_non_media(self):
+    def test_no_other_device_unlisted_path_project_or_unsupported_extension(self):
         request=dict(name=self.name,version=self.version)
         for scope,actor in (("paired",dict(id="other")),("desktop",self.login()),
                             ("desktop",dict(self.owner,_version=90)),("desktop",dict(self.owner,_space="another"))):
             with self.assertRaises(ValueError):
                 self.core.dispatch("delete_media",request,scope,actor)
         note=self.core.upload("note.txt",b"hi","owner")
-        self.assertNotIn("mediaVersion",self.listed()[note])
-        for wrong in (note,"../still.png","STILL.png",str(self.original),"still.png:meta","",None):
+        hidden=self.core.desk.files/"private.bin"
+        hidden.write_bytes(b"unlisted")
+        self.assertNotIn(hidden.name,self.listed())
+        for wrong in (note,hidden.name,"../still.png","STILL.png",str(self.original),"still.png:meta","",None):
             with self.assertRaises(ValueError):
                 self.remove(name=wrong)
+        self.assertEqual(hidden.read_bytes(),b"unlisted")
         self.core.sql("UPDATE artifacts SET project='paired-other' WHERE name=?",self.name)
         self.assertNotIn(self.name,self.listed())
         with self.assertRaises(ValueError):
             self.remove()
         self.assertEqual(self.path.read_bytes(),PNG)
         self.assertEqual(self.original.read_bytes(),PNG)
+
+    def test_every_personal_file_type_can_be_deleted_without_touching_its_original(self):
+        for ext in sorted(RENDER_TYPES):
+            with self.subTest(ext=ext):
+                original=self.root/("Sample & test"+ext.upper())
+                if ext in OFFICE:
+                    raw=make_file(original.name,"Item,Count\nBox,2")
+                elif ext==".pdf":
+                    raw=pdf(1)
+                else:
+                    raw=b"sample"
+                original.write_bytes(raw)
+                if ext in OFFICE or ext==".pdf":
+                    name=self.core.upload(original.name,raw,"owner")
+                else:
+                    name=original.name
+                    (self.core.desk.files/name).write_bytes(raw)
+                version=self.listed()[name]["mediaVersion"]
+                self.assertEqual(self.remove(name=name,version=version),{})
+                self.assertFalse((self.core.desk.files/name).exists())
+                self.assertEqual(original.read_bytes(),raw)
+                self.assertEqual(self.path.read_bytes(),PNG)
+
+    def test_document_output_and_index_retired_without_rebinding_after_reupload(self):
+        name=self.core.upload("Report.docx",make_file("Report.docx","Quarterly totals"),"owner")
+        args=(self.core,self.owner,"owner",0)
+        library_index.index(*args,name)
+        job=self.core.submit(dict(prompt="Create report",files=[self.name]),self.owner)
+        self.core.update(job["id"],state="done",answer="Report ready.",output=name)
+        version=self.listed()[name]["mediaVersion"]
+        self.remove(name=name,version=version)
+        self.assertEqual(library_index.list_sources(*args),[])
+        self.assertEqual(self.core.upload(name,make_file(name,"Different report"),"owner"),name)
+        with self.assertRaises(ValueError):
+            self.remove(name=name,version=version)
+        row=self.core.thread_data(job["topic"],self.owner)[0]
+        self.assertEqual((row["answer"],row["files"],row["output"]),("Report ready.",[self.name],""))
+        self.assertTrue(row["removedMedia"])
+        self.assertFalse(row["removedFrame"])
+        with self.assertRaisesRegex(ValueError,"deleted"):
+            orchestrator.source_files(self.core,job["topic"],"Read this file","file",[])
+        self.assertEqual(orchestrator.source_files(self.core,job["topic"],"Read this file","file",[name]),[name])
+
+    def test_damaged_legacy_office_file_does_not_break_listing_or_require_parsing(self):
+        self.core.offline=True
+        path=self.core.desk.files/"Interrupted.pptx"
+        path.write_bytes(b"partial")
+        version=self.listed()[path.name]["mediaVersion"]
+        self.remove(name=path.name,version=version)
+        self.assertFalse(path.exists())
+
+    def test_busy_document_and_interrupted_publication_are_protected(self):
+        name=self.core.upload("report.txt",b"Keep this input.","owner")
+        job=self.core.submit(dict(prompt="Summarize",files=[name]),self.owner)
+        version=self.listed()[name]["mediaVersion"]
+        with self.assertRaisesRegex(ValueError,"task is using"):
+            self.remove(name=name,version=version)
+        self.core.update(job["id"],state="failed")
+        path=self.core.desk.files/"Saved.pptx"
+        path.write_bytes(make_file(path.name,"Heading\nLine"))
+        self.core.sql("""INSERT INTO document_operations
+            (job_id,actor,project,request_id,binding,content,output,state)
+            VALUES(?,?,'owner','request','spec','text',?,'publishing')""",
+            job["id"],self.owner["id"],path.name)
+        with self.assertRaisesRegex(ValueError,"task is using"):
+            self.remove(name=path.name,version=self.listed()[path.name]["mediaVersion"])
+        self.assertTrue(path.exists())
 
     def test_changed_images_and_multiple_hard_links_cannot_be_deleted(self):
         replacement=raster(color=(0,1,2))

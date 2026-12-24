@@ -1,5 +1,10 @@
 # Relay change history
 
+## Delete files from Personal · December 24, 2026
+
+- The trash button beside Download now works for all 17 supported file types, including Word, PowerPoint, Excel and PDF. Relay shows the filename and asks before permanently removing its copy. Cancel returns to the list.
+- Old chats keep their text and lose links to the removed copy. If a follow-up could refer to a deleted file, Relay asks which file to use. [Checks and recovery](docs/BUILD.md#confirm-deletion-in-personal-files)
+
 ## Research papers, slide visuals and slow model handoffs · December 24, 2026
 
 - Broad public research papers and presentations now check for two publishers in the body or notes before saving a copy. Journal citations include available publication details.

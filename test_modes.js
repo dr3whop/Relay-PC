@@ -465,10 +465,13 @@ test('project file removal requires explicit confirmation of the original ID and
 });
 
 const mediaRow=(name,mediaVersion='v1')=>({name,mediaVersion,size:4096,ts:500});
-test('Only the Personal PC Files page offers deletion for eligible local images and videos',async()=>{
+test('Only the Personal PC Files page offers deletion for all supported file types',async()=>{
   const images=['Photo & sky.PNG','image.jpg','PICTURE.JPEG','sky.webp','loop.gif','photo.bmp','render.MP4'];
-  const files=[...images.map(name=>mediaRow(name)),mediaRow('document.txt'),mediaRow('no-version.png',''),
-    mediaRow('C:\\outside.jpg'),mediaRow('../other.jpg'),mediaRow('unsupported.webm')];
+  const documents=['notes.txt','draft.md','stats.csv','data.json','output.log','values.tsv','report.PDF','book.xlsx','plan.docx','slides.pptx'];
+  const eligibleFiles=[...images,...documents].map(name=>mediaRow(name));
+  const rejected=[mediaRow('no-version.png',''),mediaRow('no-version.docx',''),
+    mediaRow('C:\\outside.jpg'),mediaRow('../other.pptx'),mediaRow('unsupported.webm')];
+  const files=[...eligibleFiles,...rejected];
   for(const [pc,home,eligible] of [[true,{files},true],[true,{files,offline:true},true],
     [false,{files},false],[true,{...projectHome(),files},false]]){
     const {el,click,calls}=await browser(new Map(),[],false,pc,{home});
@@ -476,13 +479,41 @@ test('Only the Personal PC Files page offers deletion for eligible local images 
     assert.doesNotMatch(el('dialogbody').innerHTML,/deleteMedia/);
     await click('close');
     await click('files');
-    assert.equal((el('page').innerHTML.match(/data-do="deleteMedia"/g)||[]).length,eligible?images.length:0);
-    for(const name of (eligible?files.slice(images.length):files).map(f=>f.name)){
+    assert.equal((el('page').innerHTML.match(/data-do="deleteMedia"/g)||[]).length,eligible?eligibleFiles.length:0);
+    for(const {name} of eligible?rejected:files){
       await click('deleteMedia',name);
       await click('confirmDeleteMedia',name);
     }
     assert.ok(!calls.some(c=>c.path==='/api/delete_media'));
   }
+});
+
+test('Word and PowerPoint files stay until their own permanent deletion is confirmed',async()=>{
+  const docs=[mediaRow('Notes & costs.docx','word'),mediaRow('Slides.pptx','deck')];
+  const {el,click,calls,home,server}=await browser(new Map(),[],false,true,{home:{files:docs}});
+  const removals=()=>calls.filter(c=>c.path==='/api/delete_media').map(c=>c.body);
+  await click('files');
+  assert.doesNotMatch(el('page').innerHTML,/Manage other files|delete images and videos/);
+  for(const [index,{name,mediaVersion}] of docs.entries()){
+    const escaped=name.replace('&','&amp;');
+    assert.ok(el('page').innerHTML.includes('aria-label="Delete '+escaped+' from Relay Files"'));
+    await click('deleteMedia',name);
+    assert.ok(el('dialogbody').innerHTML.includes('<bdi>'+escaped+'</bdi>'));
+    assert.match(el('dialogbody').innerHTML,/Cancel.*Delete permanently/s);
+    await click('close');
+    await click('confirmDeleteMedia',name);
+    assert.equal(removals().length,index);
+    assert.deepEqual(home.files,docs.slice(index));
+    await click('deleteMedia',name);
+    await click('confirmDeleteMedia',name);
+    assert.deepEqual(removals()[index],{name,version:mediaVersion});
+    assert.deepEqual(home.files,docs.slice(index+1));
+    assert.ok(!el('page').innerHTML.includes(escaped));
+  }
+  server.job={mode:'docx',state:'failed',removedMedia:true,documentCopy:true};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/File removed from Relay Files/);
+  assert.doesNotMatch(el('page').innerHTML,/data-do="retry"|data-do="download"/);
 });
 
 test('Permanent deletion requires confirmation of the exact name and displayed version, revoking only matching downloads',async()=>{
@@ -559,7 +590,7 @@ test('Deleting a Talk frame clears its selection, link and download, and leaves 
   await click('chat','one');
   await click('comfy');
   await click('renderType','auto-animate');
-  assert.match(el('page').innerHTML,/Media removed from Relay Files/);
+  assert.match(el('page').innerHTML,/File removed from Relay Files/);
   assert.match(el('chips').innerHTML,/previous image was removed/);
   assert.doesNotMatch(el('chips').innerHTML,/Latest in this chat · old/);
   assert.doesNotMatch(el('page').innerHTML,/animation\.png/);

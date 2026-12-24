@@ -4,6 +4,15 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Confirm deletion in Personal Files
+
+For [#10](https://github.com/dr3whop/Relay-PC/issues/10), the [existing image and video controls](#delete-a-saved-image-or-render) now cover every file type listed by [Desk.listing](../desk.py). In the previous version only seven of the 17 types had a trash button.
+
+1. [media_files.mark and remove](../media_files.py) use the Files list’s `RENDER_TYPES`. Keep the existing `mediaVersion` and `delete_media` protocol and the 8 MB limit. Hash older files without parsing their contents so a damaged Office archive cannot break the list. The server rechecks the Personal PC session, file identity and bytes on confirmation.
+2. In [Relay.dispatch](../relay.py), associate a newly approved copy with its job under the registration lock. In `_unlink_references`, refuse active jobs and interrupted publications before removing file links and the search index. Preserve completed receipts. [orchestrator.source_files](../orchestrator.py) asks for an explicit file if an implicit reference reaches a deleted attachment.
+3. In [web/app.js](../web/app.js), `deletableFile` gates the trash button. `deleteMedia` shows the exact filename and sends the name and version only on confirmation. Cancel sends nothing. A changed version requires a new selection. Keep project removal, attachment selection and paired access separate.
+4. Run the [focused tests](#delete-a-saved-image-or-render) and `python tools/patch_report.py`. In a disposable PC profile, upload a Word file and deck. Cancel once, then confirm one deletion. Check the original, the other row, the chat and a same-name replacement. Repeat with a locked workbook. This reuses the Windows APIs linked below and needs no migration, download or model. Revert the client, server and tests together and restore the matching offline manifest. To recover a deleted copy, use a [stopped backup](RELEASES.md#back-up-and-recover).
+
 ## Research evidence, automatic slide visuals and planning deadlines
 
 For [#10](https://github.com/dr3whop/Relay-PC/issues/10), [#12](https://github.com/dr3whop/Relay-PC/issues/12) and [#20](https://github.com/dr3whop/Relay-PC/issues/20), test the same Personal Auto and Talk turns. Start from the existing authenticated public research worker, local model, document grant and Office verifier. Keep the current dependencies.

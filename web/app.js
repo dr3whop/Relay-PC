@@ -1492,25 +1492,25 @@ function tasks(){
     btn(named?'new':'pc',named?'New chat':'New task','Plus','primary'),tabs+(results?'<div class="list">'+results+'</div>':
       empty('ListChecks','No tasks here',named?'Start a chat to get started.':'Choose New task to get started.')));
 }
-function deletableMedia(row){
+function deletableFile(row){
   return data?.pc===true&&!namedProject()&&location.hostname==='127.0.0.1'&&
     typeof row?.mediaVersion==='string'&&!!row.mediaVersion.trim()&&typeof row.name==='string'&&
     !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name)&&
-    (isImage(row.name)||/\.mp4$/i.test(row.name));
+    (isImage(row.name)||/\.(?:mp4|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
 }
 function fileRows(picking=false){
   return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>${mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}${!picking?mini('download','Download','Download',f.name):''}
-    ${!picking&&deletableMedia(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
+    ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
 }
 function filePage(){
   const named=namedProject();
   screen('Files',named?'Only files in this project appear here. Attach one to a chat for analysis.':'To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
-    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}<br>${data.files.some(deletableMedia)?'Use the trash button to delete images and videos. ':''}Manage other files in Windows File Explorer.</div>`:''}</div>`)
+    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}${data.files.some(deletableFile)?'<br>Use the trash button beside a file to delete the Relay copy. You’ll be asked to confirm.':''}</div>`:''}</div>`)
   showPreviews();
 }
-function forgetMedia(name){
+function forgetFile(name){
   previews.delete(name);
   if(liveDialog==='renderVideo'&&renderName===name)closePop();
   for(const [url,file] of downloadURLs){
@@ -1535,7 +1535,7 @@ async function deleteMedia(name,confirm){
   if(view!=='files'||!data?.pc||namedProject())return;
   const row=data.files.find(f=>f.name===name);
   if(!confirm){
-    if(!deletableMedia(row))return;
+    if(!deletableFile(row))return;
     popup('Delete this file?',`<p>Permanently delete <bdi>${esc(name)}</bdi> from Relay Files?</p>
       <p class="small">Only this saved copy will be deleted. Chat text stays in your history.</p>`+
       btn('close','Cancel')+btn('confirmDeleteMedia','Delete permanently','Trash2','secondary danger',name),'deleteMedia');
@@ -1544,7 +1544,7 @@ async function deleteMedia(name,confirm){
   }
   const chosen=removal;
   if(liveDialog!=='deleteMedia'||!$('dialog').open||!chosen||chosen.name!==name||chosen.scope!==data.draftScope||chosen.pending)return;
-  if(!deletableMedia(row)||row.mediaVersion!==chosen.version){
+  if(!deletableFile(row)||row.mediaVersion!==chosen.version){
     closePop();
     notify('The file changed or is no longer available. Check Files and choose it again.');
     return;
@@ -1556,7 +1556,7 @@ async function deleteMedia(name,confirm){
     await api('delete_media',{name,version:chosen.version});
     // Drop the confirmed version immediately, even if the next refresh fails.
     data.files=data.files.filter(f=>f.name!==name||f.mediaVersion!==chosen.version);
-    forgetMedia(name);
+    forgetFile(name);
     if(view==='files')filePage();
   }catch(e){error=e.message}
   if(ticket!==session||!data)return;
@@ -1904,7 +1904,7 @@ function renderChat(){
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
-     ${j.removedMedia?'<p class="small">Media removed from Relay Files.</p>':''}
+     ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
@@ -1916,7 +1916,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${!['desktop','code'].includes(j.mode)&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${!['desktop','code'].includes(j.mode)&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&!j.removedMedia&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -2074,9 +2074,9 @@ async function refresh(force=false,skipThread=false){
   if(filesChanged&&prev?.files&&data.pc&&!namedProject()){
     const listing=new Map(data.files.map(f=>[f.name,f]));
     for(const old of prev.files){
-      if(!deletableMedia(old))continue;
+      if(!deletableFile(old))continue;
       const now=listing.get(old.name);
-      if(!now||(now.mediaVersion&&now.mediaVersion!==old.mediaVersion))forgetMedia(old.name);
+      if(!now||(now.mediaVersion&&now.mediaVersion!==old.mediaVersion))forgetFile(old.name);
     }
   }
   if(JSON.stringify(prev?.voiceSettings)!==JSON.stringify(data.voiceSettings)){

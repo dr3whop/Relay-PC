@@ -1,4 +1,4 @@
-"""Confirm and delete one version of a Personal Relay Files image or render."""
+"""Confirm and delete one version of a file in Personal Relay Files."""
 from contextlib import contextmanager
 from hashlib import sha256
 import json
@@ -6,14 +6,13 @@ import os
 from pathlib import Path
 import time
 
-from desk import check, safe_name, SIZES
+from desk import check, safe_name, RENDER_TYPES, SIZES
 import project_spaces
 import projects
 from vision_images import IMAGE_TYPES
 import workspace_files as files
 
 
-MEDIA=IMAGE_TYPES|{".mp4"}
 _STALE="This file changed or is missing. Refresh Files and check it again."
 _BUSY="A task is using this file. Finish or stop the task before deleting it."
 
@@ -23,10 +22,12 @@ def _version(core,actor,name,path):
     check(files._regular(info) and info.st_size<=SIZES,_STALE)
     record=core.one("SELECT id,name,revision,project,sha256 FROM artifacts WHERE normalized=?",name.casefold())
     check(not record or (record["name"]==name and projects.allowed(projects.OWNER,record["project"])),_STALE)
-    # Managed files already have a digest. Older or manually placed media do not.
+    # Hash unregistered copies as bytes. Listing must not unpack Office documents.
     digest=record.get("sha256")
     if not digest:
-        digest=sha256(files._read(path,SIZES,full=True)[0]).hexdigest()
+        raw,size=files._read(path,SIZES)
+        check(len(raw)==size==info.st_size,_STALE)
+        digest=sha256(raw).hexdigest()
     fields=[actor,name,record.get("id"),record.get("revision"),digest,info.st_dev,info.st_ino,
             info.st_ctime_ns,info.st_mtime_ns,info.st_size]
     return sha256(json.dumps(fields).encode()).hexdigest(),info,digest
@@ -36,12 +37,11 @@ def mark(core,actor,items):
     """Expose only an opaque, session-bound version. Listing a file never deletes it."""
     for item in items:
         name=item["name"]
-        if Path(name).suffix.lower() in MEDIA:
-            try:
-                safe_name(name,MEDIA)
-                item["mediaVersion"]=_version(core,actor,name,core.desk.files/name)[0]
-            except (OSError,ValueError):
-                continue
+        try:
+            safe_name(name,RENDER_TYPES)
+            item["mediaVersion"]=_version(core,actor,name,core.desk.files/name)[0]
+        except (OSError,ValueError):
+            continue
 
 
 @contextmanager
@@ -90,8 +90,12 @@ def _unlink_references(core,name):
     import learning
     import library_index
     key=name.casefold()
-    check(not core.one("SELECT 1 FROM comfy_jobs WHERE output=? COLLATE NOCASE AND state='publishing'",name)
-          and not core.one("SELECT 1 FROM image_masks WHERE (source=? OR output=?) AND state='publishing'",name,name),_BUSY)
+    # After an interruption a published copy can exist before jobs.output is set.
+    for table in ("comfy_jobs","document_operations","workbook_operations"):
+        check(not core.one(f"SELECT 1 FROM {table} WHERE output=? COLLATE NOCASE AND state='publishing'",name),_BUSY)
+    for table in ("image_masks","analysis_exports"):
+        check(not core.one(f"""SELECT 1 FROM {table} WHERE state='publishing'
+                               AND (source=? COLLATE NOCASE OR output=? COLLATE NOCASE)""",name,name),_BUSY)
     for job in core.many("""SELECT id,files,output,state FROM jobs WHERE project IN ('owner','legacy')
                             AND (files<>'[]' OR output<>'')"""):
         source=json.loads(job["files"])
@@ -117,7 +121,7 @@ def _unlink_references(core,name):
 @files._errors
 def remove(core,session,version,data):
     check(data.keys()=={"name","version"} and type(data["version"]) is str,_STALE)
-    name=safe_name(data["name"],MEDIA)
+    name=safe_name(data["name"],RENDER_TYPES)
     with core.lock,core.db,files._folder(core.desk.files) as folder:
         project_spaces.require_current(core,session,projects.OWNER,version)
         core.sql("BEGIN IMMEDIATE")
