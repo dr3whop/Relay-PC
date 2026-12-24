@@ -31,6 +31,21 @@ function saved(f){
   Object.assign(f.receipt,{state:'saved',output,seed:'18446744073709551615'});
 }
 
+test('automatic receipts match the actual artifact format and offer a local video preview',()=>{
+  for(const workflow of ['auto-image','auto-video','auto-animate']){
+    const f=fixture();saved(f);
+    f.receipt.workflow=workflow;
+    const video=workflow!=='auto-image';
+    if(video)f.receipt.output=f.job.output='Relay-render-'+id+'.mp4';
+    const html=f.render(f.job);
+    assert.match(html,video?/Video verified/:/Image verified/);
+    assert.deepEqual(f.actions.map(b=>b.action),video?['playRender','download']:['download']);
+    assert.deepEqual(f.previews,video?[]:[output]);
+    f.receipt.workflow=video?'auto-image':'auto-animate';
+    assert.match(f.render(f.job),/could not confirm/);
+  }
+});
+
 test('approval, submission and confirmed queue IDs never imply an image was saved',()=>{
   const {render,job,receipt,previews,actions}=fixture();
   job.state='queued';receipt.state='approved';receipt.promptId=null;

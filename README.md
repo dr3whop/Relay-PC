@@ -23,7 +23,9 @@
 
 Choose **Settings → Review depth**. Standard checks supported Chat and Agent answers automatically. Try “Give exactly 3 bullet points about layer height.” Deep adds one local review for plain text. [See how checks and project reminders work](docs/WORKSPACE.md#review-a-draft-locally).
 
-Start Relay normally with a local vision model loaded. In **Personal → Live Desktop**, choose **Entire desktop** to work across apps or select a single window. Try **Guide me** with “Show me the middle of Notepad’s editing area.” For a task with input, choose the scope again and review **Act for me**. Use **Stop**, move the mouse or press **Ctrl+Shift+F8** to take over. Read the [Windows controls and limits](docs/LIVE_UI.md) or [try a separate preview](docs/LIVE_DESKTOP.md#try-the-preview).
+On your Windows PC, open **Personal → Talk with Relay** and allow the microphone. When you see **Listening**, ask a question out loud. You can start without typing or choosing a window. For hands-free tasks, turn on **Allow desktop actions for this conversation** and say “Open Firefox.” This lets Relay see and control the entire desktop until you turn it off or end the conversation. Say **“stop”**, press **Esc** or choose **End** to close the conversation and stop its work. [See voice controls and privacy](docs/LIVE_DESKTOP.md#talk-with-relay).
+
+With a local vision model loaded, choose **Personal → Live Desktop** and select **Entire desktop** or a single window. Try **Guide me** with “Show me the middle of Notepad’s editing area.” For a task with input, choose the scope again and review **Act for me**. You can move the mouse. A click, scroll or keypress stops the Live Desktop task. Use **Esc**, **Stop** or **Ctrl+Shift+F8** to interrupt automatic control. Read the [Windows controls and limits](docs/LIVE_UI.md) or [try a separate preview](docs/LIVE_DESKTOP.md#try-the-preview).
 
 To copy a label or table, start a fresh Chat on the PC. Attach one image and choose **Read exact text**. Review the prompt and send it. Check important numbers against the original. See [Qwen and Muse Glimmer on this PC](docs/VISION_TRIALS.md#windows-results).
 

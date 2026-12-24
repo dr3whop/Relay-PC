@@ -61,7 +61,7 @@ def _inputs(core, names):
 
 
 def prepare(core, data, actor, project, origin, *, edited=False):
-    """Only the authenticated composer's explicit save option can select this path."""
+    """The PC composer's save option or a routed creation request selects this path."""
     selection = data.get("saveCopy", False)
     check(type(selection) is bool, "Choose Draft or Save a copy.")
     if not selection:

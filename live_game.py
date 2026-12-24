@@ -192,7 +192,7 @@ def run(task, studio, model, stage, log, cancelled, guard, commit, guidance):
     guard()
     guidance.show()
     stage("Reading the 2048 board")
-    log("2048 · Comparing legal moves and checking each new tile. Ctrl+Shift+F8 stops play.")
+    log("2048 · Comparing legal moves and checking each new tile. Escape or Ctrl+Shift+F8 stops play.")
     # Only this explicitly requested, arrow-only Live task can run longer.
     task.expires = time.monotonic()+45*60
     with tile_capture.stream(selected) as read:

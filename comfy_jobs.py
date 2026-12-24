@@ -15,6 +15,7 @@ import tempfile
 import time
 
 import comfy_receipts as receipts
+import comfy_runtime
 from desk import SIZES, check, safe_name
 import operations
 import projects
@@ -259,14 +260,18 @@ def _ack(core, jid, result):
 
 def _record(core, folder, op):
     """Reopen the exact published file, including after interruption. Never recreate it."""
-    name = safe_name(op["output"], IMAGE_TYPES)
+    video = op["workflow"] in ("auto-video","auto-animate")
+    name = safe_name(op["output"], {".mp4"} if video else IMAGE_TYPES)
     ext = Path(name).suffix.lower()
     check(name == f"Relay-render-{op['job_id']}{ext}", _OUTPUT_CHANGED)
     path = folder / name
     check(path.exists() and operations._file_id(path) == op["file_id"], _OUTPUT_CHANGED)
     data = files._read(path, SIZES, full=True)[0]
     check(sha256(data).hexdigest() == op["output_sha256"], _OUTPUT_CHANGED)
-    validate_image(data, ext)
+    if video:
+        receipts.validate_video(data)
+    else:
+        validate_image(data, ext)
     if op["state"] == "publishing":
         with core.db:
             core.sql("BEGIN IMMEDIATE")
@@ -284,8 +289,12 @@ def _publish(core, folder, op, image, guard):
           and 0 < len(image.raw) <= SIZES and image.sha256 == sha256(image.raw).hexdigest()
           and (image.seed is None or type(image.seed) is int and 0 <= image.seed < 2**64),
           "The returned image does not match the approved render.")
-    ext = Path(safe_name(image.name, IMAGE_TYPES)).suffix.lower()
-    validate_image(image.raw, ext)
+    video = op["workflow"] in ("auto-video","auto-animate")
+    ext = Path(safe_name(image.name, {".mp4"} if video else IMAGE_TYPES)).suffix.lower()
+    if video:
+        receipts.validate_video(image.raw)
+    else:
+        validate_image(image.raw, ext)
     jid = op["job_id"]
     name = f"Relay-render-{jid}{ext}"
     dest = folder / name
@@ -306,13 +315,34 @@ def _publish(core, folder, op, image, guard):
             guard()
             claim = core.sql("""UPDATE comfy_jobs SET state='publishing',output=?,output_sha256=?,file_id=?,seed=?
                 WHERE job_id=? AND state IN ('pending','unresolved') AND prompt_id=?""",
-                name, image.sha256, operations._file_id(temp), str(image.seed) if image.seed is not None else None,
+                name, image.sha256, operations._file_id(temp), str(image.seed) if image.seed is not None else op.get("seed"),
                 jid, op["prompt_id"])
             check(claim.rowcount == 1, "Another worker already claimed this image.")
             operations._publish(temp, dest)
             return _record(core, folder, _receipt(core, jid))
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _automatic(core,job,guard,stage,stopped):
+    """Commit the one-attempt boundary before posting the internally built graph."""
+    _authorize(core,job,job["actor"])
+    graph,seed = comfy_runtime.prepare(core,job,guard,stage,stopped)
+    body = json.dumps({"prompt":graph},allow_nan=False).encode()
+    binding = sha256(body).hexdigest()
+    check(len(body)<=SIZES and graph["90"]["class_type"]==(
+        "SaveImage" if job["option"]=="auto-image" else "SaveVideo"),_CHANGED)
+    with core.lock,core.db:
+        core.sql("BEGIN IMMEDIATE")
+        guard()
+        actual = core.job(job["id"])
+        check(actual["option"]==job["option"] and actual["prompt"]==job["prompt"]
+              and actual["files"]==job["files"] and not has_receipt(core,job["id"]),_CHANGED)
+        core.sql("""INSERT INTO comfy_jobs
+            (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,seed,state)
+            VALUES(?,?,?,?,?,?,?,?,?,'submitting')""",job["id"],job["actor"],job["project"],
+            comfy_runtime.port(),job["option"],binding,binding,"90",str(seed))
+    return body
 
 
 @files._errors
@@ -330,7 +360,13 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
     def guard():
         check(not stopped(), "Relay stopped checking the render. Check ComfyUI before submitting again.")
 
+    automatic = job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
+    video = automatic and job["option"]!="auto-image"
     body = None
+    if automatic:
+        timeout = 3600
+        if not has_receipt(core,jid):
+            body = _automatic(core,job,guard,stage,stopped)
     with core.lock:
         live, op = core.job(jid), _receipt(core, jid)
         _authorize(core, live, actor)
@@ -339,20 +375,21 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
         if op["state"] == "approved":
             body = _claim(core, live, op, guard)
     if body is not None:
-        stage("Submitting the approved local render")
+        stage("Submitting the local render" if automatic else "Submitting the approved local render")
         guard()
         op = _ack(core, jid, _post(op["port"], body))
         guard()
         log("ComfyUI accepted prompt " + op["prompt_id"])
     check(_recoverable(op), _UNKNOWN)
     if op["state"] in ("publishing", "saved"):
-        stage("Checking the existing image in Relay Files")
+        stage("Checking the existing render in Relay Files")
         with files._folder(core.desk.files) as folder, core.lock:
             guard()
             name = _record(core, folder, op)
     else:
-        stage("Waiting for the local ComfyUI image")
-        result = receipts.poll(op["prompt_id"], port=op["port"], cancelled=stopped, timeout=timeout)
+        stage("Waiting for the local ComfyUI video" if video else "Waiting for the local ComfyUI image")
+        result = receipts.poll(op["prompt_id"], port=op["port"], cancelled=stopped, timeout=timeout,
+                               **({"video":True} if video else {}))
         guard()
         check(result.prompt_id == op["prompt_id"], "ComfyUI returned a different prompt ID.")
         if result.state != "verified":
@@ -362,7 +399,7 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
                             AND state IN ('pending','unresolved') AND prompt_id=?""",
                          result.state, jid, op["prompt_id"])
             raise ValueError(result.message)
-        stage("Saving and verifying the rendered image")
+        stage("Saving and verifying the video" if video else "Saving and verifying the rendered image")
         with files._folder(core.desk.files) as folder:
             name = _publish(core, folder, op, result.image, guard)
     guard()

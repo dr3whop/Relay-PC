@@ -1,0 +1,207 @@
+"""Start a local stock-only ComfyUI worker and compile one automatic request."""
+from hashlib import sha256
+from http.client import HTTPConnection, HTTPException
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+from threading import Lock
+import time
+
+from PIL import Image, ImageOps
+
+import comfy_auto
+import comfy_assets
+from desk import check
+import projects
+from vision_images import IMAGE_TYPES, validate_image
+
+
+OPTIONS = {"auto-image":"image","auto-video":"video","auto-animate":"animate"}
+_PROBE_SECONDS = 5  # A refused loopback connection on Windows can take just over two seconds.
+_START_SECONDS = 150
+_STARTING = Lock()
+_CHILDREN = {}
+_DISCONNECTED = "Lost the connection to local ComfyUI before submission. Check its server and try again."
+_OCCUPIED = ("The automatic port is not serving Relay's local, offline ComfyUI worker. "
+             "Check the port and server settings. No render was submitted.")
+
+
+def port():
+    value = os.environ.get("RELAY_COMFY_AUTO_PORT","8197")
+    check(re.fullmatch("[0-9]{1,5}",value) and 1<=int(value)<=65535,"Check the automatic ComfyUI port.")
+    return int(value)
+
+
+def home():
+    base = Path(os.environ.get("LOCALAPPDATA",""))
+    check(base.is_absolute(),"Start Relay from your Windows account.")
+    return base/"RelayDevelopment"
+
+
+def root():
+    configured = os.getenv("RELAY_COMFY_ROOT")
+    location = home()/"comfy-root.txt"
+    if not configured and location.is_file() and location.stat().st_size<2048:
+        configured = location.read_text(encoding="utf-8-sig").strip()
+    path = Path(configured or "")
+    check(path.is_absolute() and path.drive and not str(path).startswith("\\\\")
+          and (path/"main.py").is_file() and (path/"models").is_dir(),
+          "Set the local ComfyUI installation folder in RELAY_COMFY_ROOT.")
+    return path.resolve(strict=True)
+
+
+def request(path,*,body=None,mime="application/json",timeout=8):
+    check(os.getenv("RELAY_OFFLINE")!="1","ComfyUI is unavailable in offline mode.")
+    conn = HTTPConnection("127.0.0.1",port(),timeout=timeout)
+    try:
+        conn.request("POST" if body is not None else "GET",path,body,{"Content-Type":mime})
+        with conn.getresponse() as r:
+            check(r.status==200,"ComfyUI could not handle the request. Check its local server.")
+            raw = r.read(16_000_001)
+            check(len(raw)<=16_000_000,"ComfyUI returned too much metadata.")
+            try:
+                value = json.loads(raw)
+            except (ValueError,RecursionError):
+                raise ValueError("Invalid response from local ComfyUI. Check the automatic port.") from None
+            check(type(value) is dict,"ComfyUI did not return a valid response.")
+            return value
+    finally:
+        conn.close()
+
+
+def _probe(timeout):
+    # Reject accidental port collisions before uploading a starting frame. This
+    # checks ComfyUI's reported configuration, not the process's identity.
+    stats = request("/system_stats",timeout=timeout)
+    system = stats.get("system")
+    check(isinstance(system,dict) and isinstance(system.get("comfyui_version"),str),_OCCUPIED)
+    args = system.get("argv")
+    check(isinstance(args,list) and all(isinstance(a,str) for a in args),_OCCUPIED)
+    check({"--offline","--disable-all-custom-nodes","--disable-metadata"}.issubset(args)
+          and not any(a.startswith("--whitelist-custom-nodes") for a in args),_OCCUPIED)
+    listeners = [a.partition("=")[2] if "=" in a else args[i+1] if i+1<len(args) else ""
+                 for i,a in enumerate(args) if a=="--listen" or a.startswith("--listen=")]
+    check(listeners==["127.0.0.1"],_OCCUPIED)
+
+
+def _launch(guard,stage):
+    app = root()
+    python = app/"venv"/"Scripts"/"python.exe"
+    if not python.is_file():
+        python = app/".venv"/"Scripts"/"python.exe"
+    check(python.is_file() and os.name=="nt","Check the Windows ComfyUI environment.")
+    folder = home()/"ComfyRuntime"
+    args = [str(python),"-E","-s","-B","main.py","--listen","127.0.0.1","--port",str(port()),
+            "--disable-auto-launch","--disable-all-custom-nodes","--offline","--disable-metadata","--lowvram"]
+    for d in ("user","input","output","temp"):
+        path = folder/d
+        path.mkdir(exist_ok=True,parents=True)
+        check(path.resolve()==path,"Choose a local ComfyUI workspace without links.")
+        args.extend(["--"+d+"-directory",str(path)])
+    stage("Starting local ComfyUI")
+    guard()
+    env = dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",HF_HUB_DISABLE_TELEMETRY="1")
+    try:
+        return subprocess.Popen(args,cwd=app,env=env,creationflags=subprocess.CREATE_NO_WINDOW,
+                                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    except OSError:
+        raise ValueError("Could not start local ComfyUI. Check its Windows Python environment.") from None
+
+
+def ready(guard,stage):
+    guard()
+    check(os.getenv("RELAY_OFFLINE")!="1","ComfyUI is unavailable in offline mode.")
+    number = port()
+    deadline = time.monotonic()+_START_SECONDS
+    # Keep the handle across a cancelled wait. A live process may still be
+    # importing Torch for the next job, even though its port refuses connections.
+    with _STARTING:
+        guard()
+        try:
+            _probe(_PROBE_SECONDS)
+            return
+        except ConnectionRefusedError:
+            child = _CHILDREN.get(number)
+            if child is None or child.poll() is not None:
+                child = _CHILDREN[number] = _launch(guard,stage)
+        except (OSError,HTTPException):
+            # A timeout or reset can mean a busy listener. Retry only the
+            # read-only probe, never start another server on an ambiguous port.
+            guard()
+            stage("Rechecking the local ComfyUI connection")
+            try:
+                _probe(_PROBE_SECONDS)
+                return
+            except (OSError,HTTPException):
+                raise ValueError(_DISCONNECTED) from None
+    while (remaining:=deadline-time.monotonic())>0:
+        guard()
+        check(child.poll() is None,"ComfyUI exited during startup. Check its environment and the automatic port.")
+        try:
+            _probe(min(_PROBE_SECONDS,remaining))
+            return
+        except (OSError,HTTPException):
+            time.sleep(max(0,min(.6,deadline-time.monotonic())))
+    raise ValueError("Local ComfyUI did not finish starting. No render was submitted.")
+
+
+def _metadata(path,**options):
+    try:
+        return request(path,**options)
+    except (OSError,HTTPException):
+        # The outer workspace wrapper would otherwise report a drive error.
+        raise ValueError(_DISCONNECTED) from None
+
+
+def _source(raw,ext):
+    validate_image(raw,ext)
+    data = BytesIO()
+    with Image.open(BytesIO(raw)) as im:
+        image = ImageOps.exif_transpose(im).convert("RGB")
+        image.thumbnail((1536,1536))
+        image.save(data,format="PNG")
+    name = "Relay_"+secrets.token_hex(16)+".png"
+    boundary = secrets.token_hex(32)
+    prefix = (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
+              'Content-Type: image/png\r\n\r\n').encode()
+    body = prefix+data.getvalue()+f"\r\n--{boundary}--\r\n".encode()
+    result = _metadata("/upload/image",body=body,mime="multipart/form-data; boundary="+boundary)
+    check(result.get("name")==name and result.get("type")=="input" and not result.get("subfolder"),
+          "ComfyUI did not confirm the selected starting frame.")
+    return name
+
+
+def prepare(core,job,guard,stage,cancelled):
+    kind = OPTIONS[job["option"]]
+    ready(guard,stage)
+    guard()
+    stage("Matching installed models and built-in ComfyUI nodes")
+    source = None
+    if job["files"]:
+        name, = job["files"]
+        raw = projects.read(core,name,projects.OWNER)
+        check(kind=="animate" and sha256(raw).hexdigest()==job["context"].get("initialFrame"),
+              "The starting image changed. Choose the image again.")
+        ext = Path(name).suffix.lower()
+        check(ext in IMAGE_TYPES,"Choose an image as the starting frame.")
+        guard()
+        source = _source(raw,ext)
+    seed = secrets.randbits(53)
+    for attempt in range(2):
+        guard()
+        info = _metadata("/object_info",timeout=20)
+        try:
+            graph = comfy_auto.build(info,kind,job["prompt"],seed,source)
+            guard()
+            return graph,seed
+        except comfy_auto.MissingModels as exc:
+            if attempt:
+                raise
+            guard()
+            stage("Checking the official catalog for missing model files")
+            comfy_assets.ensure(root(),exc.roles,stage,cancelled)
+            stage("Rechecking ComfyUI after model setup")

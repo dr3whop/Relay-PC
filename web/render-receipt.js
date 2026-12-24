@@ -7,26 +7,32 @@ function renderReceipt(job){
   if(!receipt||job.branched||!['comfy','agent'].includes(job.mode)||data?.pc!==true)return '';
   const invalid='<p class="render-warning" role="status">Relay could not confirm this render. Check ComfyUI and Relay Files before starting another.</p>';
   const {state,workflow,workflowVersion,promptId,seed,output}=receipt;
+  const video=workflow==='auto-video'||workflow==='auto-animate';
+  const generated=video||workflow==='auto-image';
+  const noun=video?'video':'image';
   const active=job.state==='queued'||job.state==='running';
   const stopped=job.state==='failed'||job.state==='cancelled';
   const accepted=typeof promptId==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(promptId);
   if(typeof job.id!=='string'||!/^[0-9a-f]{24}$/.test(job.id)||
-    typeof workflow!=='string'||workflow.length>220||Array.from(workflow).length>110||!/^.+\.json$/i.test(workflow)||
+    typeof workflow!=='string'||workflow.length>220||Array.from(workflow).length>110||
+    (generated?job.mode!=='comfy':!/^.+\.json$/i.test(workflow))||
     /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(workflow)||
     typeof workflowVersion!=='string'||!/^[a-f0-9]{64}$/.test(workflowVersion)||
     (promptId!==null&&!accepted)||(!active&&!stopped&&job.state!=='done'))return invalid;
   // Never convert the potentially 64-bit seed to a JavaScript Number.
   if(seed!==null&&(typeof seed!=='string'||!/^(0|[1-9]\d{0,19})$/.test(seed)||BigInt(seed)>=2n**64n))return invalid;
   const saved=state==='saved'&&job.state==='done'&&accepted&&typeof output==='string'&&
-    output===job.output&&/^Relay-render-[a-f0-9]{24}\.(png|jpe?g|webp|bmp|gif)$/.test(output)&&
+    output===job.output&&(video?output==='Relay-render-'+job.id+'.mp4':/^Relay-render-[a-f0-9]{24}\.(png|jpe?g|webp|bmp|gif)$/.test(output))&&
     output.startsWith('Relay-render-'+job.id+'.');
   const recheck=stopped&&accepted&&receipt.canRecheck===true&&!data.offline&&
     ['pending','unresolved','publishing','saved'].includes(state);
   const stopLimit='Stop ends Relay’s checks. ComfyUI may keep rendering.';
   let title,hint='',extra='',tone='working';
   if(saved){
-    title='Image verified';tone='saved';
-    extra=`<div class="render-output">
+    title=video?'Video verified':'Image verified';tone='saved';
+    extra=video?`<div class="render-output"><div><bdi>${esc(output)}</bdi>
+      ${btn('playRender','Preview video','Play','secondary',output)}
+      ${btn('download','Download video','Download','secondary',output)}</div></div>`:`<div class="render-output">
       <span class="render-thumb" role="img" aria-label="Rendered image preview">${imagePreview(output)}</span>
       <div><bdi>${esc(output)}</bdi>${btn('download','Download image','Download','secondary',output)}
         ${typeof setupImageMask==='function'&&data.pc&&!data.offline&&output.endsWith('.png')?
@@ -47,14 +53,14 @@ function renderReceipt(job){
   }else if(accepted&&['pending','unresolved','publishing','saved'].includes(state)){
     const local=state==='publishing'||state==='saved';
     if(active){
-      title=local?'Verifying the image in Relay Files':state==='pending'?'Accepted · waiting for the image':'Rechecking the original render';
+      title=local?'Verifying the '+noun+' in Relay Files':state==='pending'?'Accepted · waiting for the '+noun:'Rechecking the original render';
       hint=local?'Stop cannot undo a completed save.':stopLimit;
     }else{
-      title=local?'Image check incomplete':job.state==='cancelled'?'Relay stopped checking':'Render unconfirmed';
+      title=local?(video?'Video':'Image')+' check incomplete':job.state==='cancelled'?'Relay stopped checking':'Render unconfirmed';
       tone='warning';
-      hint=local?'An image may already be in Relay Files.':'ComfyUI may still be rendering.';
+      hint=local?(video?'A video':'An image')+' may already be in Relay Files.':'ComfyUI may still be rendering.';
       if(recheck){
-        hint+=local?' Recheck verifies the existing file.':' Recheck can import the verified image.';
+        hint+=local?' Recheck verifies the existing file.':' Recheck can import the verified '+noun+'.';
         hint+=' It never queues a second render.';
         // The action route resolves the confirmed prompt ID from this Relay job.
         extra=btn('retry','Recheck render','RefreshCw','secondary',job.id);

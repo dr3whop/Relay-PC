@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const app = ['drafts.js','project-spaces.js','temporary-chat.js','app.js'].map(file=>readFileSync(join(__dirname, 'web', file), 'utf8')).join('\n');
 const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
 const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
+const profiles = readFileSync(join(__dirname, 'web', 'assistant-profiles.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 // Run Relay's real recorder controls and PCM conversion against a synthetic two-sample stream.
@@ -73,7 +74,7 @@ function fakeAudio(server) {
   server.pagehide=()=>onHide.forEach(fn=>fn());
   return {navigator,MediaRecorder,OfflineAudioContext,Blob,Event,performance,
     window:{MediaRecorder,OfflineAudioContext,AudioContext,AudioWorkletNode,
-      addEventListener(name,fn){if(name==='pagehide')onHide.push(fn)}},setInterval(){},clearInterval(){}};
+      addEventListener(name,fn){if(name==='pagehide')onHide.push(fn);if(name==='keydown')server.key=fn}},setInterval(){},clearInterval(){}};
 }
 
 async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
@@ -99,7 +100,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     workflows: workflows.map(name => ({ name })) };
   async function fetch(path, options) {
     let body;
-    server.traffic.push({path,headers:{...options.headers},signal:options.signal});
+    server.traffic.push({path,headers:{...options.headers},signal:options.signal,keepalive:options.keepalive});
     if(typeof options.body==='string')calls.push({path,body:JSON.parse(options.body)});
     if (path === '/api/home' && launch.expired && options.headers.Authorization==='Bearer fake')
       return {ok:false,status:401,json:async()=>({error:'Please unlock Relay.'})};
@@ -132,6 +133,12 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       const {command}=JSON.parse(options.body);
       body={message:'Handled '+command,paused:command==='pause'};
     }
+    else if(path==='/api/talk_start')body=await server.session||{id:'voice'};
+    else if(path==='/api/talk_status')body=await server.status||{active:true,state:'listening'};
+    else if(path==='/api/talk_end')body={};
+    else if(path==='/api/talk_turn')body=await server.answer||{message:'This is a reply.'};
+    else if(path==='/api/talk_result')body={message:'Finished the desktop task.'};
+    else if(path==='/api/talk_access')body=await server.access||{desktop:JSON.parse(options.body).desktop};
     else if(path==='/api/desktop_talk')body=await server.reply||{message:'Checking the active window.'};
     else if(path==='/api/desktop_resume'){
       delete server.progress.desktopPaused;
@@ -179,14 +186,15 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     else if (path === '/api/submit') {
       sent.push(JSON.parse(options.body));
       if(server.submitError)return {ok:false,json:async()=>({error:server.submitError})};
-      body = { topic: 'one',id:server.job?.id };
+      body = await server.submissions?.shift()||{ topic: 'one',id:server.job?.id };
     } else if (path === '/api/thread') {
       body = { desktopAccess:server.desktopAccess, messages: [{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
     } else throw Error(path);
     return { ok: true, json: async () => structuredClone(body) };
   }
   storage.set('relay.device', 'fake');
-  vm.runInNewContext(withDictation?[voiceModes,dictation,app].join('\n'):app, {
+  const scripts=[...(withDictation?[voiceModes,dictation]:[]),...(home.assistantProfile?[profiles]:[]),app];
+  vm.runInNewContext(scripts.join('\n'), {
     document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
       createElement: () => ({addEventListener(){},click(){},remove(){}}),
@@ -204,11 +212,13 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     URL:{createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url},
       revokeObjectURL(url){server.revoked.push(url)}},
     fetch, URLSearchParams, AbortController, Event, crypto:require('node:crypto').webcrypto,
+    confirm(message){(server.confirmations??=[]).push(message);return !!server.confirm?.()},
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
     ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
     setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
-    setupAccess: () => ({ reset(){ targets.length=0 }, restore(){}, request:()=>({targets}), chips:()=>'' })
+    setupAccess: () => ({ reset(){ targets.length=0 }, restore(){}, request:()=>({targets,...launch.picker}), chips:()=>'',
+      hasGrant:!!launch.hasGrant,auto:!!launch.auto })
   });
   await new Promise(resolve => setImmediate(resolve)); // Finish the initial unlock and home request.
   async function click(action, id = '') {
@@ -656,6 +666,215 @@ test('missing workflows keep ComfyUI selected and block submission until a valid
   await click('comfy');
   await click('refreshComfy');
   assert.match(el('chips').innerHTML, /Choose workflow/);
+});
+
+const autoHome={autoRoute:true,autoComfy:true,desktopEpoch:'first',files:[
+  {name:'frame & sky.png',size:42,ts:100},{name:'still.JPEG',size:50,ts:200},
+  {name:'first.webp',size:20,ts:90},{name:'report.txt',size:25,ts:95}]};
+
+test('ComfyUI renders directly from a prompt with no workflows or selected language model',async()=>{
+  for(const option of ['auto-image','auto-video','auto-animate']){
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:{...autoHome,model:''}});
+    await click('comfy');
+    assert.ok(!el('dialog').open);
+    assert.match(el('chips').innerHTML,/data-id="auto-image"\s+aria-pressed="true"/);
+    assert.match(el('chips').innerHTML,/Text to video[\s\S]+Image to video[\s\S]+Custom workflow/);
+    assert.match(el('below').textContent,/starts ComfyUI.*downloads missing models.*Hugging Face.*65 GB.*pinned version/);
+    assert.equal(el('clock').disabled,true);
+    assert.equal(el('linkChats').disabled,true);
+    assert.equal(el('setup').innerHTML,'');
+    if(option!=='auto-image')await click('renderType',option);
+    if(option==='auto-animate')assert.match(el('chips').innerHTML,/Generate from my prompt/);
+    const image=option==='auto-image',output=image?'cloud.png':'cloud.mp4';
+    server.job={id:'job',topic:'one',mode:'comfy',state:'done',output};
+    el('prompt').value='A cloud drifts over a mountain.';
+    await click('send');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].mode,'comfy');
+    assert.equal(sent[0].option,option);
+    assert.equal(sent[0].prompt,'A cloud drifts over a mountain.');
+    assert.equal(sent[0].autoRoute,undefined);
+    assert.deepEqual(sent[0].files,[]);
+    assert.ok(el('page').innerHTML.includes('data-do="download" data-id="'+output+'"'));
+    assert.ok(el('page').innerHTML.includes('Download '+(image?'image':'video')+' · '+output));
+    assert.doesNotMatch(el('chips').innerHTML,/aria-pressed="true"\s+disabled/);
+  }
+});
+
+test('Image to video offers only still images in Relay Files and preserves Stop while rendering',async()=>{
+  const {el,click,sent,server,uploads}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('choose','comfy');
+  await click('renderType','auto-animate');
+  assert.match(el('chips').innerHTML,/frame &amp; sky.png.*still.JPEG.*first.webp/);
+  assert.doesNotMatch(el('chips').innerHTML,/report.txt/);
+  const pick=name=>{el('renderFrame').value=name;el('renderFrame').onchange()};
+  pick('still.JPEG');
+  assert.match(el('prompt').placeholder,/this image move/);
+  pick('');
+  assert.match(el('prompt').placeholder,/first frame/);
+  pick('frame & sky.png');
+  pick('report.txt');
+  el('prompt').value='Make the clouds move';
+  server.job={id:'job',topic:'one',mode:'comfy',state:'running',modified:1};
+  await click('send');
+  assert.deepEqual(sent[0].files,['frame & sky.png']);
+  assert.equal(sent[0].option,'auto-animate');
+  assert.equal(uploads.length,0);
+  assert.match(el('page').innerHTML,/data-do="cancel" data-id="job"/);
+});
+
+test('A fresh screenshot remains selected before Relay Files refreshes, and oversized prompts keep the draft',async()=>{
+  const {el,click,sent,paste,uploads}=await browser(new Map(),[],false,true,{home:autoHome});
+  await click('comfy');
+  await click('renderType','auto-animate');
+  const file={type:'image/png',name:'',size:123};
+  assert.ok(await paste({files:[file]}));
+  assert.match(el('chips').innerHTML,/<option value="Screenshot-\d+\.png" selected>/);
+  el('prompt').value='X'.repeat(4001);
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.equal(el('prompt').value.length,4001);
+  assert.match(el('snack').textContent,/4,000/);
+  el('prompt').value='Pan to the right';
+  await click('send');
+  assert.deepEqual(sent[0].files,[uploads[0].name]);
+});
+
+test('Automatic rendering rejects unrelated attachments and keeps trusted custom workflows available',async()=>{
+  const {el,click,sent}=await browser(new Map(),['scene.json'],false,true,{home:autoHome});
+  await click('choose','comfy');
+  await click('use','report.txt');
+  await click('close');
+  el('prompt').value='Draw the night sky';
+  await click('send');
+  await click('renderType','auto-animate');
+  await click('send');
+  assert.equal(sent.length,0);
+  assert.equal(el('prompt').value,'Draw the night sky');
+  await click('detach','0');
+  await click('customWorkflow');
+  assert.match(el('dialogbody').innerHTML,/scene.json/);
+  el('flow').value='scene.json';
+  await click('flow');
+  assert.equal(el('clock').disabled,false);
+  assert.equal(el('linkChats').disabled,false);
+  assert.match(el('below').textContent,/Review the prompt/);
+  await click('send');
+  assert.equal(sent[0].option,'scene.json');
+});
+
+test('Chat auto-routing supports existing Relay Files and draft receipts without choosing a tool',async()=>{
+  const {el,click,sent}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),...autoHome}});
+  assert.match(el('prompt').placeholder,/search the web.*image or video/);
+  assert.match(el('below').textContent,/Bing or Wikipedia.*Relay Files.*drafts.*ComfyUI.*GB/);
+  await click('use','still.JPEG');
+  await click('close');
+  el('prompt').value='Animate this image';
+  await click('send');
+  assert.equal(sent[0].autoRoute,true);
+  assert.equal(sent[0].mode,'chat');
+  assert.deepEqual(sent[0].files,['still.JPEG']);
+  assert.ok(sent[0].requestId);
+  await click('choose','agent');
+  el('prompt').value='Open Firefox';
+  await click('send');
+  assert.equal(sent[1].autoRoute,undefined);
+});
+
+test('A Personal Chat profile accompanies ordinary requests without suppressing routing',async()=>{
+  const token={kind:'writer',revision:3,memoryRevision:0};
+  const home={...projectHome('owner'),...autoHome,assistantProfile:{...token,count:1}};
+  for(const prompt of ['Which words are adjectives?', 'Open Firefox', 'Create an Excel spreadsheet']){
+    const {el,click,sent}=await browser(new Map(),[],false,true,{home,picker:{draft:'unused'}});
+    assert.match(el('chips').innerHTML,/Writer · 1 reference/);
+    el('prompt').value=prompt;
+    await click('send');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].autoRoute,true);
+    assert.deepEqual(sent[0].assistantProfile,token);
+    assert.equal(sent[0].draft,undefined);
+    assert.equal(sent[0].mode,'chat');
+    assert.match(sent[0].requestId,/^[0-9a-f]{32}$/);
+  }
+});
+
+test('A PC file grant keeps automatic tools and stable Office request IDs while explicit targets stay in Chat',async()=>{
+  const launch={home:autoHome,hasGrant:true,auto:true,picker:{draft:'existingGrant'}};
+  for(const type of ['Word document','Excel spreadsheet','PowerPoint slides']){
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,launch);
+    assert.match(el('below').textContent,/Files save automatically.*Bing or Wikipedia.*Relay Files/);
+    el('prompt').value='Create a '+type;
+    server.submitError='No response';
+    await click('send');
+    server.submitError='';
+    await click('send');
+    assert.equal(sent.length,2);
+    assert.equal(sent[0].autoRoute,true);
+    assert.equal(sent[0].draft,'existingGrant');
+    assert.match(sent[0].requestId,/^[0-9a-f]{32}$/);
+    assert.equal(sent[1].requestId,sent[0].requestId);
+    assert.equal(server.confirmations,undefined);
+  }
+  const {el,click,sent,targets}=await browser(new Map(),[],false,true,launch);
+  const target={root:'folder',path:'report.txt'};
+  targets.push(target);
+  await click('choose','chat');
+  assert.match(el('below').textContent,/selected PC files/);
+  assert.doesNotMatch(el('prompt').placeholder,/search the web/);
+  el('prompt').value='Create a Word document';
+  await click('send');
+  assert.equal(sent[0].autoRoute,undefined);
+  assert.deepEqual(sent[0].targets,[target]);
+});
+
+test('Older, named, paired and offline sessions never opt in to automatic tools',async()=>{
+  for(const [pc,home] of [[true,{}],[true,{...autoHome,...projectHome()}],[false,autoHome],[true,{...autoHome,offline:true}]]){
+    const {el,click,sent}=await browser(new Map(),[],false,pc,{home});
+    assert.doesNotMatch(el('page').innerHTML,/Create an image or video/);
+    assert.doesNotMatch(el('prompt').placeholder,/search the web/);
+    el('prompt').value='Make a video';
+    await click('send');
+    assert.equal(sent[0].autoRoute,undefined);
+  }
+});
+
+test('Chat requests one-time desktop access only when the server requires it and preserves cancelled drafts',async()=>{
+  for(const choice of ['allow','cancel','granted']){
+    const {el,click,sent,server}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),...autoHome}});
+    if(choice!=='granted')server.submissions=[{needsDesktop:true}];
+    server.confirm=()=>choice==='allow';
+    server.job={id:'job',mode:'desktop',state:'done'};
+    el('prompt').value='Open Firefox';
+    await click('send');
+    assert.equal(sent[0].autoRoute,true);
+    assert.equal(sent[0].allowDesktopOnce,undefined);
+    assert.equal(server.confirmations?.length||0,choice==='granted'?0:1);
+    if(choice!=='granted')assert.match(server.confirmations[0],/entire desktop for this request.*click and type.*Escape/);
+    assert.equal(sent.length,choice==='allow'?2:1);
+    if(choice==='allow')assert.deepEqual(sent[1],{...sent[0],allowDesktopOnce:true,allowDesktopEpoch:'first'});
+    assert.equal(el('prompt').value,choice==='cancel'?'Open Firefox':'');
+    assert.equal(el('send').disabled,false);
+  }
+});
+
+test('A late desktop request cannot elevate a changed prompt, page or desktop session',async()=>{
+  for(const change of ['prompt','page','epoch','during-confirm']){
+    const {el,click,sent,server,home}=await browser(new Map(),[],false,true,{home:autoHome});
+    let resolve;
+    server.submissions=[new Promise(r=>resolve=r)];
+    server.confirm=()=>{if(change==='during-confirm')el('prompt').value='Edited';return true};
+    el('prompt').value='Open Firefox';
+    const pending=click('send');
+    await settle();
+    if(change==='prompt')el('prompt').value='Edited';
+    if(change==='page')await click('tasks');
+    if(change==='epoch'){home.desktopEpoch='another';await click('refreshComfy')}
+    resolve({needsDesktop:true});
+    await pending;
+    assert.equal(sent.length,1,change);
+    assert.equal(server.confirmations?.length||0,change==='during-confirm'?1:0,change);
+    if(change==='prompt'||change==='during-confirm')assert.equal(el('prompt').value,'Edited');
+  }
 });
 
 test('launch cannot become a saved mode', async () => {
@@ -1234,6 +1453,167 @@ test('upload failures allow retries and interrupted uploads cannot attach to a d
 });
 
 const talkHome={liveDesktop:true,desktopEpoch:'boot',liveGameVoice:true,desktopTalk:true};
+const standaloneHome={...talkHome,talkSession:true};
+
+test('Talk explains public search, downloads, automatic files and the explicit desktop phrase while listening',async()=>{
+  const {el,click,calls}=await browser(new Map(),[],true,true,{home:{...autoHome,...standaloneHome}});
+  await click('talk');
+  const dialog=el('dialogbody').innerHTML;
+  assert.match(dialog,/Search the web for lunar eclipses.*public queries to Bing or Wikipedia/);
+  assert.match(dialog,/save new files in Relay Files.*drafts for review/);
+  assert.match(dialog,/ComfyUI.*download missing pinned models.*65 GB/);
+  assert.match(dialog,/On my desktop, search Google for hiking trails/);
+  assert.equal(el('talkPhase').textContent,'Listening');
+  assert.equal(calls.filter(c=>c.path==='/api/talk_access').length,0);
+  await click('endTalk');
+});
+
+test('Talk with Relay starts from the sidebar or mode menu in one click without changing a draft',async()=>{
+  for(const menu of ['sidebar','modes','pc']){
+    const storage=new Map();
+    const {el,server,click,calls,sent}=await browser(storage,[],true,true,{home:standaloneHome});
+    el('prompt').value='Unsent draft';
+    if(menu!=='sidebar')await click(menu);
+    const entry=el(menu==='sidebar'?'nav':'dialogbody');
+    assert.match(entry.innerHTML,/data-do="talk".*?Talk with Relay/s);
+    await click('talk');
+    assert.equal(server.connected,true);
+    assert.equal(el('talkPhase').textContent,'Listening');
+    assert.match(el('dialogbody').innerHTML,/Allow desktop actions for this conversation/);
+    assert.doesNotMatch(el('dialogbody').innerHTML,/Start talking|type="checkbox"[^>]*checked/);
+    assert.equal(el('talkDesktop').disabled,false);
+    assert.deepEqual(calls.filter(c=>c.path==='/api/talk_start').map(c=>c.body),[{desktop:false}]);
+    assert.equal(sent.length,0);
+    assert.ok(!calls.some(c=>c.path==='/api/desktop_windows'));
+    server.answer={message:'<img src=test>'};
+    await server.say('<script>hello</script>');
+    assert.match(el('talkTurns').innerHTML,/&lt;script&gt;hello/);
+    assert.match(el('talkTurns').innerHTML,/&lt;img src=test&gt;/);
+    assert.deepEqual(calls.find(c=>c.path==='/api/talk_turn').body,
+      {id:'voice',text:'<script>hello</script>',desktop:false});
+    assert.doesNotMatch(JSON.stringify([...storage]),/hello|img src|standalone/i);
+    await click('endTalk');
+    assert.equal(server.track.stopped,true);
+    assert.equal(el('dialog').open,false);
+    assert.equal(el('prompt').value,'Unsent draft');
+    assert.equal(calls.filter(c=>c.path==='/api/talk_end').length,1);
+    assert.equal(server.traffic.find(c=>c.path==='/api/talk_end').keepalive,true);
+  }
+});
+
+test('Talk starts without a prompt or task in both Desktop composers and retains task voice for typed requests',async()=>{
+  for(const kind of ['desktop','guide','act']){
+    const {el,server,click,calls,sent}=await talkBrowser(kind,true,{talkSession:true});
+    el('prompt').value=' ';
+    el('prompt').oninput();
+    assert.match(el('chips').innerHTML,/data-do="talk"/);
+    assert.doesNotMatch(el('chips').innerHTML,/data-do="desktopTalk"/);
+    if(kind!=='desktop')assert.match(el('below').textContent,/Mouse movement is fine.+Esc/);
+    await click('talk');
+    assert.ok(server.connected);
+    assert.equal(sent.length,0);
+    assert.ok(!calls.some(c=>c.path==='/api/talk_access'));
+    await click('close');
+    el('prompt').value='Tell me what is selected.';
+    el('prompt').oninput();
+    assert.match(el('chips').innerHTML,/data-do="desktopTalk" aria-pressed="false"/);
+    await click('desktopTalk');
+    assert.match(el('chips').innerHTML,/Talk with Relay · On/);
+    assert.equal(calls.filter(c=>c.path==='/api/talk_start').length,1);
+    assert.equal(server.connected,false);
+  }
+});
+
+test('Only explicit session access changes grant desktop actions and revocation keeps the mic active',async()=>{
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome});
+  await click('talk');
+  const box=el('talkDesktop');
+  let confirm;
+  server.access=new Promise(r=>confirm=r);
+  box.checked=true;
+  const change=box.onchange();
+  await settle();
+  assert.equal(box.disabled,true);
+  assert.equal(box.checked,false);
+  confirm({desktop:true});
+  await change;
+  assert.equal(box.checked,true);
+  assert.equal(el('talkIdeas').hidden,false);
+  server.sound(0,.4);
+  await server.say('Open Firefox.');
+  assert.equal(calls.find(c=>c.path==='/api/talk_turn').body.desktop,true);
+  server.access=null;
+  box.checked=false;
+  await box.onchange();
+  assert.equal(box.checked,false);
+  assert.equal(server.connected,true);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/talk_access').map(c=>c.body.desktop),[true,false]);
+  await click('endTalk');
+  await click('talk');
+  assert.equal(calls.filter(c=>c.path==='/api/talk_start').at(-1).body.desktop,false);
+  await click('endTalk');
+});
+
+test('Esc, spoken stop, native stop or a restarted server close the standalone dialog and release the mic',async()=>{
+  for(const exit of ['escape','spoken','native','restart','pagehide']){
+    const {el,server,click,calls,home,timers,poll}=await browser(new Map(),[],true,true,{home:standaloneHome});
+    await click('talk');
+    if(exit==='escape'){
+      let prevented=false;
+      server.key({key:'Escape',preventDefault(){prevented=true}});
+      assert.ok(prevented);
+    }
+    if(exit==='spoken'){
+      server.answer={message:'Stopped.',stopped:true};
+      await server.say('Stop.');
+    }
+    if(exit==='native'){
+      server.status={active:false};
+      const next=[...timers].find(([,ms])=>ms===600)[0];
+      await next();
+      await settle();
+    }
+    if(exit==='restart'){home.desktopEpoch='next';await poll().run()}
+    if(exit==='pagehide')server.pagehide();
+    assert.equal(server.track.stopped,true,exit);
+    assert.equal(el('dialog').open,false,exit);
+    assert.equal(el('dialogbody').innerHTML,'');
+    assert.equal(calls.filter(c=>c.path==='/api/talk_end').length,1,exit);
+  }
+});
+
+test('Closing a pending Talk request releases late permission and never starts work',async()=>{
+  const {el,server,click,calls}=await browser(new Map(),[],true,true,{home:standaloneHome});
+  let permission;
+  server.permission=new Promise(resolve=>permission=resolve);
+  const start=click('talk');
+  await settle();
+  assert.equal(el('dialog').open,true);
+  server.key({key:'Escape',preventDefault(){}});
+  permission();
+  await start;
+  await settle();
+  assert.equal(server.track.stopped,true);
+  assert.equal(el('dialog').open,false);
+  assert.ok(!calls.some(c=>c.path==='/api/talk_start'));
+  server.denyMic=true;
+  await click('talk');
+  assert.equal(el('dialog').open,false);
+  assert.match(el('snack').textContent,/microphone permission/i);
+  assert.ok(!calls.some(c=>c.path==='/api/talk_start'));
+});
+
+test('Standalone Talk is unavailable to older, offline, paired or named workspaces',async()=>{
+  for(const [pc,options] of [[true,{talkSession:false}],[true,{offline:true}],[false,{}],[true,projectHome()]]){
+    const {el,server,click,calls}=await browser(new Map(),[],true,pc,{home:{...standaloneHome,...options}});
+    assert.doesNotMatch(el('nav').innerHTML,/data-do="talk"/);
+    await click('modes');
+    assert.doesNotMatch(el('dialogbody').innerHTML,/data-do="talk"/);
+    await click('talk');
+    assert.equal(server.track,undefined);
+    assert.ok(!calls.some(c=>c.path==='/api/talk_start'));
+  }
+});
 async function talkBrowser(kind='desktop',entire=false,extra={}){
   const client=await browser(new Map(),[],true,true,{home:{...talkHome,...extra}});
   const {server,click,el}=client;

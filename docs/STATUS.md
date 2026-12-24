@@ -15,7 +15,15 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-### Voice during desktop tasks
+### Start with a request
+
+- **Personal on Windows.** Type the goal in Chat or choose [Talk with Relay](LIVE_DESKTOP.md#talk-with-relay) to start listening immediately. Enable desktop actions once for that conversation to let Relay operate Windows. Move the pointer freely. Use Escape to end the conversation and its task, or say “stop” between replies. The app stays open.
+- **Automatic choices.** [The request router](BUILD.md#standalone-talk-and-automatic-rendering) connects supported tasks to file analysis, Agent, Guide, Act, public web search, Office and ComfyUI. Try “Research the James Webb Space Telescope and create a Word document about its mission” or “Create an image of a paper sailboat” followed by “Animate this image.” The existing modes remain available. Explicit PC attachments, profiles for plain questions, linked chats and scheduled tasks keep their existing scopes.
+- **Windows and model evidence.** In isolated profiles on this PC, Qwen3.5 9B answered a question and a follow-up through the standalone conversation service, Bing returned public search excerpts, and Relay saved and reopened a sourced Word document. Local ComfyUI built and ran a still, text-to-video and two image-to-video workflows. One used the preceding still and one generated its own first frame. Each MP4 decoded to 17 frames. Existing models were reused. The Windows Escape listener registered and closed.
+- **Checks.** All 1,309 Python tests, 371 JavaScript tests and dependency checks passed. Relay also started the stopped local ComfyUI worker in 9.4 seconds. It reported 698 nodes. The receipt renderer offered the expected image and video downloads for all four real outputs.
+- **Next checks.** Confirm microphone capture, speaker playback and a physical Escape during a live task with the owner present. Missing assets and interrupted transfers were simulated. No full model transfer was required. Public web research uses excerpts and can miss sources. Review factual claims before relying on them.
+
+### Earlier voice support during desktop tasks
 
 - **Personal on the PC.** Turn on [Talk with Relay](LIVE_DESKTOP.md#talk-with-relay) before starting regular Desktop, Live Guide or Live Act. The microphone listens between replies for one task. Questions do not approve actions. See [the implementation and tests](BUILD.md#desktop-conversation).
 - **Model checks.** Qwen3.5 9B answered two related questions about Firefox bookmarks using simulated task progress. The second answer understood a reference to the first. The existing local Whisper decoder recognized six synthesized phrases and the ordinary Desktop test worker accepted task controls while keeping directional input restricted to a game.

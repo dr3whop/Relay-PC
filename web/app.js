@@ -41,7 +41,7 @@ const desktopWarning='Window access lets Relay click and type in this window wit
 const entireWarning='With full access, Relay can read open windows, launch and switch apps, click and type without asking. Mistakes can change files or submit forms.';
 const entireLabel='Allow entire desktop for this chat';
 const entireDesktop=choice=>choice?.scope==='entire';
-const desktopStopKey='Ctrl+Shift+F8';
+const desktopStopKey='Esc or Ctrl+Shift+F8';
 const modeKey='relay.mode', workflowKey='relay.workflow';
 function preference(key,value){
   try{
@@ -120,7 +120,8 @@ function saveDraft(pendingRevision){
 }
 $('prompt').addEventListener('input',()=>{
   saveDraft();
-  if(mode==='live'&&desktopWindow?.liveKind==='act'&&desktopWindow.gameOffer!==gameOffer())renderComposer();
+  if((desktopMode()&&canStartTalk()&&instantTalk!==showInstantTalk())||
+    (mode==='live'&&desktopWindow?.liveKind==='act'&&desktopWindow.gameOffer!==gameOffer()))renderComposer();
 });
 for(const event of ['select','keyup','pointerup'])$('prompt').addEventListener(event,()=>{
   if(editingDraft&&!busy)saveDraft();
@@ -164,7 +165,16 @@ function notify(m){
   $('snack').textContent=m;$('snack').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,4400);
 }
+let renderURL='';
+function releaseVideo(){
+  if(renderURL){
+    URL.revokeObjectURL(renderURL);
+    renderURL='';
+  }
+}
 function popup(title,body,id='popup'){
+  releaseVideo();
+  if(liveDialog==='talk')releaseTalk();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -180,6 +190,8 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  releaseVideo();
+  if(liveDialog==='talk')releaseTalk();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -195,6 +207,8 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  releaseVideo();
+  if(liveDialog==='talk')releaseTalk();
   readAloud?.stop();
   if(liveDialog==='imageMask')imageMask?.cleanup();
   if(liveDialog==='github')githubIssues?.cleanup();
@@ -253,17 +267,18 @@ function reloadProject(){
   location.reload();
 }
 async function api(route,body={},file=null,signal){
-  if(changingProject||signal?.aborted)throw Error('Request stopped.');
+  const ending=route==='talk_end';
+  if((changingProject&&!ending)||signal?.aborted)throw Error('Request stopped.');
   const w=data?.pc&&data.workspace,session=ticket,req=new AbortController(),stop=()=>req.abort();
   const headers={'X-Relay':'1',Authorization:'Bearer '+session,'Content-Type':file?'application/octet-stream':'application/json'};
   if(w){
     headers['X-Relay-Project']=w.project;
     headers['X-Relay-Version']=String(w.version);
   }
-  pendingApi.add(req);
+  if(!ending)pendingApi.add(req);
   signal?.addEventListener('abort',stop,{once:true});
   try{
-    const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',signal:req.signal,headers,body:file||JSON.stringify(body)});
+    const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',keepalive:ending,signal:req.signal,headers,body:file||JSON.stringify(body)});
     const v=(route==='download'||route==='speak')&&r.ok?await r.blob():await r.json();
     if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
     if(r.status===401)lock();
@@ -291,7 +306,7 @@ async function unlock(code,fromLauncher=false){
     appearance?.sync(data);
     const saved=preference(modeKey);
     mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
-    option=mode==='comfy'?availableWorkflow(preference(workflowKey)):'';
+    option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
   }catch(e){$('gateError').textContent=e.message}
@@ -306,6 +321,7 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0]].map(([v,ic,t,n])=>`<button data-do="${v}" class="${view===v?'active':''}">${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`).join('');
+  if(canStartTalk())$('nav').insertAdjacentHTML('afterbegin',`<button type="button" data-do="talk" aria-haspopup="dialog" title="Start a microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`);
   if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
   if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
   if(recurrences&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''));
@@ -324,8 +340,28 @@ function resetDraft(){
   voice.clearReview?.('voice');
   files=[];due=0;$('prompt').value='';
 }
+const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
+const autoComfy=()=>personalPC()&&data.autoComfy===true;
+const autoRoute=()=>personalPC()&&data.autoRoute===true;
+const renderTypes=new Map([['auto-image','Image'],['auto-video','Text to video'],['auto-animate','Image to video']]);
+const frameImage=name=>/\.(png|jpg|jpeg|webp)$/i.test(name);
+const automaticRender=()=>mode==='comfy'&&autoComfy()&&renderTypes.has(option);
+const downloadNote='Relay starts ComfyUI on your PC and downloads missing models from Hugging Face (up to 65 GB). Each download is checked against a pinned version.';
+function toolNotes(){
+  const notes=[];
+  if(autoRoute())notes.push('Web searches send public queries to Bing or Wikipedia. Office requests can save new files in Relay Files or prepare drafts for review.');
+  if(autoComfy())notes.push('Images and videos start ComfyUI and may download missing pinned models (up to 65 GB).');
+  return notes.join(' ');
+}
 function availableWorkflow(name){
+  if(renderTypes.has(name))return autoComfy()?name:'';
   return data.workflows.some(f=>f.name===name)?name:'';
+}
+function initialWorkflow(name){
+  return availableWorkflow(name)||(autoComfy()?'auto-image':'');
+}
+function canRoute(){
+  return mode==='chat'&&autoRoute()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 function chooseMode(next,workflow){
   if(!modeChoices().includes(next))return;
@@ -337,7 +373,7 @@ function chooseMode(next,workflow){
     else desktopWindow.armed=false;
   }
   mode=next;
-  option=mode==='comfy'?availableWorkflow(workflow??preference(workflowKey)):'';
+  option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
   if(mode!=='live')preference(modeKey,mode);
   if(option)preference(workflowKey,option);
   if(editingDraft)saveDraft();
@@ -436,7 +472,7 @@ async function pickDesktop(){
       <button type="button" class="primary" id="liveEntire" disabled>${I('Monitor')}Entire desktop</button>
       <p class="sub">The local vision model can see all visible apps for one task. Guide me only points or answers. Act for me can open, restore and switch apps, click and type.</p>
     </section>
-    <p class="live-hint">${I('ScanLine')}<span>After you start, leave the mouse and keyboard still. Move the mouse or press <kbd>${desktopStopKey}</kbd> to stop.</span></p>`:`<section class="desktop-entire">
+    <p class="live-hint">${I('ScanLine')}<span>You can move the mouse. Clicking, scrolling or typing stops Live Desktop. Press <kbd>${desktopStopKey}</kbd> to stop.</span></p>`:`<section class="desktop-entire">
       <div class="row">${I('Monitor')}<strong>Entire desktop</strong></div>
       <p class="sub">${entireWarning}</p>
       <p class="small">Full access starts when you send and lasts until Relay restarts. Stop with <kbd>${desktopStopKey}</kbd> or the Stop button in Relay.</p>
@@ -595,8 +631,112 @@ function showPreviews(){
     if(observer)observer.observe(node);else preview(node);
   }
 }
-// A capability hint is enough to offer the switch. The microphone's audio
-// reaches the transcriber only after the running job confirms its own flag.
+// Talk opens independently of the current chat and never submits its draft.
+// Only an explicit change inside the new dialog can grant desktop actions.
+let talkPanel=null,instantTalk=false;
+function canStartTalk(){
+  return !!gameTalk?.startSession&&personalPC()&&data.talkSession===true&&!!data.desktopEpoch;
+}
+function showInstantTalk(){
+  return canStartTalk()&&(!desktopWindow||!$('prompt').value.trim());
+}
+function talkOption(){
+  return canStartTalk()?`<button type="button" class="opt" data-do="talk" aria-haspopup="dialog">
+    <span class="tile">${$('mic').innerHTML}</span>
+    <span class="grow">Talk with Relay<small>Start listening now. Ask questions or allow desktop actions.</small></span>
+    ${I('ChevronRight')}</button>`:'';
+}
+function releaseTalk(){
+  if(!talkPanel)return;
+  talkPanel=null;
+  gameTalk.stop();
+  $('dialogbody').replaceChildren();
+}
+async function startTalk(){
+  if(!canStartTalk()||talkPanel||busy||changingProject)return;
+  if(voice.active||gameTalk.active)throw Error('Finish the current recording or voice conversation first.');
+  setSidebarOverlay(false);
+  popup('Talk with Relay',`
+    <div class="talk-head">
+      <div id="talkIcon" aria-hidden="true">${$('mic').innerHTML}</div>
+      <div class="grow"><strong id="talkPhase" role="status">Connecting…</strong>
+        <p class="small" id="talkNotice">Allow microphone access if asked.</p></div>
+      <button type="button" class="secondary danger" data-do="endTalk" aria-label="End conversation">${I('CircleStop')}End</button>
+    </div>
+    <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation">
+      <p class="talk-example">Ask a question out loud, then wait for the reply.</p>
+    </div>
+    <p id="talkTask" role="status" hidden></p>
+    ${autoRoute()?`<p class="small" id="talkTools">Try “Search the web for lunar eclipses.” ${esc(toolNotes())} Task requests and results are saved in chat.</p>`:''}
+    <div class="talk-access">
+      <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
+      <p class="small" id="talkScope">Relay can see the entire desktop, open apps, click and type without asking again. ${autoRoute()?'':'Desktop requests and results are saved in chat. '}Turning this off stops desktop work.</p>
+      <p class="small" id="talkIdeas" hidden>Try “Open Firefox” or “On my desktop, search Google for hiking trails.”</p>
+    </div>
+    <p class="small">Your mic stays on in the background. People nearby can give commands and hear replies. Say <strong>“stop”</strong> or press <kbd>Esc</kbd> to end the conversation and its work.</p>`,'talk');
+  const panel=talkPanel={desktop:false};
+  const turns=[],access=$('talkDesktop');
+  access.checked=false;
+  access.disabled=true;
+  const currentPanel=()=>talkPanel===panel&&liveDialog==='talk';
+  const phases={waiting:'Connecting…',listening:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking'};
+  const defaults={waiting:'Allow microphone access if asked.',listening:'Speak when you’re ready.',transcribing:'Recognizing speech on this PC.',thinking:'Preparing a reply.',speaking:'I’ll listen again after this reply.'};
+  function update(event){
+    if(!currentPanel())return;
+    if(phases[event.status]){
+      $('talkPhase').textContent=phases[event.status];
+      $('talkIcon').setAttribute('data-state',event.status);
+      $('talkNotice').textContent=defaults[event.status];
+    }
+    if(event.message)$('talkNotice').textContent=event.message;
+    if(event.user||event.reply){
+      if(event.user)turns.push(['You',event.user]);
+      if(event.reply)turns.push(['Relay',event.reply]);
+      turns.splice(0,Math.max(0,turns.length-8));
+      const log=$('talkTurns');
+      log.innerHTML=turns.map(([label,text])=>`<p><strong>${label}</strong>${esc(text)}</p>`).join('');
+      log.scrollTop=log.scrollHeight;
+    }
+    if(event.state){
+      const stage=event.paused?'Paused · Say “resume” to continue.':event.state==='listening'?'':event.stage||'Working on your desktop…';
+      if($('talkTask').textContent!==stage)$('talkTask').textContent=stage;
+      $('talkTask').hidden=!stage;
+    }
+    if(typeof event.desktop==='boolean'){
+      panel.desktop=access.checked=event.desktop;
+      $('talkIdeas').hidden=!panel.desktop;
+    }
+  }
+  function finish(reason){
+    if(!currentPanel())return;
+    talkPanel=null;
+    $('dialogbody').replaceChildren();
+    closePop();
+    if(reason)notify(reason);
+    tick(0);
+  }
+  access.onchange=async()=>{
+    if(!currentPanel()||access.disabled)return;
+    const enable=access.checked;
+    access.checked=panel.desktop;
+    access.disabled=true;
+    $('msg').textContent='';
+    try{update(await gameTalk.setDesktop(enable))}
+    catch(error){if(currentPanel())notify(error.message)}
+    finally{if(currentPanel())access.disabled=false}
+  };
+  try{
+    await gameTalk.startSession({desktop:false,onUpdate:update,onEnd:finish});
+    if(currentPanel())access.disabled=false;
+  }catch(error){
+    if(currentPanel()){
+      closePop();
+      notify(error.message);
+    }
+  }
+}
+
+// With a typed task, microphone opt-in remains scoped to just that job.
 function canTalk(){
   return !!gameTalk&&data?.pc===true&&data.desktopTalk===true&&!!data.desktopEpoch&&
     !data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
@@ -604,6 +744,12 @@ function canTalk(){
 const gameTalkOnly=()=>!!gameTalk&&liveAvailable()&&data.desktopTalk===undefined&&data.liveGameVoice===true;
 const talkHelp='Ask “What are you doing?” or “What’s next?” Say “pause”, “resume” or “stop”.';
 function talkComposer(){
+  instantTalk=showInstantTalk();
+  if(instantTalk){
+    if(desktopWindow)delete desktopWindow.talk;
+    $('chips').insertAdjacentHTML('beforeend',`<button type="button" data-do="talk" class="chip" aria-haspopup="dialog" ${busy?'disabled':''}>${$('mic').innerHTML}Talk with Relay</button>`);
+    return;
+  }
   if(!desktopWindow||!canTalk())return;
   const enabled=desktopWindow.talk===true;
   const game=mode==='live'&&desktopWindow.gameOffer==='offer';
@@ -632,7 +778,7 @@ function liveComposer(){
   $('startLive').disabled=busy||isUploading||!liveAvailable();
   $('prompt').placeholder=entire?(acting?'Say or type what to do across apps…':'Say or type what to find on your desktop…'):
     acting?'Say or type what to do in this window…':'Say or type what to find in this window…';
-  $('below').textContent='Dictation stays on this PC. Move the mouse or press '+desktopStopKey+' to stop.';
+  $('below').textContent='Mouse movement is fine. Click, scroll, type or press '+desktopStopKey+' to stop.';
   if(!desktopWindow)return;
   desktopWindow.gameOffer=gameOffer();
   if(desktopWindow.gameOffer!=='offer')desktopWindow.gameTalk=false;
@@ -658,6 +804,34 @@ function liveComposer(){
       'Optional. Control this game with your voice while Firefox is active. Speech stays on this PC.'}</p>
   </div>`);
 }
+function renderOptions(){
+  const custom=option&&!renderTypes.has(option);
+  const choices=[...renderTypes].map(([key,label])=>`<button type="button" data-do="renderType" data-id="${key}"
+    aria-pressed="${option===key}" ${busy?'disabled':''}>${label}</button>`).join('');
+  $('chips').insertAdjacentHTML('beforeend',`<div class="render-choices" role="group" aria-label="ComfyUI creation type">
+    ${choices}<button type="button" data-do="customWorkflow" aria-pressed="${!!custom}" aria-haspopup="dialog"
+      ${busy?'disabled':''}>${esc(custom?option:'Custom workflow')}${I('ChevronDown')}</button></div>`);
+  if(option!=='auto-animate')return;
+  if(files.length>1||files.some(f=>!frameImage(f))){
+    $('chips').insertAdjacentHTML('beforeend','<p class="small live-warning">Keep one PNG, JPEG or WebP, or remove attachments to generate the first frame.</p>');
+    return;
+  }
+  const sources=data.files.filter(f=>frameImage(f.name));
+  // A fresh paste may precede the next file listing. Keep its selection visible.
+  if(files[0]&&!sources.some(f=>f.name===files[0]))sources.unshift({name:files[0]});
+  const choicesHTML=sources.map(({name})=>`<option value="${esc(name)}" ${files[0]===name?'selected':''}>${esc(name)}</option>`).join('');
+  $('chips').insertAdjacentHTML('beforeend',`<label class="render-frame">First frame
+    <select id="renderFrame" ${busy?'disabled':''}><option value="">Generate from my prompt</option>${choicesHTML}</select>
+    </label>`);
+  const picker=$('renderFrame');
+  picker.onchange=()=>{
+    if(busy||!autoComfy()||mode!=='comfy'||option!=='auto-animate'||picker!==$('renderFrame'))return;
+    const name=picker.value;
+    if(name&&!data.files.some(f=>f.name===name&&frameImage(f.name)))return notify('Choose an image from Relay Files.');
+    files=name?[name]:[];
+    saveDraft();renderComposer();focusPrompt();
+  };
+}
 function renderComposer(){
   const desktop=desktopMode(),live=mode==='live';
   const named=namedProject();
@@ -670,7 +844,8 @@ function renderComposer(){
   $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
   $('mode').innerHTML=I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
-    (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'?btn('comfy',option||'Choose workflow','Image','chip'):'');
+    (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'&&!autoComfy()?btn('comfy',option||'Choose workflow','Image','chip'):'');
+  if(mode==='comfy'&&autoComfy())renderOptions();
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips()+(assistantProfiles?.badge()||''));
   if(typeof ocrReading==='function')ocrReading();
   for(const name of ['mode','linkChats','pcAccess','chatAccess','clock'])$(name).disabled=!!branchDraft;
@@ -716,6 +891,19 @@ function renderComposer(){
   if(named)$('below').textContent='Chat can read files you attach here. Choose Personal for PC tools.';
   if(branchDraft)$('below').textContent='New text-only Chat. Includes up to four earlier replies. No access carries over.';
   $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
+  if(automaticRender()){
+    $('clock').disabled=true;
+    $('linkChats').disabled=!chatLinks.ids().length;
+    $('below').textContent=downloadNote;
+    $('prompt').placeholder=option==='auto-image'?'Describe the image to create…':option==='auto-video'?
+      'Describe the video, scene and movement…':files.length?'How should this image move?':'Describe the first frame and how it should move…';
+  }
+  if(canRoute()){
+    $('prompt').placeholder=autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
+    $('below').textContent=[$('below').textContent,toolNotes()].filter(Boolean).join(' ');
+  }else if(mode==='chat'&&autoRoute()&&pcFiles.request().targets.length){
+    $('below').textContent=[$('below').textContent,'Chat will use the selected PC files. Detach them to enable automatic tools.'].filter(Boolean).join(' ');
+  }
   if(live)liveComposer();
   else if(desktop){
     $('below').textContent=!desktopWindow?'Choose the entire desktop or a single window.':
@@ -740,13 +928,14 @@ function hero(){
     <div id="setup"></div>
     <div class="ideas">${(namedProject()?
       [['analyze','FileChartColumn','Analyze a file',''],['memory','NotebookText','Review notes','blue']]:
-      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3','Use ComfyUI','violet']])
+      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3',autoComfy()?'Create an image or video':'Use ComfyUI','violet']])
       .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
     </section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }
 function renderSetup(){
   if(!$('setup'))return;
+  if(automaticRender()){$('setup').innerHTML='';return}
   const needsModel=!desktopMode()&&!data.model;
   $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settings','Connect','ArrowRight','primary'):''}</div>`:'';
 }
@@ -944,7 +1133,7 @@ function liveStatus(job){
   return `<div class="live-status">
     <div class="row">${I(job.desktopGuide?'Eye':'Play')}<strong>${job.desktopGuide?'Guide me':'Act for me'}</strong>
       <bdi class="cut">${esc(job.desktopScope==='entire'?'Entire desktop':job.liveWindow||'Selected window')}</bdi></div>
-    <p>Move your mouse, type or press <kbd>${desktopStopKey}</kbd> to stop.
+    <p>Mouse movement is fine. Click, scroll, type or press <kbd>${desktopStopKey}</kbd> to stop.
       ${job.desktopGuide?'Relay will only point or answer.':'Check the result before starting another task.'}</p>
   </div>`;
 }
@@ -970,7 +1159,7 @@ async function dictateNextLive(id){
   if(!liveAvailable()||view!=='chat'||!liveJob(job)||job.id!==id||voice.active||busy)return;
   gameTalk?.stop();
   if(active(job.state)){
-    // Physical takeover can cancel the job between pointer movement and click.
+    // A physical click can cancel the job before Relay receives the request.
     // Re-read even after a lost response. A server-confirmed end must precede recording.
     try{await api('action',{action:'cancel',id})}catch{ /* checked below */ }
     await refresh(true);
@@ -1082,6 +1271,14 @@ async function sendGuidance(id){
   }
   tick(0);
 }
+function outputButton(job){
+  if(!job.output||job.comfyReceipt)return '';
+  const media=job.mode==='comfy'&&job.state==='done';
+  if(media&&/\.mp4$/i.test(job.output))return btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
+  if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
+    ${imagePreview(job.output)}<span class="cut">Download image · ${esc(job.output)}</span>${I('Download')}</button>`;
+  return btn('download',job.output,'Download','secondary cut',job.output);
+}
 function renderChat(){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const last=topicData.at(-1);
@@ -1100,7 +1297,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.output&&!j.comfyReceipt?btn('download',j.output,'Download','secondary cut',j.output):''}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.mode!=='desktop'&&!j.branched&&!j.recurring&&!j.profileTurn&&!j.comfyReceipt&&['failed','cancelled'].includes(j.state)?btn('retry',j.workbook||j.documentCopy?'Resume verified copy':'Retry in new chat','RefreshCw','secondary mini',j.id):''}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
     return {id:j.id,html};
   });
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
@@ -1141,6 +1338,20 @@ narrowLayout.addEventListener?.('change',()=>{
   if(narrowLayout.matches&&$('sidebar').contains(document.activeElement))$('hamburger').focus();
 });
 globalThis.window?.addEventListener?.('keydown',event=>{
+  if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented){
+    if(talkPanel){
+      event.preventDefault();
+      closePop();
+      return;
+    }
+    if(gameTalk?.id&&gameTalk.id===currentWork()?.id){
+      event.preventDefault();
+      const id=gameTalk.id;
+      gameTalk.stop();
+      api('action',{action:'cancel',id}).catch(()=>{}).finally(()=>tick(0));
+      return;
+    }
+  }
   if(!sidebarOverlay||event.key!=='Escape'||event.defaultPrevented||event.isComposing||$('dialog').open)return;
   event.preventDefault();
   setSidebarOverlay(false);
@@ -1199,7 +1410,7 @@ async function updateChat(force=false){
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;
-  gameTalk?.sync(topicData.at(-1));
+  if(!talkPanel)gameTalk?.sync(topicData.at(-1));
   renderChat()
 }
 async function refresh(force=false,skipThread=false){
@@ -1213,7 +1424,9 @@ async function refresh(force=false,skipThread=false){
   if(info.pc&&prev?.desktopEpoch!==info.desktopEpoch)force=true;
   data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
   const voiceChanged=prev?.desktopTalk!==data.desktopTalk||prev?.desktopEpoch!==data.desktopEpoch;
-  if(voiceChanged||(mode==='live'&&!liveAvailable())||(!canTalk()&&!gameTalkOnly())){
+  if(talkPanel){
+    if(!canStartTalk()||prev?.desktopEpoch!==data.desktopEpoch)closePop();
+  }else if(voiceChanged||(mode==='live'&&!liveAvailable())||(!canTalk()&&!gameTalkOnly())){
     gameTalk?.stop();
     if(desktopWindow)delete desktopWindow.talk;
   }
@@ -1221,13 +1434,15 @@ async function refresh(force=false,skipThread=false){
     desktopWindow=null;
     if(liveDialog==='desktop')closePop();
     renderComposer();
-  }else if(desktopMode()&&(voiceChanged||prev?.liveGameVoice!==data.liveGameVoice))renderComposer();
+  }else if(desktopMode()&&(voiceChanged||prev?.liveGameVoice!==data.liveGameVoice||prev?.talkSession!==data.talkSession))renderComposer();
   temporaryChat?.sync();
   appearance?.sync(data);
   readAloud?.sync();
   workPanel?.sync();
   if(force||JSON.stringify(prev)!==JSON.stringify(data)){
     if(option&&!availableWorkflow(option)){option='';renderComposer()}
+    else if(prev?.autoComfy!==data.autoComfy||prev?.autoRoute!==data.autoRoute||
+      (mode==='comfy'&&option==='auto-animate'&&JSON.stringify(prev?.files)!==JSON.stringify(data.files)))renderComposer();
     renderSidebar();
     if(view==='new')renderSetup();
     if(view==='tasks')tasks();
@@ -1255,7 +1470,7 @@ async function pollProgress(job){
   lastGood=Date.now();
   if($('model').textContent==='Reconnecting…')renderSidebar();
   if(!streaming(update)){
-    gameTalk?.stop();
+    if(!talkPanel)gameTalk?.stop();
     await refresh(true);
     if(liveDialog==='steer'&&topicData.at(-1)?.id===job.id){
       notify('This task stopped accepting guidance. Copy your instructions to use them in a new message.');
@@ -1464,20 +1679,21 @@ async function makeQR(){
   $('qr').innerHTML=`<div class="stack"><img class="qr" alt="Scan to pair your phone" src="${r.qr}"><p class="pin">${r.code.slice(0,5)} ${r.code.slice(5)}</p><p class="small">Single use. Expires in five minutes at ${when(r.expires)}. Or open the address above on your phone and enter this code.</p>${btn('endPair','Invalidate code','X')}</div>`;
   $('qr').scrollIntoView({block:'nearest'});
 }
-const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
+const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${k==='comfy'&&autoComfy()?'Create images or videos on your PC from a prompt.':modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
 function modesDialog(title,ids){
-  popup(title,'<div>'+ids.map(k=>pickMode(k)).join('')+'</div>')
+  popup(title,'<div>'+(ids.includes('chat')?talkOption():'')+ids.map(k=>pickMode(k)).join('')+'</div>')
 }
 function pcTask(){
-  popup('Run a PC task',`<div>${pickMode('agent','taskmode')}${liveAvailable()?pickMode('live','taskmode'):''}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}</div>
+  popup('Run a PC task',`<div>${talkOption()}${pickMode('agent','taskmode')}${liveAvailable()?pickMode('live','taskmode'):''}${data.pc?pickMode('desktop','taskmode'):''}${modeChoices().includes('comfy')?pickMode('comfy','taskmode'):''}</div>
   <h3>Try a Windows action</h3><p class="sub">These work without a model. Relay will ask for approval first.</p>
   <div class="row wrap">${btn('launch','Calculator','Calculator','secondary','Calculator')}${btn('launch','Notepad','FileText','secondary','Notepad')}${btn('launch','Files folder','FolderOpen','secondary','Files folder')}</div>`)
 }
 function comfy(){
   let paths=data.workflows.map(f=>f.name);
-  popup('ComfyUI',`<p class="sub">Relay prepares a prompt for a trusted workflow on your PC. You can review it before it goes to ComfyUI.</p>
-    ${paths.length?`<label>Local workflow<select id="flow">${opts(paths,option)}</select></label>${btn('flow','Use this workflow','Check','primary')}`:'<p class="hint">No workflows found. Add a workflow on your PC first.</p>'}
-    <details ${paths.length?'':'open'}><summary>Connect a workflow</summary><ol><li>Use one SaveImage output. Set the positive CLIPTextEncode or TextOverlay text to exactly <code>{{prompt}}</code>. A TextOverlay card uses your exact message as the label.</li>
+  popup(autoComfy()?'Custom ComfyUI workflow':'ComfyUI',`<p class="sub">Relay prepares a prompt for a trusted workflow on your PC. You can review it before it goes to ComfyUI.</p>
+    ${paths.length?`<label>Local workflow<select id="flow">${opts(paths,option)}</select></label>${btn('flow','Use this workflow','Check','primary')}`:
+      autoComfy()?'<p class="hint">No custom workflows found. Choose Image, Text to video or Image to video in the composer to render automatically.</p>':'<p class="hint">No workflows found. Add a workflow on your PC first.</p>'}
+    <details ${paths.length||autoComfy()?'':'open'}><summary>Connect a workflow</summary><ol><li>Use one SaveImage output. Set the positive CLIPTextEncode or TextOverlay text to exactly <code>{{prompt}}</code>. A TextOverlay card uses your exact message as the label.</li>
     <li>Save your own trusted workflow in API format. Put the JSON file in <code>%LOCALAPPDATA%\\RelayPC\\Workflows</code>.</li>
     <li>Run ComfyUI locally on port 8188. Refresh here and choose your file.</li></ol></details>
     <p class="small">Use a supported local template with one image. Relay verifies the result in Relay Files. Stop ends Relay’s checks. ComfyUI may keep rendering.</p>${btn('refreshComfy','Refresh list','RefreshCw')}`);
@@ -1516,9 +1732,19 @@ async function submit(options={}){
     if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
   }
   if(!p){$('prompt').focus();return}
-  if(!data.model&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
+  const route=canRoute()&&kind==='chat'&&!options.mode&&!options.prompt;
+  if(!data.model&&!route&&!['launch','desktop','comfy'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
   if(busy||isUploading)return;
   if(kind==='comfy'&&!option){comfy();return}
+  if(kind==='comfy'&&renderTypes.has(option)){
+    if(!autoComfy())throw Error('Automatic rendering is unavailable. Check your PC connection.');
+    if(due)throw Error('Remove the scheduled time before rendering. Automatic renders run immediately.');
+    if(p.length>4000)throw Error('Keep the image or video prompt to 4,000 characters or fewer.');
+    if(chatLinks.ids().length||pcFiles.request().targets.length)throw Error('Remove chat links and PC file references before rendering.');
+    if(option==='auto-animate'){
+      if(files.length>1||files.some(name=>!frameImage(name)))throw Error('Choose one PNG, JPEG or WebP, or remove attachments to generate the first frame.');
+    }else if(files.length)throw Error('To animate an image, choose Image to video. For a text prompt, remove attachments.');
+  }
   if(kind==='desktop'&&!live){
     checkDesktopDraft();
     if(!desktopWindow||desktopWindow.topic!==current||desktopWindow.expires<=Date.now()
@@ -1568,10 +1794,14 @@ async function submit(options={}){
       delete body.draft;
     }
     if(!options.prompt)Object.assign(body,assistantProfiles?.request(body));
-    const content=copy?JSON.stringify(body):null;
-    const pending=copy&&copySubmission?.content===content?copySubmission.id:null;
+    if(route)body.autoRoute=true;
+    // An ordinary Chat can create an Office copy or render. Reuse its request
+    // ID on a retry even when the browser cannot save local drafts.
+    const tracked=copy||route;
+    const content=tracked?JSON.stringify(body):null;
+    const pending=tracked&&copySubmission?.content===content?copySubmission.id:null;
     const receipt=options.prompt?null:saveDraft(pending);
-    if(copy){
+    if(tracked){
       const id=pending||receipt?.revision||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       copySubmission={content,id};
       body.requestId=id;
@@ -1590,7 +1820,18 @@ async function submit(options={}){
         throw Error('The task changed. Check the prompt and desktop access before starting.');
       preparing=false;
     }
-    const res=await api('submit',body);
+    let res=await api('submit',body);
+    if(res.needsDesktop&&!res.id){
+      // A fresh Chat request can authorize only this exact task. A delayed
+      // response must never elevate edited text or a different conversation.
+      const unchanged=()=>body.autoRoute&&data&&ticket===session&&epoch&&epoch===data.desktopEpoch&&
+        page===pageGeneration&&!changingProject&&canRoute()&&sent===signature();
+      if(!unchanged())return;
+      if(!confirm('Allow Relay to use the entire desktop for this request? It can open programs, click and type. Press Escape to stop.'))return;
+      if(!unchanged())return;
+      res=await api('submit',{...body,allowDesktopOnce:true,allowDesktopEpoch:epoch});
+      if(res.needsDesktop&&!res.id)throw Error('Desktop access changed. Review your request and try again.');
+    }
     if(live&&windowChoice===desktopWindow)desktopWindow=null;
     if(receipt)drafts.acknowledge(owner,receipt);
     if(!data||ticket!==session)return;
@@ -1628,7 +1869,7 @@ async function submit(options={}){
     if(talk&&!keepMic)gameTalk.stop();
     if(conversation)delete windowChoice.talk;
     busy=false;$('send').disabled=false;
-    if(windowChoice&&ticket&&data)renderComposer();
+    if(ticket&&data&&(windowChoice||(mode==='comfy'&&autoComfy())))renderComposer();
   }
 }
 function useFile(name){
@@ -1765,6 +2006,8 @@ document.addEventListener('click',async ev=>{
   if(el.dataset.busy)return;
   el.dataset.busy='1';
   try{
+    if(a==='talk')return await startTalk();
+    if(a==='endTalk'&&talkPanel)return closePop();
     if(a.startsWith('space')&&await projectSpaces?.execute(a,id))return;
     if(a==='temporary')return temporaryChat?.open();
     if(a==='removeFile'||a==='confirmRemoveFile')return await removeProjectFile(id,a==='confirmRemoveFile');
@@ -1866,6 +2109,7 @@ document.addEventListener('click',async ev=>{
       renderComposer();focusPrompt();
     }
     if(a==='desktopTalk'&&!busy&&desktopMode()&&desktopWindow&&canTalk()){
+      if(showInstantTalk())return await startTalk();
       desktopWindow.talk=!desktopWindow.talk;
       renderComposer();$(mode==='live'?'startLive':'send').focus();
     }
@@ -1895,6 +2139,14 @@ document.addEventListener('click',async ev=>{
       let j=topicData.find(j=>j.id===id);
       await navigator.clipboard.writeText(j.plan?.content||j.answer);notify('Copied.')
     }
+    if(a==='playRender'&&personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(id)){
+      const session=ticket,page=pageGeneration;
+      const clip=await api('download',{name:id});
+      if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open)return;
+      popup('Video preview','<video class="render-video" id="renderVideo" controls muted loop playsinline></video>'+btn('download','Download video','Download','secondary',id),'renderVideo');
+      renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));
+      $('renderVideo').src=renderURL;
+    }
     if(a==='download')await download(id);
     if(a==='crop')await cropFile(id);
     if(a==='cropSource')await showImageSource(id);
@@ -1909,7 +2161,9 @@ document.addEventListener('click',async ev=>{
     if(a==='localForm')return localForm?.open();
     if(a==='desktopToggle')await toggleDesktop();
     if(a==='desktopRevoke')await revokeDesktop();
-    if(a==='comfy'){if(mode==='comfy')comfy();else chooseMode('comfy')}
+    if(a==='comfy'){if(mode==='comfy'&&!autoComfy())comfy();else chooseMode('comfy')}
+    if(a==='customWorkflow'&&mode==='comfy'&&autoComfy()&&!busy&&!branchDraft)comfy();
+    if(a==='renderType'&&mode==='comfy'&&autoComfy()&&!busy&&!branchDraft&&renderTypes.has(id))chooseMode('comfy',id);
     if(a==='refreshComfy'){await refresh();comfy()}
     if(a==='flow')chooseMode('comfy',$('flow').value);
     if(a==='choose'||a==='taskmode'){

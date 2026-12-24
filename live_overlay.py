@@ -51,7 +51,7 @@ def _sprites(rect, cue, dpi, badge_rect=None):
         font = ImageFont.truetype("seguisb.ttf", font_size)
     except OSError:
         font = ImageFont.load_default(size=font_size)
-    text = f"Relay   /   {label}     ·     Ctrl+Shift+F8 to stop"
+    text = f"Relay   /   {label}     ·     Esc or Ctrl+Shift+F8 to stop"
     h = round(34 * scale)
     w = round(font.getlength(text) + 46 * scale)
     pill = Image.new("RGBA", (w, h))
@@ -84,8 +84,8 @@ def _sprites(rect, cue, dpi, badge_rect=None):
 def _physical(device, message, flags):
     if device == "key":
         return message in (0x100, 0x104) and not flags & 0x10  # LLKHF_INJECTED
-    # Motion, wheel, and button-down. Ignore releases when the request starts.
-    return message in (0x200, 0x201, 0x204, 0x207, 0x20a, 0x20b, 0x20e) and not flags & 1
+    # Only wheel and button-down signal takeover. Motion and releases are harmless.
+    return message in (0x201, 0x204, 0x207, 0x20a, 0x20b, 0x20e) and not flags & 1
 
 
 def _require(result):

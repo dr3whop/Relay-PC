@@ -55,11 +55,15 @@ class LiveTests(unittest.TestCase):
         for message in (0x0100, 0x0104):
             self.assertTrue(overlay._physical("key", message, 0))
             self.assertFalse(overlay._physical("key", message, 0x10))
-        for message in (0x0200, 0x0201, 0x020a):
+        for message in (0x0201, 0x0204, 0x0207, 0x020a, 0x020b, 0x020e):
             self.assertTrue(overlay._physical("mouse", message, 0))
             self.assertFalse(overlay._physical("mouse", message, 1))
         self.assertFalse(overlay._physical("key", 0x0101, 0))
         self.assertFalse(overlay._physical("mouse", 0x0202, 0))
+
+    def test_mouse_motion_alone_never_signals_takeover(self):
+        for flags in (0, 1):
+            self.assertFalse(overlay._physical("mouse", 0x0200, flags))
 
     def test_no_private_text_or_unknown_actions(self):
         self.assertEqual(overlay._cue({"action": "type", "text": "secret"}), ("Typing", None))

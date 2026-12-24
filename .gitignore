@@ -391,3 +391,16 @@
 !/tests/test_desktop_talk.py
 !/tests/test_talk_model.py
 !/test_desktop_talk.js
+!/talk_session.py
+!/tests/test_talk_session.py
+!/test_talk_session.js
+!/comfy_auto.py
+!/tests/test_comfy_auto.py
+!/orchestrator.py
+!/tests/test_orchestrator.py
+!/comfy_runtime.py
+!/comfy_assets.py
+!/tests/test_comfy_assets.py
+!/web_lookup.py
+!/tests/test_web_lookup.py
+!/tests/test_comfy_runtime.py
