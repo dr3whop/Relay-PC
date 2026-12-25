@@ -1,4 +1,5 @@
 """A simulated Windows reader behind the real project and HTTP boundary."""
+import sqlite3
 import sys
 from threading import Event
 from unittest import TestCase, mock
@@ -7,6 +8,60 @@ import library_index
 import library_ocr
 from tests import test_library_routes as routes
 from tools.ocr_probe import _sample
+
+
+class OCRChunkTests(TestCase):
+    def test_paragraphs_stay_with_their_headings(self):
+        text = (
+            "Setup Guide\nStart with the power off.\n\n"
+            "Check the indicator.\n\n"
+            "2. Calibration\nUse the reference setting.\n"
+            "## Results\nRecord the final reading."
+        )
+        self.assertEqual(list(library_ocr._chunk_ocr_text(text)), [
+            "Setup Guide\nStart with the power off.\n\nCheck the indicator.",
+            "2. Calibration\nUse the reference setting.",
+            "## Results\nRecord the final reading.",
+        ])
+
+    def test_overlap_is_bounded_and_stops_at_the_next_heading(self):
+        text = "FIRST SECTION\none two three four five six seven\n\nSECOND SECTION\nnew words here"
+        chunks = list(library_ocr._chunk_ocr_text(text, max_chars=30, overlap=12))
+        self.assertEqual(chunks, [
+            "FIRST SECTION\none two three",
+            "two three four five six seven",
+            "SECOND SECTION\nnew words here",
+        ])
+        self.assertTrue(all(0 < len(chunk) <= 30 for chunk in chunks))
+        self.assertEqual(list(library_ocr._chunk_ocr_text("abcdefghijkl", max_chars=5, overlap=4)),
+                         ["abcde", "fghij", "kl"])
+        self.assertEqual(list(library_ocr._chunk_ocr_text("one two three", max_chars=7, overlap=0)),
+                         ["one two", "three"])
+        with self.assertRaises(ValueError):
+            list(library_ocr._chunk_ocr_text(text, max_chars=30, overlap=30))
+
+    def test_ocr_line_breaks_and_whitespace(self):
+        text = "\ufeffOPERATING NOTES\r\n  The docu- \r\n\tment\u00a0  uses\u200b  a high-speed motor.\r\n"
+        text += "\r\n\t \r\nKeep the co\u00adpilot nearby."
+        self.assertEqual(list(library_ocr._chunk_ocr_text(text)), [
+            "OPERATING NOTES\nThe document uses a high-speed motor.\n\nKeep the copilot nearby.",
+        ])
+
+    def test_migration_preserves_old_passages_and_allows_new_chunks_on_one_page(self):
+        with sqlite3.connect(":memory:") as db:
+            self.addCleanup(db.close)
+            db.execute("CREATE TABLE library_sources(id TEXT PRIMARY KEY)")
+            db.execute("""CREATE TABLE library_ocr (
+                source TEXT, page INTEGER, passage INTEGER, digest TEXT, body TEXT,
+                PRIMARY KEY(source,page), UNIQUE(source,passage))""")
+            original = ("report", 2, 1, "old-digest", "Old body")
+            db.execute("INSERT INTO library_ocr VALUES(?,?,?,?,?)", original)
+            library_ocr.migrate(db)
+            library_ocr.migrate(db)
+            extra = ("report", 2, 2, "new-digest", "New body")
+            db.execute("INSERT INTO library_ocr VALUES(?,?,?,?,?)", extra)
+            self.assertEqual(db.execute("SELECT * FROM library_ocr ORDER BY passage").fetchall(),
+                             [original, extra])
 
 
 class LibraryOCRTests(TestCase):
@@ -52,6 +107,22 @@ class LibraryOCRTests(TestCase):
         self.scan(1)
         self.assertEqual(self.f.core.many("SELECT * FROM jobs"), [])
         self.assertFalse(self.f.core.grants)
+
+    def test_scanned_sections_are_searchable_with_independent_passage_ids(self):
+        self.read.return_value = "## Setup\nUnplug the power.\n\n## Service\nReplace the fusi-\nble link."
+        with mock.patch.object(library_index, "MAX_PASSAGES", self.source["count"] + 1):
+            self.scan(expected=400)
+        self.assertFalse(self.f.core.many("SELECT * FROM library_ocr"))
+
+        source = self.scan()
+        self.assertEqual(source["coverage"]["ocrPages"], [2])
+        setup, = self.f.library("search", q="unplug")["hits"]
+        service, = self.f.library("search", q="fusible")["hits"]
+        self.assertNotEqual(setup["passage"], service["passage"])
+        self.assertEqual(setup["locator"], service["locator"])
+        self.assertEqual(self.f.reopen(service)["quote"], "## Service\nReplace the fusible link.")
+        self.assertEqual(self.scan(), source)
+        self.assertEqual(self.read.call_count, 2)
 
     def test_invalid_pages_phone_changed_project_and_text_layer_do_not_start_worker(self):
         for page in ("2", False, 0, 3, None, 1.0, 200):

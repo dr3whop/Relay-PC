@@ -2,6 +2,7 @@
 import asyncio
 from hashlib import sha256
 import json
+import re
 import threading
 
 from desk import check, clean
@@ -9,11 +10,106 @@ import ocr_worker
 import project_spaces
 
 
+_CREATE_OCR = """CREATE TABLE IF NOT EXISTS library_ocr (
+    source TEXT NOT NULL REFERENCES library_sources(id) ON DELETE CASCADE,
+    page INTEGER NOT NULL, passage INTEGER NOT NULL, digest TEXT NOT NULL,
+    body TEXT NOT NULL, PRIMARY KEY(source,passage))"""
+_MARKED_HEADING = re.compile(r"^(?:#{1,6}\s+\S|\d+(?:\.\d+)*[.)]?\s+[A-Z])")
+_WORD_START = re.compile(r"(?<!\S)\S")
+
+
 def migrate(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS library_ocr (
-        source TEXT NOT NULL REFERENCES library_sources(id) ON DELETE CASCADE,
-        page INTEGER NOT NULL, passage INTEGER NOT NULL, digest TEXT NOT NULL,
-        body TEXT NOT NULL, PRIMARY KEY(source,page), UNIQUE(source,passage))""")
+    # Keep existing passage IDs and digests when lifting the one-passage-per-page limit.
+    if not db.execute(
+        "SELECT 1 FROM pragma_table_info('library_ocr') WHERE name='page' AND pk>0"
+    ).fetchone():
+        db.execute(_CREATE_OCR)
+        return
+    db.execute("SAVEPOINT library_ocr_chunks")
+    try:
+        db.execute("ALTER TABLE library_ocr RENAME TO library_ocr_legacy")
+        db.execute(_CREATE_OCR)
+        db.execute("""INSERT INTO library_ocr(source,page,passage,digest,body)
+                      SELECT source,page,passage,digest,body FROM library_ocr_legacy""")
+        db.execute("DROP TABLE library_ocr_legacy")
+    except BaseException:
+        db.execute("ROLLBACK TO library_ocr_chunks")
+        raise
+    finally:
+        db.execute("RELEASE library_ocr_chunks")
+
+
+def _clean_ocr_text(text):
+    text = text.translate(dict.fromkeys(map(ord, "\u200b\ufeff")))
+    text = re.sub(r"[^\S\n]+", " ", "\n".join(text.splitlines()))
+    text = "\n".join(line.strip() for line in text.split("\n"))
+    # A blank line is a paragraph boundary. Keep meaningful in-line hyphens.
+    text = re.sub(r"(?<=[^\W\d_])[-\u00ad\u2010]\n([^\W\d_])",
+                  lambda match: match[1] if match[1].islower() else match[0], text)
+    return re.sub(r"\n{3,}", "\n\n", text.replace("\u00ad", "")).strip()
+
+
+def _is_heading(line, *, starts_paragraph):
+    if not line:
+        return False
+    if line.startswith("#") and _MARKED_HEADING.match(line):
+        return True
+    if len(line) > 100 or line.endswith((".", "!", "?", ",", ";", "-")):
+        return False
+    if _MARKED_HEADING.match(line) or line.isupper():
+        return True
+    words = line.rstrip(":").split()
+    return starts_paragraph and 0 < len(words) <= 8 and words[0][0].isupper() and all(
+        word[0].isupper() or word in {"a", "an", "and", "for", "in", "of", "on", "or", "the", "to"}
+        for word in words
+    )
+
+
+def _sections(text):
+    heading, paragraphs, lines = "", [], []
+    for line in (*text.split("\n"), ""):
+        is_heading = _is_heading(line, starts_paragraph=not lines)
+        if lines and (is_heading or not line):
+            paragraphs.append(" ".join(lines))
+            lines.clear()
+        if is_heading:
+            if paragraphs:
+                yield "\n".join(filter(None, (heading, "\n\n".join(paragraphs))))
+                paragraphs.clear()
+                heading = ""
+            heading = "\n".join(filter(None, (heading, line)))
+        elif line:
+            lines.append(line)
+    if heading or paragraphs:
+        yield "\n".join(filter(None, (heading, "\n\n".join(paragraphs))))
+
+
+def _chunk_ocr_text(text, *, max_chars=1200, overlap=100):
+    """Split OCR text into bounded passages with overlap only within a section."""
+    if max_chars <= 0 or not 0 <= overlap < max_chars:
+        raise ValueError("OCR chunk overlap must be nonnegative and smaller than the chunk size.")
+    for section in _sections(_clean_ocr_text(text)):
+        start = fresh = 0
+        while start < len(section):
+            limit = min(start + max_chars, len(section))
+            end = limit
+            if limit < len(section):
+                paragraph_end = section.rfind("\n\n", fresh + 1, limit + 2)
+                if paragraph_end != -1:
+                    end = paragraph_end
+                elif not section[limit].isspace():
+                    word_end = section.rfind(" ", fresh + 1, limit)
+                    if word_end != -1:
+                        end = word_end
+            yield section[start:end].strip()
+            fresh = end
+            while fresh < len(section) and section[fresh].isspace():
+                fresh += 1
+            if fresh == len(section):
+                break
+            # Reuse whole words where possible, without impeding forward progress.
+            match = _WORD_START.search(section, max(start + 1, fresh - overlap), end)
+            start = match.start() if match else fresh
 
 
 def _semantic_collection(core, project):
@@ -126,6 +222,9 @@ def _run(core, session, project, version, data, stopped):
     except TimeoutError:
         raise ValueError("OCR timed out. The text index is unchanged.") from None
     check(0 < len(body) <= ocr_worker.MAX_CHARS, "No usable OCR text was returned.")
+    chunks = list(_chunk_ocr_text(body))
+    check(chunks, "No usable OCR text was returned.")
+    chars = sum(map(len, chunks))
     with core.lock, core.db:
         core.sql("BEGIN IMMEDIATE")
         row, coverage, fresh = current()
@@ -133,20 +232,21 @@ def _run(core, session, project, version, data, stopped):
         if page in coverage.get("ocrPages", ()):
             return lib._public(row, True)
         used = core.one("SELECT sum(chars) chars, sum(count) n FROM library_sources WHERE project=?", project)
-        check(used["n"] < lib.MAX_PASSAGES and used["chars"] + len(body) <= lib.MAX_CHARS,
+        check(used["n"] + len(chunks) <= lib.MAX_PASSAGES and used["chars"] + chars <= lib.MAX_CHARS,
               "This project reached its library limit. Forget an indexed source first.")
-        passage = row["count"] + 1
-        core.sql("INSERT INTO library_ocr(source,page,passage,digest,body) VALUES(?,?,?,?,?)",
-                 sid, page, passage, _digest(row, page, passage, body), body)
-        core.sql(f"INSERT INTO {lib._table(project)}(source,passage,name,body) VALUES(?,?,?,?)",
-                 sid, passage, row["name"], body)
+        table = lib._table(project)
+        for passage, chunk in enumerate(chunks, row["count"] + 1):
+            core.sql("INSERT INTO library_ocr(source,page,passage,digest,body) VALUES(?,?,?,?,?)",
+                     sid, page, passage, _digest(row, page, passage, chunk), chunk)
+            core.sql(f"INSERT INTO {table}(source,passage,name,body) VALUES(?,?,?,?)",
+                     sid, passage, row["name"], chunk)
         coverage["ocrPages"] = sorted([*coverage.get("ocrPages", []), page])
         coverage["scope"] = "Physical PDF pages. Text layer counts exclude separate OCR estimates."
         coverage["reasons"] = ["Some PDF pages lack a text layer. Verify OCR estimates against the original.",
                                *(r for r in coverage["reasons"] if "OCR was not run" not in r
                                  and "OCR estimates" not in r and "No searchable text" not in r)]
         core.sql("UPDATE library_sources SET coverage=?, count=?, chars=chars+? WHERE id=?",
-                 json.dumps(coverage), passage, len(body), sid)
+                 json.dumps(coverage), passage, chars, sid)
         project_spaces.require_current(core, session, project, version)
         check(not stopped.is_set() and not core.stopping.is_set(), "OCR stopped.")
         return lib._public(lib._lookup(core, project, sid), True)
