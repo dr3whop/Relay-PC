@@ -1055,6 +1055,15 @@ def eligible_question(prompt):
             and not model_handoff.declined(prompt) and _standalone_public(prompt))
 
 
+def reasoning_pass(job, request=None):
+    """Plan text generation independently of permission to switch models."""
+    meta=job["context"]
+    if request is None and meta.get("handoff"):
+        return True
+    prompt=job["prompt"] if request is None else request
+    return bool(model_handoff.reason(prompt,job["mode"],research=bool(meta.get("webQuery")),local=True))
+
+
 def _last_question(row,*,searched=False):
     if not (row and row["state"]=="done" and row["mode"]=="chat" and row["files"]=="[]"
             and 0<=time.time()-row["created"]<120):
