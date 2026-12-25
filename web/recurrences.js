@@ -5,14 +5,17 @@
 function setupRecurrences(){
   let mounted=null;
   const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-  const states={done:'Completed',queued:'Queued',running:'Running',failed:'Failed',cancelled:'Stopped',
-    missed:'Skipped outside the scheduled minute',busy:'Skipped while busy',deleted:'Chat removed'};
+  const states={done:'Completed',queued:'Queued',running:'Running',review:'Awaiting review',applying:'Saving',
+    failed:'Failed',cancelled:'Stopped',
+    missed:'Skipped outside the scheduled minute',busy:'Skipped while busy',deleted:'Chat removed',
+    baseline:'Watching for changes',unchanged:'No change',changed:'Change detected',check_failed:'Check failed'};
+  const conditions={always:'Every scheduled time',file_changed:'File or folder changes',url_changed:'URL changes'};
   const validId=v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v);
   const validTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
   const eligible=()=>view==='recurrences'&&ticket&&data?.pc===true&&data.workspace?.project==='owner';
   const live=row=>['running','queued'].includes(row.last?.state);
   const cadence=row=>row.cadence==='weekly'?'Every '+days[row.weekday]:row.cadence==='weekdays'?'Weekdays':'Daily';
-  const choice=row=>row.kind==='chat'?row.prompt:row.source;
+  const choice=row=>row.kind==='chat'?row.prompt:row.kind==='workbook'?row.source:row.condition.target;
   const short=text=>text.length>130?text.slice(0,129)+'…':text;
 
   function cleanup(){
@@ -36,16 +39,25 @@ function setupRecurrences(){
     $('recError').textContent=error;
   }
   function updateForm(s){
-    const copy=$('recKind').value==='workbook',weekly=$('recCadence').value==='weekly';
+    const kind=$('recKind').value,copy=kind==='workbook',chat=kind==='chat';
+    const weekly=$('recCadence').value==='weekly',condition=$('recCondition').value;
+    const watch=condition!=='always';
+    $('recUrlOption').disabled=!!data.offline;
+    $('recWatch').hidden=!watch;
+    $('recTarget').disabled=!watch;
+    $('recQuiet').disabled=!watch;
+    $('recTargetLabel').textContent=condition==='url_changed'?'HTTP or HTTPS URL':'Absolute file or folder path';
     $('recDayLabel').hidden=!weekly;
     $('recDay').disabled=!weekly;
-    $('recText').hidden=copy;
-    $('recPrompt').disabled=copy;
+    $('recText').hidden=!chat;
+    $('recPrompt').disabled=!chat;
     $('recCopy').hidden=!copy;
     $('recSource').disabled=!copy;
-    $('recSubmit').textContent=copy?'Schedule copies':'Schedule chat';
+    $('recSubmit').textContent=copy?'Schedule copies':chat?'Schedule chat':'Schedule check';
     const warning=!s.available?'Check the time zone and refresh before scheduling.':
-      !copy&&!data.model?'Choose a Chat model in Local settings.':
+      chat&&!data.model?'Choose a Chat model in Local settings.':
+      kind==='check'&&!watch?'Choose a target for the check.':
+      condition==='url_changed'&&data.offline?'URL checks are available in the Standard profile.':
       copy&&!data.workbookCopies?'Enable verified workbook copies in Local settings.':
       copy&&!s.files.length?'Upload a CSV or XLSX print log in Files.':'';
     $('recWarning').textContent=warning;
@@ -79,16 +91,22 @@ function setupRecurrences(){
   }
   function valid(row){
     const last=row?.last;
+    const condition=row?.condition;
+    const validRun=run=>run&&/^\d{4}-\d{2}-\d{2}$/.test(run.day)&&Object.hasOwn(states,run.state)
+      &&Number.isFinite(run.timestamp)&&typeof run.summary==='string'&&typeof run.outcome==='string'
+      &&(run.id===null||validId(run.id));
     return validId(row?.id)&&Number.isSafeInteger(row.revision)&&row.revision>0
-      &&['active','paused'].includes(row.state)&&['chat','workbook'].includes(row.kind)
+      &&['active','paused'].includes(row.state)&&['chat','workbook','check'].includes(row.kind)
+      &&Object.hasOwn(conditions,condition?.type)&&(condition.type==='always'||typeof condition.target==='string')
+      &&typeof row.notify_only_on_change==='boolean'
       &&['daily','weekdays','weekly'].includes(row.cadence)
       &&(row.cadence!=='weekly'||Number.isInteger(row.weekday)&&!!days[row.weekday])
       &&['skip','latest'].includes(row.missed)&&validTime(row.at)
       &&typeof choice(row)==='string'&&!!choice(row)&&typeof row.timezone==='string'&&!!row.timezone
       &&typeof row.reason==='string'&&typeof row.model==='string'&&(row.kind!=='chat'||!!row.model)
       &&(row.state==='paused'||Number.isFinite(row.next)&&typeof row.nextLocal==='string'&&!!row.nextLocal)
-      &&(last===null||last&&/^\d{4}-\d{2}-\d{2}$/.test(last.day)&&Object.hasOwn(states,last.state)
-        &&(last.id===null||validId(last.id)));
+      &&(last===null||validRun(last))
+      &&Array.isArray(row.history)&&row.history.length<=12&&row.history.every(validRun);
   }
   function checkResponse(result,body){
     const rows=result?.schedules;
@@ -98,7 +116,9 @@ function setupRecurrences(){
     const row=rows.find(r=>r.id===body.id);
     const expected={pause:'paused',resume:'active'}[body.op];
     const created=r=>r.kind===body.kind&&r.at===body.at&&r.missed===body.missed
-      &&r.cadence===body.cadence&&(r.cadence!=='weekly'||r.weekday===body.weekday)&&choice(r)===choice(body);
+      &&r.cadence===body.cadence&&(r.cadence!=='weekly'||r.weekday===body.weekday)&&choice(r)===choice(body)
+      &&r.condition.type===(body.condition?.type||'always')&&r.condition.target===body.condition?.target
+      &&r.notify_only_on_change===(body.notify_only_on_change??false);
     if((body.op==='create'&&!rows.some(created))||(body.op==='cancel'&&row)
       ||(expected&&(row?.state!==expected||row.revision<=body.revision)))
       throw Error('The change was not confirmed. Refresh before trying again.');
@@ -108,15 +128,23 @@ function setupRecurrences(){
     const control=(action,label,cls='')=>'<button type="button" class="secondary mini '+cls+
       '" data-recurrence="'+action+'" data-id="'+row.id+'" data-revision="'+row.revision+'"'+
       (action==='resume'&&(!s.available||row.timezone!==s.zone)?' disabled':'')+'>'+label+'</button>';
-    const title=copy?'Verified workbook copy':'Chat';
+    const title=copy?'Verified workbook copy':row.kind==='chat'?'Chat':'Check only';
+    const watch=row.condition.type!=='always';
+    const description=copy?'Save a separate copy':esc(row.model);
+    const runDetails=run=>esc(new Date(run.timestamp*1000).toLocaleString())+
+      ' · '+states[run.state]+' · '+esc(run.summary);
     return '<article class="card rec-item"><div class="rec-head"><h3>'+title+' · '+cadence(row)+' at '+row.at+
       '</h3><span class="rec-state'+(paused?' paused':'')+'">'+(paused?'Paused':'Active')+'</span></div>'+
       (text.length>130?'<details><summary><bdi>'+esc(short(text))+'</bdi></summary><p dir="auto">'+esc(text)+'</p></details>':
         '<p dir="auto">'+esc(text)+'</p>')+
-      '<p class="small">'+(copy?'Save a separate copy':esc(row.model))+' · '+esc(row.timezone)+' · '+
+      '<p class="small">'+(description?description+' · ':'')+esc(row.timezone)+' · '+
       (row.missed==='latest'?'Catch up once':'Skip missed runs')+'</p>'+
+      (watch?'<p class="small">'+conditions[row.condition.type]+(row.kind==='check'?'':' · '+esc(row.condition.target))+
+        (row.notify_only_on_change?' · Notify only on change':'')+'</p>':'')+
       (paused?'':'<p><strong>Next run</strong> · '+esc(row.nextLocal)+'</p>')+
-      (last?'<p class="small">Last run · '+esc(last.day)+' · '+states[last.state]+'</p>':'')+
+      (last?'<p class="small">Last run · '+runDetails(last)+'</p>':'')+
+      (row.history.length>1?'<details class="small"><summary>Recent runs</summary><ul>'+
+        row.history.slice(1).map(run=>'<li>'+runDetails(run)+'</li>').join('')+'</ul></details>':'')+
       (row.reason?'<p class="rec-warning">'+esc(row.reason)+'</p>':'')+
       (row.timezone!==s.zone?'<p class="rec-warning">The Windows time zone changed. Check it before resuming.</p>':'')+
       '<div class="rec-actions">'+(last?.id?btn('chat','Open last run','ChevronRight','secondary mini',last.id):'')+
@@ -163,6 +191,12 @@ function setupRecurrences(){
       if(!current(s)||controller!==s.request)return;
       checkResponse(result,body);
       const first=!s.zone,changed=s.zone!==result.timezone||JSON.stringify(s.rows)!==JSON.stringify(result.schedules);
+      const notices=quiet?result.schedules.filter(row=>{
+        const prior=s.rows.find(old=>old.id===row.id);
+        const last=row.last;
+        return prior&&last&&row.condition.type!=='always'&&last.day!==prior.last?.day
+          &&(!row.notify_only_on_change||['changed','claimed'].includes(last.outcome));
+      }):[];
       s.rows=result.schedules;
       s.zone=result.timezone;
       s.available=s.zone!=='Unavailable';
@@ -175,6 +209,8 @@ function setupRecurrences(){
       }
       if(!quiet||s.refreshError)status(({create:'Schedule saved.',pause:'Schedule paused. Any pending run was stopped.',
         resume:'Schedule resumed at the next scheduled time.',cancel:'Schedule cancelled. Existing chats and files remain.'})[op]||'');
+      if(notices.length)status(notices.map(row=>
+        (row.last.outcome==='claimed'?'Watched target changed. ':'')+row.last.summary).join(' '));
       s.refreshError=result.delayed===true;
       if(s.refreshError)status('','One or more scheduled runs are delayed. Check storage and time settings. Relay will retry.');
     }catch(error){
@@ -193,10 +229,19 @@ function setupRecurrences(){
   }
   function create(s){
     const kind=$('recKind').value,at=$('recTime').value,cadence=$('recCadence').value,missed=$('recMissed').value;
+    const trigger=$('recCondition').value,target=$('recTarget').value.trim();
     if(!s.available||!validTime(at)||!['daily','weekdays','weekly'].includes(cadence)
-        ||!['chat','workbook'].includes(kind)||!['latest','skip'].includes(missed))
+        ||!['chat','workbook','check'].includes(kind)||!['latest','skip'].includes(missed))
       return status('','Choose a task, time, repeat interval and missed-run policy.');
     const body={op:'create',kind,at,cadence,missed};
+    if(trigger!=='always'){
+      if(!Object.hasOwn(conditions,trigger)||!target||target.length>2048||(trigger==='url_changed'&&data.offline))
+        return status('','Choose a condition and enter a watch target.');
+      body.condition={type:trigger,target};
+      body.notify_only_on_change=$('recQuiet').checked;
+    }else if(kind==='check'){
+      return status('','Choose a target for the check.');
+    }
     if(cadence==='weekly'){
       if(!/^[0-6]$/.test($('recDay').value))return status('','Choose a weekday.');
       body.weekday=Number($('recDay').value);
@@ -205,7 +250,7 @@ function setupRecurrences(){
       body.prompt=$('recPrompt').value.trim();
       if(!data.model||!body.prompt||body.prompt.length>4000)
         return status('','Choose a Chat model and enter a request of up to 4,000 characters.');
-    }else{
+    }else if(kind==='workbook'){
       body.source=$('recSource').value;
       inventory(s);
       if(!data.workbookCopies||!body.source||$('recSource').value!==body.source||!s.files.some(f=>f.name===body.source))
@@ -255,13 +300,20 @@ function setupRecurrences(){
       '<button class="secondary" id="recNew" type="button" aria-controls="recForm" aria-expanded="false" disabled>'+I('Plus')+'New schedule</button></div>'+
       '<form id="recForm" autocomplete="off" hidden><fieldset id="recFields" class="card stack" aria-label="New schedule">'+
       '<div class="rec-grid"><label>Task<select id="recKind"><option value="chat">Chat</option>'+
-      '<option value="workbook">Verified workbook copy</option></select></label>'+
+      '<option value="workbook">Verified workbook copy</option><option value="check">Check only</option></select></label>'+
       '<label>Windows local time<input id="recTime" type="time" required step="60" aria-describedby="recZone"></label>'+
       '<label>Repeat<select id="recCadence"><option value="daily">Daily</option><option value="weekdays">Weekdays</option>'+
       '<option value="weekly">Weekly</option></select></label>'+
       '<label id="recDayLabel" hidden>Day<select id="recDay">'+days.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select></label>'+
       '<label>If a run is missed<select id="recMissed" aria-describedby="recMissedHelp"><option value="skip">Skip missed runs</option>'+
       '<option value="latest">Catch up once</option></select></label></div><p class="small" id="recMissedHelp"></p>'+
+      '<label>Run when<select id="recCondition"><option value="always">Every scheduled time</option>'+
+      '<option value="file_changed">A file or folder changes</option>'+
+      '<option id="recUrlOption" value="url_changed">A URL changes</option></select></label>'+
+      '<div id="recWatch" class="rec-entry" hidden><label><span id="recTargetLabel">Watch target</span>'+
+      '<input id="recTarget" maxlength="2048" required></label>'+
+      '<label><input id="recQuiet" type="checkbox" checked> Notify only on change</label>'+
+      '<p class="small">The first check saves a baseline. Later checks run the task only when the target changes.</p></div>'+
       '<div class="rec-entry" id="recText"><label>Request<textarea id="recPrompt" required maxlength="4000" rows="3" dir="auto" '+
       'placeholder="Suggest a 10-minute writing exercise."></textarea></label><p class="small" id="recModel"></p>'+
       '<p class="small">Each run starts a new text-only chat without notes, files, tools or past messages.</p></div>'+

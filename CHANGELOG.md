@@ -297,6 +297,7 @@
 
 ## Unreleased · Project assistants and recurring work · December 23, 2026
 
+- December 25, 2026. Personal schedules can watch local files, folders and HTTP endpoints, skip work when unchanged, and show recent run status in Schedules.
 - Personal and named projects can opt into Tutor, Analyst, Writer or Builder guidance for plain Chat. Personal can repeat standalone Chat prompts or verified print-log reports on a daily, weekday or weekly schedule. Choose whether to skip missed work or catch up once.
 
 ## Unreleased · Voice and selected media · December 23, 2026

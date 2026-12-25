@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 from datetime import datetime, timedelta, UTC
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -148,6 +149,97 @@ class RecurrenceTests(TestCase):
         self.assertNotEqual(jid, newer)
         self.assertEqual(self.core.job(jid)["state"], "cancelled")
         self.assertEqual(len(self.core.many("SELECT * FROM recurrence_days")), 2)
+
+    def test_file_change_queues_chat_once_and_persists_quiet_history_across_restart(self):
+        target = self.folder / "watched.txt"
+        target.write_text("first", encoding="utf-8")
+        self.send(dict(self.chat, condition={"type": "file_changed", "target": str(target)}))
+        self.assertEqual(self.tick("03-02", "14:00"), [])
+        self.restart()
+        self.assertEqual(self.tick("03-03", "14:00"), [])
+        row, = self.send()
+        self.assertTrue(row["notify_only_on_change"])
+        self.assertEqual(row["last"]["timestamp"], utc("03-03", "14:00"))
+        self.assertEqual(row["last"]["summary"], "The watched target stayed the same.")
+        self.assertEqual([run["state"] for run in row["history"]], ["unchanged", "baseline"])
+        self.assertEqual(self.core.many("SELECT id FROM jobs"), [])
+        target.write_text("a different size", encoding="utf-8")
+        jid, = self.tick("03-04", "14:00")
+        self.assertEqual(schedules.tick(self.core), [])
+        self.now += 5
+        self.core.update(jid, state="done")
+        row, = self.send()
+        self.assertEqual((row["last"]["state"], row["last"]["id"], row["last"]["timestamp"]),
+                         ("done", jid, self.now))
+
+    def test_folder_watch_tracks_nested_changes_and_deletion_without_a_job(self):
+        target = self.folder / "reports"
+        nested = target / "daily"
+        nested.mkdir(parents=True)
+        self.core.persist("model", "")
+        request = dict(self.chat, kind="check", condition={"type": "file_changed", "target": str(target)})
+        del request["prompt"]
+        self.send(request)
+        self.assertEqual(self.tick("03-02", "14:00"), [])
+        report = nested / "status.txt"
+        report.write_text("ready", encoding="utf-8")
+        self.assertEqual(self.tick("03-03", "14:00"), [])
+        report.unlink()
+        self.assertEqual(self.tick("03-04", "14:00"), [])
+        self.assertEqual([run["state"] for run in self.send()[0]["history"]],
+                         ["changed", "changed", "baseline"])
+        self.assertEqual(self.core.many("SELECT id FROM jobs"), [])
+
+    def test_url_failure_preserves_baseline_and_unchanged_never_enqueues(self):
+        target = "https://api.github.com/repos/example/project/commits/main"
+        condition = {"type": "url_changed", "target": target}
+        self.send(dict(self.chat, condition=condition, notify_only_on_change=False))
+        with mock.patch.object(schedules, "_url_observation", side_effect=["one", OSError(), "one", "two"]) as probe:
+            for day in ("03-02", "03-03", "03-04"):
+                self.assertEqual(self.tick(day, "14:00"), [])
+            row, = self.send()
+            self.assertFalse(row["notify_only_on_change"])
+            self.assertEqual([run["state"] for run in row["history"]],
+                             ["unchanged", "check_failed", "baseline"])
+            self.assertEqual(self.core.many("SELECT id FROM jobs"), [])
+            self.assertEqual(len(self.tick("03-05", "14:00")), 1)
+            self.assertEqual(probe.call_args_list, [mock.call(target)] * 4)
+
+    def test_watch_input_and_http_read_are_bounded(self):
+        for condition in ({"type": "file_changed", "target": "relative.txt"},
+                          {"type": "url_changed", "target": "file:///local.txt"},
+                          {"type": "url_changed", "target": "https://user:pass@example.org"}):
+            with self.subTest(condition=condition), self.assertRaises(ValueError):
+                self.send(dict(self.chat, condition=condition))
+        target = "https://example.org/status"
+        condition = {"type": "url_changed", "target": target}
+        with self.assertRaisesRegex(ValueError, "Standard profile"):
+            schedules._condition({"condition": condition}, offline=True)
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.read1.side_effect = [b"ready", b"", b"too long"]
+        with mock.patch.object(schedules, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            self.assertEqual(schedules._observe(condition), sha256(b"ready").hexdigest())
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual((request.get_method(), request.full_url), ("GET", target))
+            with mock.patch.object(schedules, "_MAX_RESPONSE", 3):
+                self.assertIsNone(schedules._observe(condition))
+
+    def test_pause_during_watch_discards_the_observation(self):
+        condition = {"type": "url_changed", "target": "https://example.org/status"}
+        row, = self.send(dict(self.chat, condition=condition))
+
+        def pause(_):
+            self.change("pause", row)
+            return "stale"
+
+        with mock.patch.object(schedules, "_observe", side_effect=pause):
+            self.assertEqual(self.tick("03-02", "14:00"), [])
+        paused, = self.send()
+        self.assertEqual(paused["state"], "paused")
+        self.assertIsNone(paused["last"])
+        self.assertIsNone(self.core.one("SELECT observation FROM recurrences")["observation"])
 
     def test_skip_policy_only_allows_start_during_due_minute(self):
         self.send(dict(self.chat, missed="skip"))

@@ -8,11 +8,15 @@ Pause and Cancel also stop the current run, leaving its job and any output intac
 import ctypes as c
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
 import secrets
+import stat
 import time
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from desk import check, safe_name
 import project_spaces
@@ -30,6 +34,26 @@ _MODEL = "The Chat model changed. Restore it or create a new schedule."
 _SPACE = "The PC sign-in or selected project changed. Check Personal before resuming."
 _ACTIVE = "('queued','running','applying','review')"
 _COPY = "Calculate the differences and save a verified workbook copy."
+_ALWAYS = {"type": "always"}
+_HISTORY = {
+    "baseline": "Saved the first observation for comparison.",
+    "unchanged": "The watched target stayed the same.",
+    "changed": "The watched target changed.",
+    "check_failed": "Could not check the watched target. Relay kept the previous observation.",
+    "missed": "The scheduled start window passed.",
+    "busy": "The queue was full or an earlier run was still active.",
+    "queued": "Waiting for the scheduled task to start.",
+    "running": "The scheduled task is running.",
+    "review": "The scheduled task is awaiting review.",
+    "applying": "The scheduled task is saving its result.",
+    "done": "The scheduled task completed.",
+    "failed": "The scheduled task failed.",
+    "cancelled": "The scheduled task stopped.",
+    "deleted": "The scheduled task's chat was removed.",
+}
+_MAX_ENTRIES = 4096
+_MAX_RESPONSE = 2 * 1024 * 1024
+_HTTP_TIMEOUT = 3
 
 
 class _SystemTime(c.Structure):
@@ -118,6 +142,105 @@ def migrate(db):
         schedule TEXT NOT NULL REFERENCES recurrences(id) ON DELETE CASCADE,
         day TEXT NOT NULL, due INTEGER NOT NULL, outcome TEXT NOT NULL,
         job TEXT UNIQUE, binding TEXT, PRIMARY KEY(schedule,day))""")
+    for table, additions in (
+        ("recurrences", {"condition": """TEXT NOT NULL DEFAULT '{"type":"always"}'""",
+                         "notify_only_on_change": "INTEGER NOT NULL DEFAULT 0", "observation": "TEXT"}),
+        ("recurrence_days", {"checked_at": "REAL"}),
+    ):
+        columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        for name, definition in additions.items():
+            if name not in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+
+def _condition(data, offline):
+    condition = data.get("condition", _ALWAYS)
+    check(type(condition) is dict, "Choose a schedule condition.")
+    kind = condition.get("type")
+    quiet = data.get("notify_only_on_change", kind != "always")
+    check(type(quiet) is bool, "Choose whether to notify only on changes.")
+    if kind == "always":
+        check(set(condition) == {"type"} and not quiet, "Choose a watched target for change notifications.")
+        return condition, quiet
+    check(kind in ("file_changed", "url_changed") and set(condition) == {"type", "target"},
+          "Choose a schedule condition and target.")
+    target = condition["target"]
+    check(isinstance(target, str) and 0 < len(target) <= 2048
+          and not re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", target), "Enter a valid watch target.")
+    if kind == "file_changed":
+        path = Path(target)
+        check(path.is_absolute() and not target.startswith(("\\\\", "//")) and ".." not in path.parts
+              and all(":" not in part for part in path.parts[1:]), "Enter an absolute local file or folder path.")
+    else:
+        check(not offline, "URL checks are available in the Standard profile.")
+        try:
+            url = urlsplit(target)
+            url.port
+            valid = url.scheme in ("http", "https") and url.hostname and url.username is None
+        except ValueError:
+            valid = False
+        check(valid and not any(ch.isspace() for ch in target),
+              "Enter an HTTP or HTTPS URL without credentials.")
+    return condition, quiet
+
+
+def _file_observation(target):
+    path = Path(target)
+    # Don't follow junctions or symbolic links, including in the selected path.
+    def metadata(entry):
+        info = entry.lstat()
+        check(not stat.S_ISLNK(info.st_mode)
+              and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+              "The watch path contains a link.")
+        return info
+
+    try:
+        for parent in reversed(path.parents):
+            metadata(parent)
+        root = metadata(path)
+    except FileNotFoundError:
+        return "missing"
+    entries = []
+    pending = [(path, root)]
+    while pending:
+        entry, info = pending.pop()
+        check(len(entries) + len(pending) < _MAX_ENTRIES, "The watched folder is too large.")
+        check(stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode), "Use a regular file or folder.")
+        entries.append((str(entry.relative_to(path)), info.st_mode, info.st_size,
+                        info.st_mtime_ns, info.st_ino))
+        if stat.S_ISDIR(info.st_mode):
+            for child in entry.iterdir():
+                check(len(entries) + len(pending) < _MAX_ENTRIES, "The watched folder is too large.")
+                pending.append((child, metadata(child)))
+    return sha256(json.dumps(sorted(entries)).encode()).hexdigest()
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _url_observation(target):
+    digest = sha256()
+    size = 0
+    deadline = time.monotonic() + _HTTP_TIMEOUT
+    opener = build_opener(_NoRedirect())
+    request = Request(target, headers={"User-Agent": "Relay-PC schedule check"})
+    with opener.open(request, timeout=_HTTP_TIMEOUT) as response:
+        while chunk := response.read1(64 * 1024):
+            size += len(chunk)
+            check(size <= _MAX_RESPONSE and time.monotonic() <= deadline, "The URL check exceeded its limit.")
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _observe(condition):
+    try:
+        if condition["type"] == "file_changed":
+            return _file_observation(condition["target"])
+        return _url_observation(condition["target"])
+    except (OSError, HTTPException, ValueError):
+        return None
 
 
 def _identity(core, session):
@@ -158,22 +281,25 @@ def _authorize(core, row, zone):
             _workbook(core, row["actor"], spec["source"], spec)
         except (ValueError, OSError):
             raise ValueError(_SOURCE) from None
-    else:
+    elif row["kind"] != "check":
         check(row["kind"] == "chat" and row["model"] and core.pref("model") == row["model"], _MODEL)
 
 
 def _create(core, actor, version, data, zone, now):
     fields = {"op", "requestId", "at", "cadence", "missed", "kind"}
     cadence, kind = data.get("cadence"), data.get("kind")
-    check(kind in ("chat", "workbook"), "Choose Chat or a verified workbook copy.")
-    fields.add("prompt" if kind == "chat" else "source")
+    check(kind in ("chat", "workbook", "check"), "Choose Chat, a verified workbook copy or check only.")
+    if kind != "check":
+        fields.add("prompt" if kind == "chat" else "source")
     check(cadence in ("daily", "weekdays", "weekly"), "Choose daily, weekdays or weekly.")
     if cadence == "weekly":
         fields.add("weekday")
         check(type(data.get("weekday")) is int and 0 <= data["weekday"] <= 6,
               "Choose a weekday from Monday to Sunday.")
-    check(set(data) == fields and data["missed"] in ("skip", "latest"),
+    check(set(data) - {"condition", "notify_only_on_change"} == fields and data["missed"] in ("skip", "latest"),
           "Choose the schedule and how to handle missed runs.")
+    condition, quiet = _condition(data, core.offline)
+    check(kind != "check" or condition != _ALWAYS, "Choose a target for the check.")
     check(isinstance(data["at"], str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", data["at"]),
           "Choose a local 24-hour time in HH:MM.")
     check(isinstance(data.get("requestId"), str), "Provide a request identifier.")
@@ -182,9 +308,11 @@ def _create(core, actor, version, data, zone, now):
         check(isinstance(prompt, str) and len(prompt) <= 4000 and prompt.strip()
               and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", prompt),
               "Use a text request of up to 4,000 characters.")
-    else:
+    elif kind == "workbook":
         prompt = _COPY
         safe_name(data["source"], {".csv", ".xlsx"})
+    else:
+        prompt = ""
     request, digest = projects.request_key(data)
     prior = core.one("SELECT * FROM recurrences WHERE actor=? AND request_id=?", actor, request)
     if prior:
@@ -199,15 +327,16 @@ def _create(core, actor, version, data, zone, now):
     if kind == "chat":
         model = core.pref("model")
         check(model, "Choose a Chat model first.")
-    else:
+    elif kind == "workbook":
         spec = _workbook(core, actor, data["source"])
     stamp, label = _slot(zone, data, now, 1)
     core.sql("""INSERT INTO recurrences(id,actor,offline,version,request_id,request_hash,
-                kind,prompt,model,spec,timezone,cadence,weekday,at,missed,next,label)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                kind,prompt,model,spec,timezone,cadence,weekday,at,missed,next,label,
+                condition,notify_only_on_change)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
              secrets.token_hex(12), actor, int(core.offline), version, request, digest,
              kind, prompt, model, json.dumps(spec), zone.name, cadence, data.get("weekday"),
-             data["at"], data["missed"], stamp, label)
+             data["at"], data["missed"], stamp, label, json.dumps(condition), int(quiet))
 
 
 def _stop(core, sid, state, reason=""):
@@ -215,7 +344,8 @@ def _stop(core, sid, state, reason=""):
              state, reason, sid)
     if state == "cancelled":
         # Keep only a tombstone for idempotent request rejection.
-        core.sql("UPDATE recurrences SET prompt='',model='',spec='{}' WHERE id=?", sid)
+        core.sql("""UPDATE recurrences SET prompt='',model='',spec='{}',condition=?,observation=NULL
+                    WHERE id=?""", json.dumps(_ALWAYS), sid)
     for job in core.many(f"""SELECT j.id FROM recurrence_days d JOIN jobs j ON j.id=d.job
                             WHERE d.schedule=? AND j.state IN {_ACTIVE}""", sid):
         core.cancel_task(job["id"])
@@ -239,12 +369,16 @@ def _view(core, actor, zone):
         else:
             item["source"] = ""
         active = row["state"] == "active"
-        last = core.one("""SELECT d.day,d.due,j.id,
-                           CASE WHEN d.job IS NULL THEN d.outcome ELSE coalesce(j.state,'deleted') END state
-                           FROM recurrence_days d LEFT JOIN jobs j ON j.id=d.job
-                           WHERE d.schedule=? ORDER BY d.day DESC LIMIT 1""", row["id"])
+        history = core.many("""SELECT d.day,d.due,j.id,d.outcome,
+                               coalesce(j.modified,d.checked_at,d.due) AS timestamp,
+                               CASE WHEN d.job IS NULL THEN d.outcome ELSE coalesce(j.state,'deleted') END state
+                               FROM recurrence_days d LEFT JOIN jobs j ON j.id=d.job
+                               WHERE d.schedule=? ORDER BY d.day DESC LIMIT 12""", row["id"])
+        for run in history:
+            run["summary"] = _HISTORY.get(run["state"], "Scheduled task status updated.")
         item.update(next=row["next"] if active else None, nextLocal=row["label"] if active else "",
-                    last=last or None)
+                    condition=json.loads(row["condition"]), notify_only_on_change=bool(row["notify_only_on_change"]),
+                    last=history[0] if history else None, history=history)
         schedules.append(item)
     return dict(timezone=zone.name if zone else "Unavailable", graceSeconds=GRACE, schedules=schedules)
 
@@ -305,12 +439,12 @@ def _enqueue(core, row, day, due, now):
                 context,project,origin,actor) VALUES(?,?,?,?,'chat','',?,?,'queued',?,?,?,'owner','desktop',?)""",
              jid, jid, row["prompt"], json.dumps(files), now, due, row["model"], now,
              json.dumps(meta), row["actor"])
-    core.sql("""INSERT INTO recurrence_days(schedule,day,due,outcome,job,binding)
-                VALUES(?,?,?,'claimed',?,?)""", row["id"], day, due, jid, _binding(core.job(jid)))
+    core.sql("""INSERT INTO recurrence_days(schedule,day,due,outcome,job,binding,checked_at)
+                VALUES(?,?,?,'claimed',?,?,?)""", row["id"], day, due, jid, _binding(core.job(jid)), now)
     return jid
 
 
-def _advance(core, row, now):
+def _advance(core, row, now, observation):
     sid = row["id"]
     try:
         zone = _WindowsZone()
@@ -334,13 +468,45 @@ def _advance(core, row, now):
             core.cancel_task(job["id"])
     if row["missed"] == "skip" and now >= due + GRACE:
         reason = "missed"
+    elif observation is None and json.loads(row["condition"]) != _ALWAYS:
+        reason = "check_failed"
+    elif observation is not None and row["observation"] is None:
+        _remember(core, sid, observation)
+        reason = "baseline"
+    elif observation is not None and observation == row["observation"]:
+        reason = "unchanged"
+    elif row["kind"] == "check":
+        _remember(core, sid, observation)
+        reason = "changed"
     elif any(j["state"] != "queued" for j in active) or core.one(
             f"SELECT count(*) n FROM jobs WHERE state IN {_ACTIVE} AND project IN ('owner','legacy')")["n"] >= 60:
         reason = "busy"
     else:
+        if observation is not None:
+            _remember(core, sid, observation)
         return _enqueue(core, row, day, due, now)
-    core.sql("INSERT INTO recurrence_days(schedule,day,due,outcome) VALUES(?,?,?,?)", sid, day, due, reason)
+    core.sql("""INSERT INTO recurrence_days(schedule,day,due,outcome,checked_at)
+                VALUES(?,?,?,?,?)""", sid, day, due, reason, now)
     return None
+
+
+def _remember(core, sid, observation):
+    core.sql("UPDATE recurrences SET observation=? WHERE id=?", observation, sid)
+
+
+def _probe_due(core, row, now):
+    condition = json.loads(row["condition"])
+    if condition == _ALWAYS:
+        return None
+    try:
+        zone = _WindowsZone()
+        _authorize(core, row, zone)
+        due, _ = _slot(zone, row, now, -1)
+        if due < row["next"] or (row["missed"] == "skip" and now >= due + GRACE):
+            return None
+    except (ValueError, OSError):
+        return None
+    return _observe(condition)
 
 
 def tick(core):
@@ -348,19 +514,24 @@ def tick(core):
     queued = []
     if core.stopping.is_set():
         return []
-    rows = core.many("""SELECT id FROM recurrences WHERE offline=? AND state='active' AND next<=?
+    rows = core.many("""SELECT * FROM recurrences WHERE offline=? AND state='active' AND next<=?
                         ORDER BY next,id""", int(core.offline), time.time())
     for item in rows:
-        # Let Stop and permission changes through between separate schedules.
+        if core.stopping.is_set():
+            break
+        now = time.time()
+        # Probe outside the write transaction. Pause, revoke and competing ticks can proceed.
+        observation = _probe_due(core, item, now)
         with core.lock, core.db:
             if core.stopping.is_set():
                 break
             now = time.time()
             core.sql("BEGIN IMMEDIATE")
             row = core.one("""SELECT * FROM recurrences WHERE id=? AND offline=?
-                              AND state='active' AND next<=?""", item["id"], int(core.offline), now)
+                              AND state='active' AND next=? AND revision=? AND next<=?""",
+                           item["id"], int(core.offline), item["next"], item["revision"], now)
             if row:
-                jid = _advance(core, row, now)
+                jid = _advance(core, row, now, observation)
                 if jid:
                     queued.append(jid)
     return queued

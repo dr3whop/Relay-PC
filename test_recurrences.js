@@ -7,10 +7,14 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const timezone='Synthetic Eastern (Windows)';
 const chat={id:'a'.repeat(24),revision:1,kind:'chat',prompt:'Suggest a walk.',model:'local',source:'',
   at:'09:00',cadence:'daily',weekday:null,missed:'skip',state:'active',reason:'',timezone,
-  next:1799848800,nextLocal:'2027-01-13 09:00 UTC-05:00',last:null};
+  next:1799848800,nextLocal:'2027-01-13 09:00 UTC-05:00',last:null,
+  condition:{type:'always'},notify_only_on_change:false};
 const queued={...chat,last:{day:'2027-01-12',state:'queued',id:'b'.repeat(24)}};
 const paused={...queued,state:'paused',revision:2,next:null,nextLocal:'',last:{...queued.last,state:'cancelled'}};
-const result=(...schedules)=>({timezone,graceSeconds:60,schedules});
+const result=(...rows)=>({timezone,graceSeconds:60,schedules:rows.map(row=>{
+  const last=row.last&&{timestamp:1799762400,summary:'Scheduled task status updated.',outcome:'claimed',...row.last};
+  return {...row,last,history:row.history||(last?[last]:[])};
+})});
 function deferred(){
   let resolve;
   const promise=new Promise(done=>{resolve=done});
@@ -18,7 +22,8 @@ function deferred(){
 }
 function fixture(){
   const nodes={},calls=[],responses=[],signals=[],timers=new Map();
-  const defaults={recKind:'chat',recTime:'',recCadence:'daily',recDay:'0',recMissed:'skip',recPrompt:'',recSource:''};
+  const defaults={recKind:'chat',recTime:'',recCadence:'daily',recDay:'0',recMissed:'skip',
+    recPrompt:'',recSource:'',recCondition:'always',recTarget:''};
   let timeout=0,nonce=0;
   const document={hidden:false};
   function fields(values={}){
@@ -28,7 +33,7 @@ function fixture(){
     for(const [tag,id] of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)){
       nodes[id]={
         id,attrs:{},value:defaults[id]||'',textContent:'',innerHTML:'',
-        hidden:/\shidden\b/.test(tag),disabled:/\sdisabled\b/.test(tag),
+        hidden:/\shidden\b/.test(tag),disabled:/\sdisabled\b/.test(tag),checked:/\schecked\b/.test(tag),
         setAttribute(k,v){this.attrs[k]=v},
         replaceChildren(){this.cleared=true},
         focus(){document.activeElement=this},
@@ -314,4 +319,28 @@ test('Failure to load offers an explicit retry and calendar states never invent 
   assert.match(nodes.recList.innerHTML,/Chat removed/);
   assert.doesNotMatch(nodes.recList.innerHTML,/Open last run/);
   assert.equal(nodes.recError.textContent,'');
+});
+
+test('Conditional check submits a quiet watch and announces only changes while polling',async()=>{
+  const {mount,nodes,responses,calls,submit,wake}=fixture();
+  await mount();
+  const condition={type:'url_changed',target:'https://example.org/status'};
+  const watch={...chat,kind:'check',prompt:'',model:'',condition,notify_only_on_change:true};
+  responses.push(result(watch));
+  await submit({recKind:'check',recTime:'09:00',recCondition:'url_changed',recTarget:condition.target});
+  assert.deepEqual(calls[1],{op:'create',kind:'check',at:'09:00',cadence:'daily',missed:'skip',
+    condition,notify_only_on_change:true,requestId:'01'.repeat(16)});
+  const unchanged={day:'2027-01-13',state:'unchanged',outcome:'unchanged',id:null,
+    timestamp:1799848800,summary:'The watched target stayed the same.'};
+  responses.push(result({...watch,last:unchanged}));
+  await wake();
+  assert.equal(nodes.recStatus.textContent,'Schedule saved.');
+  assert.match(nodes.recList.innerHTML,/No change.*watched target stayed the same/);
+  const changed={...unchanged,day:'2027-01-14',state:'changed',outcome:'changed',
+    timestamp:1799935200,summary:'The watched target changed.'};
+  responses.push(result({...watch,last:changed,history:[changed,unchanged]}));
+  await wake();
+  assert.equal(nodes.recStatus.textContent,'The watched target changed.');
+  assert.match(nodes.recList.innerHTML,/Recent runs.*No change/);
+  assert.doesNotMatch(nodes.recList.innerHTML,/Open last run/);
 });
