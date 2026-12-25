@@ -6,6 +6,7 @@ Relay implementation is always the previous version for each independent hook.
 """
 from hashlib import sha256
 import json
+import os
 import re
 import secrets
 import time
@@ -47,6 +48,33 @@ def verify_patch(files, changes, cancelled, *, approved_tools=()):
     failure = check_patch(files | changes, changes, modules, cancelled=cancelled)
     report = "Syntax and targeted unit tests passed (" + ", ".join(sorted(modules)) + ")."
     return report, failure
+
+
+def repository_checkpoint(root, commit):
+    """Tag the reviewed repository base without touching HEAD or the index."""
+    from git_connection import _inspect, _read as read_ref
+
+    current = _inspect(root)
+    check(current["branch"] and current["commit"] == commit, _STALE)
+    timestamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    tag = "relay-checkpoint-" + timestamp + "-" + secrets.token_hex(4)
+    try:
+        with workspace_files._folder(root, (".git", "refs", "tags"), allow_drive=False, create=True) as folder:
+            ref, lock = folder / tag, folder / (tag + ".lock")
+            stream = lock.open("xb")
+            try:
+                with stream:
+                    workspace_files._write(stream, (commit + "\n").encode("ascii"))
+                if os.name == "nt":
+                    lock.rename(ref)  # Windows rename fails if the destination exists.
+                else:
+                    os.link(lock, ref)  # Publish atomically without replacing an existing tag.
+            finally:
+                lock.unlink(missing_ok=True)
+            check(read_ref(ref) == commit, _STALE)
+    except OSError:
+        raise ValueError("Could not save the local Git checkpoint. Check repository access and retry.") from None
+    return dict(tag=tag, commit=commit)
 
 
 def migrate(db):
@@ -117,6 +145,12 @@ def _candidates(core, session, project, version, state, progress, method, lifeti
         token = sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
         item = dict(kind=kind, mode=mode, state=status, id=token, source=source,
                     reason=row.get("reason", ""), passed=row.get("passed", 0))
+        if source:
+            from code_worker import preview_patch
+
+            preview = preview_patch({}, {f"ApprovedCode/{kind}.py": source.encode("utf-8")})
+            item["diff"] = preview.pop("diff")
+            item["patchSummary"] = preview
         yield item, row, misses[:2]
 
 

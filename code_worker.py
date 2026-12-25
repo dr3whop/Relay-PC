@@ -7,6 +7,7 @@ run, and only after the job and AppContainer token are checked.
 import ast
 from contextlib import ExitStack
 import ctypes as C
+from difflib import unified_diff
 import os
 from pathlib import Path
 import re
@@ -306,6 +307,48 @@ def _test_runtime(root, cancelled):
     version = f"python{sys.version_info.major}{sys.version_info.minor}"
     (root / (version + "._pth")).write_bytes(b"Lib\nDLLs\npackages\n")
     return [root / "python.exe", "-I", "-S", "-B", "-X", "utf8", "-c", _TEST_RUNNER]
+
+
+_CORE_PATCH_HUBS = frozenset({
+    "orchestrator.py", "conversations.py", "operations.py", "checked_planning.py",
+    "model.py", "relay.py", "web/app.js",
+})
+
+
+def preview_patch(files, changes, *, context=3):
+    """Summarize proposed UTF-8 replacements without executing them.
+
+    Missing originals are new files. Count changed lines, excluding headers and
+    context. Preserve CRLF and show missing final newlines explicitly.
+    """
+    def lines(raw):
+        return re.findall(r"[^\n]*\n|[^\n]+$", raw.decode("utf-8"))
+
+    parts, touched = [], []
+    for name, after in sorted(changes.items()):
+        before = files.get(name)
+        if before == after:
+            continue
+        diff = unified_diff(lines(before or b""), lines(after),
+                            "/dev/null" if before is None else "a/" + name,
+                            "b/" + name, n=context)
+        added = removed = 0
+        for index, line in enumerate(diff):
+            if index >= 2:
+                added += line.startswith("+")
+                removed += line.startswith("-")
+            parts.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+        touched.append(dict(path=name, added=added, removed=removed))
+
+    added = sum(item["added"] for item in touched)
+    removed = sum(item["removed"] for item in touched)
+    count = len(touched)
+    hubs = [item["path"] for item in touched if item["path"].casefold() in _CORE_PATCH_HUBS]
+    churn = added + removed
+    risk = "high" if hubs or count >= 3 or churn > 200 else (
+        "medium" if count == 2 or churn > 40 else "low")
+    return dict(diff="".join(parts), files=touched, fileCount=count, added=added,
+                removed=removed, coreHubs=hubs, risk=risk)
 
 
 def proposed_tools(files, changes):

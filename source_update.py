@@ -292,11 +292,13 @@ def supervise(slot, undo=False):
             record(slot/"inventory.json", preserve(profile, slot/"profile"))
             kit_plan(slot, profile, files, new)
             if plan.get("checkpoint"):
-                from git_connection import source_checkpoint
+                from git_connection import _git, source_checkpoint
 
                 tag = source_checkpoint(root, allow_verified_edits=bool(expected))
                 require(stamp(tracked(root)) == plan["before"], _CHANGED)
                 plan["gitCheckpoint"] = tag
+                plan["gitCheckpointCommit"] = _git(root, "rev-parse", "--verify",
+                                                  "refs/tags/" + tag + "^{commit}").decode("ascii")
                 record(slot/"plan.json", plan)
         record(base/"pending.json", dict(slot=slot.name, undo=undo))
         writing = True
