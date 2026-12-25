@@ -58,6 +58,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | Code workers and approved execution | `code_worker.py`, `approved_code.py` | `tests/test_code_worker.py`, `tests/test_approved_code.py` |
 | Optional Python tools, clipboard, and Markdown fallback | `bootstrap.py`, `operations.py`, `orchestrator.py` | `tests/test_code_worker.py`, `tests/test_orchestrator.py` |
 | GPU queue scheduling and cancellation | `gpu_queue.py` | `tests/test_gpu_queue.py` |
+| PC hardware pressure, NVIDIA thermals, and process usage | `system_watchdog.py` | `tests/test_system_watchdog.py` |
 | Document jobs and Office publishing | `document_operations.py` | `tests/test_document_operations.py`, `tests/test_document_jobs.py` |
 | Research-paper prompts and follow-ups | `paper_dialog.py`, `talk_session.py` | `tests/test_talk_session.py` |
 | Research-paper DOCX exports and citations | `paper_export.py` | `tests/test_paper_export.py` |
