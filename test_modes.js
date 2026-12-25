@@ -87,6 +87,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
       style:{},open:false,remove(){this.isConnected=false},
+      dataset:{},closest(selector){return selector==='.voice-picker'?el('voicePicker'):null},
       setPointerCapture(value){this.pointer=value},
       matches(selector){return selector===':focus-within'&&this.focusWithin},
       lastElementChild:{offsetTop:60},
@@ -226,6 +227,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   }
   storage.set('relay.device', 'fake');
   const scripts=[...(withDictation?[voiceModes,dictation]:[]),...(home.assistantProfile?[profiles]:[]),app];
+  const audio=withDictation?fakeAudio(server):{setupDictation:()=>voice};
   vm.runInNewContext(scripts.join('\n'), {
     document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
@@ -247,6 +249,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       get length(){return storage.size},key:i=>[...storage.keys()][i]??null },
     location: { href:'http://127.0.0.1:8765/',hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia:query=>query==='(max-width:900px)'?(server.viewport={matches:true,addEventListener(k,fn){this.changed=fn}}):{matches:true},
     window:{addEventListener(name,fn){events['window'+name]=fn}},
+    addEventListener(name,fn){events['window'+name]=fn},
     URL:class extends URL{
       static createObjectURL(){const url='blob:'+server.urls.length;server.urls.push(url);return url}
       static revokeObjectURL(url){server.revoked.push(url)}
@@ -255,8 +258,8 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     confirm(message){(server.confirmations??=[]).push(message);return !!server.confirm?.()},
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
-    ...(withDictation?fakeAudio(server):{setupDictation:()=>voice}),
-    ...(launch.clipboard?{navigator:{clipboard:launch.clipboard}}:{}),
+    ...audio,
+    navigator:{...audio.navigator,clipboard:launch.clipboard},
     ...(launch.preview?{setupVoicePreview:()=>launch.preview}:{}),
     ...(launch.learning?{setupLearning:launch.learning}:{}),
     setupLinks: () => ({ reset(){}, restore(){}, ids:()=>[], chips:()=>'', badges:()=>'' }),
