@@ -256,6 +256,40 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(self.r.desktop.grants)
         self.assertNotIn("liveWindow", result)
 
+    def test_incomplete_command_is_corrected_before_next_command(self):
+        self.submit(prompt="Click the field then type Ready")
+        corrected = prior.CLICK | {"x": 900}
+        entry = prior.TYPE | {"text": "Ready"}
+        self.readback.side_effect = [("incomplete", "The field is still unfocused."),
+                                     ("complete", "Field focused."), ("complete", "Text entered.")]
+        result = self.run_steps(prior.CLICK, corrected, entry)
+        self.assertEqual(result["state"], "done", result)
+        self.assertEqual(self.sent, [prior.CLICK, corrected, entry])
+        self.assertEqual([call.args[2]["user_request"] for call in self.readback.call_args_list],
+                         ["Click the field", "Click the field", "Click the field then type Ready"])
+
+    def test_stop_during_failed_command_verification_prevents_correction(self):
+        self.submit(prompt="Click the field then type Ready")
+
+        def stop(*args):
+            self.monitor.call_args.args[1]()
+            return "incomplete", "The field is still unfocused."
+
+        self.readback.side_effect = stop
+        result = self.run_steps(prior.CLICK, prior.CLICK | {"x": 900}, prior.TYPE)
+        self.assertEqual(result["state"], "cancelled", result)
+        self.assertEqual(self.sent, [prior.CLICK])
+        self.propose.assert_called_once()
+
+    def test_incomplete_command_stops_after_two_corrections(self):
+        self.submit(prompt="Click the field then type Ready")
+        clicks = [prior.CLICK | {"x": x} for x in (100, 400, 700, 900)]
+        self.readback.return_value = ("incomplete", "The field is still unfocused.")
+        result = self.run_steps(*clicks)
+        self.assertEqual(result["state"], "failed", result)
+        self.assertIn("ran out of safe rechecks", result["error"])
+        self.assertEqual(self.sent, clicks[:3])
+
     def test_stop_between_preview_and_input(self):
         def takeover(target, frame, action, stage, guard, commit, **kwargs):
             self.monitor.call_args.args[1]()
@@ -283,11 +317,15 @@ class LiveTests(unittest.TestCase):
         other=replace(prior.OTHER,app="Other.exe")
         apps=[desktop_apps.App("Editor","Editor.exe"),desktop_apps.App("Other","Other.exe")]
         self.submit(**self.entire(prompt="Switch to Other then switch to Editor"))
+        def activate(item, *args):
+            self.api.active_root_handle.side_effect = [0, item.handle]
+            return item
         with patch("desktop_apps.catalog",return_value=apps), \
              patch("window_control.desktop_windows",return_value=[prior.EDITOR,other]), \
-             patch("window_control.activate",side_effect=lambda item,*a:item):
+             patch("window_control.activate",side_effect=activate) as switch:
             result=self.run_steps()
         self.assertEqual(result["state"],"done",result)
+        self.assertEqual(switch.call_count, 2)
         self.assertEqual([c.args[0] for c in self.watch.retarget.call_args_list],
                          [None,other,None,prior.EDITOR])
         self.assertEqual(self.monitor.call_count,1)
@@ -433,7 +471,7 @@ class LiveTests(unittest.TestCase):
         self.submit(prompt="Enter Example")
         with patch("window_control.focused_control", return_value=42), \
              patch("window_control.client_rect", return_value=(0,0,640,480)), \
-             patch("live_desktop._edit_matches",side_effect=[True,True,False]) as match:
+             patch("live_desktop._edit_matches",side_effect=[True,True,False,False,False]) as match:
             result = self.run_steps(prior.CLICK, prior.TYPE, prior.DONE)
             self.assertEqual(result["state"], "failed", result)
             match.assert_called_with(42, "Example")

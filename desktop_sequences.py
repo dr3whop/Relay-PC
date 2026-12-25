@@ -1,5 +1,12 @@
-"""Split explicit Desktop instructions, keeping the user's original command text."""
+"""Split explicit Desktop instructions and verify window switches."""
 import re
+
+from checked_planning import execute_verified
+
+
+def verify_focus(handle, foreground, guard, retry, failure):
+    """Wait for the expected focus without repeating a window activation."""
+    execute_verified(foreground, lambda current: current == handle, guard, retry, failure)
 
 
 _ACTION = re.compile(

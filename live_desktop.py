@@ -9,10 +9,11 @@ import time
 
 from PIL import Image, ImageGrab
 
+from checked_planning import execute_verified
 from desk import check
 import desktop_model
 import desktop_plan
-from desktop_sequences import split_commands
+from desktop_sequences import split_commands, verify_focus
 import vision_models
 import window_control as windows
 
@@ -222,7 +223,7 @@ class _Progress:
         self.views = []
         self.changed = []
 
-    def observe(self, step, selected, frame):
+    def observe(self, step, selected, frame, *, reset_retries=True):
         # A few changed pixels (a caret, clock or hover effect) do not justify
         # more input. Only retain coarse brightness samples for this task.
         sample = None
@@ -245,7 +246,7 @@ class _Progress:
                     sum(abs(a-b) >= 24 for a,b in zip(sample, prior)) >= 8)
                 for handle, prior in self.views)
             self.changed.append(fresh)
-            if not revise:
+            if not revise and reset_retries:
                 self.retries = 0
                 self.feedback = ""
         self.views.append((selected.handle, sample))
@@ -258,6 +259,9 @@ class _Progress:
               "Live Desktop ran out of safe rechecks. " + reason)
         self.feedback = (reason + " " + detail[:300]).strip()
         self.log("Rechecking · " + reason)
+        self.wait()
+
+    def wait(self):
         self.stage("Reading the screen again before any further input")
         for _ in range(3):
             self.guard()
@@ -288,6 +292,8 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
         if live_game.requested(prompt):
             return live_game.run(task,studio,model,stage,log,cancelled,guard,commit,guidance)
     request = {"user_request":prompt}
+    parts = split_commands(prompt)
+    part = 0
     multi = False
     progress = _Progress(guard, log, stage)
     if entire:
@@ -317,6 +323,8 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                     def select(self, target, reason=""):
                         guidance.retarget(None)
                         super().select(target, reason)
+                        verify_focus(self.selected.handle, windows.native().active_root_handle,
+                                     guard, progress.wait, "Could not verify the requested window focus.")
                         guidance.retarget(self.selected)
                 nav = LiveNavigator(task, stage, log, guard, limited)
                 result = open_website(nav,site or prompt) or browser_search(nav,prompt) or nav.simple(prompt)
@@ -325,11 +333,11 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                     return result
                 # A compound request can name an app that isn't running yet.
                 # Only open a literal first step recognized by the local catalog.
-                parts = split_commands(prompt)
                 if len(parts)>1 and nav.simple(parts[0]):
                     guard()
                     available = windows.desktop_windows()
                     named = [nav.selected]
+                    part = 1
             while True:
                 multi = len(named) != 1
                 try:
@@ -354,7 +362,7 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
         if entire:
             guidance.retarget(selected)
     goals = []
-    if not task.guide and len(split_commands(prompt)) >= 3:
+    if not task.guide and len(parts) >= 3:
         guard()
         goals = desktop_plan.plan(studio, model, dict(request, current_part=prompt, previous_results=[]),
                                   cancelled, stage)
@@ -367,6 +375,7 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
     verified_entry = False
     step = 0
     pending_result = None
+    verify_part = False
     while True:
         guard()
         selected = task.choice.target
@@ -380,8 +389,9 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
         image = desktop_plan.image_url(frame)
         if task.guide:
             return _guide(task, studio, model, prompt, frame, image, cancelled, stage, guard, guidance)
-        progress.observe(step, selected, frame)
+        progress.observe(step, selected, frame, reset_retries=len(parts) == 1)
         guard()
+        current_part = parts[part]
         history, controls = task.history, frame.controls
         focused_edit = False
         if (previous and previous["action"] == "click" and frame.focus and
@@ -392,11 +402,12 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                                      "has keyboard focus. Do not click it again."]
             controls = ()
             focused_edit = (selected.app.casefold() == "notepad.exe" and
-                            bool(re.search(r"\b(?:type|enter|write|insert)\b",prompt,re.I)))
+                            bool(re.search(r"\b(?:type|enter|write|insert)\b", current_part, re.I)))
         # A limit checkpoint and a malformed readback always get an independent
         # read-only check before a new proposal. Neither can replay an input.
-        checkpoint = step == progress.limit
-        checking = pending_result is not None or checkpoint or verified_entry
+        intermediate = part < len(parts) - 1
+        checkpoint = step == progress.limit and not (intermediate and verify_part)
+        checking = verify_part or pending_result is not None or checkpoint or verified_entry
         if not checking:
             stage(f"Choosing step {step + 1}")
         try:
@@ -409,13 +420,13 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                 if multi:
                     others = [item for item in windows.desktop_windows() if not item.matches(selected)]
                     others = (_named(prompt, others) or others)[:32]
-                nav = dict(current=selected.name, current_part=prompt, windows=[item.name for item in others],
+                nav = dict(current=selected.name, current_part=current_part, windows=[item.name for item in others],
                            apps=[], browser=False, plan=goals, feedback=progress.feedback)
                 guard()
-                action = desktop_model.propose(studio, model, prompt, image, history, cancelled,
+                action = desktop_model.propose(studio, model, current_part, image, history, cancelled,
                                                navigation=nav)
             else:
-                action = desktop_model.propose(studio, model, prompt, image, history, cancelled, controls,
+                action = desktop_model.propose(studio, model, current_part, image, history, cancelled, controls,
                                                focused_edit=focused_edit)
         except desktop_plan.InvalidDecision:
             progress.recheck("The proposed action was invalid. Choose a valid next step.")
@@ -425,7 +436,9 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
         if kind == "done":
             stage("Checking the outcome against the request")
             pending_result = action["explanation"]
-            objective = dict(request, progress_checkpoint=True) if checkpoint else request
+            objective = {"user_request": current_part if intermediate else prompt}
+            if checkpoint:
+                objective["progress_checkpoint"] = True
             try:
                 verdict, detail = desktop_plan.check_result(studio, model, objective, task.history,
                                                             image, pending_result, cancelled)
@@ -434,11 +447,22 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                 continue
             guard()
             if verdict == "complete":
+                if intermediate:
+                    log(f"Verified command {part + 1} of {len(parts)}")
+                    part += 1
+                    verify_part = verified_entry = False
+                    pending_result = None
+                    progress.retries = 0
+                    progress.feedback = ""
+                    continue
                 return ("" if step else "No input sent. ") + detail
             check(verdict == "incomplete" and not verified_entry,
                   "Could not verify the result. Check the window. " + detail)
             pending_result = None
-            if checkpoint:
+            if len(parts) > 1 and not checkpoint:
+                verify_part = False
+                progress.recheck("The current command is incomplete. Correct only the missing result.", detail)
+            elif checkpoint:
                 progress.extend(detail)
             else:
                 check(not step or progress.changed[-1],
@@ -463,6 +487,8 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
                   "The foreground window changed. Live Desktop stopped.")
             check(windows.activate(target, guard, commit) == target,
                   "The requested window changed before activation.")
+            verify_focus(target.handle, windows.native().active_root_handle,
+                         guard, progress.wait, "Could not verify the requested window focus.")
             task.choice.target = target
             guidance.retarget(target)
             seen.add(route)
@@ -470,10 +496,11 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
             log(f"Step {step+1} · Switched window")
             previous = None
             step += 1
+            verify_part = False
             continue
         if kind == "type":
             literal = r"(?<![\w.+-])" + re.escape(action["text"]) + r"(?![\w+-]|[.,]\d)"
-            check(previous and previous["action"] == "click" and frame.focus and re.search(literal,prompt),
+            check(previous and previous["action"] == "click" and frame.focus and re.search(literal,current_part),
                   "Click the intended field first and include the exact text in your request.")
         if kind == "key":
             from desktop_browser import SUBMISSION_BLOCKED
@@ -486,7 +513,9 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
         check(seen.isdisjoint(signatures), "Stopped before repeating an input. Check the window.")
         check(rejected.isdisjoint(signatures), "Stopped before repeating an unverified target.")
         stage("Verifying the proposed target")
-        target = dict(request, proposed_text=action["text"]) if kind == "type" else request
+        target = {"user_request": current_part}
+        if kind == "type":
+            target["proposed_text"] = action["text"]
         try:
             verdict, detail = desktop_plan.check_target(studio, model, target, task.history, frame, action, cancelled)
         except desktop_plan.InvalidDecision:
@@ -530,9 +559,11 @@ def run(task, studio, job, stage, log, cancelled, guard, commit, model_chosen, g
               task, selected, frame.focus, previous, action["text"])),
               "The target changed. Check the window before continuing.")
         if native_field:
-            check(_edit(task.choice.target, frame.focus, previous, action["text"]),
-                  "The original field disappeared. Check it before continuing.")
+            execute_verified(lambda: _edit(task.choice.target, frame.focus, previous, action["text"]),
+                             bool, guard, progress.wait,
+                             "Could not verify the text in the original field. Check it before continuing.")
             log("Verified the text in the selected field")
             verified_entry = not multi and selected.app.casefold() == "notepad.exe"
         previous = action
         step += 1
+        verify_part = len(parts) > 1
