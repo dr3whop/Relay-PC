@@ -10,7 +10,7 @@ import source_passages
 from checked_planning import FINAL_INSTRUCTION, PLAN_INSTRUCTION
 import web_lookup
 from desk import extract
-from orchestrator import conversation_subject, movie_request, route, screenplay, wiki_topic
+from orchestrator import conversation_subject, media_studio_request, movie_request, route, screenplay, wiki_topic
 from relay import Relay
 from relay_commands import help_sections
 from test_access import ScriptedStudio
@@ -106,6 +106,23 @@ class Routes(TestCase):
             with self.subTest(prompt=prompt):
                 self.assertNotEqual(route(prompt)[0],"capabilities")
         self.assertNotEqual(route("Set up GitHub.",["notes.txt"])[0],"capabilities")
+
+    def test_media_studio_requires_a_direct_video_and_audio_request(self):
+        combined = "Create a 30-second sci-fi trailer with custom background music and narration"
+        self.assertEqual(route(combined)[0], "movie")
+        self.assertEqual(media_studio_request(combined), dict(
+            duration_s=30, include_music=True, include_narration=True))
+        self.assertEqual(media_studio_request("Make a full short video with music and voiceover"),
+                         media_studio_request(combined))
+        self.assertEqual(media_studio_request("Create a trailer with narration but no music"), dict(
+            duration_s=30, include_music=False, include_narration=True))
+        for prompt in ("Generate a soundtrack for my trailer", "Make a video thumbnail with music notes",
+                       "Create a movie poster with a musical theme", "Create a video script with narration",
+                       "Explain how to create a video with music", "Create a 5-second video of waves"):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(media_studio_request(prompt))
+        self.assertEqual(route("Create a 5-second video of waves")[0], "video")
+        self.assertEqual(route("Make a movie poster with a musical theme")[0], "image")
 
     def test_request_for_movie_is_separate_from_writing_and_single_shots(self):
         story="A storm leaves an island isolated. " * 145

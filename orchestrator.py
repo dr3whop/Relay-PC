@@ -344,8 +344,46 @@ _MOVIE_DIRECTIVE=re.compile(
     r"(?=$|[.!?,;:]| (?:and|of|from|for|using|with|showing|about|where|based|featuring|in|please|that|on)\b)",re.I)
 
 
+_STUDIO_VIDEO = re.compile(
+    r"^(?:make|create|generate|render|produce)(?: me)? "
+    r"(?:[\w-]+ ){0,7}?(?:video|film|movie|trailer|teaser|clip)\b", re.I)
+_STUDIO_AUDIO = re.compile(
+    r"\b(?:with|including|add|plus)\b[^.!?\n]{0,180}\b"
+    r"(?:music|soundtrack|score|narration|voice[- ]?over)\b", re.I)
+
+
+def media_studio_request(prompt):
+    """Recognize a direct request for a video with score or voice production."""
+    text = _request(_MOVIE_QUOTES.sub(" ", prompt))
+    video = _STUDIO_VIDEO.match(text)
+    if (not video or _ADVICE.match(text) or _NO_ACTION.search(text) or _CHAT_ONLY.search(text)
+            or _MOVIE_WRITING.search(text)):
+        return None
+    tail = text[video.end():]
+    if re.match(r"\s+(?:poster|thumbnail|cover|still|image|prompt|review)\b", tail, re.I):
+        return None
+    audio = _STUDIO_AUDIO.search(tail)
+    if not audio or re.search(r"\b(?:poster|image|thumbnail|cover|still|music|soundtrack|score|narration|voice[- ]?over)\b",
+                              video[0], re.I):
+        return None
+    music = bool(re.search(r"\b(?:music|soundtrack|score)\b", audio[0], re.I))
+    narration = bool(re.search(r"\b(?:narration|voice[- ]?over)\b", audio[0], re.I))
+    if re.search(r"\b(?:without|no) (?:background )?(?:music|soundtrack|score)\b", tail, re.I):
+        music = False
+    if re.search(r"\b(?:without|no) (?:narration|voice[- ]?over)\b", tail, re.I):
+        narration = False
+    if music or narration:
+        durations = re.findall(r"\b(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
+                               r"fifteen|twenty|thirty|sixty)[ -]?(?:seconds?|secs?|s)\b", text, re.I)
+        return dict(duration_s=30 if all(d.lower() in ("30", "thirty") for d in durations) else 0,
+                    include_music=music, include_narration=narration)
+    return None
+
+
 def movie_request(prompt):
     """Only the opening instruction or a final request after a pasted synopsis can start a movie."""
+    if media_studio_request(prompt):
+        return True
     if not _MOVIE_WORDS.search(prompt):
         return False
     plain=_MOVIE_QUOTES.sub(" ",prompt)

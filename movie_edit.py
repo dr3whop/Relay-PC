@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from textwrap import wrap
 import time
 import wave
 
@@ -129,9 +130,10 @@ def _run(python, request, stopped):
         _require(isinstance(value, float) and math.isfinite(value) and value > 0, _CHECK)
     else:
         total = sum(_lengths(request["count"], fps)) + 5*fps
+        moving_shots = 0 if "storyboard" in request else request["count"]
         _require(report.get("shots") == request["count"] and report.get("audio") is request["audio"]
                  and report.get("frames") == total and report.get("seconds") == total//fps
-                 and isinstance(report.get("motion"), list) and len(report["motion"]) == request["count"]
+                 and isinstance(report.get("motion"), list) and len(report["motion"]) == moving_shots
                  and (report.get("width"), report.get("height")) == _SIZE, _CHECK)
     return report
 
@@ -168,6 +170,16 @@ def assemble(python, shots, title, target, *, soundtrack=None, fps=_FPS, stopped
     request = dict(shots=[_source(p) for p in shots], title=title.strip(), count=len(shots), fps=fps,
                    audio=soundtrack is not None, wav=_source(soundtrack) if soundtrack is not None else None)
     return _stage(python, request, target, "cut.mp4", stopped)
+
+
+def assemble_animatic(python, plan, target, *, soundtrack=None, fps=_FPS, stopped=lambda:False):
+    """Encode the checked storyboard as a timed preview when ComfyUI cannot render."""
+    import movie_plan
+    plan = movie_plan.validate(plan)
+    request = dict(title=plan["title"], storyboard=plan["shots"], count=len(plan["shots"]),
+                   fps=fps, audio=soundtrack is not None,
+                   wav=_source(soundtrack) if soundtrack is not None else None)
+    return _stage(python, request, target, "animatic.mp4", stopped)
 
 
 def mix(python, voice, music, target, *, generated=False, stopped=lambda:False):
@@ -304,7 +316,7 @@ def _motion(samples, number):
     return round(float(max(d.mean() for d in changes)), 3)
 
 
-def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native=False):
+def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native=False, animatic=False):
     """Yield source frames or check the final cut in presentation order."""
     # For a single source (count=0) there is no title, only one full-length shot.
     lengths = _lengths(count, fps) + (5*fps,)
@@ -341,9 +353,9 @@ def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native
             _require(frames < total and (frame.width,frame.height) == size
                      and frame.pts is not None and frame.pts * frame.time_base * fps == frames, _TIMING)
             picture = frame.to_image()
-            if count and part == count:
+            if animatic or (count and part == count):
                 if index == lengths[part]//2:
-                    _require(picture.convert("L").getextrema()[1] > 100, "The title card looks blank.")
+                    _require(picture.convert("L").getextrema()[1] > 100, "A storyboard or title card looks blank.")
             else:
                 _inspect(picture, samples, index, lengths[part], fps)
                 if index == lengths[part]-1:
@@ -444,7 +456,19 @@ def _fade(i, cut, fps):
     return min(1, (i-cut)/(fps*14/16), (cut+5*fps-1-i)/(fps*15/16))
 
 
-def _edit(path, shots, title, wav, fps):
+def _storyboard_frames(shots, title, fps):
+    for number, (shot, length) in enumerate(zip(shots, _lengths(len(shots), fps)), 1):
+        card = Image.new("RGB", _SIZE, (12, 21, 33))
+        _line(card, f"STORYBOARD   /   SHOT {number}", 130, 34, 3, (218, 178, 129))
+        rows = wrap(shot, width=58)[:12]
+        for index, row in enumerate(rows):
+            _line(card, row, 360+37*index-18*(len(rows)-1), 27, 0, (242, 235, 221))
+        for _ in range(length):
+            yield card
+    yield from _title(title, fps)
+
+
+def _edit(path, shots, title, wav, fps, *, animatic=False):
     cut = sum(_lengths(len(shots), fps))
     step = _RATE//fps
     mix = _sound(wav, (cut+5*fps)*step) if wav else None
@@ -459,7 +483,8 @@ def _edit(path, shots, title, wav, fps):
         if wav:
             audio = movie.add_stream("aac", rate=_RATE)
             audio.layout, audio.bit_rate = "stereo", 160000
-        for i, picture in enumerate(_pictures(shots,title,fps)):
+        pictures = _storyboard_frames(shots, title, fps) if animatic else _pictures(shots, title, fps)
+        for i, picture in enumerate(pictures):
             factor = _fade(i, cut, fps)
             if factor < 1:
                 picture = Image.blend(black, picture, factor*factor*(3-2*factor))
@@ -494,8 +519,10 @@ def _worker(request):
     path, count, audio = request["path"], request["count"], request["audio"]
     if "shots" in request:
         _edit(path, request["shots"], request["title"], request["wav"], fps)
+    if "storyboard" in request:
+        _edit(path, request["storyboard"], request["title"], request["wav"], fps, animatic=True)
     motion = []
-    frames = sum(1 for _ in _read(path, count, audio, motion=motion, fps=fps))
+    frames = sum(1 for _ in _read(path, count, audio, motion=motion, fps=fps, animatic="storyboard" in request))
     return dict(shots=count, frames=frames, seconds=frames//fps, width=_SIZE[0], height=_SIZE[1],
                 audio=audio, motion=motion)
 

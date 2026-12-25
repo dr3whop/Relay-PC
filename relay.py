@@ -409,6 +409,8 @@ class Relay:
                         and r["mode"]=="comfy" and r["output"] and meta.get("movie")
                         and not meta.get("branch") and self.desktop_session(session["id"])):
                     r["storyboard"]=movie_plan.formatted(meta["movie"]["plan"])
+                    if "productionReceipt" in meta["movie"]:
+                        r["productionReceipt"]=meta["movie"]["productionReceipt"]
                     if meta.get("movieQuality"):
                         r["movieQuality"]=meta["movieQuality"]
             if r["project"]==projects.OWNER and r["mode"] in ("agent","comfy"):
@@ -674,6 +676,11 @@ class Relay:
             count=len(board["shots"]) if board else 5
             frames=d.get("shotFrames",images+[""]*(count-len(images)))
             soundtrack=movie_jobs.inputs(files,frames)
+            media_studio=(orchestrator.media_studio_request(prompt)
+                          if not board and not soundtrack and "movieScore" not in d and "reuseMovie" not in d
+                          else None)
+            if media_studio is not None:
+                movie_jobs.validate_studio_request(**media_studio)
             if count==6 and len(frames)==5:
                 frames=frames+[""]
             check(len(frames)==count,"Add a Shot 6 line to the storyboard to use a sixth frame.")
@@ -785,10 +792,16 @@ class Relay:
                         story=movie_jobs._source_text(self,topic,actor,meta["movieSource"])
                         meta["sourceHash"]=hashlib.sha256(story.encode()).hexdigest()
                         subject+="\n"+story
-                    default_voice=(movie_jobs.auto_narrator(prompt) if routed_key is not None
-                                   and "movieScore" not in d and not soundtrack and not board else "")
-                    choice="narrated" if default_voice else d.get("movieScore")
-                    meta.update(movie_jobs.soundtrack_choice(self,subject,choice,soundtrack))
+                    if media_studio is not None:
+                        meta["mediaStudio"]=media_studio
+                        meta["movieAce"]=media_studio["include_music"]
+                        meta["movieNarration"]=media_studio["include_narration"]
+                        default_voice=movie_jobs.auto_narrator("") if meta["movieNarration"] else ""
+                    else:
+                        default_voice=(movie_jobs.auto_narrator(prompt) if routed_key is not None
+                                       and "movieScore" not in d and not soundtrack and not board else "")
+                        choice="narrated" if default_voice else d.get("movieScore")
+                        meta.update(movie_jobs.soundtrack_choice(self,subject,choice,soundtrack))
                     if meta.get("movieNarration"):
                         meta["movieVoice"]=d.get("movieVoice",default_voice or "qwen")
                     if not board:
@@ -806,7 +819,7 @@ class Relay:
                         quality=comfy_runtime.default_movie_quality()
                     if quality and quality!="standard":
                         meta["movieQuality"]=quality
-                    check(board or model,"Select a local chat model in Settings to plan the shots.")
+                    check(board or model or media_studio,"Select a local chat model in Settings to plan the shots.")
                 elif files:
                     meta["initialFrame"]=hashlib.sha256(raw).hexdigest()
                 if seconds:

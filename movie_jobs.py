@@ -137,7 +137,7 @@ def _soundtrack(core, job):
     return audio
 
 
-def _ace_score(movie, stopped, stage):
+def _ace_score(movie, stopped, stage, *, studio=False):
     """Request only an instrumental. The director's brief or fixed premise stays local."""
     plan = movie["plan"]
     brief = (movie["direction"]["music"] if "direction" in movie
@@ -145,9 +145,11 @@ def _ace_score(movie, stopped, stage):
     caption = "Cinematic instrumental, no vocals. Build to a closing title and resolve cleanly. " + brief
     stage("Preparing ACE Music after the final shot")
     comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ACE-Music" / "library")
-    comfy_runtime.release_idle()
+    if not studio:
+        comfy_runtime.release_idle()
     check(not stopped(), _STOP)
-    raw = ace_music.generate(caption, 30, "", stopped, stage, seed=movie["aceSeed"])
+    raw = ace_music.generate(caption, 30, "", stopped, stage, seed=movie["aceSeed"],
+                             **({"owned": True} if studio else {}))
     check(not stopped(), _STOP)
     check(movie_edit.validate_wav(raw) >= 28, "ACE Music returned less than 28 seconds. Resume the movie to retry.")
     return raw
@@ -347,7 +349,63 @@ def _publish(core, job, movie, save, guard, raw=None):
         return name
 
 
+def validate_studio_request(duration_s, include_music, include_narration):
+    check(type(duration_s) is int and duration_s == 30, "One-Prompt Media Studio produces a 30-second cut.")
+    check(type(include_music) is bool and type(include_narration) is bool, "Choose music and narration as toggles.")
+
+
+def run_one_prompt_media_studio(prompt, duration_s=30, include_music=True, include_narration=True,
+                                *, core, job, cancelled, log, stage):
+    """Produce a receipt within the running Personal movie job and its GPU reservation."""
+    validate_studio_request(duration_s, include_music, include_narration)
+    check(prompt == job["prompt"] and job["context"].get("mediaStudio") == dict(
+        duration_s=duration_s, include_music=include_music, include_narration=include_narration), _CHANGED)
+    return _execute(core, job, cancelled, log, stage, studio=True)
+
+
 def execute(core, job, cancelled, log, stage):
+    options = job["context"].get("mediaStudio")
+    if options is None:
+        return _execute(core, job, cancelled, log, stage)
+    receipt = run_one_prompt_media_studio(job["prompt"], **options, core=core, job=job,
+                                          cancelled=cancelled, log=log, stage=stage)
+    summary = [receipt["shot_plan"]["title"], receipt["shot_plan"]["premise"],
+               "30 seconds · " + receipt["picture"]]
+    if receipt["stems"]:
+        summary.append("Audio stems saved in " + str(Path(next(iter(receipt["stems"].values()))).parent))
+    summary.extend(receipt["fallback_notes"])
+    return "\n\n".join(summary), Path(receipt["final_mp4"]).name
+
+
+def _studio_receipt(core, job, movie, root, track, mix, notes, animatic, guard):
+    destination = core.desk.root / "MediaStudio" / job["id"]
+    staged = {"music": track, "narration": root / "narration.wav",
+              "mix": mix if mix == root / "mix.wav" else None}
+    comfy_assets.check_media_disk_space(directory=destination)
+    stems = {}
+    with files._folder(destination, create=True) as folder:
+        for kind, source in staged.items():
+            if source is None or not source.is_file():
+                continue
+            guard()
+            raw = source.read_bytes()
+            movie_edit.validate_wav(raw)
+            digest = sha256(raw).hexdigest()
+            path = folder / f"{kind}-{digest}.wav"
+            if not os.path.lexists(path):
+                with comfy_assets.media_temp_directory(directory=folder) as scratch:
+                    temp = scratch / "stem.wav"
+                    temp.write_bytes(raw)
+                    operations._publish(temp, path)
+            check(files._read(path, SIZES, full=True)[0] == raw, _CHANGED)
+            stems[kind] = str(path)
+    return dict(final_mp4=str(core.desk.files / f"Relay-render-{job['id']}.mp4"), stems=stems,
+                shot_plan=movie["plan"], direction=movie.get("direction"), duration_s=30,
+                picture="Storyboard animatic" if animatic else "Verified ComfyUI footage",
+                fallback_notes=notes)
+
+
+def _execute(core, job, cancelled, log, stage, *, studio=False):
     """Run inside Relay's GPU reservation. Never run model-authored nodes, paths or commands."""
     jid, actor = job["id"], job["actor"]
     comfy_jobs._authorize(core, job, actor)
@@ -375,7 +433,7 @@ def execute(core, job, cancelled, log, stage):
             check(all(current[k] == job[k] for k in ("actor", "project", "mode", "option", "prompt", "files"))
                   and all(meta.get(k) == job["context"].get(k) for k in (
                       "shotFrames", "movieInputs", "scoreHash", "movieScore", "reuseMovie", "movieSound",
-                      "directMovie", "movieNarration", "movieQuality", "movieVoice", "movieAce"))
+                      "directMovie", "movieNarration", "movieQuality", "movieVoice", "movieAce", "mediaStudio"))
                   and meta.get("movie") == previous, _CHANGED)
             meta["movie"] = movie
             core.update(jid, context=json.dumps(meta))
@@ -396,7 +454,7 @@ def execute(core, job, cancelled, log, stage):
         check(movie.get("aceSeed") == seed and not (ace and "localScore" in movie), _CHANGED)
         check(len(movie["shots"]) <= len(movie["plan"]["shots"]) and movie["port"] == comfy_runtime.port(), _CHANGED)
     else:
-        stage("Planning five shots and a title")
+        stage("Planning shots, music and narration" if studio else "Planning five shots and a title")
         request = job
         if job["context"].get("movieSource"):
             source = _source_text(core, job["topic"], actor, job["context"]["movieSource"])
@@ -407,7 +465,11 @@ def execute(core, job, cancelled, log, stage):
         if ace:
             movie["aceSeed"] = seed
         if job["context"].get("directMovie"):
-            direction = movie_plan.direct(core, request, stopped)
+            if studio:
+                direction, note = movie_plan.studio_direction(core, request, stopped)
+                movie["planningNote"] = note
+            else:
+                direction = movie_plan.direct(core, request, stopped)
             movie.update(plan=direction["plan"], direction=direction, stills={})
         else:
             movie["plan"] = board or movie_plan.plan(core, request, stopped)
@@ -421,7 +483,7 @@ def execute(core, job, cancelled, log, stage):
         voice = job["context"].get("movieVoice", "qwen")
         check(voice in tuple(movie_sound.VOICES) and movie.get("voice",voice)==voice, _CHANGED)
         movie["voice"] = voice
-        if not ace and "localScore" not in movie:
+        if not studio and not ace and "localScore" not in movie:
             choices = score_choices(core)
             mood = movie.get("direction", {}).get("mood")
             choice = soundtrack_choice(core, plan["title"]+" "+plan["premise"],
@@ -452,33 +514,69 @@ def execute(core, job, cancelled, log, stage):
         comfy_assets.check_media_disk_space(directory=core.desk.files)
         runtime = comfy_runtime.home() / "ComfyRuntime"
         comfy_assets.check_media_disk_space(directory=runtime)
+        notes = [movie["planningNote"]] if studio and movie.get("planningNote") else []
+        use_ace = bool(ace)
         if ace:
             comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ACE-Music" / "library")
             stage("Checking the local ACE Music setup")
-            ace_music.preflight()
+            try:
+                ace_music.preflight()
+            except (OSError, ValueError):
+                if not studio:
+                    raise
+                notes.append("ACE Music unavailable. The export has no generated music.")
+                use_ace = False
             guard()
         python = comfy_runtime.interpreter(comfy_runtime.root())
         movie_edit.preflight(python)
-        if quality == "ltx":
+        if quality == "ltx" and not studio:
             comfy_runtime.ready(guard,stage)
             guard()
             comfy_runtime.require_ltx(comfy_runtime.request("/object_info",timeout=20))
-        if narrate:
-            movie_sound.preflight(voice)
-            movie_sound.lines(movie)
+        use_voice = bool(narrate)
+        if use_voice:
+            try:
+                movie_sound.preflight(voice)
+            except (OSError, ValueError):
+                if not studio:
+                    raise
+                notes.append("Local TTS unavailable. The narration script is in the receipt.")
+                use_voice = False
+            if use_voice:
+                movie_sound.lines(movie)
         log(f"{count} shots and a title · " + plan["title"])
+        comfy_pending = ace_pending = False
+
         def release():
-            return (not ace or ace_music.released()) and comfy_runtime.release_render(movie["port"])
+            if not studio:
+                return (not ace or ace_music.released()) and comfy_runtime.release_render(movie["port"])
+            comfy_clear = not comfy_pending or comfy_runtime.release_render(movie["port"])
+            ace_clear = not ace_pending or ace_music.released()
+            return comfy_clear and ace_clear
 
         with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release),
               comfy_assets.media_temp_directory() as root):
+            animatic = False
+            if studio:
+                stage("Preparing ComfyUI video rendering")
+                comfy_pending = True
+                try:
+                    comfy_runtime.ready(guard, stage)
+                    if quality == "ltx":
+                        comfy_runtime.require_ltx(comfy_runtime.request("/object_info", timeout=20))
+                except (OSError, ValueError) as exc:
+                    guard()
+                    if movie["shots"] or movie.get("stills"):
+                        raise
+                    notes.append(f"ComfyUI unavailable. Used a storyboard animatic. {exc}")
+                    animatic = True
             track = root / "soundtrack.wav" if audio else None
             if audio:
                 track.write_bytes(audio)
             references = (_references(core, job, movie, save, guard, stage, stopped, log)
-                          if "direction" in movie or quality=="ltx" else {})
+                          if not animatic and ("direction" in movie or quality=="ltx") else {})
             paths = []
-            for index in range(count):
+            for index in range(0 if animatic else count):
                 guard()
                 comfy_assets.check_media_disk_space()
                 generated = references.get(index)
@@ -501,22 +599,50 @@ def execute(core, job, cancelled, log, stage):
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
             guard()
-            if ace:
-                track = root / "soundtrack.wav"
-                track.write_bytes(_ace_score(movie, stopped, stage))
+            if studio:
+                stage("Confirming ComfyUI released GPU memory")
+                comfy_pending = not comfy_runtime.release_render(movie["port"])
+                if comfy_pending:
+                    check(animatic, "ComfyUI GPU memory release is unverified. Retry when its queue is idle.")
+                    if use_ace:
+                        notes.append("Skipped ACE Music because ComfyUI GPU memory release could not be verified.")
+                        use_ace = False
+            if use_ace:
+                ace_pending = studio
+                try:
+                    raw = _ace_score(movie, stopped, stage, studio=studio)
+                except (OSError, ValueError):
+                    guard()
+                    if not studio:
+                        raise
+                    notes.append("ACE Music could not produce a verified soundtrack. Exported without generated music.")
+                else:
+                    track = root / "soundtrack.wav"
+                    track.write_bytes(raw)
                 guard()
-            if narrate:
-                track = movie_sound.create(python, root, movie, track, guard, stage, stopped)
+                if studio:
+                    stage("Confirming ACE Music released GPU memory")
+                    ace_pending = not ace_music.released()
+                    check(not ace_pending, "ACE Music GPU memory release is unverified. Close its service and retry.")
+            mix = movie_sound.create(python, root, movie, track, guard, stage, stopped) if use_voice else track
             comfy_assets.check_media_disk_space()
             stage("Editing the shots, animating the title and checking playback")
             target = root / "movie.mp4"
-            movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped, fps=fps)
+            if animatic:
+                movie_edit.assemble_animatic(python, plan, target, soundtrack=mix, stopped=stopped, fps=fps)
+            else:
+                movie_edit.assemble(python, paths, plan["title"], target, soundtrack=mix, stopped=stopped, fps=fps)
             guard()
             _soundtrack(core, job)
             if narrate and movie.get("localScore"):
                 _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
             comfy_assets.check_media_disk_space(directory=core.desk.files)
+            if studio:
+                stage("Saving the production receipt and audio stems")
+                movie["productionReceipt"] = _studio_receipt(core, job, movie, root, track, mix, notes, animatic, guard)
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
+    if studio:
+        return movie["productionReceipt"]
     score = movie.get("localScore", job["context"]).get("movieScore")
     sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
     if ace:
