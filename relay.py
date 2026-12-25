@@ -206,6 +206,7 @@ class Relay:
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.github=None
+        self.webhook_bridge = orchestrator.configured_webhook_bridge()
         if not self.offline and os.getenv("RELAY_ENABLE_GITHUB")=="1" and os.getenv("RELAY_OFFLINE","0")=="0":
             from github_service import GitHubService
             self.github=GitHubService(self)
@@ -690,8 +691,8 @@ class Relay:
             check(len(frames)==count,"Add a Shot 6 line to the storyboard to use a sixth frame.")
             hashes={}
         seconds=(orchestrator.video_seconds(prompt,d.get("videoSeconds")) or 5) if video else None
-        check(movie or not any(Path(f).suffix.lower()==".wav" for f in files),
-              "Use a WAV soundtrack with Cinematic clip.")
+        check(mode == "chat" or movie or not any(Path(f).suffix.lower()==".wav" for f in files),
+              "Attach WAV in Chat or use it as a Cinematic clip soundtrack.")
         want_open=None if retrying or d.get("branch") is not None else projects.workbook_request(d,prompt,files)
         request_id,request_hash=routed_key or projects.request_key(d)
         check(not request_id or actor,"A signed-in session is required.")
@@ -768,8 +769,9 @@ class Relay:
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if utility:
                 meta.update(chatUtility=utility, memoryOff=True)
-                private = private or origin=="desktop"
-                model = ""
+                if origin == "desktop":
+                    meta["chatUtilityVersion"] = session.get("_version", 0)
+                    private = True
             if clipboard:
                 check(origin=="desktop" and self.desktop_session(actor) and not self.offline
                       and project==projects.OWNER and mode=="chat" and not retrying
@@ -1250,7 +1252,7 @@ class Relay:
             guard()
             self.update(job["id"],state="done",answer=answer,plan=None)
 
-    def _run_chat_utility(self, job, cancelled, stage):
+    def _run_chat_utility(self, job, cancelled, stage, *, model_reserved=False):
         def guard():
             if cancelled():
                 raise Stopped()
@@ -1262,11 +1264,16 @@ class Relay:
             else:
                 check(job["origin"] == "desktop" and job["project"] == projects.OWNER
                       and self.desktop_session(actor), DESKTOP_EXPIRED)
+                if "chatUtilityVersion" in job["context"]:
+                    project_spaces.require_current(
+                        self, {"id": actor}, projects.OWNER, job["context"]["chatUtilityVersion"])
 
-        with self.lock:
-            guard()
-        stage("Running chat utility")
-        answer, artifact = orchestrator.execute_utility(self, job)
+        def authorize():
+            with self.lock:
+                guard()
+
+        answer, artifact = orchestrator.execute_utility_chain(
+            self, job, authorize, cancelled, stage, model_reserved=model_reserved)
         with self.lock:
             guard()
             output = None

@@ -1,5 +1,6 @@
 """Route requests into Relay capabilities without granting new access."""
 import json
+from io import BytesIO
 import os
 import re
 import secrets
@@ -9,7 +10,8 @@ from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
-from desk import check, safe_name
+from zipfile import ZIP_DEFLATED, ZipFile
+from desk import SIZES, check, safe_name
 import maker_assistant
 import projects
 import project_spaces
@@ -816,14 +818,13 @@ def help_context(prompt):
     return system, excerpts
 
 
-# Only tools supported by the existing single-job worker are advertised here.
-_CHAT_UTILITIES = (
+_BASE_UTILITIES = (
     "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
     "video_transcript", "pdf_markdown", "validate_config", "service_probe", "refine_prompt",
 )
-_NO_ATTACHMENT_UTILITIES = frozenset({
-    "folder_scan", "folder_plan", "pc_health", "diagram", "video_transcript", "service_probe", "refine_prompt",
-})
+_PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
+                           "network_scanner", "snippet_vault", "webhook_bridge"})
+_MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester"})
 
 
 _UTILITY_URL = re.compile(r"""https?://[^\s<>"`]+""", re.I)
@@ -853,7 +854,7 @@ def _classify_utility(client, model, prompt, context, names, cancelled, deadline
         lambda rules, inputs, fmt: client.classify_tool_intent(
             model, rows, rules, inputs, fmt, cancelled, deadline),
         embed=lambda texts: client.embed_tool_intent(rows, texts, cancelled),
-        names=names, max_steps=1,
+        names=names,
     )
 
 
@@ -894,11 +895,9 @@ def _semantic_utility(core, actor, data, cancelled):
             return None
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
     context = attachment_context(prompt, inputs)
-    names = tuple(name for name in _CHAT_UTILITIES if not files or name not in _NO_ATTACHMENT_UTILITIES)
+    names = _eligible_utilities()
     steps = _utility_steps(core, model, prompt, context, names, cancelled or (lambda: False))
-    if len(steps) == 1:
-        return steps[0]
-    return None
+    return _utility_plan(steps)
 
 
 def run_paired_utility(studio, desk, job, cancelled, stage):
@@ -913,8 +912,7 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     files, prompt = job["files"], job["prompt"]
     if any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
-    names = tuple(name for name in _CHAT_UTILITIES if name not in ("folder_scan", "folder_plan")
-                  and (not files or name not in _NO_ATTACHMENT_UTILITIES))
+    names = _eligible_utilities(paired=True)
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
     try:
         steps = _classify_utility(studio, job["model"], prompt, context, names, cancelled, time.monotonic() + 15)
@@ -922,18 +920,22 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         return None
     if cancelled():
         raise Stopped()
-    if len(steps) != 1:
+    if not (plan := _utility_plan(steps)):
         return None
-    utility_job = dict(job, context=dict(meta, chatUtility=steps[0]))
+    utility_job = dict(job, context=dict(meta, chatUtility=plan))
     # Use the established expiry checks, project artifact registration and save path.
-    desk.core._run_chat_utility(utility_job, cancelled, stage)
+    desk.core._run_chat_utility(utility_job, cancelled, stage, model_reserved=True)
     return desk.core.job(job["id"])["answer"]
 
 
-def _utility_input(core, job, extensions, message):
+def _utility_input(core, job, extensions, message, arguments=None):
     files = job["files"]
-    check(len(files) == 1 and Path(files[0]).suffix.lower() in extensions, message)
-    return files[0], projects.read(core, files[0], job["project"])
+    selected = (arguments or {}).get("file")
+    matches = [name for name in files if Path(name).suffix.lower() in extensions
+               and (not selected or selected == name)]
+    check(len(matches) == 1, message)
+    name = safe_name(matches[0], extensions)
+    return name, projects.read(core, name, job["project"])
 
 
 def _utility_json(value):
@@ -992,34 +994,384 @@ def _video_url(prompt, paired):
     return "https://www.youtube.com/watch?v=" + video
 
 
-def execute_utility(core, job):
+def _eligible_utilities(*, paired=False):
+    return tuple(name for name in (*_BASE_UTILITIES, *_STANDALONE_UTILITIES)
+                 if not paired or name not in _PC_UTILITIES)
+
+
+def _utility_plan(steps):
+    # Keep the existing job representation for a single step and old retries.
+    if 1 <= len(steps) <= 4 and all(isinstance(step, dict) and step.keys() == {"tool", "arguments"}
+                     and isinstance(step["arguments"], dict) for step in steps):
+        return steps[0] if len(steps) == 1 else steps
+    return None
+
+
+def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reserved=False):
+    """Run the validated plan in order and publish outputs only after all steps succeed."""
+    plan = job["context"]["chatUtility"]
+    steps = plan if isinstance(plan, (tuple, list)) else [plan]
+    answers, artifacts = [], []
+    for step in steps:
+        authorize()
+        kind = step if isinstance(step, str) else step["tool"]
+        label = kind.replace("_", " ").capitalize()
+        stage("Running " + label.lower())
+        selected = dict(job, context=dict(job["context"], chatUtility=step))
+        try:
+            answer, artifact = execute_utility(
+                core, selected, cancelled=cancelled, stage=stage, model_reserved=model_reserved)
+        except Exception as error:
+            from model import Stopped
+            from gpu_queue import Cancelled
+            if len(steps) == 1 or isinstance(error, (Stopped, Cancelled)):
+                raise
+            raise ValueError(f"{label}: {error}") from error
+        answers.append(f"## {label}\n\n{answer}" if len(steps) > 1 else answer)
+        if artifact:
+            artifacts.append(artifact)
+    if len(artifacts) > 1:
+        bundle = BytesIO()
+        with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
+            for index, (name, content) in enumerate(artifacts, start=1):
+                archive.writestr(f"{index}-{name}", content)
+        artifacts = [("Relay-tool-results.zip", bundle.getvalue())]
+    return "\n\n".join(answers), artifacts[0] if artifacts else None
+
+
+def _print_result(core, job, arguments):
+    types = maker_assistant.PRINT_TYPES
+    if job["files"]:
+        name, raw = _utility_input(core, job, types, "Choose one attached .3mf or .gcode file.", arguments)
+    else:
+        name = arguments.get("file", "")
+        check(name and name in job["prompt"], "Choose a print file from this workspace.")
+        safe_name(name, types)
+        raw = projects.read(core, name, job["project"])
+    with TemporaryDirectory(prefix="relay-print-") as folder:
+        (Path(folder) / name).write_bytes(raw)
+        result = maker_assistant.handle_maker_request(name, allowed_dirs=(folder,))
+    check(result["ok"], result["message"])
+    return result
+
+
+def _filament_utility(core, job, arguments):
+    from filament_tracker import FilamentTracker
+
+    tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
+    spool_id, color, grams = (arguments.get(key) for key in ("spool_id", "color", "grams"))
+    if color and not spool_id:
+        matches = [spool for spool in tracker.list_spools() if spool.color_name.casefold() == color.casefold()]
+        check(len(matches) == 1, "Choose a spool ID. The inventory needs exactly one spool of that color.")
+        spool_id = matches[0].spool_id
+    summary = None
+    if arguments.get("file") or any(Path(name).suffix.lower() in maker_assistant.PRINT_TYPES
+                                    for name in job["files"]):
+        summary = _print_result(core, job, arguments)["summary"]
+    if summary and not spool_id and grams is None:
+        slots = summary["ams_slots"]
+        weights = {slot["slot"]: slot["weight_g"] for slot in slots}
+        total = summary["filament_weight_g"]
+        check(weights and len(weights) == len(slots) and all(value is not None for value in weights.values())
+              and (total is None or abs(sum(weights.values()) - total) < 0.1),
+              "The print needs a complete AMS breakdown. Choose a spool ID and weight to check one spool.")
+        result = tracker.check_print(per_slot=weights)
+        required = "Sliced print needs " + ", ".join(f"{weight:g} g from AMS slot {slot}" for slot, weight in weights.items()) + "."
+    elif spool_id and (summary or grams is not None):
+        grams = summary["filament_weight_g"] if grams is None else grams
+        check(grams is not None, "The sliced file has no total weight. Provide the required grams.")
+        spool = tracker.get_spool(spool_id)
+        result = tracker.check_print(total_grams=grams, spool_id=spool_id)
+        required = f"The selected spool has {spool.remaining_weight_g:g} g available and the print needs {grams:g} g."
+    elif spool_id:
+        spool = tracker.get_spool(spool_id)
+        return f"{spool.spool_id}: {spool.remaining_weight_g:g} g of {spool.color_name} {spool.material} remaining.", None
+    else:
+        check(grams is None, "Choose a spool ID or color to check the requested weight.")
+        return tracker.format_inventory(), None
+    status = "There is enough filament." if result.enough else "There is insufficient filament."
+    return "\n".join([required, status, *result.warnings]), None
+
+
+def _cad_utility(core, job, arguments):
+    from stl_cad_generator import CadRenderError, generate_part, render_scad
+
+    with TemporaryDirectory(prefix="relay-cad-") as folder:
+        try:
+            if arguments.get("file") or any(Path(name).suffix.lower() == ".scad" for name in job["files"]):
+                _, raw = _utility_input(core, job, {".scad"}, "Choose one attached OpenSCAD design.", arguments)
+                result = render_scad(folder, raw.decode("utf-8-sig"))
+            else:
+                part = arguments.get("part")
+                check(part, "Name a supported part and provide its dimensions in millimeters.")
+                dimensions = arguments.get("dimensions", {})
+                check(not {"output_dir", "part", "timeout"}.intersection(dimensions),
+                      "Provide dimensions named for the part.")
+                result = generate_part(folder, part, **dimensions)
+        except CadRenderError as error:
+            return str(error), ("Relay-part.scad", error.scad_path.read_bytes())
+        if result.stl_path:
+            return "Created the STL part.", ("Relay-part.stl", result.stl_path.read_bytes())
+        return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
+
+
+def _bed_utility(core, job, arguments):
+    from print_bed_packer import Part, pack_parts_on_bed, parse_stl
+
+    names = [safe_name(name, {".stl"}) for name in job["files"] if Path(name).suffix.lower() == ".stl"]
+    check(names, "Attach at least one STL part to pack the print bed.")
+    parts = []
+    with TemporaryDirectory(prefix="relay-bed-") as folder:
+        path = Path(folder) / "part.stl"
+        for name in names:
+            path.write_bytes(projects.read(core, name, job["project"]))
+            stats = parse_stl(path)
+            parts.append(Part(name, stats.width_mm, stats.depth_mm))
+    result = pack_parts_on_bed(parts, arguments.get("bed_width_mm", 256), arguments.get("bed_depth_mm", 256))
+    return result.to_markdown(), None
+
+
+def _nozzle_utility(core, job, arguments):
+    from nozzle_advisor import recommend_slicer_settings
+
+    material = arguments.get("material")
+    check(material, "Specify a filament material for the nozzle recommendation.")
+    return recommend_slicer_settings(material, arguments.get("nozzle_mm", 0.4)).to_markdown(), None
+
+
+def _workflow_utility(core, job, arguments):
+    from comfy_workflow_manager import format_workflow_summary, patch_workflow
+
+    _, raw = _utility_input(core, job, {".json"}, "Choose one attached ComfyUI JSON workflow.", arguments)
+    workflow = json.loads(raw)
+    changes = {key: arguments[key] for key in ("prompt", "seed") if key in arguments}
+    if not changes:
+        return format_workflow_summary(workflow), None
+    patched = patch_workflow(workflow, **changes)
+    return format_workflow_summary(patched), ("Relay-workflow.json", json.dumps(patched, indent=2).encode("utf-8"))
+
+
+def _audio_utility(core, job, arguments):
+    from shutil import which
+    from subprocess import CalledProcessError, TimeoutExpired, run
+    from audio_mastering import analyze_wav, master_audio
+
+    name, raw = _utility_input(core, job, {".wav", ".mp3"}, "Choose one attached WAV or MP3.", arguments)
+    settings = {key: arguments[key] for key in ("target_lufs", "fade_in_sec", "fade_out_sec") if key in arguments}
+    action = arguments.get("action") or ("master" if settings else "analyze")
+    check(action in ("analyze", "master"), "Choose audio analysis or mastering.")
+    with TemporaryDirectory(prefix="relay-audio-") as folder:
+        source = Path(folder) / ("input" + Path(name).suffix.lower())
+        source.write_bytes(raw)
+        if source.suffix == ".mp3":
+            ffmpeg = which("ffmpeg")
+            check(ffmpeg, "Install FFmpeg to read MP3 audio.")
+            wav = Path(folder) / "decoded.wav"
+            try:
+                run([ffmpeg, "-v", "error", "-nostdin", "-f", "mp3", "-i", str(source),
+                     "-map", "0:a:0", "-c:a", "pcm_s16le", str(wav)],
+                    check=True, capture_output=True, timeout=60)
+            except (CalledProcessError, TimeoutExpired) as error:
+                raise ValueError("FFmpeg could not decode the attached MP3.") from error
+            source = wav
+        if action == "analyze":
+            stats = analyze_wav(source)
+            return (f"{stats['duration_sec']:.2f} seconds, {stats['sample_rate']} Hz, "
+                    f"{stats['channels']} channel(s). Peak {stats['peak_dbfs']:.2f} dBFS, "
+                    f"RMS {stats['rms_dbfs']:.2f} dBFS."), None
+        try:
+            output = master_audio(source, Path(folder) / "Relay-mastered.wav", **settings)
+        except CalledProcessError as error:
+            raise ValueError("FFmpeg could not master the attached audio.") from error
+        check(output, "Install FFmpeg to export mastered audio.")
+        check(output.stat().st_size <= SIZES, "The mastered WAV exceeds Relay’s 8 MB file limit.")
+        return "Mastered the attached audio and exported it as WAV.", (output.name, output.read_bytes())
+
+
+def _log_utility(core, job, arguments):
+    from log_doctor import diagnose_log
+
+    if arguments.get("file") or any(Path(name).suffix.lower() in {".log", ".txt", ".md"} for name in job["files"]):
+        _, raw = _utility_input(core, job, {".log", ".txt", ".md"}, "Choose one attached text log.", arguments)
+        text = raw.decode("utf-8-sig", errors="replace")
+    else:
+        text = arguments.get("text") or _utility_payload(job["prompt"]) or job["prompt"]
+    result = diagnose_log(text)
+    lines = [f"- {item.summary}" for item in result.findings]
+    return "\n".join(lines) or "No known failure pattern was found in the supplied log.", None
+
+
+def _backup_utility(core, job, arguments):
+    from backup_packager import create_backup, verify_backup
+
+    with TemporaryDirectory(prefix="relay-backup-") as folder:
+        if arguments.get("file") or any(Path(name).suffix.lower() == ".zip" for name in job["files"]):
+            _, raw = _utility_input(core, job, {".zip"}, "Choose one attached Relay backup ZIP.", arguments)
+            source = Path(folder) / "backup.zip"
+            source.write_bytes(raw)
+            manifest = verify_backup(source)
+            return f"Verified {len(manifest['files'])} entries in the Relay backup.", None
+        backup = create_backup(source_dir=core.desk.root, target_dir=folder)
+        check(backup.stat().st_size <= SIZES, "The backup ZIP exceeds Relay’s 8 MB file limit.")
+        return "Created and verified the Relay backup.", (backup.name, backup.read_bytes())
+
+
+def _dataset_utility(core, job, arguments):
+    from dataset_curator import curate_dataset
+
+    _, raw = _utility_input(core, job, {".json"}, "Attach one JSON array of dataset examples marked accepted.", arguments)
+    records = json.loads(raw)
+    check(isinstance(records, list) and len(records) <= 1000 and all(isinstance(row, dict) for row in records),
+          "Provide a JSON array of up to 1,000 dataset examples.")
+    cleaned = curate_dataset(records, dataset_format=arguments.get("format", "chatml").lower())
+    data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in cleaned).encode("utf-8")
+    return f"Kept {len(cleaned)} of {len(records)} examples.", ("Relay-dataset.jsonl", data) if data else None
+
+
+def _utility_model_reply(core, model, messages, cancelled, stage):
+    from model import Stopped, Studio, visible
+
+    if cancelled():
+        raise Stopped()
+    if isinstance(core.studio, Studio):
+        core.studio.stage, core.studio.fast, core.studio.budget = stage, True, 2048
+    reply, reason = core.studio.generate(model, messages, [], lambda *_: None, cancelled)
+    content = reply.get("content")
+    check(reason == "stop" and isinstance(content, str) and visible(content),
+          "The local model did not complete this utility response.")
+    return visible(content)
+
+
+def _benchmark_utility(core, job, arguments, cancelled, stage):
+    from model import Stopped
+    from prompt_ab_tester import BenchmarkCase, Variant, render_markdown, run_benchmark
+
+    labels = [arguments.get(key) for key in ("variant_a", "variant_b")]
+    check(all(labels), "Supply both prompt variants. Use {input} to insert each evaluation case.")
+    _, raw = _utility_input(core, job, {".json"}, "Attach one JSON array of evaluation cases.", arguments)
+    inputs = json.loads(raw)
+    check(isinstance(inputs, list) and 1 <= len(inputs) <= 8, "Supply one to eight evaluation cases.")
+    cases = []
+    for index, entry in enumerate(inputs, start=1):
+        if isinstance(entry, str):
+            entry = {"input": entry}
+        check(isinstance(entry, dict) and isinstance(entry.get("input"), str)
+              and 0 < len(entry["input"]) <= 4000, "Each case needs a text input up to 4,000 characters.")
+        keywords = entry.get("required_keywords", [])
+        check(isinstance(keywords, list) and all(isinstance(item, str) for item in keywords),
+              "Use a list of text keywords for required_keywords.")
+        cases.append(BenchmarkCase(f"Case {index}", entry["input"], entry.get("require_json") is True,
+                                   required_keywords=tuple(keywords)))
+    variants = [Variant(name, job["model"], text if "{input}" in text else text + "\n\n{input}")
+                for name, text in zip(("A", "B"), labels)]
+
+    def runner(model, prompt):
+        return _utility_model_reply(core, model, [{"role": "user", "content": prompt}], cancelled, stage)
+
+    results = run_benchmark(cases, variants, runner)
+    if cancelled():
+        raise Stopped()
+    return render_markdown(results), None
+
+
+def _network_utility(core, job, arguments):
+    from network_scanner import format_status_table, scan_hosts, validate_target
+
+    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", "LAN checks need online mode.")
+    target = str(validate_target(arguments.get("target")))
+    check(re.search(r"(?<![\w.])" + re.escape(target) + r"(?!\w|\.\d)", job["prompt"]),
+          "Include the exact private IPv4 address of the device to check.")
+    return format_status_table(scan_hosts(target)), None
+
+
+def _bench_utility(core, job, arguments, cancelled, stage):
+    from bench_mode import build_part_inspection_prompt, format_for_bench_tts
+    from vision_images import image_url
+    from vision_models import select_vision
+
+    name, raw = _utility_input(core, job, IMAGE_TYPES, "Choose one attached workbench photo.", arguments)
+    model = select_vision(core.studio, job["model"], job["context"].get("vision_model", ""), stage)
+    prompt = build_part_inspection_prompt(goal=arguments.get("text") or job["prompt"])
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": image_url(raw, Path(name).suffix.lower())}},
+    ]}]
+    reply = _utility_model_reply(core, model, messages, cancelled, stage)
+    return format_for_bench_tts(reply) or reply, None
+
+
+def _snippet_utility(core, job, arguments):
+    from snippet_vault import SnippetVault
+
+    vault = SnippetVault(core.desk.root / "snippets.json")
+    matches = vault.search(arguments.get("query", ""))
+    check(matches, "No saved snippets match that search.")
+    if len(matches) == 1:
+        return vault.render(matches[0].id, arguments.get("variables")), None
+    return "Matching snippets\n\n" + "\n".join(f"- {item.title}" for item in matches[:25]), None
+
+
+def configured_webhook_bridge():
+    secret = os.getenv("RELAY_WEBHOOK_SECRET")
+    if not secret:
+        return None
+    from webhook_bridge import WebhookBridge
+
+    return WebhookBridge(secret, {("relay", "ping"): lambda event: "Accepted the signed Relay ping event."})
+
+
+def _webhook_utility(core, job, arguments):
+    check(core.webhook_bridge, "Configure RELAY_WEBHOOK_SECRET on the PC and restart Relay.")
+    _, body = _utility_input(core, job, {".json"}, "Attach the exact signed Relay ping JSON body.", arguments)
+    timestamp, signature = arguments.get("timestamp", ""), arguments.get("signature", "")
+    check(timestamp and signature and timestamp in job["prompt"] and signature in job["prompt"],
+          "Supply the signed timestamp and signature in the chat request.")
+    return core.webhook_bridge.dispatch(body, timestamp=timestamp, signature=signature), None
+
+
+_STANDALONE_UTILITIES = {
+    "filament_tracker": _filament_utility,
+    "stl_cad_generator": _cad_utility,
+    "print_bed_packer": _bed_utility,
+    "nozzle_advisor": _nozzle_utility,
+    "comfy_workflow_manager": _workflow_utility,
+    "audio_mastering": _audio_utility,
+    "log_doctor": _log_utility,
+    "backup_packager": _backup_utility,
+    "dataset_curator": _dataset_utility,
+    "prompt_ab_tester": _benchmark_utility,
+    "network_scanner": _network_utility,
+    "bench_mode": _bench_utility,
+    "snippet_vault": _snippet_utility,
+    "webhook_bridge": _webhook_utility,
+}
+
+def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None, model_reserved=False):
     """Return a direct chat reply and, when applicable, a generated file (name, bytes)."""
     selected = job["context"]["chatUtility"]
     if isinstance(selected, str):
         kind, arguments = selected, {}
     else:
         kind, arguments = selected["tool"], selected["arguments"]
-    check(kind in _CHAT_UTILITIES, "Unknown chat utility.")
+    check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
+    check(not paired or kind not in _PC_UTILITIES, "Run this utility in Personal on the PC.")
+    if kind in _STANDALONE_UTILITIES:
+        if kind in _MODEL_UTILITIES:
+            from contextlib import nullcontext
+            reservation = nullcontext() if model_reserved else core.gpu.reserve(
+                job["id"], "chat", cancelled=cancelled, stage=stage)
+            with reservation as lease:
+                return _STANDALONE_UTILITIES[kind](
+                    core, job, arguments, lease.cancelled if lease else cancelled, stage)
+        return _STANDALONE_UTILITIES[kind](core, job, arguments)
     if kind == "maker":
-        files = job["files"]
-        check(len(files) <= 1, "Attach one .3mf or .gcode file at a time.")
-        name = files[0] if files else arguments.get("file", "")
-        check(not name or files or name in prompt, "Choose a print file from this workspace.")
-        if not name:
+        if not job["files"] and not arguments.get("file"):
             return "Attach a .3mf or .gcode file, or quote its filename from this workspace’s Files.", None
-        safe_name(name, maker_assistant.PRINT_TYPES)
-        raw = projects.read(core, name, job["project"])
-        # Parse the bytes checked by the workspace reader, never a client-supplied path.
-        with TemporaryDirectory(prefix="relay-print-") as folder:
-            (Path(folder) / name).write_bytes(raw)
-            result = maker_assistant.handle_maker_request(name, allowed_dirs=(folder,))
-        check(result["ok"], result["message"])
-        return result["message"], None
+        return _print_result(core, job, arguments)["message"], None
     if kind in ("folder_scan", "folder_plan"):
         from file_organizer import plan_folder_organization, scan_directory_health
-        check(not paired, "Run folder scans and cleanup previews in Personal on the PC.")
         quoted = re.search(r"""["'`]([a-z]:[\\/][^"'`\r\n]+)["'`]""", prompt, re.I)
         bare = re.search(r"\b([a-z]:[\\/][^\r\n]+)$", prompt, re.I)
         target = quoted[1] if quoted else bare[1].rstrip(".!?") if bare else ""
@@ -1066,8 +1418,9 @@ def execute_utility(core, job):
         return "\n".join(lines), None
     if kind == "validate_config":
         from api_workbench import validate_and_format_structured_text
-        if job["files"]:
-            _, raw_bytes = _utility_input(core, job, {".json", ".yaml", ".yml"}, "Attach one JSON or YAML file.")
+        if arguments.get("file") or any(Path(name).suffix.lower() in {".json", ".yaml", ".yml"}
+                                        for name in job["files"]):
+            _, raw_bytes = _utility_input(core, job, {".json", ".yaml", ".yml"}, "Attach one JSON or YAML file.", arguments)
             raw = raw_bytes.decode("utf-8-sig")
         else:
             raw = arguments.get("text") or _utility_payload(prompt)
@@ -1100,7 +1453,7 @@ def execute_utility(core, job):
         folder = Path(folder)
         if kind == "vectorize":
             from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg
-            name, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one photo or image to convert.")
+            name, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one photo or image to convert.", arguments)
             image = folder / ("photo" + Path(name).suffix)
             image.write_bytes(raw)
             stl = arguments.get("format", "").casefold() == "stl" if arguments else bool(re.search(r"\bstl\b", prompt, re.I))
@@ -1119,7 +1472,7 @@ def execute_utility(core, job):
         else:
             check(kind == "pdf_markdown", "Unknown chat utility.")
             from media_ingest import extract_fast_pdf_markdown
-            _, raw = _utility_input(core, job, {".pdf"}, "Attach one PDF to extract its text.")
+            _, raw = _utility_input(core, job, {".pdf"}, "Attach one PDF to extract its text.", arguments)
             source = folder / "Document.pdf"
             source.write_bytes(raw)
             try:
@@ -1477,7 +1830,7 @@ class Decision:
     question: str=""
     prior: str=""
     grant_revision: int|None=None
-    utility: dict|None=None
+    utility: dict|tuple|None=None
 
 
 def eligible_question(prompt):

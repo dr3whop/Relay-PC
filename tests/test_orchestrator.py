@@ -580,7 +580,7 @@ class Jobs(TestCase):
         with self.assertRaisesRegex(ValueError, "missing|workspace"):
             self.submit("How much is needed?", files=["missing.gcode"])
 
-    def test_casual_chat_and_multi_step_abstention_use_standard_chat(self):
+    def test_casual_chat_and_malformed_plan_abstention_use_standard_chat(self):
         from orchestrator import _UtilitySubmission, chat_utility
         self.assertEqual(chat_utility({"step": {"tool": "pc_health"}}), "")
         self.assertEqual(chat_utility({"chatUtility": {"tool": "pc_health"}}), "")
@@ -595,6 +595,156 @@ class Jobs(TestCase):
                 row = self.core.job(ticket["id"])
                 self.assertNotIn("chatUtility", row["context"])
 
+    def test_chat_accepts_audio_and_cad_uploads(self):
+        import wave
+
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            audio.writeframes(b"\0\0" * 800)
+        samples = {"sound.WAV": wav.getvalue(), "sound.mp3": b"ID3" + bytes(20),
+                   "part.stl": b"solid fixture\nendsolid fixture", "part.scad": b"cube(10);"}
+        names = [self.core.upload(name, raw, projects.OWNER) for name, raw in samples.items()]
+        ticket = self.core.dispatch("submit", dict(prompt="Keep these attachments", files=names),
+                                    "desktop", self.owner)
+        self.assertEqual(self.core.job(ticket["id"])["files"], names)
+        for name, raw in samples.items():
+            self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+
+    def test_router_chain_inspects_3mf_then_checks_real_spool_inventory(self):
+        import json
+        from checked_planning import select_tools
+        from filament_tracker import FilamentTracker
+
+        plate = io.BytesIO()
+        with ZipFile(plate, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr("Metadata/slice_info.config",
+                             '<config><plate><metadata key="index" value="1"/>'
+                             '<metadata key="weight" value="12.5"/></plate></config>')
+        name = self.core.upload("plate.3mf", plate.getvalue(), projects.OWNER)
+        tracker = FilamentTracker(self.core.desk.root / "filament.sqlite3")
+        tracker.add_spool("PLA-black", brand="Test", material="PLA", color_name="black",
+                          color_hex="#000000", initial_weight_g=1000, remaining_weight_g=20, cost_per_kg=20)
+        steps = [dict(tool="maker", arguments=dict(file=name)),
+                 dict(tool="filament_tracker", arguments=dict(file=name, color="black"))]
+
+        def classify(core, model, prompt, context, names, cancelled):
+            reply = json.dumps(dict(intent="tools", confidence=.96, steps=steps))
+            return select_tools(prompt, context, lambda *_: reply, names=names)
+
+        with mock.patch("orchestrator._utility_steps", side_effect=classify):
+            ticket = self.submit("Inspect this sliced 3MF print job and check whether the black spool has enough filament.",
+                                 files=[name])
+        self.assertEqual(self.core.job(ticket["id"])["context"]["chatUtility"], steps)
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        self.assertLess(row["answer"].index("## Maker"), row["answer"].index("## Filament tracker"))
+        self.assertIn("20 g available and the print needs 12.5 g", row["answer"])
+        self.assertIn("There is enough filament", row["answer"])
+        self.assertEqual(tracker.get_spool("PLA-black").remaining_weight_g, 20)
+
+    def test_chain_bundles_outputs_and_stops_at_failed_step(self):
+        from orchestrator import _UtilitySubmission
+
+        steps = (dict(tool="diagram", arguments=dict(source="Make a flowchart: A -> B")),
+                 dict(tool="validate_config", arguments=dict(text='{"test": true}')))
+        ticket = self.core.submit(_UtilitySubmission(dict(prompt="Create two output files"), steps), self.owner)
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        content = projects.read(self.core, row["output"], projects.OWNER)
+        with ZipFile(io.BytesIO(content)) as bundle:
+            self.assertEqual(bundle.namelist(), ["1-Relay-diagram.html", "2-Relay-formatted.json"])
+
+        steps += (dict(tool="nozzle_advisor", arguments={}), dict(tool="pc_health", arguments={}))
+        ticket = self.core.submit(_UtilitySubmission(dict(prompt="Try another chain"), steps), self.owner)
+        with mock.patch("system_watchdog.collect_system_health_snapshot") as health:
+            self.assertTrue(self.core.process_one())
+        health.assert_not_called()
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "failed")
+        self.assertIn("Nozzle advisor", row["error"])
+        self.assertFalse(row["output"])
+
+    def test_standalone_worker_bindings(self):
+        import hmac
+        import json
+        import wave
+        from hashlib import sha256
+        from orchestrator import _UtilitySubmission, configured_webhook_bridge
+        from snippet_vault import SnippetVault
+        from stl_cad_generator import generate_part
+
+        def upload(name, raw):
+            return self.core.upload(name, raw, projects.OWNER)
+
+        def run(tool, args=None, files=(), expected="", prompt="Run the requested utility", state="done"):
+            choice = dict(tool=tool, arguments=args or {})
+            ticket = self.core.submit(_UtilitySubmission(dict(prompt=prompt, files=list(files)), choice), self.owner)
+            result = self.utility_result(ticket, tool, state=state)
+            self.assertIn(expected, result["answer"] if state == "done" else result["error"])
+            return result
+
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            audio.writeframes(b"\0\0" * 800)
+        body = b'{"source":"relay","event":"ping","id":"worker-test"}'
+        stamp = str(int(time.time()))
+        signature = hmac.new(b"test-secret", stamp.encode() + b"." + body, sha256).hexdigest()
+        with mock.patch.dict("os.environ", {"RELAY_WEBHOOK_SECRET": "test-secret"}):
+            self.core.webhook_bridge = configured_webhook_bridge()
+        webhook_file = upload("event.json", body)
+        webhook_args = dict(timestamp=stamp, signature=signature)
+        workflow = upload("workflow.json", b'{"1":{"class_type":"KSampler","inputs":{"seed":1}}}')
+        dataset = upload("dataset.json", json.dumps([{"accepted": True, "messages": [
+            {"role": "user", "content": "Tell me about summer"},
+            {"role": "assistant", "content": "Summer is the warmest season."}]}]).encode())
+        cases = upload("cases.json", b'[{"input":"Return yes","required_keywords":["yes"]}]')
+        log = upload("python.log", b"ModuleNotFoundError: No module named 'imaginary_package'\n")
+        photo = upload("bench.png", PNG)
+        recording = upload("test.wav", wav.getvalue())
+        mp3 = upload("test.mp3", b"ID3" + bytes(20))
+        scad = upload("design.scad", b"cube(10);")
+        output_dir = self.enterContext(TemporaryDirectory())
+        SnippetVault(self.core.desk.root / "snippets.json").add("Packing slip", "Ship to {{name}}.")
+
+        with mock.patch("stl_cad_generator._find_openscad", return_value=None):
+            mesh = upload("box-fixture.stl", generate_part(output_dir, "box").stl_path.read_bytes())
+            run("stl_cad_generator", dict(part="box"), expected="Created the STL")
+            run("stl_cad_generator", files=[scad], expected="OpenSCAD")
+        run("print_bed_packer", files=[mesh], expected="Plates required")
+        run("nozzle_advisor", dict(material="PLA"), expected="PLA")
+        run("comfy_workflow_manager", dict(seed=12), [workflow], "seed=12")
+        run("audio_mastering", files=[recording], expected="8000 Hz")
+
+        def decode(args, **kwargs):
+            Path(args[-1]).write_bytes(wav.getvalue())
+
+        with (mock.patch("shutil.which", return_value="ffmpeg"),
+              mock.patch("subprocess.run", side_effect=decode) as ffmpeg):
+            run("audio_mastering", files=[mp3], expected="8000 Hz")
+            self.assertIn("mp3", ffmpeg.call_args.args[0])
+        run("log_doctor", files=[log], expected="imaginary_package")
+        backup = run("backup_packager", expected="Created and verified")["output"]
+        run("backup_packager", files=[backup], expected="Verified")
+        run("dataset_curator", files=[dataset], expected="Kept 1 of 1")
+        self.studio.steps.extend(["yes", "yes", "The clamp has two jaws."])
+        run("prompt_ab_tester", dict(variant_a="A", variant_b="B"), [cases], "Rubric pass")
+        with mock.patch("vision_models.select_vision", return_value="synthetic"):
+            run("bench_mode", files=[photo], expected="clamp has two jaws")
+        run("snippet_vault", dict(query="Packing slip", variables={"name": "Ada"}), expected="Ship to Ada.")
+        with mock.patch("network_scanner.scan_hosts", return_value=()) as scan:
+            run("network_scanner", dict(target="192.168.1.21"), expected="| Host |",
+                prompt="Check 192.168.1.21.")
+            run("network_scanner", dict(target="192.168.1.21"), expected="exact private IPv4",
+                prompt="Check 192.168.1.210.", state="failed")
+        scan.assert_called_once_with("192.168.1.21")
+        prompt = f"Verify this signed Relay ping using timestamp {stamp} and signature {signature}."
+        run("webhook_bridge", webhook_args, [webhook_file], "Accepted the signed Relay ping", prompt=prompt)
+        run("webhook_bridge", webhook_args, [webhook_file], "already accepted", prompt=prompt, state="failed")
     def test_paired_chat_can_route_inside_its_reserved_worker(self):
         from model import Studio
         scope = "https://relay.example.ts.net"

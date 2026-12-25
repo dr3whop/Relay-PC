@@ -721,12 +721,15 @@ class MovieJobTests(TestCase):
         self.run_job("failed")
         self.post.assert_not_called()
 
-    def test_upload_checks_and_movie_only(self):
+    def test_wav_upload_validates_and_supports_chat_and_movie(self):
         with self.assertRaises(ValueError):
             self.core.upload("bad.wav", b"bad", "owner")
         name=self.core.upload("custom.wav",wav(data=bytes([5])*48),"owner")
-        with self.assertRaises(ValueError):
-            self.api("submit",mode="chat",prompt="What is this?",files=[name])
+        with self.assertRaisesRegex(ValueError, "Attach WAV in Chat"):
+            self.api("submit",mode="agent",prompt="What is this?",files=[name])
+        chat=self.api("submit",mode="chat",prompt="What is this?",files=[name])
+        self.assertEqual(self.core.job(chat["id"])["files"], [name])
+        self.api("action",action="cancel",id=chat["id"])
         self.submit(files=[name])
         self.assertIn("Attached soundtrack",self.run_job()["answer"])
 
