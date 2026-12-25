@@ -422,6 +422,7 @@ li{margin-bottom:7px}
 .opt small{display:block;font-size:13px;font-weight:435;margin-top:3px}
 .opt+button{margin-top:4px}
 .qr{display:block;margin:auto;width:206px;max-width:100%}
+.phone-setup{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .pin{font:600 26px/1.25 Consolas,monospace;text-align:center;letter-spacing:2px}
 #snack{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1a4037;color:white;font-size:14px;padding:12px 22px;border-radius:14px;box-shadow:0 3px 13px #13292215;z-index:6;max-width:90vw;width:max-content}
 .quick-remote{display:none}

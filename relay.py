@@ -16,7 +16,7 @@ from contextlib import ExitStack, nullcontext
 from collections import deque
 from http.client import HTTPException
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from zipfile import BadZipFile
 
 import uvicorn
@@ -2303,6 +2303,108 @@ def local_system_request(r):
                 "x-forwarded-proto", "tailscale-user-login")))
 
 
+class PhoneSetup:
+    """Run one private Serve setup at a time and expose only structured progress."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.progress = {"state": "idle"}
+
+    def request(self, start):
+        with self.lock:
+            if start and self.progress["state"] not in ("starting", "approval"):
+                self.progress = {"state": "starting"}
+                threading.Thread(target=self.run, daemon=True).start()
+            return dict(self.progress)
+
+    def update(self, state, **details):
+        with self.lock:
+            self.progress = {"state": state, **details}
+
+    def run(self):
+        executable = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"
+        if os.name != "nt" or not executable.is_file():
+            self.update("failed", message="Install Tailscale on your Windows PC and sign in, then try again.")
+            return
+        options = {"cwd": executable.parent, "creationflags": subprocess.CREATE_NO_WINDOW}
+
+        def status(*args):
+            result = subprocess.run([str(executable), *args, "--json"], stdin=subprocess.DEVNULL,
+                                    capture_output=True, check=True, timeout=10, **options)
+            return json.loads(result.stdout)
+
+        try:
+            node = status("status")
+            origin = "https://" + (node.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
+            if node.get("BackendState") != "Running" or not HOSTS.fullmatch(origin):
+                self.update("failed", message="Connect Tailscale on this PC and enable its private DNS name, then try again.")
+                return
+            host = origin.removeprefix("https://") + ":443"
+
+            def serving(config):
+                # The CLI tracks foreground Phone.cmd sessions separately from persistent Serve.
+                active = False
+                for entry in (config, *(config.get("Foreground") or {}).values()):
+                    if (entry.get("AllowFunnel") or {}).get(host):
+                        raise ValueError("Turn off Tailscale Funnel on HTTPS port 443 before pairing.")
+                    listener = (entry.get("TCP") or {}).get("443", {})
+                    handlers = (entry.get("Web") or {}).get(host, {}).get("Handlers", {})
+                    if listener.get("HTTPS") and handlers.get("/", {}).get("Proxy", "").rstrip("/") == LOCAL:
+                        active = True
+                    elif listener or handlers:
+                        raise ValueError("Tailscale is already using HTTPS port 443. Check Serve settings before pairing.")
+                return active
+
+            if not serving(status("serve", "status")):
+                deadline = time.monotonic() + 300
+                approval = self.enable(executable, options, deadline)
+                active = serving(status("serve", "status"))
+                if approval and not active:
+                    # Some tailnets print the link and exit instead of waiting for approval.
+                    while time.monotonic() < deadline:
+                        node = (status("status").get("Self") or {})
+                        if "https" in (node.get("CapMap") or node.get("Capabilities") or ()):
+                            if not serving(status("serve", "status")):
+                                self.enable(executable, options, deadline)
+                            active = serving(status("serve", "status"))
+                            break
+                        time.sleep(2)
+                if not active:
+                    raise ValueError("Tailscale Serve did not confirm the Relay address. Check Tailscale and try again.")
+            self.update("ready", origin=origin)
+        except ValueError as exc:
+            if isinstance(exc, (json.JSONDecodeError, UnicodeError)):
+                self.update("failed", message="Could not read Tailscale status. Check Tailscale and try again.")
+            else:
+                self.update("failed", message=str(exc))
+        except (OSError, subprocess.SubprocessError):
+            self.update("failed", message="Tailscale Serve could not start. Check that Tailscale is connected and you have permission to use Serve.")
+
+    def enable(self, executable, options, deadline):
+        # --bg lets Serve continue after this setup process exits. The CLI can wait for browser approval.
+        with subprocess.Popen([str(executable), "serve", "--bg", LOCAL], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              encoding="utf-8", errors="replace", **options) as process:
+            timeout = threading.Timer(max(0, deadline - time.monotonic()), process.kill)
+            timeout.daemon = True
+            timeout.start()
+            approval = None
+            try:
+                for line in process.stdout:
+                    for candidate in re.findall(r'https://[^\s<>"\x27]+', line):
+                        url = candidate.rstrip(".,);]")
+                        if len(url) <= 2048 and urlsplit(url).netloc.lower() in ("tailscale.com", "login.tailscale.com"):
+                            approval = url
+                            self.update("approval", approval=approval)
+                if process.wait():
+                    if approval:
+                        raise ValueError("Tailscale approval did not finish. Complete approval and try again.")
+                    raise subprocess.CalledProcessError(process.returncode, process.args)
+                return approval
+            finally:
+                timeout.cancel()
+
+
 def system_restart(core, force, request_restart):
     with core.lock:
         if core.stopping.is_set():
@@ -2326,11 +2428,12 @@ def make_app(core, request_restart=None):
     # Bind the served HTML and scripts to this server version for its lifetime.
     # A working PC can keep using its current client during a source upgrade.
     assets={url:(TYPES[Path(name).suffix],(ROOT/"web"/name).read_bytes()) for url,name in STATIC.items()}
+    phone_setup = PhoneSetup()
     async def respond(r:Request):
         bound=None
         try:
             path=r.url.path
-            if path in ("/api/health", "/api/system/restart") and not local_system_request(r):
+            if path in ("/api/health", "/api/system/restart", "/api/system/phone-setup") and not local_system_request(r):
                 return JSONResponse({"error": "Use Relay on your PC."}, 403)
             if path=="/api/health" and r.method=="GET":
                 if core.stopping.is_set():
@@ -2414,6 +2517,12 @@ def make_app(core, request_restart=None):
                 return JSONResponse(core.login(scope,d.get("code"),r.headers.get("user-agent","")))
             if expired():
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if name=="system/phone-setup":
+                if core.offline:
+                    return JSONResponse({"error": OFFLINE_LIMIT}, 403)
+                start = d.get("start", False)
+                check(type(start) is bool, "Expected a boolean start flag.")
+                return JSONResponse(phone_setup.request(start))
             if name=="system/restart":
                 if request_restart is None:
                     return JSONResponse({"error": "Restart is unavailable in this server."}, 503)

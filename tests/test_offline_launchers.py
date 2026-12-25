@@ -6,13 +6,14 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, mock
 from contextlib import redirect_stdout
 from io import StringIO
 import json
 
 import phone_check
-from relay import LOCAL, make_app
+from relay import LOCAL, PhoneSetup, make_app
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +182,83 @@ class LauncherProfileTests(TestCase):
         self.assertIn("Tailscale IP: 100.64.1.2", output.getvalue())
         self.assertIn("https://relay.test-tailnet.ts.net/", output.getvalue())
         self.assertIn("http://127.0.0.1:8765/#phone=relay.test-tailnet.ts.net", output.getvalue())
+
+    def test_phone_auto_setup_requires_online_loopback_and_local_session(self):
+        core = mock.Mock(offline=False, improvements=None)
+        core.auth.side_effect = lambda scope, token: {"id": "pc"} if (scope, token) == ("desktop", "pc") else {}
+
+        async def request(*, client="127.0.0.1", **overrides):
+            headers = {"host": LOCAL[7:], "origin": LOCAL, "x-relay": "1",
+                       "authorization": "Bearer pc", "content-type": "application/json", **overrides}
+            messages = []
+
+            async def receive():
+                return {"type": "http.request", "body": b'{"start":true}'}
+
+            async def send(message):
+                messages.append(message)
+
+            await app({"type": "http", "method": "POST", "path": "/api/system/phone-setup",
+                       "scheme": "http", "query_string": b"", "client": (client, 12345),
+                       "headers": [(k.encode(), v.encode()) for k, v in headers.items()]}, receive, send)
+            return messages[0]["status"], json.loads(messages[1]["body"])
+
+        with mock.patch.object(PhoneSetup, "run"), mock.patch.object(PhoneSetup, "request") as setup:
+            app = make_app(core)
+            for options in ({"client": "192.0.2.1"}, {"tailscale-user-login": "paired"},
+                            {"origin": "https://outside.example"}, {"x-forwarded-for": "192.0.2.1"}):
+                self.assertEqual(asyncio.run(request(**options))[0], 403)
+            self.assertEqual(asyncio.run(request(authorization="Bearer paired"))[0], 401)
+            core.offline = True
+            self.assertEqual(asyncio.run(request())[0], 403)
+            setup.assert_not_called()
+            core.offline = False
+            setup.return_value = {"state": "starting"}
+            self.assertEqual(asyncio.run(request()), (200, {"state": "starting"}))
+            setup.assert_called_once_with(True)
+
+    def test_phone_auto_setup_reads_approval_then_confirms_private_proxy(self):
+        setup = PhoneSetup()
+        origin = "https://relay.example.ts.net"
+        host = "relay.example.ts.net:443"
+        node = {"BackendState": "Running", "Self": {"DNSName": "Relay.Example.TS.Net."}}
+        config = {"TCP": {"443": {"HTTPS": True}}, "Web": {host: {"Handlers": {"/": {"Proxy": LOCAL}}}}}
+        approval = "https://login.tailscale.com/f/serve?node=sample"
+        process = mock.MagicMock()
+        process.__enter__.return_value = process
+        process.wait.return_value = 0
+
+        def output():
+            yield "https://tailscale.com.evil.example/serve\n"
+            self.assertEqual(setup.request(False), {"state": "idle"})
+            yield f"Open {approval}\n"
+            self.assertEqual(setup.request(True), {"state": "approval", "approval": approval})
+
+        process.stdout = output()
+        with (mock.patch("relay.os", SimpleNamespace(environ=os.environ, name="nt")),
+              mock.patch.object(Path, "is_file", return_value=True),
+              mock.patch("relay.subprocess.CREATE_NO_WINDOW", 0, create=True),
+              mock.patch("relay.subprocess.run") as run,
+              mock.patch("relay.subprocess.Popen", return_value=process) as launch):
+            run.side_effect = [mock.Mock(stdout=json.dumps(value)) for value in (node, {}, config)]
+            setup.run()
+            self.assertEqual(setup.request(False), {"state": "ready", "origin": origin})
+            self.assertEqual(launch.call_args.args[0][1:], ["serve", "--bg", LOCAL])
+            launch.reset_mock()
+            run.side_effect = [mock.Mock(stdout=json.dumps(value)) for value in (node, {"Foreground": {"phone": config}})]
+            setup.run()
+            self.assertEqual(setup.request(False), {"state": "ready", "origin": origin})
+            run.side_effect = [mock.Mock(stdout=json.dumps(value)) for value in (node, {**config, "AllowFunnel": {host: True}})]
+            setup.run()
+            self.assertEqual(setup.request(False)["state"], "failed")
+            launch.assert_not_called()
+            approved = {"Self": {"CapMap": {"https": None}}}
+            run.side_effect = [mock.Mock(stdout=json.dumps(value))
+                               for value in (node, {}, {}, approved, {}, config)]
+            with mock.patch.object(setup, "enable", side_effect=(approval, None)) as enable:
+                setup.run()
+            self.assertEqual(enable.call_count, 2)
+            self.assertEqual(setup.request(False), {"state": "ready", "origin": origin})
 
     def test_windows_launchers_obey_the_check_before_starting_helpers(self):
         if os.name != "nt":
