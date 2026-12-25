@@ -19,8 +19,9 @@ from vision_images import IMAGE_TYPES, validate_image
 
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
-TYPES = TEXT | OFFICE | {".pdf", ".wav", ".html"} | IMAGE_TYPES
-RENDER_TYPES = TYPES | {".mp4"}
+TYPES = TEXT | OFFICE | {".pdf", ".wav", ".html", ".yaml", ".yml"} | IMAGE_TYPES
+UTILITY_TYPES = {".svg", ".stl", ".html", ".json", ".md", ".yaml"}
+RENDER_TYPES = TYPES | UTILITY_TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE
 APPS = ("Notepad", "Calculator", "Files folder")
@@ -402,8 +403,11 @@ class Desk:
             verify_zip(b)
         return b
 
-    def store(self, name, content, upload=False):
-        name = new_name(name, upload=True) if upload else safe_name(name, OUT_TYPES)
+    def store(self, name, content, upload=False, *, utility=False):
+        if utility:
+            name = safe_name(name, UTILITY_TYPES)
+        else:
+            name = new_name(name, upload=True) if upload else safe_name(name, OUT_TYPES)
         check(0 < len(content) <= SIZES,"Use a nonempty file up to 8 MB.")
         if upload:
             ext = Path(name).suffix.lower()

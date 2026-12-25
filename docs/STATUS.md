@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Standalone chat utilities
+
+Personal Chat and paired iPhone Chat route explicit utility requests without model planning. Windows orchestration tests exercise the signed-in PC and paired request paths and their download permissions. Phone browser, live services and hardware checks remain separate. Try the commands in the [capability guide](../README.md#set-up-more-capabilities) and see the [build and rollback steps](BUILD.md#standalone-utilities-in-chat).
+
 ### Merged capabilities through PR #137
 
 This table records the merged implementation. The [Windows setup](../START_HERE.html#capability-setup) and [capability guide](../README.md#set-up-more-capabilities) explain prerequisites and first tasks. The exact Windows and model checks recorded below apply to the revisions and profiles named there. Live checks with your own models, optional services, hardware and phone are separate.
