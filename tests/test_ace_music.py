@@ -2,6 +2,9 @@
 from io import BytesIO
 import json
 import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 import wave
 
@@ -16,11 +19,24 @@ CAPTION = "Test caption"
 AUDIO = wav(bits=24, data=b"\x01\x02\x03"+bytes(48000*6-3))
 
 
+def hardware(free=2, share=.5):
+    return dict(hardware=dict(simulated=False, gpus=[dict(vendor="nvidia", total_bytes=16<<30,
+                                                          free_bytes=free<<30)]),
+                recommended=dict(runtime="vllm", supported=True, gpu_memory_utilization=share))
+
+
 class AdapterTests(TestCase):
     def setUp(self):
-        self.enterContext(mock.patch.dict(os.environ, RELAY_OFFLINE="0"))
+        self.config = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(mock.patch.dict(os.environ, RELAY_OFFLINE="0", XDG_CONFIG_HOME=str(self.config),
+                                          ACEMUSIC_AUTO_CONFIG="1"))
+        os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+        self.cli = self.config/"acemusic.exe"
+        self.enterContext(mock.patch("ace_music._executable", return_value=self.cli))
+        self.probe = self.enterContext(mock.patch("ace_music.subprocess.run"))
+        self.probe.return_value.stdout = json.dumps(hardware(8)).encode()
         self.enterContext(mock.patch.object(ace, "_probe", (0, False)))
-        self.enterContext(mock.patch("ace_music.time.sleep"))
+        self.sleep = self.enterContext(mock.patch("ace_music.time.sleep"))
         self.running = self.enterContext(mock.patch("ace_music._identity", return_value=True))
         self.launch = self.enterContext(mock.patch("ace_music._launch"))
         self.launch.return_value.poll.return_value = None
@@ -67,6 +83,100 @@ class AdapterTests(TestCase):
         self.assertEqual(self.paths()[-1], "shutdown")
         self.launch.return_value.wait.assert_called_once()
 
+    def test_persistent_shortage_stops_before_loading_or_sending_the_song(self):
+        self.running.return_value = False
+        self.launch.side_effect = AssertionError("Started under memory pressure")
+        self.probe.return_value.stdout = json.dumps(hardware(2, .375)).encode()
+        progress = []
+        with self.assertRaisesRegex(ValueError, "6.00 GiB.*2.00 GiB.*LM Studio"):
+            self.render(stage=progress.append)
+        self.assertTrue(any("GPU memory" in item for item in progress))
+        self.assertTrue(2 <= self.probe.call_count <= 5)
+        self.assertEqual(self.probe.call_args.args[0], [str(self.cli), "hardware", "--json"])
+        self.assertEqual(self.probe.call_args.kwargs["env"]["HF_HUB_OFFLINE"], "1")
+        self.assertLessEqual(self.probe.call_args.kwargs["timeout"], 3)
+        self.launch.assert_not_called()
+        self.call.assert_not_called()
+
+    def test_cache_release_can_recover_before_one_launch(self):
+        self.running.side_effect = [False, False, False, True, True]
+        self.probe.side_effect = [mock.Mock(stdout=json.dumps(hardware(free))) for free in (2, 8)]
+        self.render()
+        self.assertEqual(self.probe.call_count, 2)
+        self.launch.assert_called_once()
+        self.assertEqual(self.paths().count("sessions"), 1)
+
+    def test_an_independent_service_starting_during_the_wait_takes_precedence(self):
+        self.probe.return_value.stdout = json.dumps(hardware())
+        self.running.side_effect = [False, False, True, True]
+        self.render()
+        self.assertEqual(self.probe.call_count, 2)
+        self.launch.assert_not_called()
+        self.assertNotIn("shutdown", self.paths())
+        self.assertEqual(self.paths().count("sessions"), 1)
+
+    def test_cancel_while_low_and_skip_check_on_warm_service(self):
+        self.probe.return_value.stdout = json.dumps(hardware())
+        self.render()
+        self.probe.assert_not_called()
+        self.sleep.reset_mock()
+        self.running.return_value = False
+        self.launch.side_effect = AssertionError("Started after cancellation")
+        with self.assertRaisesRegex(ValueError, "Stopped"):
+            self.render(stopped=lambda: self.sleep.called)
+        self.probe.assert_called_once()
+        self.launch.assert_not_called()
+        self.assertEqual(self.paths().count("sessions"), 1)
+
+    def test_uncertain_readings_do_not_block_startup(self):
+        multi = hardware()
+        multi["hardware"]["gpus"] *= 2
+        for report in (multi, hardware(-1), hardware(2, True), hardware(2, float("nan")),
+                       dict(hardware(), recommended=None), {"hardware": []}, [], None):
+            with self.subTest(report=report):
+                self.running.side_effect = [False, False, True, True]
+                self.probe.return_value.stdout = json.dumps(report)
+                self.render()
+        for error in (subprocess.TimeoutExpired("private", 2), OSError("private")):
+            self.running.side_effect = [False, False, True, True]
+            self.probe.side_effect = error
+            self.render()
+
+    def test_custom_launch_settings_do_not_use_the_default_estimate(self):
+        self.probe.return_value.stdout = json.dumps(hardware())
+        folder = self.config/"acemusic"
+        folder.mkdir()
+        (folder/"settings.json").write_text('{"launch":{"mode":"manual","gpu_memory_utilization":0.1}}')
+        self.running.side_effect = [False, False, True, True]
+        self.render()
+        self.launch.assert_called_once()
+
+    def test_custom_gpu_routing_and_disabled_auto_config_skip_probe(self):
+        for env in ({"CUDA_VISIBLE_DEVICES":"1"}, {"ACEMUSIC_AUTO_CONFIG":"0"}):
+            with mock.patch.dict(os.environ, env):
+                self.running.side_effect = [False, False, True, True]
+                self.render()
+        self.probe.assert_not_called()
+
+    def test_pressure_after_the_probe_uses_only_the_applied_startup_share(self):
+        self.running.side_effect = [False, False, True, True]
+        self.replies["info"] = {"readiness":"failed"}
+        self.replies["launch"] = dict(hardware(), applied={"gpu_memory_utilization":.25}, log="private")
+        with self.assertRaisesRegex(ValueError, "4.00 GiB.*2.00 GiB") as error:
+            self.render()
+        self.assertNotIn("private", str(error.exception))
+        self.assertNotIn("sessions", self.paths())
+        self.assertEqual(self.paths()[-1], "shutdown")
+
+    def test_failure_with_missing_applied_settings_keeps_the_safe_error(self):
+        self.running.side_effect = [False, False, True, True]
+        self.replies["info"] = {"readiness":"failed"}
+        self.replies["launch"] = dict(hardware(), applied=None, log="private")
+        with self.assertRaises(ValueError) as error:
+            self.render()
+        self.assertEqual(str(error.exception), ace._FAILED)
+        self.assertNotIn("sessions", self.paths())
+
     def test_no_preflight_launch_and_no_offline_network_probe(self):
         self.running.return_value = False
         with mock.patch("ace_music._executable", return_value=None):
@@ -81,6 +191,7 @@ class AdapterTests(TestCase):
         self.running.assert_not_called()
         self.launch.assert_not_called()
         self.call.assert_not_called()
+        self.probe.assert_not_called()
 
     def test_non_flash_and_busy_services_receive_no_prompt(self):
         for path, obj in (("service/config", {"model":"another"}), ("info", {"readiness":"failed"}),

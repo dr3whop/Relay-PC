@@ -102,6 +102,8 @@ On this PC, open **Personal → Create music**. Describe the sound, choose **5�
 
 This optional tool uses [ACE Music](https://acemusic.ai) V1 Flash locally. [Set up Flash on Windows](docs/BUILD.md#ace-music) before the first request. Read the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE). ACE also keeps a local song library with prompts, lyrics and audio. Deleting a Relay file leaves that separate copy intact. Tracks over 8 MiB can be played and downloaded from the chat but cannot be attached. The PC's standard launcher supports music. The restricted offline launcher, paired devices and named projects do not.
 
+**If GPU memory is low**, Relay waits briefly before starting Flash. If the warning persists, compare the free memory with the amount ACE needs. An idle model in LM Studio can still hold GPU memory. Relay leaves it loaded. Once enough memory is free, choose **Retry music** or **Resume movie** in the original PC session. You can reuse the saved shots.
+
 ## Make a cinematic clip
 
 On the PC, open **Personal → Comfy → Cinematic clip (30s)**. Paste a synopsis or screenplay. When a supported local voice is installed, Relay selects **Local narration + music** and shows the narrator. Send the story to get a premise and a playable MP4. Allow several minutes per shot. [Install models and check your setup](docs/BUILD.md#cinematic-clips) before a long render.

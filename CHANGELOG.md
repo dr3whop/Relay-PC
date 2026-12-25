@@ -1,5 +1,9 @@
 # Relay change history
 
+## GPU memory check for ACE Music · December 25, 2026
+
+- Before starting Flash on a supported NVIDIA GPU, Relay gives its video cache time to clear. A continuing shortage shows the free and required GPU memory for both songs and cinematic scores. Existing LM Studio models stay loaded. [Retry instructions](README.md#create-music)
+
 ## Local music and cinematic scores · December 24, 2026
 
 - **Create music** in Personal makes an instrumental or song with supplied lyrics, with playback and WAV download. Only registered music outputs can exceed the usual 8 MiB attachment limit.

@@ -107,13 +107,78 @@ def _guard(stopped):
     check(not stopped() and os.getenv("RELAY_OFFLINE") != "1", _STOP)
 
 
-def _launch():
-    cli = _executable()
-    check(cli, _SETUP)
-    # The foreground process owns its worker tree. Avoid auto-installation on a job.
+def _environment():
     env = dict(os.environ, UV_OFFLINE="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                HF_HUB_DISABLE_TELEMETRY="1")
     env.pop("ACEMUSIC_HOST", None)
+    return env
+
+
+def _shortage(report, plan):
+    """Use only numeric fields from ACE. The startup share is a floor, not a peak estimate."""
+    hardware, settings = report["hardware"], report[plan]
+    gpus = hardware["gpus"]
+    if (hardware.get("simulated") is not False or not isinstance(gpus, list) or len(gpus) != 1
+            or gpus[0]["vendor"] != "nvidia"):
+        return None
+    if plan == "recommended" and (settings["runtime"] != "vllm" or settings["supported"] is not True):
+        return None
+    total, free = gpus[0]["total_bytes"], gpus[0]["free_bytes"]
+    share = settings["gpu_memory_utilization"]
+    if (type(total) is not int or type(free) is not int or not 0 <= free <= total < 2**64
+            or type(share) not in (int, float) or not 0 < share <= 1 or free >= total*share):
+        return None
+    required, available = total*share/2**30, free/2**30
+    return (f"ACE Music needs {required:.2f} GiB of free GPU memory to start. "
+            f"Only {available:.2f} GiB is free. Wait for other GPU work to finish, close an unused "
+            "GPU app or free memory in LM Studio, then retry.")
+
+
+def _memory_warning(cli, env):
+    """A missing probe or custom configuration must not block the normal launch."""
+    if env.get("ACEMUSIC_AUTO_CONFIG") == "0" or "CUDA_VISIBLE_DEVICES" in env:
+        return None
+    try:
+        # Match ACE 0.4's config_dir. The hardware command reports defaults even in manual mode.
+        home = env.get("HOME") or env.get("USERPROFILE")
+        config = Path(env["XDG_CONFIG_HOME"]) if "XDG_CONFIG_HOME" in env else Path(home)/".config"
+        if not config.is_absolute() or str(config).startswith("\\"):
+            return None
+        settings = config/"acemusic"/"settings.json"
+        if settings.exists():
+            with settings.open("rb") as stream:
+                saved = json.loads(stream.read(64*1024))
+            if saved.get("launch", {}).get("mode", "auto") != "auto":
+                return None
+        result = subprocess.run([str(cli), "hardware", "--json"], cwd=cli.parent, env=env, timeout=2,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return _shortage(json.loads(result.stdout), "recommended")
+    except (OSError, subprocess.SubprocessError, AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        return None
+
+
+def _needs_launch(cli, env, stopped, stage):
+    """Give idle video models time to release memory. A service that starts meanwhile wins."""
+    for attempt in range(3):
+        _guard(stopped)
+        warning = _memory_warning(cli, env)
+        _guard(stopped)
+        if _identity():
+            return False
+        if not warning:
+            return True
+        if attempt == 2:
+            raise ValueError(warning)
+        if not attempt:
+            stage("Waiting for free GPU memory for ACE Music")
+        for _ in range(4):
+            _guard(stopped)
+            time.sleep(.5)
+
+
+def _launch(cli, env):
+    # The foreground process owns its worker tree. Avoid auto-installation on a job.
     library = Path(os.environ.get("LOCALAPPDATA", "")) / "RelayDevelopment" / "ACE-Music" / "library"
     check(library.is_absolute() and not str(library).startswith("\\"), _SETUP)
     return subprocess.Popen([str(cli), "serve", "--port", str(_PORT), "--model", "flash", "--staged",
@@ -148,9 +213,14 @@ def _service(stopped, stage):
     session = {}
     try:
         if not _identity():
-            stage("Loading ACE Music V1 Flash")
-            _guard(stopped)
-            child = _launch()
+            cli = _executable()
+            check(cli, _SETUP)
+            env = _environment()
+            stage("Checking GPU memory for ACE Music")
+            if _needs_launch(cli, env, stopped, stage):
+                stage("Loading ACE Music V1 Flash")
+                _guard(stopped)
+                child = _launch(cli, env)
         deadline = time.monotonic()+900
         while True:
             _guard(stopped)
@@ -164,6 +234,12 @@ def _service(stopped, stage):
                     check(not info.get("busy") and not info.get("queued"),
                           "ACE Music is busy. Wait for it to finish and try again.")
                     break
+                if child and info.get("readiness") == "failed":
+                    # The GPU can fill between our probe and ACE's own startup snapshot.
+                    warning = None
+                    with suppress(OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError):
+                        warning = _shortage(_call("launch"), "applied")
+                    raise ValueError(warning or _FAILED)
                 check(info.get("readiness") == "warming", _FAILED)
             time.sleep(.5)
         yield session
