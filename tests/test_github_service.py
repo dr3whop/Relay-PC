@@ -42,7 +42,7 @@ def _fixture():
                 permissions={"issues":"read","metadata":"read"})])
         if path == "/user/installations/11/repositories?per_page=2":
             return dict(total_count=1,repositories=[dict(id=21,full_name="dr3whop/Relay-PC",has_issues=True)])
-        if path == "/repos/dr3whop/Relay-PC/issues"+reader._QUERY+"1":
+        if path in ("/repos/dr3whop/Relay-PC/issues"+reader._QUERY+"1", reader._OPEN_ISSUES+"1"):
             return [dict(number=5,title="Read only",state="open",updated_at="2026-01-02T00:00:00Z",
                          repository_url="https://api.github.com/repos/dr3whop/Relay-PC",
                          body="private body about github_reader.py")]
@@ -153,6 +153,31 @@ class HostTests(TestCase):
         self.assertEqual(len(self.processes),1)
         self.assertEqual(self.processes[0].returncode,0)
         self.check_closed()
+
+    def test_chat_triage_prefers_the_existing_connection_and_returns_only_issue_data(self):
+        identifier = self.begin()["id"]
+        self.call("poll", id=identifier)
+        with (mock.patch.object(self.core, "github", self.service),
+              mock.patch("github_reader.public_relay_triage") as public):
+            result = host.chat_triage(self.core, self.pc)
+        public.assert_not_called()
+        self.assertEqual(set(result), {"issues", "truncated"})
+        self.assertEqual(result["issues"][0]["triage"]["files"], ["github_reader.py"])
+
+    def test_chat_triage_reads_only_public_open_relay_issues_without_a_connection(self):
+        repo_url = "https://api.github.com/repos/dr3whop/Relay-PC"
+        issue = dict(number=5, title="Read only", state="open", updated_at="2026-01-02T00:00:00Z",
+                     repository_url=repo_url, body="private body about github_reader.py")
+        rows = [issue, dict(issue, number=6, pull_request={}), dict(issue, number=7, state="closed")]
+        with (mock.patch.object(self.core, "github", None),
+              mock.patch("github_reader._https", return_value=rows) as transport):
+            result = host.chat_triage(self.core, self.pc)
+        transport.assert_called_once_with(
+            "/repos/dr3whop/Relay-PC/issues?state=open&sort=updated&direction=desc&per_page=8&page=1",
+            None, None, 8)
+        self.assertEqual([row["number"] for row in result["issues"]], [5])
+        self.assertNotIn("body", result["issues"][0])
+        self.assertFalse(result["truncated"])
 
     def test_disabled_invalid_configuration_offline_paired_and_expired_never_spawn(self):
         for fields in (dict(RELAY_ENABLE_GITHUB="0"),dict(RELAY_OFFLINE="1"),

@@ -6,7 +6,7 @@ background work, filesystem cache or model integration is installed here.
 """
 from dataclasses import dataclass
 import ctypes as c
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 import json
 import math
 import os
@@ -24,6 +24,7 @@ _POLL = "/login/oauth/access_token"
 _INSTALL = "/user/installations?per_page=2"
 _REPO = r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}"
 _QUERY = "?state=all&sort=updated&direction=desc&per_page=8&page="
+_OPEN_ISSUES = "/repos/dr3whop/Relay-PC/issues" + _QUERY.replace("state=all", "state=open")
 _ENDPOINT = re.compile(r"/user/installations/[1-9][0-9]{0,15}/repositories\?per_page=2"
                        r"|/repos/"+_REPO+r"/issues"+re.escape(_QUERY)+r"[123]")
 _SCOPE = "Enable the separate GitHub reader for Personal on the signed-in online PC."
@@ -170,10 +171,13 @@ def _https(path, form, token, timeout):
         host, method, payload = "github.com", "POST", urlencode(form).encode("ascii")
         headers = {"Accept":"application/json", "Content-Type":"application/x-www-form-urlencoded"}
     else:
-        _check(form is None and token and (path in ("/user", _INSTALL) or _ENDPOINT.fullmatch(path)))
+        relay_issues = path in tuple(_OPEN_ISSUES + str(page) for page in (1, 2, 3))
+        _check(form is None and (relay_issues or
+                                 (token and (path in ("/user", _INSTALL) or _ENDPOINT.fullmatch(path)))))
         host, method, payload = "api.github.com", "GET", None
-        headers = {"Accept":"application/vnd.github+json", "Authorization":"Bearer "+token,
-                   "X-GitHub-Api-Version":"2026-03-10"}
+        headers = {"Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2026-03-10"}
+        if token:
+            headers["Authorization"] = "Bearer "+token
     headers["User-Agent"] = "Relay-PC-Issue-Reader"
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_default_certs()
@@ -191,6 +195,47 @@ def _https(path, form, token, timeout):
         return json.loads(body.decode("utf-8"))
     finally:
         conn.close()
+
+
+def _issue_rows(repository, read, *, open_only=False):
+    items, seen = [], set()
+    path = "/repos/"+repository
+    query = _OPEN_ISSUES if open_only else path+"/issues"+_QUERY
+    truncated = False
+    for page in (1,2,3):
+        rows = read(query+str(page))
+        _check(type(rows) is list and len(rows) <= 8)
+        for row in rows:
+            _check(row["repository_url"].lower() == "https://api.github.com"+path.lower())
+            if "pull_request" in row or (open_only and row["state"] != "open"):
+                continue
+            n, title = row["number"], row["title"]
+            _check(_positive(n) and row["state"] in ("open","closed") and isinstance(title,str)
+                   and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["updated_at"]))
+            if n in seen:
+                continue
+            seen.add(n)
+            # No author data, bodies, links, HTML, labels or raw provider errors.
+            title = "".join(ch if ch.isprintable() else " " for ch in title[:256])
+            title = re.sub(r"(?:gh[psuor]_|github_pat_)[\w-]+", "[redacted]", title)
+            issue = dict(number=n, title=title, state=row["state"], updated=row["updated_at"])
+            if issue["state"] == "open" and repository.casefold() == _RELAY_REPO:
+                issue["triage"] = triage_issue(title, row.get("body"))
+            items.append(issue)
+        truncated = len(rows) == 8
+        if not truncated or (not open_only and len(items) >= 12):
+            break
+    if repository.casefold() == _RELAY_REPO:
+        items.sort(key=lambda issue: _TRIAGE_ORDER.get(issue.get("triage", {}).get("priority"), 3))
+    return dict(issues=items[:12], truncated=truncated or len(items)>12)
+
+def public_relay_triage():
+    """Use the same bounded triage for Relay-PC's public issues without credentials."""
+    _check(os.getenv("RELAY_OFFLINE", "0") == "0", _SCOPE)
+    try:
+        return _issue_rows("dr3whop/Relay-PC", lambda path: _https(path, None, None, 8), open_only=True)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+        raise ReaderError(_FAILED) from None
 
 
 @dataclass(repr=False)
@@ -344,40 +389,13 @@ class GitHubReader:
             self._guard(s)
             s.identity = identity
 
-    def _issues(self, s):
+    def _issues(self, s, *, open_only=False):
         self._verify(s)
-        items, seen = [], set()
-        path = "/repos/"+s.repository
-        truncated = False
-        for page in (1,2,3):
-            rows = self._call(s, path+"/issues"+_QUERY+str(page))
-            _check(type(rows) is list and len(rows) <= 8)
-            for row in rows:
-                _check(row["repository_url"].lower() == "https://api.github.com"+path.lower())
-                if "pull_request" in row:
-                    continue
-                n, title = row["number"], row["title"]
-                _check(_positive(n) and row["state"] in ("open","closed") and isinstance(title,str)
-                       and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["updated_at"]))
-                if n in seen:
-                    continue
-                seen.add(n)
-                # No author data, bodies, links, HTML, labels or raw provider errors.
-                title = "".join(ch if ch.isprintable() else " " for ch in title[:256])
-                title = re.sub(r"(?:gh[psuor]_|github_pat_)[\w-]+", "[redacted]", title)
-                issue = dict(number=n, title=title, state=row["state"], updated=row["updated_at"])
-                if issue["state"] == "open" and s.repository.casefold() == _RELAY_REPO:
-                    issue["triage"] = triage_issue(title, row.get("body"))
-                items.append(issue)
-            truncated = len(rows) == 8
-            if not truncated or len(items) >= 12:
-                break
-        # An installation or repository can change between pages. Never
-        # release a partial list if the final identity or permission changed.
+        _check(not open_only or s.repository.casefold() == _RELAY_REPO, _INVALID)
+        result = _issue_rows(s.repository, lambda path: self._call(s, path), open_only=open_only)
+        # Never release results if the installation or repository changed during the read.
         self._verify(s)
-        if s.repository.casefold() == _RELAY_REPO:
-            items.sort(key=lambda issue: _TRIAGE_ORDER.get(issue.get("triage", {}).get("priority"), 3))
-        return dict(issues=items[:12], truncated=truncated or len(items)>12)
+        return result
 
     def dispatch(self, data):
         """Only this typed interface should be reachable from the authenticated PC host."""
@@ -426,7 +444,7 @@ class GitHubReader:
                     data["repository"], data["repositoryId"], data["requestId"], time.time()+60,
                     time.monotonic()+60)
             else:
-                _check(set(data) == {"op","id"} and op in ("poll","issues","clear","disconnect"), _INVALID)
+                _check(set(data) == {"op","id"} and op in ("poll","issues","triage","clear","disconnect"), _INVALID)
                 _check(s and data["id"] == s.id, _OFF)
                 if op == "disconnect":
                     self._clear()
@@ -435,7 +453,7 @@ class GitHubReader:
                 if op == "clear":
                     s.last_read = None
                     return self._status(s)
-                _check(op != "issues" or s.identity, _SIGN_IN)
+                _check(op not in ("issues","triage") or s.identity, _SIGN_IN)
             self._busy = True
             self._until = time.monotonic()+35
         try:
@@ -445,10 +463,10 @@ class GitHubReader:
             elif op == "poll":
                 self._poll(s)
             else:
-                output = self._issues(s)
+                output = self._issues(s, open_only=op=="triage")
             with self._lock:
                 self._guard(s)
-                if op == "issues":
+                if op in ("issues","triage"):
                     s.last_read = time.time()
                 return self._status(s) | output
         except Exception:

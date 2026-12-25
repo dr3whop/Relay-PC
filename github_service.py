@@ -216,10 +216,11 @@ class GitHubService:
             fields.update(("verificationUri","userCode"))
             _require(result["state"]=="pending" and result["verificationUri"]==_VERIFY
                      and re.fullmatch("[A-Z0-9]{4}-[A-Z0-9]{4}",result["userCode"]))
-        if op=="issues":
+        if op in ("issues","triage"):
             fields.update(("issues","truncated"))
             _require(type(result["issues"]) is list and len(result["issues"])<=12
-                     and all(_public_issue(r) for r in result["issues"]))
+                     and all(_public_issue(r) and (op!="triage" or "triage" in r)
+                             for r in result["issues"]))
         _require(set(result)==fields and result["state"] in ("pending","connected")
                  and result["readOnly"] is True and re.fullmatch("[0-9a-f]{24}",result["id"])
                  and child.identifier in (None,result["id"])
@@ -247,7 +248,7 @@ class GitHubService:
             else:
                 _require(set(data) == {"op","requestId"}, _INVALID)
         else:
-            _require(op in ("poll","issues","clear","disconnect") and set(data) == {"op","id"}
+            _require(op in ("poll","issues","triage","clear","disconnect") and set(data) == {"op","id"}
                      and isinstance(data["id"], str) and re.fullmatch("[0-9a-f]{24}", data["id"]), _INVALID)
         return op
 
@@ -307,7 +308,8 @@ class GitHubService:
                 _require(data == child.request, "Disconnect the current GitHub reader first.")
             elif op != "status":
                 _require(data["id"] == child.identifier)
-                _require(op != "issues" or child.connected, "Finish GitHub sign-in first.")
+                _require(op not in ("issues","triage") or child.connected, "Finish GitHub sign-in first.")
+                _require(op != "triage" or child.request["repository"].casefold() == "dr3whop/relay-pc", _INVALID)
             child.busy = True
             self._arm(actor,child,min(child.deadline,grant["expires"],time.time()+_TIMEOUT))
         try:
@@ -332,6 +334,36 @@ class GitHubService:
             if self._children.get(actor) is child:
                 self._drop(actor)
         raise ValueError(message)
+
+
+def chat_triage(core, session):
+    """Return only sanitized issue data to the originating Personal chat."""
+    import project_spaces
+    from github_reader import public_relay_triage
+
+    def guard():
+        with core.lock:
+            _require(not core.offline and not core.desk.offline and not core.stopping.is_set()
+                     and os.getenv("RELAY_OFFLINE","0") == "0"
+                     and core.desktop_session(session["id"]), _OFF)
+            project_spaces.require_current(core, session, "owner", session.get("_version",0))
+
+    guard()
+    if core.github:
+        try:
+            status = core.github.dispatch(session, {"op":"status"})
+            if status.get("state") == "connected" and status["repository"].casefold() == "dr3whop/relay-pc":
+                result = core.github.dispatch(session, {"op":"triage","id":status["id"]})
+                guard()
+                return {key:result[key] for key in ("issues","truncated")}
+        except ValueError:
+            guard()
+    try:
+        result = public_relay_triage()
+    except (OSError, ValueError):
+        raise ValueError("GitHub did not return a verified list of open Relay-PC issues.") from None
+    guard()
+    return result
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--reader"]:

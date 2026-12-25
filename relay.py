@@ -651,6 +651,11 @@ class Relay:
         check(isinstance(files,list) and len(files)<=limit and all(isinstance(f,str) for f in files),
               "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
+        triage=(origin=="desktop" and project==projects.OWNER and not files
+                and not (retrying or setting or clipboard or search or research_from or image_edit)
+                and orchestrator.github_triage_request(d))
+        if triage:
+            setting=True
         if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files
                 and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
                 and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
@@ -758,12 +763,14 @@ class Relay:
                 meta.update(clipboard=clipboard, clipboardVersion=session.get("_version",0), memoryOff=True)
                 private=True
             if setting:
-                check(origin=="desktop" and (capabilities or not self.offline) and project==projects.OWNER and mode=="chat"
+                check(origin=="desktop" and (triage or capabilities or not self.offline) and project==projects.OWNER and mode=="chat"
                       and not (files or links or targets or branch or search or d.get("due")),
                       "Change Relay settings directly in Personal.")
                 meta["relaySetting"]=session.get("_version",0)
                 if capabilities:
                     meta["capabilities"]=True
+                if triage:
+                    meta["githubTriage"]=True
                 private=True
             if automatic:
                 check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
@@ -1160,7 +1167,7 @@ class Relay:
                     self.improvements.idle()
                 self.wake.wait(1.5)
 
-    def _answer_relay_help(self,job,actor,cancelled,stage):
+    def _answer_grounded(self,job,actor,cancelled,stage,context,model_status,fallback_status):
         def guard():
             if cancelled():
                 raise Stopped()
@@ -1168,12 +1175,12 @@ class Relay:
 
         with self.lock:
             guard()
-        grounding,answer=orchestrator.help_context(job["prompt"])
+        grounding,answer=context()
         if grounding and job["model"]:
             with self.gpu.reserve(job["id"],"chat",cancelled=cancelled,stage=stage):
                 with self.lock:
                     guard()
-                stage("Answering from the bundled Relay guides")
+                stage(model_status)
                 messages=[{"role":"system","content":grounding},{"role":"user","content":job["prompt"]}]
                 studio=self.studio
                 if isinstance(studio,Studio):
@@ -1184,7 +1191,7 @@ class Relay:
                     if reason=="stop" and isinstance(content,str) and (response:=visible(content)):
                         answer=response
                 except (OSError,HTTPException,ValueError,KeyError,IndexError,TypeError):
-                    stage("Using the bundled guides directly")
+                    stage(fallback_status)
         with self.lock:
             guard()
             self.update(job["id"],state="done",answer=answer,plan=None)
@@ -1261,12 +1268,20 @@ class Relay:
                           "Change settings from Personal on the PC.")
                     actor={"id":job["actor"],"_version":job["context"]["relaySetting"]}
                     capabilities=job["context"].get("capabilities")
-                    if not capabilities:
+                    triage=job["context"].get("githubTriage")
+                    if not (capabilities or triage):
                         saved=voice_settings.command(self,actor,job["prompt"])
                         check(saved,"Check the available voice settings and try again.")
                         self.update(jid,state="done",answer=saved["message"],plan=None)
-                if capabilities:
-                    self._answer_relay_help(job,actor,cancelled,live.status)
+                if triage:
+                    live.status("Checking open Relay-PC issues on GitHub")
+                    self._answer_grounded(job,actor,cancelled,live.status,
+                                          lambda: orchestrator.github_triage_context(self,actor),
+                                          "Answering from GitHub issue triage","Using GitHub issue triage directly")
+                elif capabilities:
+                    self._answer_grounded(job,actor,cancelled,live.status,
+                                          lambda: orchestrator.help_context(job["prompt"]),
+                                          "Answering from the bundled Relay guides","Using the bundled guides directly")
                 return True
             if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
                     or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):

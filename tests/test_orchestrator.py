@@ -446,6 +446,43 @@ class Jobs(TestCase):
                                           "desktop", self.owner)
             self.assertEqual(reopened, hits[0])
 
+    def test_chat_triages_relay_github_issues_before_model_planning(self):
+        self.core.planner = mock.Mock(side_effect=AssertionError("Triage should skip the planner"))
+        result = dict(issues=[dict(number=55, title="Speed up issue reads", state="open",
+                                   updated="2026-12-24T12:00:00Z",
+                                   triage=dict(priority="quick-win", subsystems=["github"],
+                                               files=["github_reader.py"]))], truncated=True)
+        with mock.patch("github_service.chat_triage", return_value=result) as triage:
+            prompt = "Triage open GitHub issues."
+            ticket = self.submit(prompt, requestId="e"*32)
+            row = self.finish(ticket, "Start with #55.")
+            self.assertEqual(row["answer"], "Start with #55.")
+            self.assertEqual({"id":self.owner["id"], "_version":self.owner.get("_version", 0)},
+                             triage.call_args.args[1])
+            messages, tools = self.studio.requests[-1]
+            self.assertFalse(tools)
+            self.assertIn('"priority": "quick-win"', messages[0]["content"])
+            self.assertIn('"truncated": true', messages[0]["content"])
+            self.assertEqual(messages[-1], {"role":"user", "content":prompt})
+            self.assertEqual(self.submit(prompt, requestId="e"*32), ticket)
+            triage.assert_called_once()
+
+            self.core.persist("model", "")
+            standard = self.core.dispatch("submit", {"prompt":"Check Relay-PC issues."}, "desktop", self.owner)
+            self.assertTrue(self.core.process_one())
+            self.assertIn("[#55](https://github.com/dr3whop/Relay-PC/issues/55)",
+                          self.core.job(standard["id"])["answer"])
+            self.assertEqual(triage.call_count, 2)
+
+            with mock.patch.object(self.core, "offline", True):
+                offline = self.submit("List open issues for dr3whop/Relay-PC.")
+                self.assertTrue(self.core.process_one())
+                self.assertIn("GitHub needs a network connection", self.core.job(offline["id"])["answer"])
+            self.assertEqual(triage.call_count, 2)
+
+        self.core.planner.assert_not_called()
+        self.web.assert_not_called()
+
     def test_relay_help_uses_bundled_docs_without_planning_or_inference(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the planner"))
         self.core.persist("model","")
