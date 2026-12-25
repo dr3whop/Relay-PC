@@ -2,12 +2,14 @@
 
 Only fixed method codes can be learned. The operator reports a fallback that
 worked, then commits its observations after the whole request is verified.
-Never record a prompt, screenshot, target, access token or executable action.
+These observations never record prompts or executable actions. Explicitly
+saved desktop macros use their own store and require a verified source job.
 """
 import json
 import time
 
 from desk import check
+from desktop_sequences import MACRO_RECEIPT, bind_macro, macro_steps, macro_template
 import project_spaces
 import projects
 
@@ -32,6 +34,35 @@ def migrate(db):
         PRIMARY KEY(actor, topic, slot),
         CHECK((slot IN ('browser','editor','other') AND method IN ('print','graphics'))
               OR (slot='plan' AND method IN ('regular','concise'))))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS desktop_macros(
+        name TEXT PRIMARY KEY COLLATE NOCASE NOT NULL, steps TEXT NOT NULL)""")
+
+
+def desktop_macro(core, job, command):
+    """Manage private PC-profile macros under a current Desktop authorization."""
+    operation, name, parameters = command
+    with core.lock:
+        check(not core.offline and job["project"] == projects.OWNER and job["origin"] == "desktop"
+              and core.desktop_session(job["actor"]), "Desktop macros are available in the PC profile.")
+        if operation == "list":
+            names = core.many("SELECT name FROM desktop_macros ORDER BY name")
+            return "Desktop macros: " + ", ".join(r["name"] for r in names) if names else "No desktop macros saved."
+        existing = core.one("SELECT steps FROM desktop_macros WHERE name=?", name)
+        if operation == "run":
+            check(existing, "That desktop macro isn't saved. Use list macros to see available names.")
+            return bind_macro(json.loads(existing["steps"]), parameters)
+        check(not existing, "That desktop macro name is already in use.")
+        source = core.one("""SELECT j.prompt FROM jobs j WHERE j.actor=? AND j.topic=?
+            AND j.project='owner' AND j.origin='desktop' AND j.mode='desktop'
+            AND j.state='done' AND j.error='' AND j.plan IS NULL
+            AND j.rowid < (SELECT rowid FROM jobs WHERE id=?)
+            AND EXISTS (SELECT 1 FROM json_each(j.events) WHERE value=?)
+            ORDER BY j.rowid DESC LIMIT 1""", job["actor"], job["topic"], job["id"], MACRO_RECEIPT)
+        steps = macro_steps(source["prompt"]) if source else None
+        check(steps, "Complete a verified desktop sequence in this chat before saving a macro.")
+        template = macro_template(steps, parameters)
+        core.sql("INSERT INTO desktop_macros(name,steps) VALUES(?,?)", name, json.dumps(template))
+        return f"Saved desktop macro {name}."
 
 
 def _scope(core, session, project, version):

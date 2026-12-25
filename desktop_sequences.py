@@ -1,4 +1,5 @@
 """Split explicit Desktop instructions and verify window switches."""
+import json
 import re
 
 from checked_planning import execute_verified
@@ -13,7 +14,7 @@ _ACTION = re.compile(
     r"(?:please\s+)?(open(?:ing)?|launch|start|switch\s+(?:back\s+)?to|bring up|focus|"
     r"go(?:ing)? to|navigate to|visit|look(?:ing)? up|search(?:ing)?|find|"
     r"(?:double[- ])?click|press|type|enter|select|choose|scroll|copy|paste|"
-    r"create|write|save|close|minimize|maximize|restore|read|check|verify|"
+    r"create|write|fill|save|close|minimize|maximize|restore|read|check|verify|"
     r"compare|summarize|describe|report|tell me|show me|wait)(?=\s|[.!]|$)", re.I)
 _QUALIFIED = re.compile(
     r"[?()]|\b(?:text|sentence|phrase|words|instructions)\s*:|"
@@ -115,3 +116,132 @@ def split_commands(prompt: str) -> list[str]:
         start = join.end()
         action = following
     return result + [text[start:].strip()]
+
+
+MACRO_RECEIPT = "Verified every step of the desktop sequence"
+_NAME = r"[A-Za-z0-9][A-Za-z0-9 _-]{0,47}"
+_PARAMETER = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+_APP = re.compile(r"[\w][\w &()+-]{0,89}")
+_HOST = re.compile(r"(?:https://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}/?", re.I | re.ASCII)
+_BROWSERS = ("firefox", "chrome", "edge", "brave")
+_QUOTED = r'"(?:[^"\\]|\\.)*"'
+_FILL = re.compile(rf"fill\s+({_QUOTED})\s+with\s+({_QUOTED})", re.I)
+
+
+def _literal(value, limit):
+    return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable() and bool(value.strip())
+
+
+def macro_command(prompt):
+    """Parse explicit management commands before sending desktop requests to a model."""
+    if re.fullmatch(r"list (?:desktop )?macros[.!]?", prompt, re.I):
+        return "list", "", {}
+    match = re.fullmatch(rf"(save|run) (?:desktop )?macro ({_NAME}?)(?: with (\{{.*\}}))?",
+                         prompt, re.I)
+    if not match:
+        if re.match(r"(?:save|run) (?:desktop )?macro(?:\s|$)", prompt, re.I):
+            raise ValueError('Use save macro NAME or run macro NAME, optionally followed by with {"parameter":"value"}.')
+        return None
+    pairs = {}
+    if match[3]:
+        def unique(items):
+            values = {}
+            for key, value in items:
+                if key in values or not _PARAMETER.fullmatch(key) or not _literal(value, 500):
+                    raise ValueError("Use unique parameter names and nonempty text values.")
+                values[key] = value
+            return values
+
+        try:
+            pairs = json.loads(match[3], object_pairs_hook=unique)
+        except json.JSONDecodeError:
+            raise ValueError("Macro parameters must be a JSON object.") from None
+    return match[1].lower(), match[2].strip(), pairs
+
+
+def macro_steps(prompt):
+    """Recognize explicit steps whose outcomes the Desktop operator can verify."""
+    parts = split_commands(prompt)
+    if not 2 <= len(parts) <= 8:
+        return None
+    steps = []
+    for part in parts:
+        app = re.fullmatch(r"(?:open|launch|start) (.+)", part, re.I)
+        site = re.fullmatch(r"(?:navigate to|go to|visit) (\S+?)(?: in (firefox|chrome|edge|brave))?", part, re.I)
+        fill = _FILL.fullmatch(part)
+        if app and _APP.fullmatch(app[1]):
+            steps.append(dict(kind="app", value=app[1]))
+        elif site and _HOST.fullmatch(site[1]):
+            steps.append(dict(kind="site", value=site[1], browser=(site[2] or "").lower()))
+        elif fill and steps:
+            try:
+                field, value = map(json.loads, fill.groups())
+            except json.JSONDecodeError:
+                return None
+            if not _literal(field, 96) or not _literal(value, 500):
+                return None
+            steps.append(dict(kind="fill", value=value, field=field))
+        else:
+            return None
+    return steps
+
+
+def macro_template(steps, parameters):
+    """Replace complete operands with named placeholders; never store form values."""
+    by_value = {value: name for name, value in parameters.items()}
+    if len(by_value) != len(parameters):
+        raise ValueError("Give each macro parameter a distinct original value.")
+    used = set()
+    result = []
+    for step in steps:
+        name = by_value.get(step["value"])
+        if name:
+            used.add(name)
+            step = dict(step, value={"parameter": name})
+        elif step["kind"] == "fill":
+            raise ValueError("Supply a placeholder for each form value using its original text.")
+        result.append(step)
+    if used != parameters.keys():
+        raise ValueError("Each placeholder must match an entire app name, website, or form value.")
+    return result
+
+
+def bind_macro(steps, parameters):
+    """Validate every binding before sending any Windows input."""
+    used = set()
+    result = []
+    for step in steps:
+        value = step["value"]
+        if isinstance(value, dict):
+            name = value["parameter"]
+            if name not in parameters:
+                raise ValueError(f"Missing macro parameter: {name}.")
+            used.add(name)
+            value = parameters[name]
+        kind = step["kind"]
+        if ((kind == "app" and not _APP.fullmatch(value))
+                or (kind == "site" and (not _HOST.fullmatch(value) or step["browser"] not in ("", *_BROWSERS)))
+                or (kind == "fill" and not _literal(value, 500))):
+            raise ValueError("A macro parameter has an invalid value for its step.")
+        result.append(dict(step, value=value))
+    if used != parameters.keys():
+        raise ValueError("The macro doesn't use one or more supplied parameters.")
+    return result
+
+
+def run_macro_steps(steps, execute, guard, stage, log):
+    """Advance only after the guarded operator has independently verified a step."""
+    results = []
+    for index, step in enumerate(steps, 1):
+        guard()
+        stage(f"Checking desktop sequence step {index} of {len(steps)}")
+        try:
+            result = execute(step)
+            guard()
+            if not result:
+                raise ValueError("The result could not be verified.")
+        except ValueError as exc:
+            raise ValueError(f"Verified {len(results)} of {len(steps)} steps. Step {index} stopped. {exc}") from exc
+        results.append(result)
+        log(f"Verified desktop sequence step {index} of {len(steps)}")
+    return "\n".join(results)
