@@ -11,6 +11,32 @@ from math import isfinite
 from threading import Condition, Event
 from time import monotonic
 from typing import Callable
+from weakref import WeakSet
+
+
+# Dictation is shared by the process, including callers without a Relay core.
+# Use the queue condition so queued work has priority over a new recording.
+_changed = Condition()
+_jobs = 0
+_dictation_since = None
+_paused_queues = WeakSet()
+
+
+@contextmanager
+def dictation_gpu():
+    """Try the GPU without waiting or running model and media preflight."""
+    global _dictation_since
+    with _changed:
+        acquired = not (_jobs or _paused_queues or _dictation_since is not None)
+        if acquired:
+            _dictation_since = monotonic()
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            with _changed:
+                _dictation_since = None
+                _changed.notify_all()
 
 
 class Busy(ValueError):
@@ -36,7 +62,7 @@ class Lease:
 
 class GPUQueue:
     def __init__(self, *, preflight=None):
-        self._changed = Condition()
+        self._changed = _changed
         self._foreground = deque()
         self._idle = deque()
         self._active = None
@@ -49,11 +75,14 @@ class GPUQueue:
         """Aggregate local progress only. Never expose job or session identifiers."""
         with self._changed:
             active = self._active
-            return dict(busy=active is not None, paused=self._paused, kind=active.kind if active else None,
+            dictating = _dictation_since is not None
+            since = _dictation_since if dictating else self._since
+            kind = "dictation" if dictating else active.kind if active else None
+            return dict(busy=dictating or active is not None, paused=self._paused, kind=kind,
                         idle=bool(active and active.idle),
                         yielding=bool(active and active.idle and active._stop.is_set()),
                         waiting=len(self._foreground) + len(self._idle),
-                        elapsed=int(monotonic() - self._since) if active else 0, closed=self._closed)
+                        elapsed=int(monotonic() - since) if dictating or active else 0, closed=self._closed)
 
     def set_paused(self, paused):
         """Hold new work until resumed. Only active idle trials should yield."""
@@ -63,6 +92,10 @@ class GPUQueue:
             if self._closed:
                 raise Cancelled()
             self._paused = paused
+            if paused:
+                _paused_queues.add(self)
+            else:
+                _paused_queues.discard(self)
             if paused and self._active and self._active.idle:
                 self._active._stop.set()
             self._changed.notify_all()
@@ -85,6 +118,7 @@ class GPUQueue:
     def close(self):
         with self._changed:
             self._closed = True
+            _paused_queues.discard(self)
             if self._active:
                 self._active._stop.set()
             self._changed.notify_all()
@@ -97,6 +131,7 @@ class GPUQueue:
         timeout bounds the wait only. Keep the context in the actual working
         thread even if its HTTP caller times out or disconnects.
         """
+        global _jobs
         if not isinstance(owner, str) or not owner or not isinstance(kind, str) or not kind:
             raise ValueError("Specify a GPU request ID and task kind.")
         if timeout is not None and (not isfinite(timeout) or timeout < 0):
@@ -114,6 +149,7 @@ class GPUQueue:
                     item.owner == owner for line in (self._foreground, self._idle) for item in line):
                 raise Busy("This task already has a GPU reservation or is waiting for one.")
             lane.append(lease)
+            _jobs += 1
             if not idle and blocking and timeout != 0 and active and active.idle:
                 active._stop.set()
                 self._changed.notify_all()
@@ -129,7 +165,8 @@ class GPUQueue:
                     remaining = deadline - monotonic() if deadline is not None else None
                     if remaining is not None and remaining <= 0:
                         raise Busy("Timed out waiting for the GPU.")
-                    if not self._paused and self._active is None and (self._foreground or self._idle)[0] is lease:
+                    if (not self._paused and _dictation_since is None and self._active is None
+                            and (self._foreground or self._idle)[0] is lease):
                         lane.popleft()
                         self._active = lease
                         self._since = monotonic()
@@ -155,4 +192,5 @@ class GPUQueue:
                     self._active = None
                 else:
                     lane.remove(lease)
+                _jobs -= 1
                 self._changed.notify_all()

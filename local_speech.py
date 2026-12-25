@@ -6,16 +6,20 @@ current. The caller owns the returned bytes and must discard them on Stop.
 import base64
 from contextlib import ExitStack
 import ctypes as C
+from functools import lru_cache
+from importlib import import_module, invalidate_caches
 import os
 from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
 from uuid import uuid4
 
+from gpu_queue import dictation_gpu
 import ocr_worker as sandbox
 import neural_voice
 
@@ -30,6 +34,72 @@ _TIMEOUT = 15
 _busy = threading.Lock()
 _UNAVAILABLE = "Isolated Windows speech is unavailable. Check the local English (US) voice."
 _FAILED = "Windows could not generate this audio. Try a shorter passage."
+_MODEL_DIR = Path(__file__).resolve().parent / "AI Model"
+_WHISPER_MODEL = "base.en"
+
+
+@lru_cache(maxsize=1)
+def _faster_whisper():
+    """Import on the first recording, with one offline install attempt per process."""
+    try:
+        return import_module("faster_whisper")
+    except ModuleNotFoundError as exc:
+        if exc.name != "faster_whisper":
+            return None
+
+    wheels = _MODEL_DIR / "wheels"
+    if not wheels.is_dir():
+        return None
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
+             "install", "--no-input", "--no-index", "--only-binary=:all:", "--find-links",
+             str(wheels), "faster-whisper>=1.1,<2"],
+            check=True, timeout=30, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        invalidate_caches()
+        return import_module("faster_whisper")
+    except (ImportError, OSError, subprocess.SubprocessError):
+        return None
+
+
+def _decode_whisper(whisper, directory, samples, device, compute_type):
+    model = whisper.WhisperModel(str(directory), device=device, compute_type=compute_type,
+                                 local_files_only=True)
+    try:
+        segments, _ = model.transcribe(samples, language="en", condition_on_previous_text=False)
+        return " ".join(text for segment in segments if (text := segment.text.strip()))
+    finally:
+        if device == "cuda":
+            model.model.unload_model()
+
+
+def transcribe_faster(samples):
+    """Decode validated 16 kHz float32 samples, or return None for legacy STT."""
+    try:
+        whisper = _faster_whisper()
+        if whisper is None:
+            return None
+        directory = _MODEL_DIR / f"faster-whisper-{_WHISPER_MODEL}"
+        if not directory.is_dir():
+            directory = Path(whisper.utils.download_model(_WHISPER_MODEL, local_files_only=True))
+        # Without a tokenizer file, WhisperModel tries to fetch one independently.
+        if not (directory / "tokenizer.json").is_file():
+            return None
+        if import_module("ctranslate2").get_cuda_device_count():
+            with dictation_gpu() as acquired:
+                if acquired:
+                    try:
+                        return _decode_whisper(whisper, directory, samples, "cuda", "float16")
+                    except Exception:
+                        # Drop the failed model and its traceback before releasing the queue.
+                        return None
+        return _decode_whisper(whisper, directory, samples, "cpu", "int8")
+    except Exception:
+        # Optional native libraries, weights and decoding must leave legacy STT usable.
+        return None
 
 
 # The compiler sees only this fixed source. The restricted synthesizer

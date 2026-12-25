@@ -3,6 +3,8 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
+from local_speech import transcribe_faster
+
 RATE = 16000
 MAX_BYTES = 2 * RATE * 120
 MODEL = Path(__file__).resolve().parent / "AI Model" / "ggml-small.en-q5_1.bin"
@@ -34,8 +36,10 @@ def transcribe(raw):
     if not _lock.acquire(blocking=False):
         raise ValueError("Relay is still transcribing another recording. Please retry in a moment.")
     try:
-        segments = _recognizer().transcribe(samples)
-        result = " ".join(s.text.strip() for s in segments if s.text.strip())
+        result = transcribe_faster(samples)
+        if result is None:
+            segments = _recognizer().transcribe(samples)
+            result = " ".join(s.text.strip() for s in segments if s.text.strip())
     finally:
         _lock.release()
     if not result:
