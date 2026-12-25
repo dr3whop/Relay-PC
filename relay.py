@@ -14,6 +14,7 @@ import time
 import webbrowser
 from contextlib import ExitStack, nullcontext
 from collections import deque
+from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -1285,6 +1286,8 @@ class Relay:
 
     def process_one(self):
         self.expire_desktop()
+        if not self.offline and not self.stopping.is_set():
+            tick_bridge_briefing(self)
         try:
             recurrences.tick(self)
             self.schedule_issue=False
@@ -2303,6 +2306,88 @@ def local_system_request(r):
                 "x-forwarded-proto", "tailscale-user-login")))
 
 
+_BRIDGE_API = re.compile(r"/api/bridges/([a-z_]+)/(config|status|action|inspect)")
+_BRIEFING_WINDOWS = {"morning": ("00:00", "12:00"), "evening": ("12:00", "24:00")}
+
+
+def tick_bridge_briefing(core, now=None):
+    if os.getenv("RELAY_OFFLINE", "0") != "0":
+        return
+    name = "scheduled_briefing"
+    now = now or datetime.now().astimezone()
+    clock = now.strftime("%H:%M")
+    day = now.date().isoformat()
+    period = "morning" if clock < "12:00" else "evening"
+    claim = "bridge.briefing." + period
+    try:
+        with core.lock:
+            settings = orchestrator.bridge_settings(core, name)
+            if not settings[period] or clock < settings[period] or core.pref(claim) == day:
+                return
+            core.persist(claim, day)
+        result = {"period": period, "date": day} | orchestrator.briefing_snapshot(
+            core, period, as_of=now, entity_id=settings["smart_home_entity"])
+        with core.lock:
+            core.persist("bridge.briefing.latest", json.dumps(result))
+    except (sqlite3.Error, OSError, ValueError):
+        # A briefing cannot stop the normal job worker. Explicit runs remain available.
+        return
+
+
+def bridge_request(core, session, name, op, data):
+    check(name in {"google_home_bridge", "bambu_printer_bridge", "bluetooth_audio_switcher",
+                   "scheduled_briefing", "comfy_ace_studio", "slicer_inspector"}, "Unknown local bridge.")
+    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", OFFLINE_LIMIT)
+    with core.lock:
+        check(core.desktop_session(session["id"]), DESKTOP_EXPIRED)
+        project_spaces.require_current(core, session, projects.OWNER, session.get("_version", 0))
+        if op == "config":
+            fields = orchestrator.BRIDGE_SETTINGS.get(name, {})
+            check(fields and data.keys() <= fields.keys(), "Check the settings supported by this bridge.")
+            check(all(isinstance(value, str) and len(value) <= 4096 and not any(c in value for c in "\x00\r\n")
+                      for value in data.values()), "Provide valid bridge settings as strings.")
+            if name == "scheduled_briefing":
+                for period, (start, end) in _BRIEFING_WINDOWS.items():
+                    value = data.get(period, "")
+                    check(not value or (re.fullmatch(r"[0-9]{2}:[0-5][0-9]", value) and start <= value < end),
+                          f"Choose a local {period} time in HH:MM format.")
+            core.persist("bridge." + name, json.dumps(data))
+            return {"saved": True}
+    if name == "slicer_inspector":
+        check(op == "inspect" and isinstance(data.get("file"), str), "Supply the uploaded 3MF or G-code filename.")
+        return orchestrator.inspect_slicer_attachment(core, {"files": [data["file"]], "project": projects.OWNER}, data)
+    if name == "comfy_ace_studio":
+        if op == "status":
+            from comfy_ace_studio import check_preflight
+
+            check(not data, "Studio status takes an empty JSON object.")
+            report = check_preflight(core.desk.root)
+            return {"ready": report.ready, "vram_free_mib": report.vram_free_mib}
+        check(op == "action", "Choose studio status or action.")
+        arguments = dict(data)
+        confirmed = arguments.pop("confirm", False)
+        request_id = arguments.pop("requestId", None)
+        check(type(confirmed) is bool, "Use a boolean confirmation flag.")
+        plan, visualizer = orchestrator.studio_plan(arguments)
+        if not confirmed:
+            return {"status": "review", "plan": plan, "visualizer": visualizer}
+        check(isinstance(request_id, str) and re.fullmatch(r"[a-f0-9]{32}", request_id),
+              "Supply a unique 32-character hexadecimal requestId to queue the studio bundle.")
+        # The request fingerprint covers all render inputs so a retry can only reuse the same job.
+        fingerprint = digest(json.dumps(arguments, sort_keys=True))
+        step = {"tool": name, "arguments": dict(arguments, _confirmed=True)}
+        submission = orchestrator._UtilitySubmission({"prompt": plan["concept"], "mode": "chat"}, step)
+        return core.submit(submission, session, routed_key=(request_id, fingerprint))
+    if op == "status":
+        check(not data, "Status takes an empty JSON object.")
+        return orchestrator.bridge_action(core, name, {})
+    check(op == "action", "Choose bridge status, configuration or action.")
+    arguments = dict(data)
+    confirmed = arguments.pop("confirm", False)
+    check(type(confirmed) is bool, "Use a boolean confirmation flag.")
+    return orchestrator.bridge_action(core, name, arguments, confirmed=confirmed)
+
+
 class PhoneSetup:
     """Run one private Serve setup at a time and expose only structured progress."""
 
@@ -2433,7 +2518,8 @@ def make_app(core, request_restart=None):
         bound=None
         try:
             path=r.url.path
-            if path in ("/api/health", "/api/system/restart", "/api/system/phone-setup") and not local_system_request(r):
+            bridge = _BRIDGE_API.fullmatch(path)
+            if (bridge or path in ("/api/health", "/api/system/restart", "/api/system/phone-setup")) and not local_system_request(r):
                 return JSONResponse({"error": "Use Relay on your PC."}, 403)
             if path=="/api/health" and r.method=="GET":
                 if core.stopping.is_set():
@@ -2531,6 +2617,8 @@ def make_app(core, request_restart=None):
                 return await run_in_threadpool(system_restart,core,force,request_restart)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if bridge:
+                return JSONResponse(await run_in_threadpool(bridge_request,core,session,*bridge.groups(),d))
             if name=="free_vram":
                 check(scope=="desktop" and core.desktop_session(session["id"]),
                       "Use Free VRAM from your signed-in PC.")

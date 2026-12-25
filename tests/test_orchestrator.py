@@ -1,5 +1,7 @@
 """Authenticated Personal requests. No browser, desktop input, public search or GPU."""
 import io
+from contextlib import nullcontext
+from datetime import datetime, timezone
 import time
 from pathlib import Path
 from hashlib import sha256
@@ -15,7 +17,7 @@ from checked_planning import FINAL_INSTRUCTION, PLAN_INSTRUCTION
 import web_lookup
 from desk import extract
 from orchestrator import conversation_subject, media_studio_request, movie_request, route, screenplay, wiki_topic
-from relay import Relay
+from relay import Relay, bridge_request, tick_bridge_briefing
 from relay_commands import help_sections
 from test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
@@ -29,6 +31,11 @@ class HelpRetrieval(TestCase):
             ("how do you connect to GitHub?", "Connect GitHub for issue reading", "RELAY_ENABLE_GITHUB"),
             ("Can you set up ComfyUI?", "Optional ComfyUI connection", "ComfyUI"),
             ("Is transferring work between specialists possible here?", "What Relay can do", "local writer"),
+            ("How do I configure Google Home with Relay?", "Smart Home and Google Home", "REST URL"),
+            ("How do I set up my Bambu P1S?", "Bambu Lab P1S, AMS and slicer inspection", "access code"),
+            ("How do I use Bluetooth audio switching in Relay?", "Bluetooth audio switching", "Pair the headset"),
+            ("How do I set up scheduled briefings?", "Scheduled Briefings", "daily times"),
+            ("How do I use ComfyUI and ACE Music Studio in Relay?", "ACE Music Studio bundles", "ACE Music Flash"),
         ):
             with self.subTest(prompt=prompt):
                 sections = help_sections(prompt)
@@ -579,6 +586,85 @@ class Jobs(TestCase):
         self.assertIn("12.5", self.utility_result(ticket, "maker")["answer"])
         with self.assertRaisesRegex(ValueError, "missing|workspace"):
             self.submit("How much is needed?", files=["missing.gcode"])
+
+    def test_bridge_selection_calls_readers_and_previews_device_changes(self):
+        fixtures = (
+            ("google_home_bridge", {"action": "state", "entity_id": "sensor.hall"}, "How warm is the hall?", "21.5"),
+            ("bambu_printer_bridge", {}, "How long till the bracket is done?", "17"),
+            ("bluetooth_audio_switcher", {"action": "switch", "device": "Headphones"}, "Put sound in my headphones", "review"),
+            ("scheduled_briefing", {"period": "morning"}, "Catch me up before breakfast", "Morning briefing"),
+            ("comfy_ace_studio", {"concept": "Ocean glass"}, "Make a soundtrack and jacket for Ocean glass", "Studio preview"),
+        )
+        bridge_request(self.core, self.owner, "bambu_printer_bridge", "config",
+                       {"ip": "192.168.1.51", "serial": "TESTP1S", "access_code": "test-code"})
+        selector = self.select_utility(*[(tool, arguments) for tool, arguments, _, _ in fixtures])
+        inventory = {"endpoints": [{"id": "headset", "name": "Headphones", "state": "active", "direction": "playback"}]}
+        with (mock.patch("google_home_bridge.GoogleHomeBridge.get_state", return_value={"state": "21.5"}) as home,
+              mock.patch("bambu_printer_bridge.BambuPrinterBridge.get_status", return_value={
+                  "print_state": "IDLE", "remaining_minutes": 17}),
+              mock.patch("bluetooth_audio_switcher.audio_status", return_value=inventory),
+              mock.patch("bluetooth_audio_switcher.switch_default_device") as switch,
+              mock.patch("comfy_ace_studio.run_studio") as render):
+            for tool, _, prompt, expected in fixtures:
+                with self.subTest(tool=tool):
+                    row = self.utility_result(self.submit(prompt), tool)
+                    self.assertIn(expected, row["answer"])
+                    self.assertIn(tool, selector.call_args.args[4])
+            home.assert_called_once_with("sensor.hall")
+            switch.assert_not_called()
+            render.assert_not_called()
+            self.assertTrue(bridge_request(self.core, self.owner, "bluetooth_audio_switcher", "action",
+                                           {"action": "switch", "device": "Headphones", "confirm": True})["verified"])
+            switch.assert_called_once_with("headset", direction="playback", role="default")
+
+    def test_slicer_chat_and_api_use_owner_attachments(self):
+        raw = b"G90\nG1 X1\n; filament used [g] = 12.5\n; nozzle_diameter = 0.4\n"
+        name = self.core.upload("plate.gcode", raw, projects.OWNER)
+        self.select_utility(("slicer_inspector", {"file": name}))
+        row = self.utility_result(self.submit("Look over the plate before I send it", files=[name]), "slicer_inspector")
+        self.assertIn("12.5 g", row["answer"])
+        self.assertTrue(row["output"].endswith(".json"))
+        report = bridge_request(self.core, self.owner, "slicer_inspector", "inspect", {"file": name})
+        self.assertEqual(report["filament_weight_g"], 12.5)
+        with self.assertRaises(ValueError):
+            bridge_request(self.core, self.owner, "slicer_inspector", "inspect", {"file": "../plate.gcode"})
+
+    def test_briefing_runs_once_at_the_configured_local_time(self):
+        name = "scheduled_briefing"
+        bridge_request(self.core, self.owner, name, "config", {"morning": "08:00"})
+        with mock.patch("orchestrator.briefing_snapshot", return_value={"markdown": "Recap"}) as build:
+            tick_bridge_briefing(self.core, datetime(2026, 12, 25, 7, 59, tzinfo=timezone.utc))
+            build.assert_not_called()
+            now = datetime(2026, 12, 25, 8, 1, tzinfo=timezone.utc)
+            tick_bridge_briefing(self.core, now)
+            tick_bridge_briefing(self.core, now)
+            build.assert_called_once_with(self.core, "morning", as_of=now, entity_id="")
+        result = bridge_request(self.core, self.owner, name, "status", {})
+        self.assertEqual(result["latest"], {"period": "morning", "date": "2026-12-25", "markdown": "Recap"})
+
+    def test_studio_confirmation_queues_one_bundle_and_publishes_artifacts(self):
+        name = "comfy_ace_studio"
+        options = {"concept": "Ocean glass", "seed": 7, "requestId": "a" * 32, "confirm": True}
+
+        def render(plan, folder, **kwargs):
+            self.assertEqual(plan["music"]["seed"], 7)
+            self.assertEqual(kwargs, {"dry_run": False, "visualizer": False})
+            cover = folder / "cover.png"
+            cover.write_bytes(PNG)
+            return {"status": "complete", "artifacts": {"cover": str(cover)}}
+
+        with (mock.patch("comfy_ace_studio.run_studio", side_effect=render) as run,
+              mock.patch("comfy_runtime.media_vram", return_value=nullcontext()),
+              mock.patch.object(self.core.gpu, "reserve", return_value=nullcontext(mock.Mock(cancelled=lambda: False)))):
+            ticket = bridge_request(self.core, self.owner, name, "action", options)
+            self.assertEqual(ticket, bridge_request(self.core, self.owner, name, "action", options))
+            with self.assertRaises(ValueError):
+                bridge_request(self.core, self.owner, name, "action", dict(options, seed=8))
+            row = self.utility_result(ticket, name)
+            run.assert_called_once()
+        bundle = projects.read(self.core, row["output"], projects.OWNER)
+        with ZipFile(io.BytesIO(bundle)) as archive:
+            self.assertEqual(archive.read("cover.png"), PNG)
 
     def test_casual_chat_and_malformed_plan_abstention_use_standard_chat(self):
         from orchestrator import _UtilitySubmission, chat_utility
