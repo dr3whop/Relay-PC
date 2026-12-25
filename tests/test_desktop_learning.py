@@ -74,6 +74,45 @@ class DesktopLearningTests(TestCase):
     def records(self):
         return self.core.many("SELECT * FROM desktop_methods")
 
+    def fact_job(self, prompt, **changes):
+        return dict(dict(prompt=prompt, actor=self.pc["id"], project="owner", mode="chat",
+                         origin="desktop", files=[], context={}), **changes)
+
+    def test_saved_facts_survive_restart_and_can_be_replaced_and_forgotten(self):
+        self.assertEqual(learning.remember_chat(self.core, self.fact_job(
+            "Remember that my GPU is an RTX 4090.")), "I saved that fact for future chats.")
+        self.restart()
+        self.pc = self.login()
+        query = self.fact_job("Which graphics card do I have?")
+        self.assertEqual(learning.relevant_facts(self.core, query), ["my GPU is an RTX 4090"])
+        learning.remember_chat(self.core, self.fact_job("My GPU is an RTX 5090."))
+        self.assertEqual(learning.relevant_facts(self.core, query), ["My GPU is an RTX 5090"])
+        self.assertEqual(learning.remember_chat(self.core, self.fact_job("Forget my GPU.")),
+                         "I forgot that saved fact.")
+        self.restart()
+        self.pc = self.login()
+        self.assertEqual(learning.relevant_facts(self.core, self.fact_job(query["prompt"])), [])
+
+    def test_memory_respects_scope_controls_and_rejects_transient_or_sensitive_facts(self):
+        for prompt, changes in (
+            ("My GPU is a mobile RTX 4050.", {"context": {"temporary": True}}),
+            ("My GPU is an RTX 4080.", {"origin": "paired"}),
+            ("Remember that my password is private.", {}),
+            ("I prefer detailed answers for this chat.", {}),
+            ("What is my GPU?", {}),
+        ):
+            learning.remember_chat(self.core, self.fact_job(prompt, **changes))
+        self.assertFalse(self.core.many("SELECT fact FROM remembered_facts"))
+        learning.remember_chat(self.core, self.fact_job("My GPU is an RTX 4090."))
+        self.assertEqual(learning.relevant_facts(self.core, self.fact_job("What is my GPU?", project="legacy")), [])
+        learning.dispatch(self.core, self.pc, "owner", 0, {"op": "pause"})
+        learning.remember_chat(self.core, self.fact_job("My GPU is an RTX 5090."))
+        self.assertEqual(learning.relevant_facts(self.core, self.fact_job("What is my GPU?")), [])
+        learning.dispatch(self.core, self.pc, "owner", 0, {"op": "resume"})
+        self.assertEqual(learning.relevant_facts(self.core, self.fact_job("What is my GPU?")), ["My GPU is an RTX 4090"])
+        learning.dispatch(self.core, self.pc, "owner", 0, {"op": "reset"})
+        self.assertFalse(self.core.many("SELECT fact FROM remembered_facts"))
+
     def test_one_verified_fallback_reused_in_chat_only_and_contrary_result_replaces_it(self):
         topic = self.learn()
         self.assertEqual(self.status(topic), dict(enabled=True, methods=dict(browser="graphics", plan="concise")))

@@ -393,6 +393,47 @@ class Jobs(TestCase):
         self.assertNotEqual(row["state"],"failed",row["error"])
         return row
 
+    def test_fresh_chat_only_receives_relevant_saved_facts(self):
+        for fact in ("My GPU is an RTX 4090.", "My CPU is a Ryzen 9950X.", "My RAM is 64 GB.",
+                     "My VRAM is 24 GB.", "My workstation has a custom board.",
+                     "My Relay repo is https://github.com/example/relay.",
+                     r"My output directory is C:\Example\Exports.", "I prefer brief replies.",
+                     "My preferred LM Studio model is synthetic-qwen."):
+            self.finish(self.submit(fact), "Acknowledged.")
+        self.finish(self.submit("Can you summarize my GPU and local model setup?"), "My reply.")
+        context = self.studio.requests[-1][0][-1]["content"]
+        for relevant in ("RTX 4090", "synthetic-qwen", "brief replies"):
+            self.assertIn(relevant, context)
+        for unrelated in ("custom board", "github.com/example", "Exports"):
+            self.assertNotIn(unrelated, context)
+        self.finish(self.submit("Describe my hardware."), "My specs.")
+        context = self.studio.requests[-1][0][-1]["content"]
+        self.assertEqual(sum(value in context for value in (
+            "RTX 4090", "Ryzen 9950X", "64 GB", "24 GB", "custom board")), 4)
+        self.finish(self.submit("What are my Relay repo and output directory?"), "Here they are.")
+        context = self.studio.requests[-1][0][-1]["content"]
+        self.assertIn("https://github.com/example/relay", context)
+        self.assertIn("Exports", context)
+        self.finish(self.submit("Why do rainbows form?"), "Refraction.")
+        self.assertNotIn("Saved user facts", self.studio.requests[-1][0][-1]["content"])
+
+    def test_memory_commands_confirm_without_model_and_forget_on_new_chat(self):
+        self.core.persist("model", "")
+        count = len(self.studio.requests)
+        prompt = "Remember that my GPU is an RTX 4090."
+        ticket = self.submit(prompt, requestId="a" * 32)
+        self.assertEqual(self.core.job(ticket["id"])["answer"], "I saved that fact for future chats.")
+        self.core.persist("model", "synthetic")
+        self.finish(self.submit("Which graphics card do I have?"), "A GPU.")
+        self.assertIn("RTX 4090", self.studio.requests[-1][0][-1]["content"])
+        task = self.submit("Forget my GPU.")
+        self.assertEqual(self.core.job(task["id"])["answer"], "I forgot that saved fact.")
+        self.assertEqual(self.submit(prompt, requestId="a" * 32), ticket)
+        self.assertEqual(len(self.studio.requests), count + 1)
+        self.finish(self.submit("Which graphics card do I have?"), "I don't know.")
+        self.assertNotIn("RTX 4090", self.studio.requests[-1][0][-1]["content"])
+        self.web.assert_not_called()
+
     def mars_pages(self):
         sources=[
             dict(title="Mars and its surface",url="https://science.nasa.gov/mars/",

@@ -16,6 +16,7 @@ import document_operations
 import evidence as calculations
 import voice_settings
 import image_edits
+import learning
 import web_lookup
 import web_pages
 import web_research
@@ -1540,6 +1541,8 @@ def _prepare(core,session,data):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
+    if not d.get("files") and learning.memory_message(prompt):
+        return core.submit(d,session,routed_key=routed_key)
     if (not d.get("files") and not (_help_topic(prompt) and not d.get("assistantProfile"))
             and voice_settings.recognize(core,prompt)):
         d.pop("assistantProfile",None)

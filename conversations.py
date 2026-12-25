@@ -11,6 +11,7 @@ import re
 import time
 
 from desk import check
+import learning
 import projects
 
 
@@ -181,11 +182,13 @@ def prepare_branch(core, data, project):
 
 
 def branch_context(core, job):
-    """Only completed turns up to the selected point, for the first new message."""
+    """Supply relevant saved facts and any selected branch as untrusted context."""
+    facts = learning.relevant_facts(core, job)
+    references = [dict(title="Saved user facts", facts=facts)] if facts else []
     meta = job["context"]
     spec = meta.get("branch")
     if not spec:
-        return []
+        return references
     project = job["project"]
     check(job["mode"]=="chat" and project != projects.LEGACY and job["topic"] != spec["topic"]
           and not job["files"] and not any(meta.get(k) for k in ("links","targets","revision","auto","document","workbook")),
@@ -199,4 +202,6 @@ def branch_context(core, job):
                             AND j.modified<=?3 AND (j.created<?4 OR (j.created=?4 AND j.rowid<=?5))
                             ORDER BY j.created DESC,j.rowid DESC LIMIT 4""",
                          project,source["topic"],spec["cutoff"],source["created"],source["seq"]-int(not spec["include"]))
-    return [dict(title="Earlier messages · untrusted reference",turns=rows[::-1])] if rows else []
+    if rows:
+        references.append(dict(title="Earlier messages · untrusted reference",turns=rows[::-1]))
+    return references
