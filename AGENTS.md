@@ -93,12 +93,14 @@ Apply these rules on every task. They take precedence when other project rules c
 ## Parallel & Multi-Task Safety Rules
 
 1. **Check workspace state before editing:** Run `git status --short` before modifying any file. If the working tree has uncommitted changes from another active task or session, do NOT overwrite those files on `main`.
-2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (e.g., `../Relay-<task-slug>` on branch `feat/<task-slug>`) before making edits, or pause and ask before touching dirty files.
+2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (e.g., `E:\Relay-Worktrees\<branch-slug>` on branch `feat/<task-slug>`) before making edits, or pause and ask before touching dirty files.
 3. **High-collision file guard:** Treat `orchestrator.py`, `conversations.py`, `checked_planning.py`, `model.py`, and `relay.py` as shared core hubs. Keep edits to these files minimal, modular (preferring new helper functions over rewriting existing blocks), and check `git diff` right before finishing to ensure no concurrent edits were clobbered.
 4. **Clean PR/commit handoff:** Leave each task on a clean, tested branch ready to merge sequentially into `main` without conflicts.
 
 ### Non-Overlapping Concurrent Batch Rule
 
+- **Use the Game drive for temporary worktrees.** Always create temporary worktrees under `E:\Relay-Worktrees\<branch-slug>`. Never create them on the Desktop, including paths such as `..\Relay-*`.
+- **Remove merged worktrees immediately.** After merging a PR into `main`, run `git worktree remove --force <worktree-path>` from the primary checkout and verify the temporary folder is gone.
 - **Block concurrent edits to shared core hubs.** Never run two tasks concurrently if both modify the same shared hub file. The shared hubs are `orchestrator.py`, `conversations.py`, `operations.py`, `checked_planning.py`, `model.py`, `relay.py`, and `web/app.js`. This rule applies across branches and worktrees.
 - **Check active branches and isolate overlapping work.** Before starting any task, run `git status --short` and `git worktree list`. Check the pending edits and branch diffs in active worktrees against the new task's file scope. If an active worktree or branch is touching any file in scope, use a separate worktree. If a shared hub overlaps, warn the owner and queue the new task until the current shared-hub task finishes.
 - **Keep PRs modular and shared-hub changes sequential.** Run independent subsystems in parallel only when their file scopes are disjoint. Examples include voice/audio, memory/library, UI, and desktop tools. Queue shared-hub changes and their PRs one at a time.
