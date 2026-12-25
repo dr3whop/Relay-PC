@@ -1,8 +1,11 @@
 """Render a Word draft while preserving the paragraphs checked by document_operations."""
 from copy import deepcopy
+from html import escape
+from io import BytesIO
 import re
 
 from docx import Document
+from docx.enum.section import WD_ORIENT
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -162,3 +165,78 @@ def write_docx(stream, lines):
             else:
                 _inline(paragraph, line)
     doc.save(stream)
+
+
+_COMPARISON_SECTIONS = (
+    ("Shared themes", "shared_themes", "No shared topics found."),
+    ("Potential contradictions", "contradictions", "No directly comparable conflicts found."),
+    ("Unique facts", "unique_facts", "No single-source topics found."),
+)
+
+
+def _comparison_rows(groups, sources):
+    for group in groups:
+        evidence = {source: [] for source in sources}
+        for item in group["evidence"]:
+            evidence[item["source"]].append((item["source"], item["text"]))
+        yield group["topic"], tuple(evidence.values())
+
+
+def _table_text(value):
+    return re.sub(r"([\\|`*_\[\]~])", r"\\\1", escape(value, quote=False))
+
+
+def format_comparison_brief(synthesis, mode="md"):
+    """Render synthesize_documents output as UTF-8 Markdown or Word file bytes."""
+    if mode not in ("md", "docx"):
+        raise ValueError("Choose md or docx for the comparison brief.")
+
+    sources = synthesis["sources"]
+    headings = ("Topic", *(source[1:-1] for source in sources))
+    focus = synthesis["focus_question"]
+    if mode == "md":
+        lines = ["# Document Comparison Brief"]
+        if focus:
+            lines.extend(("", "**Focus question:** " + _table_text(focus)))
+        lines.extend(("", "An em dash marks a source with no aligned excerpt."))
+        for title, key, empty in _COMPARISON_SECTIONS:
+            lines.extend(("", "## " + title, ""))
+            if not synthesis[key]:
+                lines.append(empty)
+                continue
+            lines.append("| " + " | ".join(map(_table_text, headings)) + " |")
+            lines.append("| " + " | ".join(["---"] * len(headings)) + " |")
+            for topic, columns in _comparison_rows(synthesis[key], sources):
+                cells = ["<br>".join(f"[{_table_text(source[1:-1])}] {_table_text(text)}"
+                                     for source, text in items) or "—" for items in columns]
+                lines.append("| " + " | ".join([_table_text(topic), *cells]) + " |")
+        return ("\n".join(lines) + "\n").encode("utf-8")
+
+    doc = Document()
+    _layout(doc)
+    if len(sources) > 3:
+        section = doc.sections[0]
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width, section.page_height = section.page_height, section.page_width
+    doc.add_heading("Document Comparison Brief", 0)
+    if focus:
+        doc.add_paragraph("Focus question: " + focus)
+    doc.add_paragraph("An em dash marks a source with no aligned excerpt.")
+    for title, key, empty in _COMPARISON_SECTIONS:
+        doc.add_heading(title, 1)
+        if not synthesis[key]:
+            doc.add_paragraph(empty)
+            continue
+        table = doc.add_table(rows=1, cols=len(headings), style="Light Shading Accent 1")
+        header = table.rows[0]
+        header._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+        for cell, heading in zip(header.cells, headings):
+            cell.text = heading
+        for topic, columns in _comparison_rows(synthesis[key], sources):
+            label, *cells = table.add_row().cells
+            label.text = topic
+            for cell, items in zip(cells, columns):
+                cell.text = "\n".join(f"{source} {text}" for source, text in items) or "—"
+    stream = BytesIO()
+    doc.save(stream)
+    return stream.getvalue()
