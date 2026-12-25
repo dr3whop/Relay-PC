@@ -118,6 +118,38 @@ class LauncherProfileTests(TestCase):
             self.assertEqual(phone_check.lan_addresses(Path("Windows/System32")),
                              ["10.88.2.1", "172.20.1.2", "192.168.1.2"])
 
+    def test_phone_urls_return_private_https_and_all_lan_diagnostics(self):
+        system32 = Path("Windows/System32")
+        status = {"BackendState": "Running", "Self": {
+            "DNSName": "RELAY.Example.TS.NET.", "TailscaleIPs": ["100.64.1.2"]}}
+        with (mock.patch.object(phone_check, "lan_addresses",
+                                return_value=["192.168.1.2", "192.168.1.10"]) as lan,
+              mock.patch.object(phone_check, "command_output", return_value=json.dumps(status))):
+            urls, ips, error = phone_check.phone_urls(system32, "tailscale.exe")
+
+        lan.assert_called_once_with(system32)
+        self.assertEqual(urls, {"tailscale": "https://relay.example.ts.net/",
+                                "lan": ("http://192.168.1.2:8765/", "http://192.168.1.10:8765/")})
+        self.assertEqual(ips, ["100.64.1.2"])
+        self.assertIsNone(error)
+
+    def test_phone_urls_keep_lan_diagnostics_without_a_valid_tailnet(self):
+        with (mock.patch.object(phone_check, "lan_addresses", return_value=["192.168.1.2"]),
+              mock.patch.object(phone_check, "command_output") as read):
+            for executable, status in (
+                    (None, None),
+                    ("tailscale.exe", {"BackendState": "Stopped"}),
+                    ("tailscale.exe", {"BackendState": "Running", "Self": {"DNSName": 123}}),
+                    ("tailscale.exe", {"BackendState": "Running", "Self": {"DNSName": "outside.example"}}),
+            ):
+                with self.subTest(executable=executable, status=status):
+                    read.return_value = json.dumps(status)
+                    urls, ips, error = phone_check.phone_urls(Path("Windows/System32"), executable)
+                    self.assertIsNone(urls["tailscale"])
+                    self.assertEqual(urls["lan"], ("http://192.168.1.2:8765/",))
+                    self.assertEqual(ips, ())
+                    self.assertTrue(error)
+
     def test_phone_prints_private_setup_link_and_serves_only_loopback(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         install = root / "Programs" / "Tailscale" / "tailscale.exe"
@@ -128,6 +160,7 @@ class LauncherProfileTests(TestCase):
         status = {"BackendState": "Running", "Self": {
             "DNSName": "relay.test-tailnet.ts.net.", "TailscaleIPs": ["100.64.1.2", "fd7a:115c:a1e0::1"]}}
         output = self.enterContext(redirect_stdout(StringIO()))
+        browser = self.enterContext(mock.patch.object(phone_check.webbrowser, "open"))
         with (mock.patch.object(phone_check, "command_output", return_value=json.dumps(status)) as read,
               mock.patch.object(phone_check.subprocess, "run",
                                 return_value=mock.Mock(returncode=0)) as run):
@@ -143,7 +176,8 @@ class LauncherProfileTests(TestCase):
                 with self.assertRaises(SystemExit):
                     phone_check.serve_phone()
             self.assertEqual(run.call_count, 1)
-        self.assertIn("LAN IPv4 (diagnostic): 192.168.0.42", output.getvalue())
+        browser.assert_called_once_with("http://127.0.0.1:8765/#phone=relay.test-tailnet.ts.net", new=2)
+        self.assertIn("LAN URLs (diagnostic only): http://192.168.0.42:8765/", output.getvalue())
         self.assertIn("Tailscale IP: 100.64.1.2", output.getvalue())
         self.assertIn("https://relay.test-tailnet.ts.net/", output.getvalue())
         self.assertIn("http://127.0.0.1:8765/#phone=relay.test-tailnet.ts.net", output.getvalue())
