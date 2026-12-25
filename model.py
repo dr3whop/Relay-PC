@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import socket
+import subprocess
 from time import monotonic
 from http.client import HTTPConnection, HTTPException
 from threading import Lock
@@ -231,6 +232,42 @@ def _fit_context(messages, tools, response_format, budget, context, estimate, hi
     return kept, min(budget, context - estimate)
 
 
+_AUTO_MODEL_PREFIX = "relay-auto-"
+_AUTO_MODEL_CONTEXT = 8192
+_AUTO_MODEL_IDLE_SECONDS = 180
+_AUTO_MODEL_LOAD_TIMEOUT = 30
+
+
+def _local_qwen(rows, key):
+    return next((row for row in rows if isinstance(row, dict) and row.get("key") == key
+                 and row.get("type") == "llm" and row.get("format") == "gguf"
+                 and not (row.get("remote") or row.get("device_identifier") or row.get("deviceIdentifier"))
+                 and isinstance(row.get("loaded_instances"), list)), None)
+
+
+def _resident_qwen(row, selected=""):
+    instances = [item["id"] for item in row["loaded_instances"]
+                 if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]]
+    return next((name for name in (selected, row["key"], *instances) if name in instances), None)
+
+
+def _lms(args, timeout):
+    return subprocess.run(
+        ["lms", *args], capture_output=True, text=True, errors="replace", check=True,
+        timeout=timeout, stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
+
+
+def _estimated_memory(output, label):
+    match = re.search(rf"^Estimated {label} Memory:\s*([0-9]+(?:[.][0-9]+)?) (MiB|GiB|MB|GB)\s*$",
+                      output, re.MULTILINE)
+    if not match:
+        raise ValueError("LM Studio did not report a memory estimate.")
+    # Older CLI labels may use GB for binary units. Use the conservative scale.
+    return float(match[1]) * (1024 if match[2].startswith("G") else 1)
+
+
 class Studio:
     def __init__(self, port=1234):
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
@@ -242,6 +279,7 @@ class Studio:
         self.budget = 4096
         self.desktop_turn = Lock()
         self.media_cleanup = None
+        self._optional_load_retry_at = 0
 
     def interrupt(self):
         # Keep the raw socket even when HTTPConnection releases a closing response.
@@ -360,6 +398,10 @@ class Studio:
         check(data.get("instance_id")==name, "LM Studio did not confirm that the model unloaded.")
 
     def restore_instance(self, name, settings):
+        # Media preflight can evict an idle automatic instance. Its next turn
+        # must go through admission again with the same placement and TTL.
+        if name.startswith(_AUTO_MODEL_PREFIX) and name == _AUTO_MODEL_PREFIX + settings["model"]:
+            return
         data = self._model_management("/load", settings, timeout=120)
         check(data.get("status")=="loaded" and data.get("instance_id")==name,
               "LM Studio did not restore the previous model instance.")
@@ -374,6 +416,79 @@ class Studio:
         if cancelled():
             raise Stopped()
         return rows if isinstance(rows, list) else []
+
+    def _load_optional_qwen(self, key, cancelled, stage):
+        """Called with the job's GPU reservation held. LM Studio owns idle expiry."""
+        from gpu_queue import model_load_headroom
+        from qwen_runtime import ORA
+
+        if os.name != "nt" or monotonic() < self._optional_load_retry_at:
+            return None
+        alias = _AUTO_MODEL_PREFIX + key
+        options = [key, "--context-length", str(_AUTO_MODEL_CONTEXT), "--parallel", "1",
+                   "--gpu", "0.25" if key == ORA else "max", "--no-engine-config-file"]
+        try:
+            server = json.loads(_lms(["server", "status", "--json"], timeout=2))
+            if not isinstance(server, dict) or not server.get("running") or server.get("port") != self.port:
+                return None
+            stage("Checking memory for " + key)
+            estimate = _lms(["load", *options, "--estimate-only", "--yes"], timeout=5)
+            if cancelled():
+                raise Stopped()
+            if not re.search(rf"^Model: {re.escape(key)}\s*$", estimate, re.MULTILINE):
+                return None
+            gpu = _estimated_memory(estimate, "GPU")
+            total = _estimated_memory(estimate, "Total")
+            if not 0 < gpu <= total or not model_load_headroom(gpu, total - gpu):
+                return None
+            if cancelled():
+                raise Stopped()
+            stage("Loading " + key)
+            # A timed-out CLI may have handed the load to the server already.
+            self._optional_load_retry_at = monotonic() + _AUTO_MODEL_LOAD_TIMEOUT + _AUTO_MODEL_IDLE_SECONDS
+            _lms(["load", *options, "--identifier", alias, "--ttl", str(_AUTO_MODEL_IDLE_SECONDS)],
+                 timeout=_AUTO_MODEL_LOAD_TIMEOUT)
+            self._optional_load_retry_at = 0
+            return alias
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+
+    def dual_model(self, rows, selected, heavy, cancelled, stage, *, require_tools=False):
+        """Resolve the requested slot, using a resident model when admission fails."""
+        from qwen_runtime import NINE, ORA
+
+        preferred_key, alternate_key = (ORA, NINE) if heavy else (NINE, ORA)
+
+        def candidate(rows, key):
+            row = _local_qwen(rows, key)
+            if row and require_tools and (row.get("capabilities") or {}).get("trained_for_tool_use") is False:
+                return None
+            return row
+
+        preferred = candidate(rows, preferred_key)
+        alternate = candidate(rows, alternate_key)
+        if not (preferred or alternate):
+            return None
+        if preferred and (resident := _resident_qwen(preferred, selected)):
+            return resident, preferred_key, rows
+        if preferred and self.media_cleanup:
+            self.media_cleanup(stage)
+            rows = self.routing_catalog(cancelled)
+        for key in (preferred_key, alternate_key):
+            if cancelled():
+                raise Stopped()
+            row = candidate(rows, key)
+            if not row:
+                continue
+            if resident := _resident_qwen(row, selected):
+                return resident, key, rows
+            # If the heavy model does not fit, a cold fast model can still serve.
+            if key == preferred_key or key == NINE:
+                if alias := self._load_optional_qwen(key, cancelled, stage):
+                    if cancelled():
+                        raise Stopped()
+                    return alias, key, None
+        raise ValueError("Neither Qwen slot has a loaded model available. Load a model in LM Studio and retry.")
 
     def _intent_response(self, route, payload, cancelled, deadline):
         # Import lazily because the existing planning client also imports Studio.
@@ -398,12 +513,9 @@ class Studio:
         from checked_planning import StructuredIntentUnavailable
         from qwen_runtime import NINE
 
-        for row in rows:
-            if (row.get("key") == NINE and row.get("type") == "llm" and row.get("format") == "gguf"
-                    and not (row.get("remote") or row.get("device_identifier") or row.get("deviceIdentifier"))
-                    and any(item.get("id") == NINE for item in row.get("loaded_instances", []))):
-                model = NINE
-                break
+        fast_row = _local_qwen(rows, NINE)
+        if fast_row and (resident := _resident_qwen(fast_row, model)):
+            model = resident
         payload = dict(
             model=model, temperature=0, stream=False, max_tokens=768,
             messages=[dict(role="system", content=rules),
@@ -478,7 +590,10 @@ class Studio:
         estimate = _prompt_tokens(messages, tools, response_format)
         if catalog is None and estimate >= (4096 if visual else 2048):
             catalog = self.routing_catalog(cancelled)
-        if (context := _loaded_context(catalog or (), model)) is not None:
+        context = _loaded_context(catalog or (), model)
+        if context is None and model.startswith(_AUTO_MODEL_PREFIX):
+            context = _AUTO_MODEL_CONTEXT
+        if context is not None:
             payload["messages"], payload["max_tokens"] = _fit_context(
                 messages, tools, response_format, payload["max_tokens"], context, estimate, history_pairs)
         try:
@@ -490,7 +605,7 @@ class Studio:
                 raise
             if exc.kind=="reasoning" and "reasoning_effort" in payload:
                 payload={k:v for k,v in payload.items() if k!="reasoning_effort"}
-            elif exc.kind=="unloaded" and not (self.offline or visual):
+            elif exc.kind=="unloaded" and not (self.offline or visual or model.startswith(_AUTO_MODEL_PREFIX)):
                 # A fresh completion lets LM Studio use its configured just-in-time loader.
                 # Retry this inference only. Never restart a job or replay completed tools.
                 self.stage("The model unloaded. Retrying once with the same model.")
@@ -1299,18 +1414,42 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     catalog = None
     meta = job["context"]
     queued_chat = meta.get("roleMap", {}).get("roles", {}).get("chat", {}).get("selected")
+    planning=not images and reasoning_pass(job)
+    heavy_slot = False
     if (isinstance(studio, Studio) and not (studio.offline or meta.get("offline")) and job.get("origin") == "desktop"
             and "recurrence" not in meta):
         from model_choices import pick_loaded
-        from model_handoff import declined
+        from model_handoff import declined, reason
+        from qwen_runtime import NINE, ORA
+
         estimate = _prompt_tokens(messages, tools)
-        # The queued vision selector already handles ordinary image requests.
+        handoff = meta.get("handoff")
+        role_map = meta.get("roleMap", {}).get("roles", {})
+        explicit_reasoning = role_map.get("reasoning", {}).get("selected")
+        auto_pair = (not images and not declined(job["prompt"])
+                     and (model in (NINE, ORA) and not handoff
+                          or queued_chat in (NINE, ORA) and model == NINE and handoff
+                          and handoff != "Requested reasoning model" and not explicit_reasoning))
         task = ("vision" if images and estimate >= 4096 and not meta.get("vision_model") else
-                "quick chat" if fast and mode == "chat" and not images and not meta.get("handoff")
-                and model == queued_chat
-                and not declined(job["prompt"]) else None)
-        if task:
+                "quick chat" if fast and mode == "chat" and not images and not handoff
+                and model == queued_chat and not declined(job["prompt"]) else None)
+        if auto_pair:
             catalog = studio.routing_catalog(cancelled)
+            heavy = bool(planning or handoff or not fast or mode in ("agent", "code", "docx", "xlsx", "pptx")
+                         or reason(job["prompt"], mode)
+                         or re.search(r"\b(?:write|draft|debug|implement|refactor)\b", job["prompt"], re.I))
+            chosen = studio.dual_model(catalog, model, heavy, cancelled, stage,
+                                       require_tools=bool(tools))
+            if chosen:
+                resolved, slot, catalog = chosen
+                heavy_slot = heavy and slot == ORA
+                if resolved != model:
+                    log("Automatic " + ("reasoning" if heavy_slot else "quick chat") + " model · " + resolved)
+                    model = resolved
+                task = None
+        if task:
+            if catalog is None:
+                catalog = studio.routing_catalog(cancelled)
             model = pick_loaded(catalog, model, task, tools=bool(tools), min_context=estimate + 1024)
             if model != job["model"]:
                 log("Automatic " + task + " model · " + model)
@@ -1332,7 +1471,6 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     saved_steps=[]
     written=set()
     prefix=""
-    planning=not images and reasoning_pass(job)
     plan_notes=None
     while True:
         if cancelled():
@@ -1432,7 +1570,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             stage("Using tool results" if step else "Processing your request")
         if isinstance(studio,Studio):
             studio.stage=stage
-            studio.fast=(fast and not meta.get("handoff")) or bool(recovery or continuations or final)
+            studio.fast=(fast and not (meta.get("handoff") or heavy_slot)) or bool(recovery or continuations or final)
             studio.budget=8192 if mode in ("docx","xlsx","pptx","agent") else 4096
             if final:
                 studio.budget=1024
