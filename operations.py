@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import tempfile
 
+from checked_planning import execute_verified
 from desk import SIZES, check, safe_name
 import workbook
 import workspace_files as files
@@ -182,18 +183,38 @@ def execute(core, job, guard, log, stage, launch=None):
     log(f"Checked column totals and {len(rows)} differences")
     stage("Saving and verifying a separate workbook")
     with files._folder(core.desk.files) as folder:
-        published = op["state"] == "prepared" and _stage(core, op, guard, folder, report)
-        # On restart, verify an interrupted publication against the pre-write
-        # identity and digest. Never recreate a missing or changed visible copy.
-        with core.lock:
-            guard()
-            op = _receipt(core, jid)
-            saved = _output(folder, op)
-        workbook.verify_copy(saved, report)
-        if not published:
-            with core.lock:
-                _source(core, op, guard)
-                _record_save(core, folder, op)
+        def save():
+            try:
+                with core.lock:
+                    guard()
+                    current = _receipt(core, jid)
+                if current["state"] == "prepared":
+                    _stage(core, current, guard, folder, report)
+                    return _receipt(core, jid)
+                return current
+            except OSError:
+                return None
+
+        def verify(current):
+            if current is None:
+                return False
+            try:
+                # A publishing receipt is checked against the pre-write identity
+                # and digest. It never authorizes staging another copy.
+                with core.lock:
+                    guard()
+                    saved = _output(folder, current)
+                workbook.verify_copy(saved, report)
+                if current["state"] == "publishing":
+                    with core.lock:
+                        _source(core, current, guard)
+                        _record_save(core, folder, _receipt(core, jid))
+                return True
+            except OSError:
+                return False
+
+        op = execute_verified(save, verify, guard, lambda: log("Rechecking · Saving the reserved workbook"),
+                              "Could not verify the workbook save.")
         log("Verified the saved workbook in Relay Files")
         answer = (f"Saved and verified {op['output']} in Relay Files. The original is unchanged.\n"
                   f"Added Extra_g for {len(rows)} parts. Used {report.used:f} g minus planned "

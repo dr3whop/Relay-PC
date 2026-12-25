@@ -15,6 +15,26 @@ FINAL_INSTRUCTION = (
     "Use the requested format and include useful supporting details. Do not quote private planning notes."
 )
 
+
+def execute_verified(execute, verify, guard, retry, failure):
+    """Return the first verified result, allowing two guarded recovery attempts.
+
+    Callbacks must distinguish a mismatch from a terminal error. execute must
+    be safe to call again after a mismatch.
+    """
+    for attempt in range(3):
+        guard()
+        result = execute()
+        guard()
+        matched = verify(result)
+        guard()
+        if matched:
+            return result
+        if attempt < 2:
+            retry()
+    raise ValueError(failure)
+
+
 _NAMES = r"[a-z][a-z0-9_-]{0,15}"
 _JOB = re.compile(
     rf"(?:job )?(?P<name>{_NAMES}) "

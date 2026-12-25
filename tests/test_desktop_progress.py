@@ -1,9 +1,13 @@
 """Desktop checkpoints use simulated captures and a scripted local model only."""
 from unittest import TestCase, mock
+from contextlib import nullcontext
 import json
+from types import SimpleNamespace
 
 import desktop_navigation
 import desktop_plan
+from desktop_sequences import verify_focus
+import operations
 import test_desktop_navigation as fixtures
 from model import Stopped
 
@@ -20,6 +24,41 @@ def click(x):
 
 def four():
     return [click(x) for x in (100, 300, 500, 700)]
+
+
+class StepRecoveryTests(TestCase):
+    def test_stop_between_focus_checks_interrupts_retry(self):
+        guard = mock.Mock()
+        foreground = mock.Mock(return_value=1)
+
+        def stop():
+            guard.side_effect = Stopped()
+
+        with self.assertRaises(Stopped):
+            verify_focus(2, foreground, guard, stop, "Window never focused.")
+        foreground.assert_called_once()
+
+    def test_workbook_retries_save_and_readback_without_republishing(self):
+        prepared = {"source": "print.csv", "state": "prepared", "want_open": False,
+                    "output": "differences.xlsx"}
+        saved = dict(prepared, state="saved")
+        core = mock.MagicMock()
+        job = {"id": "job", "context": {"workbook": {}}}
+        report = SimpleNamespace(used=3, planned=2, total=1)
+        with mock.patch.object(operations, "_reserve", return_value=prepared), \
+             mock.patch.object(operations, "_source", return_value=b"source"), \
+             mock.patch.object(operations, "_receipt", side_effect=[prepared, prepared, saved, saved]), \
+             mock.patch.object(operations, "_stage", side_effect=[PermissionError(), True]) as publish, \
+             mock.patch.object(operations, "_output", side_effect=[PermissionError(), b"saved"]) as read, \
+             mock.patch.object(operations.files, "_folder", return_value=nullcontext("files")), \
+             mock.patch.object(operations.workbook, "inspect_log", return_value=[{}]), \
+             mock.patch.object(operations.workbook, "compute_differences", return_value=report), \
+             mock.patch.object(operations.workbook, "verify_copy") as verify:
+            _, output = operations.execute(core, job, mock.Mock(), mock.Mock(), mock.Mock())
+        self.assertEqual(output, saved["output"])
+        self.assertEqual(publish.call_count, 2)
+        self.assertEqual(read.call_count, 2)
+        verify.assert_called_once_with(b"saved", report)
 
 
 class ProgressTests(TestCase):
