@@ -1,15 +1,107 @@
 """Exercise document receipts with temporary profiles and real Office round trips."""
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
+from docx import Document
+
 from desk import extract, make_file
 import document_operations as docs
 from model import Stopped
 import operations
+from paper_export import format_comparison_brief
 from relay import Relay, key
+
+
+class DocumentSynthesisTests(TestCase):
+    def setUp(self):
+        self.entries = [
+            {"title": "Library study", "text": "Cost is $10. Capacity is 24 units.\n"
+             "Access is approved. Remote access: enabled.\nAudit: Check quarterly."},
+            {"name": "Upload.txt", "text": "Cost is $15. Capacity is 24.0 units.\n"
+             "Access is not approved. Remote access: disabled.\nTesting: Pilot in June."},
+            {"title": "Appendix", "text": "Cost is $15 per hour.\n"
+             "Capacity is 40 units in July.\nTraining: One session."},
+        ]
+
+    def test_aligns_themes_conflicts_and_unique_evidence(self):
+        result = docs.synthesize_documents(self.entries, "What does the report say about capacity?")
+        self.assertEqual(result["sources"], ["[Library study]", "[Upload.txt]", "[Appendix]"])
+        self.assertEqual([item["topic"] for item in result["shared_themes"]],
+                         ["Capacity", "Cost", "Access", "Remote access"])
+        self.assertEqual([item["topic"] for item in result["unique_facts"]],
+                         ["Audit", "Testing", "Training"])
+        conflicts = [{item["text"] for item in group["evidence"]} for group in result["contradictions"]]
+        self.assertCountEqual(conflicts, [
+            {"Cost is $10.", "Cost is $15."},
+            {"Access is approved.", "Access is not approved."},
+            {"Remote access: enabled.", "Remote access: disabled."},
+        ])
+        original = {tag: entry["text"] for tag, entry in zip(result["sources"], self.entries)}
+        for key in ("shared_themes", "contradictions", "unique_facts"):
+            for group in result[key]:
+                for item in group["evidence"]:
+                    self.assertIn(item["text"], original[item["source"]])
+
+    def test_compares_exact_values_with_matching_scope(self):
+        entries = [
+            {"title": "First", "text": "In 2024, visits increased. Cost is not $10. "
+             "Minimum is 5 units or more. Sales were 20 units in July 2024."},
+            {"title": "Second", "text": "In 2025, visits increased. Cost is not $15. "
+             "Minimum is 10 units or more. Sales were 30 units in July 2024."},
+        ]
+        groups = docs.synthesize_documents(entries)["contradictions"]
+        self.assertEqual([[item["text"] for item in group["evidence"]] for group in groups],
+                         [["Sales were 20 units in July 2024.", "Sales were 30 units in July 2024."]])
+
+    def test_requires_readable_text_in_two_to_six_entries(self):
+        entry = self.entries[0]
+        for entries in ([], [entry], [entry] * 7, [entry, None],
+                        [entry, {"name": "Unreadable", "text": "  "}]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                docs.synthesize_documents(entries)
+        with self.assertRaises(ValueError):
+            docs.synthesize_documents(self.entries, focus_question=42)
+
+    def test_distinguishes_colliding_titles_and_ignores_same_source_conflicts(self):
+        entries = [
+            {"title": "Notes", "text": "Cost is $10. Cost is $15. Cost is $15."},
+            {"title": "Notes (2)", "text": "Schedule: July."},
+            {"title": "notes", "text": "Location: Denver."},
+        ]
+        result = docs.synthesize_documents(entries)
+        self.assertEqual(result["sources"], ["[Notes]", "[Notes (2)]", "[notes (3)]"])
+        self.assertFalse(result["contradictions"])
+        self.assertEqual(len(result["unique_facts"][0]["evidence"]), 2)
+
+    def test_exports_side_by_side_in_both_formats(self):
+        result = docs.synthesize_documents(self.entries, "Compare cost | capacity <today>")
+        markdown = format_comparison_brief(result).decode("utf-8")
+        self.assertIn("| Topic | Library study | Upload.txt | Appendix |", markdown)
+        self.assertIn("| Cost | [Library study] Cost is $10. | [Upload.txt] Cost is $15. |", markdown)
+        self.assertIn(r"cost \| capacity &lt;today&gt;", markdown)
+        self.assertIn("## Potential contradictions", markdown)
+        self.assertIn("| Audit | [Library study] Audit: Check quarterly. | — | — |", markdown)
+        with self.assertRaises(ValueError):
+            format_comparison_brief(result, "pdf")
+
+        doc = Document(BytesIO(format_comparison_brief(result, "docx")))
+        self.assertEqual([cell.text for cell in doc.tables[0].rows[0].cells],
+                         ["Topic", "Library study", "Upload.txt", "Appendix"])
+        row = next(row for row in doc.tables[0].rows if row.cells[0].text == "Cost")
+        self.assertEqual([cell.text for cell in row.cells],
+                         ["Cost", "[Library study] Cost is $10.", "[Upload.txt] Cost is $15.",
+                          "[Appendix] Cost is $15 per hour."])
+
+    def test_six_sources_fit_in_landscape(self):
+        entries = [{"name": f"Notes {i}.txt", "text": "Access is approved."} for i in range(6)]
+        result = docs.synthesize_documents(entries)
+        doc = Document(BytesIO(format_comparison_brief(result, "docx")))
+        self.assertGreater(doc.sections[0].page_width, doc.sections[0].page_height)
+        self.assertEqual(len(doc.tables[0].columns), 7)
 
 
 class DocumentOperationTests(TestCase):

@@ -7,6 +7,8 @@ Before generation or retry call validate(core, job). On a retry with an existing
 receipt, skip generation and pass plan=None to execute. The caller's guard raises
 on Stop. All outputs are private, local copies. There is no open or send step.
 """
+from collections.abc import Mapping
+from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -23,6 +25,112 @@ import workspace_files as files
 
 FORMATS = ("docx", "pptx")
 EDIT_FORMATS = (*FORMATS, "pdf")
+
+_TOPIC = re.compile(
+    r"^(.+?)(?::\s+|\s+(?:is|are|was|were|has|have|will|can|must|"
+    r"reports?|requires?|includes?|supports?|total(?:s|ed)?)\s+)", re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+_VALUE = re.compile(r"[$€£¥]?\s*(?P<number>[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\w.,/])")
+_BOUND = re.compile(r"\b(?:or (?:more|less|fewer)|at (?:least|most))\b|^\s*[-–—]")
+_STATUS = re.compile(r"^(.+?): (yes|no|true|false|enabled|disabled)$")
+_NEGATION = re.compile(r"\b(is|are|was|were|will|can|must) (not )?(?=\w)")
+_FOCUS_STOP_WORDS = set("a an and are can compare did do does for how in is of on or "
+                        "the to was were what when where which who will with".split())
+
+
+def _claim_signatures(statement, predicate):
+    """Compare polarity or a single number with the rest of the claim held fixed."""
+    claim = statement.casefold().rstrip(".")
+    status = _STATUS.fullmatch(claim)
+    if status:
+        yield ("status", status[1]), status[2] in ("yes", "true", "enabled")
+    negation = _NEGATION.search(claim)
+    if negation:
+        key = claim[:negation.end(1)] + " " + claim[negation.end():]
+        yield ("polarity", key), not bool(negation[2])
+    if predicate is not None:
+        start = len(statement[:predicate].casefold())
+        value = _VALUE.match(claim, start)
+        if value and not _BOUND.search(claim[value.end():]):
+            key = claim[:value.start("number")], claim[value.end():]
+            yield ("number", *key), Decimal(value["number"].replace(",", ""))
+
+
+def synthesize_documents(doc_entries, focus_question=None):
+    """Align extracted text from 2–6 authorized Library or upload entries.
+
+    Each mapping supplies text and a title (or file name). Return source tags
+    and grouped excerpts for shared themes, potential contradictions and topics
+    unique to one source. The focus question prioritizes matches within each
+    section. Contradictions require matching claim wording around a changed
+    asserted number, negation or status. Invalid input raises ValueError.
+    """
+    check(isinstance(doc_entries, (list, tuple)) and 2 <= len(doc_entries) <= 6,
+          "Choose two to six documents to compare.")
+    check(focus_question is None or isinstance(focus_question, str),
+          "Provide a text focus question.")
+    focus = " ".join(clean(focus_question or "").split())
+    focus_words = set(re.findall(r"\w+", focus.casefold())) - _FOCUS_STOP_WORDS
+
+    sources, topics, claims, seen_titles = [], {}, {}, set()
+    for entry in doc_entries:
+        check(isinstance(entry, Mapping), "Provide a title and extracted text for each document.")
+        title, body = entry.get("title") or entry.get("name"), entry.get("text")
+        check(isinstance(title, str) and isinstance(body, str),
+              "Provide a title and extracted text for each document.")
+        title = " ".join(clean(title).split())
+        body = clean(body)
+        check(title and body.strip(), "Every document needs a title and readable text.")
+        label, suffix = title, 2
+        while label.casefold() in seen_titles:
+            label = f"{title} ({suffix})"
+            suffix += 1
+        seen_titles.add(label.casefold())
+        source = f"[{label}]"
+        sources.append(source)
+        seen_statements = set()
+
+        for line in body.splitlines():
+            line = re.sub(r"^\s*(?:#{1,6}|[-*•]|\d+[.)])\s+", "", line)
+            for sentence in _SENTENCE_END.split(" ".join(line.split())):
+                if not sentence or sentence.casefold() in seen_statements:
+                    continue
+                seen_statements.add(sentence.casefold())
+                match = _TOPIC.match(sentence)
+                topic = match[1].strip() if match else sentence
+                evidence = {"source": source, "text": sentence}
+                group = topics.setdefault(topic.casefold().rstrip("."),
+                                         {"topic": topic, "evidence": []})
+                group["evidence"].append(evidence)
+                for signature, value in _claim_signatures(sentence, match.end() if match else None):
+                    values = claims.setdefault(signature, {})
+                    values.setdefault(value, []).append(evidence)
+
+    def relevance(text):
+        return len(set(re.findall(r"\w+", text.casefold())) & focus_words)
+
+    def ranked(groups):
+        for group in groups:
+            group["evidence"].sort(key=lambda item: -relevance(item["text"]))
+        return sorted(groups, key=lambda group: -max(
+            relevance(group["topic"]), *(relevance(item["text"]) for item in group["evidence"])))
+
+    shared, unique, contradictions = [], [], []
+    for group in topics.values():
+        evidence = group["evidence"]
+        section = shared if len({item["source"] for item in evidence}) > 1 else unique
+        section.append(group)
+    for signature, values in claims.items():
+        if len(values) < 2:
+            continue
+        evidence = [item for items in values.values() for item in items]
+        if len({item["source"] for item in evidence}) > 1:
+            topic = "…".join(signature[1:])
+            contradictions.append({"topic": topic, "evidence": evidence})
+
+    return {"sources": sources, "focus_question": focus, "shared_themes": ranked(shared),
+            "contradictions": ranked(contradictions), "unique_facts": ranked(unique)}
 
 
 def migrate(db):
