@@ -6,13 +6,14 @@
 
 [Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Research and writing](#from-research-to-a-finished-file) · [Voice](#talk-with-relay) · [Coding](#code-with-relay) · [Capability setup](#set-up-more-capabilities) · [Change history](CHANGELOG.md)
 
-**Windows source · December 25, 2026 · through PR #137**
+**Windows source · December 25, 2026 · through PR #162**
 
 Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
 ## What Relay can do
 
 - **Chat and Talk.** Ask questions, draft text, dictate a prompt or hear a reply. Relay uses models running on your PC through LM Studio.
+- **Run utilities from Chat.** Ask in your own words. The keyword-free intent router selects supported tools, and Relay can run multiple tools in order. Attach `.wav`, `.mp3`, `.stl` or `.scad` files for compatible tools.
 - **Research and make files.** In Personal Auto, ask for public research with sources, check a spreadsheet, or create Word, Excel and PowerPoint files. Ask Relay to hand your research to its local writer for a cited paper or turn it into a presentation. Use the Library to search your project files.
 - **Work with your PC.** Use Agent to work in a folder you grant, Desktop to point out controls or review actions, and **Personal → Auto → Code with Relay** to check and propose edits in a local Git clone.
 - **Use the clipboard and read local files.** In Personal Auto, ask “summarize my clipboard” or, in a chat with a finished reply, “copy that to clipboard.” Attach or index a local HTML file, or let Relay try Markdown when its usual Office or PDF reader finds no text. Relay installs the required tool in its own Python environment on first use. [Optional tool setup](docs/BUILD.md#optional-local-tools)
@@ -36,12 +37,13 @@ For longer Talk answers, Relay reads a short preview and leaves the displayed re
 
 ## Set up more capabilities
 
-Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-137) tracks the PRs and verification.
+Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-162) tracks the PRs and verification.
 
 ### Reasoning, memory and Library
 
 - **Multi-step planning and self-critique.** Load a reasoning-capable model in LM Studio, then choose it in Settings or use automatic selection. In Personal Auto, give Relay a goal with constraints and ask for a checked plan. Relay can plan, critique and revise complex replies. Automation checks the result of each step and can retry a safe correction. Review assumptions and completed actions before sending another request.
 - **Smart LM Studio auto-tuner.** Refresh the model list after loading a model. Use automatic model selection to let Relay weigh the available model capabilities, context and reply headroom. Choose and save a model explicitly when you need a fixed role. Long conversations can compact older context. Inspect the activity log for the model that actually ran.
+- **Automatic Qwen routing.** With both models available in LM Studio, Relay can route lighter jobs to Qwen3.5 9B and more demanding jobs to Qwen4 35B Ora. Relay checks available VRAM before loading a model and unloads the secondary model after 180 seconds of idleness.
 - **Grounded Self-Reasoning.** Ask “How do I hand a question to the local writer?” in Personal Chat or Auto. Relay retrieves relevant bundled guide sections and asks the local model to answer from them. It can show the excerpts directly if the model cannot supply a usable answer. Ask separately when you want Relay to perform the task.
 - **Cross-session memory and semantic Library search.** Use Memory to review what Relay has retained across chats in the same workspace. Use **Link chats** when you want excerpts from specific conversations. Add trusted documents to the Library and index them. With optional ChromaDB ready, search by meaning as well as by words. Heading-aware chunks keep PDF text and OCR results grouped by section where headings can be detected. Select multiple documents and ask for a cited comparison or synthesis. Reopen the passages to check what each source supports.
 
@@ -63,9 +65,15 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 | Smart File Organizer | In Personal Chat on the PC, try “Find duplicates in "C:\Users\You\Downloads"” or “Organize my Downloads folder.” Chat produces a downloadable report and uses dry runs for cleanup. |
 | System Health Watchdog and Local API Workbench | Try “Check PC health,” “Check LM Studio,” or “Validate this YAML:” followed by your configuration. NVIDIA metrics depend on the driver. Paired Chat probes the default LM Studio and ComfyUI endpoints. Personal Chat on the PC also accepts a trusted loopback or private LAN service URL. |
 
+### Maker, audio and standalone utilities
+
+- **Maker tools.** Get 3D printing advice, export CAD, track filament, arrange parts on a print bed and get nozzle guidance. The optional Bambu Lab LAN bridge supports the P1S and AMS. It needs a reachable printer configured for LAN access.
+- **Audio and briefings.** Standalone tools switch Windows audio devices, support hands-free bench work, master audio, work with ComfyUI workflows and assemble a daily briefing.
+- **Local utilities and home devices.** Standalone modules cover LAN diagnostics, a prompt vault, signed webhooks, backup and log diagnosis, dataset curation and prompt A/B evaluation. The optional Google Home bridge uses a configured Home Assistant instance.
+
 ### Interface and capability readiness
 
-Use the four-tab **Settings** modal to find model, voice and connection controls. Chat renders Markdown as replies stream. The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
+Use the four-tab **Settings** modal to find model, voice and connection controls. Chat smooths streamed tokens with a `requestAnimationFrame` loop targeting 60 fps, and cached sidebar views render in under 16 ms on the warm path. Use **Restart** in the top bar of the local PC session to restart Relay. The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
 
 ## Check a spreadsheet
 
