@@ -1748,7 +1748,7 @@ function renderOptions(){
   };
 }
 const quickToolPrompts=new Map([
-  ['maker','Inspect this 3D print (.3mf or .gcode): [file path]. Report the material, estimated print time and cost.'],
+  ['maker','Inspect this 3D print (.3mf or .gcode). Report the material, estimated print time and cost.'],
   ['svg','Convert the attached photo to SVG for 3D printing.'],
   ['stl','Convert the attached photo to STL for 3D printing.'],
   ['diagram','Make an architecture diagram: [Client -> Relay -> Local service]'],
@@ -1773,7 +1773,7 @@ function fillQuickTool(id){
   const placeholder=/\[[^\]]+\]/.exec(template);
   field.setSelectionRange(placeholder?.index??template.length,
     placeholder?placeholder.index+placeholder[0].length:template.length);
-  if(id==='maker')notify('3D Print Inspector is a prompt template. The standalone inspector is not connected to chat.');
+  if(id==='maker')notify('Attach a .3mf or .gcode file, or quote its filename from Files.');
   if(id==='svg'||id==='stl'||id==='pdf')notify('Attach the source file before sending.');
 }
 function renderComposer(){

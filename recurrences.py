@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from desk import check, safe_name
+import learning
 import project_spaces
 import projects
 import role_registry
@@ -31,6 +32,7 @@ _STALE = "This schedule changed or is unavailable. Refresh the schedule list."
 _ZONE = "Check the Windows time zone and create a schedule in the current zone."
 _SOURCE = "The original Personal print log or workbook access changed. Create a new schedule."
 _MODEL = "The Chat model changed. Restore it or create a new schedule."
+_OVERNIGHT = "Enable Personal memory and Improve Relay in the Standard profile."
 _SPACE = "The PC sign-in or selected project changed. Check Personal before resuming."
 _ACTIVE = "('queued','running','applying','review')"
 _COPY = "Calculate the differences and save a verified workbook copy."
@@ -42,6 +44,8 @@ _HISTORY = {
     "check_failed": "Could not check the watched target. Relay kept the previous observation.",
     "missed": "The scheduled start window passed.",
     "busy": "The queue was full or an earlier run was still active.",
+    "no_issues": "No recurring issues were ready for review.",
+    "interrupted": "Relay stopped before the overnight scan finished.",
     "queued": "Waiting for the scheduled task to start.",
     "running": "The scheduled task is running.",
     "review": "The scheduled task is awaiting review.",
@@ -282,14 +286,16 @@ def _authorize(core, row, zone):
         except (ValueError, OSError):
             raise ValueError(_SOURCE) from None
     elif row["kind"] != "check":
-        check(row["kind"] == "chat" and row["model"] and core.pref("model") == row["model"], _MODEL)
+        check(row["kind"] in ("chat", "overnight") and row["model"] and core.pref("model") == row["model"], _MODEL)
+        if row["kind"] == "overnight":
+            check(not core.offline and core.improvements and learning.improvement_enabled(core), _OVERNIGHT)
 
 
 def _create(core, actor, version, data, zone, now):
     fields = {"op", "requestId", "at", "cadence", "missed", "kind"}
     cadence, kind = data.get("cadence"), data.get("kind")
-    check(kind in ("chat", "workbook", "check"), "Choose Chat, a verified workbook copy or check only.")
-    if kind != "check":
+    check(kind in ("chat", "workbook", "check", "overnight"), "Choose a supported schedule task.")
+    if kind in ("chat", "workbook"):
         fields.add("prompt" if kind == "chat" else "source")
     check(cadence in ("daily", "weekdays", "weekly"), "Choose daily, weekdays or weekly.")
     if cadence == "weekly":
@@ -300,6 +306,9 @@ def _create(core, actor, version, data, zone, now):
           "Choose the schedule and how to handle missed runs.")
     condition, quiet = _condition(data, core.offline)
     check(kind != "check" or condition != _ALWAYS, "Choose a target for the check.")
+    if kind == "overnight":
+        check(condition == _ALWAYS and not quiet and data["missed"] == "skip",
+              "Overnight scans run at the chosen time and skip missed runs.")
     check(isinstance(data["at"], str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", data["at"]),
           "Choose a local 24-hour time in HH:MM.")
     check(isinstance(data.get("requestId"), str), "Provide a request identifier.")
@@ -324,9 +333,11 @@ def _create(core, actor, version, data, zone, now):
     check(count["total"] < 64 and count["n"] < MAX_SCHEDULES,
           "Keep up to 12 current schedules and 64 creations per PC sign-in.")
     model, spec = "", {}
-    if kind == "chat":
+    if kind in ("chat", "overnight"):
         model = core.pref("model")
         check(model, "Choose a Chat model first.")
+        if kind == "overnight":
+            check(not core.offline and core.improvements and learning.improvement_enabled(core), _OVERNIGHT)
     elif kind == "workbook":
         spec = _workbook(core, actor, data["source"])
     stamp, label = _slot(zone, data, now, 1)
@@ -340,6 +351,8 @@ def _create(core, actor, version, data, zone, now):
 
 
 def _stop(core, sid, state, reason=""):
+    if core.improvements:
+        core.improvements.cancel_overnight(sid)
     core.sql("""UPDATE recurrences SET state=?,reason=?,revision=revision+1 WHERE id=?""",
              state, reason, sid)
     if state == "cancelled":
@@ -375,6 +388,16 @@ def _view(core, actor, zone):
                                FROM recurrence_days d LEFT JOIN jobs j ON j.id=d.job
                                WHERE d.schedule=? ORDER BY d.day DESC LIMIT 12""", row["id"])
         for run in history:
+            if row["kind"] == "overnight":
+                if run["state"] == "running" and getattr(core.improvements, "overnight_run", None) != (row["id"], run["day"]):
+                    run["state"] = "interrupted"
+                overnight_summary = {
+                    "review": "Verified a patch. Open Memory → Improve Relay to review it.",
+                    "busy": "The PC was busy or a patch was already waiting for review.",
+                }.get(run["state"])
+                if overnight_summary:
+                    run["summary"] = overnight_summary
+                    continue
             run["summary"] = _HISTORY.get(run["state"], "Scheduled task status updated.")
         item.update(next=row["next"] if active else None, nextLocal=row["label"] if active else "",
                     condition=json.loads(row["condition"]), notify_only_on_change=bool(row["notify_only_on_change"]),
@@ -444,6 +467,27 @@ def _enqueue(core, row, day, due, now):
     return jid
 
 
+def _overnight(core, row, day, due, now):
+    sid = row["id"]
+
+    def finished(outcome):
+        with core.db:
+            core.sql("""UPDATE recurrence_days SET outcome=?,checked_at=?
+                        WHERE schedule=? AND day=? AND outcome='running'""", outcome, time.time(), sid, day)
+
+    missed = now >= due + GRACE
+    core.sql("""INSERT INTO recurrence_days(schedule,day,due,outcome,checked_at)
+                VALUES(?,?,?,?,?)""", sid, day, due, "missed" if missed else "running", now)
+    if missed:
+        return
+    # Commit the claim while holding the core lock, before starting the model.
+    core.db.commit()
+    actor = {"id": row["actor"], "_version": row["version"]}
+    outcome = core.improvements.overnight(actor, row["model"], (sid, day), finished)
+    if outcome != "running":
+        finished(outcome)
+
+
 def _advance(core, row, now, observation):
     sid = row["id"]
     try:
@@ -453,12 +497,15 @@ def _advance(core, row, now, observation):
         stamp, label = _slot(zone, row, now, 1)
         check(due >= row["next"], _ZONE)
     except (ValueError, OSError) as error:
-        reason = str(error) if str(error) in (_SPACE, _SOURCE, _MODEL) else _ZONE
+        reason = str(error) if str(error) in (_SPACE, _SOURCE, _MODEL, _OVERNIGHT) else _ZONE
         _stop(core, sid, "paused", reason)
         return None
     core.sql("UPDATE recurrences SET next=?,label=? WHERE id=?", stamp, label, sid)
     day = local[:10]
     if core.one("SELECT 1 FROM recurrence_days WHERE schedule=? AND day=?", sid, day):
+        return None
+    if row["kind"] == "overnight":
+        _overnight(core, row, day, due, now)
         return None
     # A task that never started before a newer occurrence is now obsolete.
     active = core.many(f"""SELECT j.id,j.state FROM recurrence_days d JOIN jobs j ON d.job=j.id
@@ -515,7 +562,7 @@ def tick(core):
     if core.stopping.is_set():
         return []
     rows = core.many("""SELECT * FROM recurrences WHERE offline=? AND state='active' AND next<=?
-                        ORDER BY next,id""", int(core.offline), time.time())
+                        ORDER BY kind='overnight',next,id""", int(core.offline), time.time())
     for item in rows:
         if core.stopping.is_set():
             break

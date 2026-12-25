@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
-from desk import check
+from desk import check, safe_name
+import maker_assistant
 import projects
 import project_spaces
 import relay_commands
@@ -846,12 +847,39 @@ _SERVICE_URLS = {
 }
 
 
+_MAKER_INSPECTION = re.compile(
+    r"^(?:inspect|analy[sz]e|summari[sz]e|estimate|show|report|check|what (?!is\b)|how (?:long|much))\b"
+    r".*?(?:\b(?:3d print|slicer|filament|ams|bambu studio|orcaslicer|gcode)\b|\.(?:3mf|gcode)\b)",
+    re.I,
+)
+_MAKER_QUOTED = re.compile(
+    r"""(["'`])([^\r\n]+?\.(?:3mf|gcode))\1""", re.I,
+)
+_MAKER_BARE = re.compile(
+    r"^(?:inspect|analy[sz]e|summari[sz]e|estimate(?: the cost of)?|check)"
+    r"(?: (?:the|this) (?:3d print|slicer|filament|ams)(?: (?:file|settings|assignments))?(?: for)?\s*:?\s*|\s+)"
+    r"([^\r\n]+?\.(?:3mf|gcode))(?=\s*[.?!]?(?:\s|$))", re.I,
+)
+
+
+def _maker_file(prompt):
+    request = _request(prompt)
+    matches = [match[2] for match in _MAKER_QUOTED.finditer(request)]
+    if matches:
+        check(len(matches) == 1, "Choose one .3mf or .gcode file.")
+        return matches[0]
+    match = _MAKER_BARE.match(request)
+    return match[1].strip() if match else ""
+
+
 def utility_intent(prompt, files=()):
     request = _request(prompt)
     if (_NO_ACTION.search(request) or _CHAT_ONLY.search(request) or _ADVICE.match(request)
             or relay_commands.capability(prompt) or relay_help_request(prompt) or movie_request(prompt)):
         return ""
     extensions = {Path(name).suffix.lower() for name in files if isinstance(name, str)}
+    if extensions & maker_assistant.PRINT_TYPES or _MAKER_INSPECTION.match(request):
+        return "maker"
     for kind, pattern in _UTILITY_PATTERNS.items():
         candidate = request
         if ((kind == "pdf_markdown" and ".pdf" in extensions)
@@ -954,6 +982,20 @@ def execute_utility(core, job):
     kind = job["context"]["chatUtility"]
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
+    if kind == "maker":
+        files = job["files"]
+        check(len(files) <= 1, "Attach one .3mf or .gcode file at a time.")
+        name = files[0] if files else _maker_file(prompt)
+        if not name:
+            return "Attach a .3mf or .gcode file, or quote its filename from this workspace’s Files.", None
+        safe_name(name, maker_assistant.PRINT_TYPES)
+        raw = projects.read(core, name, job["project"])
+        # Parse the bytes checked by the workspace reader, never a client-supplied path.
+        with TemporaryDirectory(prefix="relay-print-") as folder:
+            (Path(folder) / name).write_bytes(raw)
+            result = maker_assistant.handle_maker_request(name, allowed_dirs=(folder,))
+        check(result["ok"], result["message"])
+        return result["message"], None
     if kind in ("folder_scan", "folder_plan"):
         from file_organizer import plan_folder_organization, scan_directory_health
         check(not paired, "Run folder scans and cleanup previews in Personal on the PC.")

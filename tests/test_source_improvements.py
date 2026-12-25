@@ -222,6 +222,44 @@ class SourceReview(TestCase):
         self.model.assert_called_once()
         self.runner.assert_called_once()
 
+    def test_overnight_requires_passed_tests_and_explicit_approval_even_with_auto_apply(self):
+        self.call("auto_apply", enabled=True)
+        self.model.return_value = ("Improve routing", {"orchestrator.py": "limit = 65\n"})
+        for i in range(2):
+            job = self.core.job(self.core.submit(dict(prompt=f"Try request {i}"), self.actor)["id"])
+            self.core.update(job["id"], state="failed")
+            learning.command_failed(job)
+            learning.record_friction(self.core, job)
+        finished = mock.Mock()
+        with self.core.lock:
+            self.assertEqual(self.control.overnight(self.actor, "local", ("schedule", "day"), finished), "running")
+        item = self.finish()
+        self.assertEqual(item["state"], "proposed")
+        self.assertEqual(item["explanation"]["risk"], "high")
+        self.assertIn("+limit = 65", item["diff"])
+        self.runner.assert_called_once()
+        finished.assert_called_once_with("review")
+        self.shutdown.assert_not_called()
+        self.assertIsNone(self.control.handoff)
+        self.assertEqual((self.root/"orchestrator.py").read_bytes(), self.files["orchestrator.py"])
+
+    def test_overnight_never_queues_a_patch_that_needs_tools_or_fails_checks(self):
+        self.model.return_value = ("Improve routing", {"orchestrator.py": "limit = 65\n"})
+        candidates = [{"target": "orchestrator.py", "kind": "command failure"}]
+        for tools, expected_checks in ((("requests",), 0), ((), 3)):
+            with self.subTest(tools=tools), mock.patch.object(learning, "improvement_candidates", return_value=candidates), \
+                 mock.patch.object(changes, "proposed_tools", return_value=tools):
+                self.runner.reset_mock(return_value=True)
+                self.runner.return_value = ("", "Checks failed.")
+                finished = mock.Mock()
+                with self.core.lock:
+                    self.control.overnight(self.actor, "local", ("schedule", "day"), finished)
+                self.assertEqual(self.finish()["state"], "failed")
+                self.assertEqual(self.runner.call_count, expected_checks)
+                finished.assert_called_once_with("failed")
+                self.assertIsNone(self.control.proposal)
+                self.shutdown.assert_not_called()
+
     def test_auto_apply_hands_off_a_verified_patch(self):
         self.assertFalse(self.call()["autoApply"])
         self.call("auto_apply",enabled=True)
