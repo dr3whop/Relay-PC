@@ -379,19 +379,24 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   const waiting=data.pc===true&&validCount(data.improvementCount)?data.improvementCount:0;
-  $('nav').innerHTML=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',waiting]].map(([v,ic,t,n])=>{
+  const [tasks,filesButton,memoryButton]=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',waiting]].map(([v,ic,t,n])=>{
     const label=v==='memory'&&n?` aria-label="Memory, ${n} improvement${n===1?'':'s'} waiting for review"`:'';
     return `<button data-do="${v}" class="${view===v?'active':''}"${label}>${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`;
-  }).join('');
-  if(canStartTalk())$('nav').insertAdjacentHTML('afterbegin',`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`);
-  if(projectSpaces)$('nav').insertAdjacentHTML('afterbegin',projectSpaces.sidebar());
-  if(library&&data.pc&&data.workspace)$('nav').insertAdjacentHTML('beforeend',btn('library','Library','BookOpen',view==='library'?'active':''));
-  if(recurrences&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''));
-  if(analysis&&data.pc&&data.workspace?.project==='owner')$('nav').insertAdjacentHTML('beforeend',btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''));
-  if(drafts&&data.pc&&data.draftScope)$('nav').insertAdjacentHTML('beforeend',btn('drafts','Drafts','FileText',''));
-  if(conversations)$('nav').insertAdjacentHTML('beforeend',btn('conversationSearch','Search chats','Search',''));
+  });
+  $('nav').innerHTML=`<div class="nav-group" role="group" aria-labelledby="workspaceLabel">
+    <p class="nav-label" id="workspaceLabel">Workspace</p>${projectSpaces?.sidebar()||''}${tasks}${filesButton}${memoryButton}
+    ${drafts&&data.pc&&data.draftScope?btn('drafts','Drafts','FileText',''):''}
+    ${conversations?btn('conversationSearch','Search chats','Search',''):''}
+  </div>`;
+  const tools=[
+    canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
+    library&&data.pc&&data.workspace?btn('library','Library','BookOpen',view==='library'?'active':''):'',
+    recurrences&&data.pc&&data.workspace?.project==='owner'?btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''):'',
+    analysis&&data.pc&&data.workspace?.project==='owner'?btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''):''
+  ].join('');
+  if(tools)$('nav').insertAdjacentHTML('beforeend',`<div class="nav-group" role="group" aria-labelledby="studioLabel"><p class="nav-label" id="studioLabel">Studio &amp; tools</p>${tools}</div>`);
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
-  $('foot').innerHTML=(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
+  $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||desktopMode())&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=desktopMode()?shortModel():data.model||'Connect to LM Studio';
 }
@@ -1719,6 +1724,11 @@ function renderComposer(){
     $('prompt').placeholder=desktopWindow&&!entireDesktop(desktopWindow)?'What should Relay do in this window?':'What should Relay do on your desktop?';
   }
   if(desktop)talkComposer();
+  const guidance=$('composeGuidance'),toggle=$('capabilitiesToggle');
+  const collapsible=view==='new'&&mode==='chat'&&!pcFiles.auto&&!branchDraft&&canUsePersonalTools();
+  if(!collapsible||toggle.hidden)guidance.open=!collapsible;
+  toggle.hidden=!collapsible;
+  guidance.hidden=!$('below').textContent;
   renderSidebar()
 }
 function greetingText(){
@@ -1732,8 +1742,9 @@ function hero(){
     <div class="ideas">${(namedProject()?
       [['analyze','FileChartColumn','Analyze a file',''],['memory','NotebookText','Review notes','blue']]:
       [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3',autoComfy()?'Create an image or video':'Use ComfyUI','violet'],
-        ...(personalPC()?[['music','Play','Create music','blue']]:[])])
-      .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c])=>`<button class="idea" data-do="${a}">${tile(i,c)}${t}</button>`).join('')}</div>
+        ...(personalPC()?[['music','Play','Create music','blue']]:[]),
+        ...(connections?.coding?.()?[['connections','Code2','Code & Self-Improve','mint','code']]:[])])
+      .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c,id])=>`<button type="button" class="idea" data-do="${a}"${id?` data-id="${id}"`:''}>${tile(i,c)}<span>${esc(t)}</span></button>`).join('')}</div>
     </section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }

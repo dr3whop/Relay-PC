@@ -300,6 +300,7 @@ test('Code with Relay opens the dedicated connection tool, queues once and prese
   await click('modes');
   assert.match(el('dialogbody').innerHTML,/Code with Relay/);
   assert.doesNotMatch(el('dialogbody').innerHTML,/data-do="choose" data-id="code"/);
+  assert.match(el('page').innerHTML,/<button[^>]*class="idea" data-do="connections" data-id="code">.*Code &amp; Self-Improve/);
   await click('connections','code');
   const tool=el('connectionPanel');
   const run=(connection,index='')=>tool.onclick({target:{closest:()=>({dataset:{connection,index}})}});
