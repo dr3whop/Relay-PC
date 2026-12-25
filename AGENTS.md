@@ -66,6 +66,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | PDF rendering and verification | `pdf_copy.py` | `tests/test_pdf_copy.py` |
 | Library OCR and OCR worker | `library_ocr.py`, `ocr_worker.py` | `tests/test_library_ocr.py`, `tests/test_ocr_worker.py` |
 | Analysis exports | `analysis_exports.py` | `tests/test_analysis_exports.py` |
+| Architecture diagrams, flowcharts, and Mermaid previews | `diagram_export.py` | `tests/test_diagram_export.py` |
 | Git branch access and GitHub reads | `git_connection.py`, `github_reader.py` | `tests/test_git_connection.py`, `tests/test_github_reader.py` |
 | GitHub service and saved connections | `github_service.py`, `connections.py` | `tests/test_github_service.py`, `tests/test_connections.py` |
 | GitHub issues and connections UI | `web/github-issues.js`, `web/connections.js` | — |
