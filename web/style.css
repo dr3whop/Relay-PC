@@ -37,13 +37,19 @@ button.danger:hover{background:#fce9e4}
 .icon{width:36px;height:36px;padding:0;color:var(--muted);flex-shrink:0}
 .icon svg{width:18px;height:18px}
 #gate{min-height:100%;height:100%;overflow:auto;display:grid;place-items:center;padding:22px;background:var(--side)}
+#gate{place-items:safe center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .gatebox{background:white;border-radius:24px;max-width:438px;width:100%;overflow:hidden;box-shadow:0 12px 50px #1938330b,0 2px 6px #1938330a;border:1px solid var(--line)}
 .scene{height:157px;background:url('/ridge.svg') right center/cover}
 .gatebody{padding:28px 32px 30px;display:grid;gap:13px}
 .gatebody h1{font-size:25px;margin-top:10px}
 #gateHelp{color:var(--muted)}
 #gateError,.err{color:var(--red);font-size:14px}
-#shell{display:flex;height:100%;height:100dvh}
+#shell{display:flex;height:100%;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#relayConnection{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:0 16px 6px;font-size:13px;color:var(--muted)}
+#relayConnection::before{content:"";width:8px;height:8px;border-radius:50%;background:#399269}
+#relayConnection[data-state=reconnecting]{color:var(--warm)}
+#relayConnection[data-state=reconnecting]::before{background:currentColor}
+#shell:not(.paired) #relayConnection[data-state=connected]{display:none}
 aside{display:flex;flex-direction:column;overflow-y:auto;flex:none;width:256px;padding:0 16px;background:var(--side);border-right:1px solid var(--line)}
 aside header{height:79px;padding:0 3px 0 7px;display:flex;flex:none;align-items:center;justify-content:space-between}
 .new{margin:4px 2px 21px;justify-content:flex-start;height:43px}
@@ -111,6 +117,7 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 #chips:empty{display:none}
 #box.file-drop{background:#f0f8f2;box-shadow:inset 0 0 0 2px #43836e}
 #uploadStatus{padding:10px 16px 0;color:var(--green);font-size:13px}
+#micFallback{padding:4px 16px}
 .image-preview{display:inline-grid;place-items:center;background:#e8eee9;flex:none;width:40px;height:40px;border-radius:7px;overflow:hidden;color:var(--green)}
 .image-preview img{display:block;width:100%;height:100%;object-fit:contain}
 .chip.image-chip{padding:4px 10px 4px 4px;max-width:min(100%,270px)}
@@ -292,4 +299,14 @@ li{margin-bottom:7px}
 @media(max-width:900px){aside,.compact aside{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:268px;padding:0 15px}#hamburger{display:inline-flex}.opened aside{display:flex}.opened #shade{display:block!important;position:fixed;inset:0;background:#102b2559;z-index:4;border-radius:0}.top{padding:0 15px}.welcome{padding-top:5vh}.hero h1{font-size:37px}.hero{height:225px}}
 @media(max-width:620px){:root{--pad:16px}.top{height:60px;gap:5px;padding:0 10px}.model{max-width:48%;padding:7px 10px;font-size:12px}#title{font-size:14px;max-width:39%}#more{display:none}.hero{background-size:auto 100%;height:196px;margin-bottom:-20px;border-radius:19px;padding:0 0 14px 19px}.hero:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#f6f3e9 2%,#f6f3e9df 34%,transparent 77%)}.hero h1{font-size:30px;max-width:57%;letter-spacing:-1px}.hero p{font-size:14px;max-width:52%;margin-top:9px}.welcome{padding-top:10px}.welcome #compose{margin:0 8px}.ideas{gap:9px;margin:18px 8px 0}.idea{font-size:13px;flex-direction:column;align-items:flex-start;gap:9px;padding:12px}.idea .tile{height:32px;width:32px}textarea#prompt{min-height:86px;max-height:147px;padding:15px 14px 6px}#box{border-radius:17px}.tools{padding:7px 10px 10px;gap:3px}#mode{font-size:13px;gap:5px;padding:8px}#mode svg{width:14px;height:14px}#dock textarea#prompt{min-height:52px}#dock:not(:empty){padding:7px 12px max(10px,env(safe-area-inset-bottom))}.setup{margin:16px 8px 0;gap:12px;align-items:stretch;flex-direction:column;padding:15px}.setup p{font-size:13px}.setup svg{display:none}.screen{padding-top:16px}.listrow{padding:14px 12px;gap:9px}.listrow .tile{width:31px;height:31px}.listrow p{font-size:14px}.listrow small{font-size:12px}.tabs{gap:2px}.tabs button{padding:7px 9px;font-size:13px}.state{font-size:11px;padding:4px 8px}.card{padding:15px}.section-head{flex-wrap:wrap;gap:12px}h1{font-size:27px}h2{font-size:21px}#dialogbody{padding:18px}.gatebody{padding:23px}.messages{padding-top:14px}.mine .bubble{max-width:93%}.prose,.mine .bubble{font-size:15px}label input,label select,label textarea{font-size:16px}}
 @media(max-width:370px){.hero{height:173px}.hero h1{font-size:25px}.hero p{font-size:13px}.tools>button svg:first-child:not(:last-child){display:none}.tools{gap:0}}
+@media(pointer:coarse){
+  #code, #voiceChoice, #voiceAlternate, #dialogbody :is(input,select,textarea){font-size:16px}
+  #gate button, .top button, aside button, #dialog button, #promptTools :is(button,select), #voice button{min-height:44px}
+  #hamburger,#sidebarClose,#promptTools .icon,#promptTools #send{min-width:44px}
+  #promptTools{flex-wrap:wrap;gap:5px}
+  #promptTools .voice-picker{flex:0 0 auto;max-width:100%}
+  #voiceChoice{width:105px}
+  #promptTools>.grow{display:none}
+  #promptTools #mode{margin-left:auto}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

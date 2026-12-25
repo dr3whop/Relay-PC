@@ -16,6 +16,10 @@ const statusLabel={done:'Complete',queued:'Queued',running:'Working',review:'Rev
 const active=s=>['queued','running','review','applying'].includes(s);
 const badge=j=>`<span class="state ${j.state}">${j.state==='queued' && j.due>Date.now()/1000+2?'Scheduled':statusLabel[j.state]}</span>`;
 const authKey="relay.device";
+const localRelay=location.hostname==='127.0.0.1';
+const joinParams=new URLSearchParams(location.hash.slice(1));
+const tailnetHost=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net$/;
+let phoneHost=localRelay?joinParams.get('phone'):null;
 const namedProject=()=>data?.pc===true&&!!data.workspace&&data.workspace.project!=='owner';
 const liveAvailable=()=>data?.pc===true&&data.liveDesktop===true&&!!data.desktopEpoch&&!data.offline
   &&!namedProject()&&location.hostname==='127.0.0.1';
@@ -54,7 +58,7 @@ function preference(key,value){
 }
 let ticket=preference(authKey)||'', data=null, current='', view='new', mode='chat', option='', files=[], due=0, busy=false, topicData=[], version='', filter='All', toastTimer, polling=false, liveDialog='', lastGood=0, lastCheck=0, online=null, forcedBottom=true, isUploading=false;
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',I(el.dataset.icon)));
-$('gateHelp').textContent=location.hostname==='127.0.0.1'?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then enter the temporary code.';
+$('gateHelp').textContent=localRelay?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then scan its QR or enter the temporary code here.';
 const voice=setupDictation();
 const gameTalk=typeof setupGameTalk==='function'?setupGameTalk():null;
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
@@ -283,6 +287,8 @@ async function api(route,body={},file=null,signal){
   const ending=route==='talk_end';
   if((changingProject&&!ending)||signal?.aborted)throw Error('Request stopped.');
   const w=data?.pc&&data.workspace,session=ticket,req=new AbortController(),stop=()=>req.abort();
+  const isConnectionCheck=!localRelay&&['login','home','progress'].includes(route);
+  const timeout=isConnectionCheck?setTimeout(stop,10000):null;
   const headers={'X-Relay':'1',Authorization:'Bearer '+session,'Content-Type':file?'application/octet-stream':'application/json'};
   if(w){
     headers['X-Relay-Project']=w.project;
@@ -294,37 +300,63 @@ async function api(route,body={},file=null,signal){
     const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',keepalive:ending,signal:req.signal,headers,body:file||JSON.stringify(body)});
     const v=(route==='download'||route==='speak')&&r.ok?await r.blob():await r.json();
     if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
-    if(r.status===401)lock();
+    if(r.status===401&&route!=='login')lock();
     if(!r.ok)throw Error(v.error||'Could not complete request.');
     if(w&&route==='spaces'&&['create','select'].includes(body.op)&&(v.project!==w.project||v.version!==w.version))
       reloadProject();
     return v;
+  }catch(error){
+    if(isConnectionCheck&&ticket===session&&!signal?.aborted&&
+       (error.name==='AbortError'||error.name==='TypeError'||error.name==='SyntaxError')){
+      throw Error('Could not reach Relay. Check Tailscale and keep Relay and Phone.cmd open on the PC.');
+    }
+    throw error;
   }finally{
+    clearTimeout(timeout);
     signal?.removeEventListener('abort',stop);
     pendingApi.delete(req);
   }
 }
 async function unlock(code,fromLauncher=false){
+  if($('connect').disabled)return;
+  $('connect').disabled=true;
   $('gateError').textContent='';
   try{
-    // A launch link includes a new code even when this PC browser is still signed in.
-    // Keep the valid session that owns saved chat permissions. A 401 clears ticket.
+    // Keep the browser's existing workspace when it opens another QR or launch link.
+    // A 401 clears an expired session before the supplied code is redeemed.
     let home;
-    if(fromLauncher&&code&&ticket&&location.hostname==='127.0.0.1'){
+    if(fromLauncher&&code&&ticket){
       try{home=await api('home')}catch(error){if(ticket)throw error}
     }
     if(code&&!home){ticket=(await api('login',{code})).token;preference(authKey,ticket)}
     if(!ticket)return;
     data=home||await api('home');lastHome=lastGood=Date.now();
+    $('shell').classList.toggle('paired',!data.pc);
+    relayConnection(true);
     appearance?.sync(data);
     const saved=preference(modeKey);
     mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
+    if(data?.pc&&!data.offline&&!namedProject()&&tailnetHost.test(phoneHost||'')){
+      phones('https://'+phoneHost);phoneHost=null;
+    }
   }catch(e){$('gateError').textContent=e.message}
+  finally{$('connect').disabled=false}
 }
-$('unlock').onsubmit=e=>{e.preventDefault();unlock($('code').value.trim())};
+$('unlock').onsubmit=e=>{
+  e.preventDefault();
+  const input=$('code').value.trim();
+  unlock(localRelay?input:input.replace(/[\s-]+/g,''));
+};
+function relayConnection(connected){
+  const status=$('relayConnection');
+  const state=connected?'connected':'reconnecting';
+  if(status.dataset.state===state)return;
+  status.dataset.state=state;
+  status.textContent=connected?'Connected to Relay':'Reconnecting to Relay…';
+}
 function shortModel(){
   if(desktopMode())return data.vision_model||'Automatic vision';
   let id=(mode==='agent'&&data.agent_model)||data.model||'';
@@ -1589,6 +1621,9 @@ function renderComposer(){
   $('send').hidden=live;
   $('startLive').hidden=!live;
   $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
+  const micUnavailable=!data.pc&&(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function');
+  $('mic').closest('.voice-picker').hidden=micUnavailable;
+  $('micFallback').hidden=!micUnavailable;
   const automatic=canRoute();
   $('mode').innerHTML=automatic?I('Layers3')+'Auto':I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('mode').title=automatic?'Relay chooses tools for each request. Open Talk or choose a tool.':'Choose how Relay handles requests';
@@ -2327,7 +2362,7 @@ async function refresh(force=false,skipThread=false){
   // A home request that started before a spoken or manual change can be stale.
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
-  data=info;lastHome=lastGood=Date.now();if($('model').textContent==='Reconnecting…')renderSidebar();
+  data=info;lastHome=lastGood=Date.now();relayConnection(true);
   // A new review alone should not rebuild the page or interrupt a draft.
   if(!force&&prev?.improvementCount!==info.improvementCount&&
       JSON.stringify({...prev,improvementCount:info.improvementCount})===JSON.stringify(info)){
@@ -2399,7 +2434,7 @@ async function pollProgress(job){
   const update=await api('progress',{id:job.id});
   if(!ticket||busy||view!=='chat'||job!==topicData.at(-1)||update.topic!==current||update.id!==job.id)return;
   lastGood=Date.now();
-  if($('model').textContent==='Reconnecting…')renderSidebar();
+  relayConnection(true);
   if(!streaming(update)){
     if(!talkPanel)gameTalk?.stop();
     await refresh(true);
@@ -2434,7 +2469,7 @@ async function pulse(){
     }else if(Date.now()-lastCheck>(online===false?6500:60000)&&data?.pc&&!data.items.some(j=>j.state==='running'))probe();
   }catch(e){
     gameTalk?.stop('Microphone off. Lost connection to Relay.');
-    if(ticket&&Date.now()-lastGood>7000)$('model').textContent='Reconnecting…'
+    if(ticket&&Date.now()-lastGood>7000)relayConnection(false);
   }finally{
     polling=false;tick(repoll?0:undefined);repoll=false;
   }
@@ -2559,7 +2594,7 @@ async function loadModels(reconnecting=false){
 }
 function settings(){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject();
@@ -2592,24 +2627,29 @@ function settings(){
   syncVoiceControls();
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();loadModels()
 }
-function phones(){
+function phones(origin=data.origin){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
   popup('Pair your phone',`<ol class="sub">
     <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on your PC and phone. Connect both using the same private account.</li>
     <li>Run <b>Phone.cmd</b> on this PC. Approve Serve and HTTPS if asked. Leave the window open. Keep Funnel off.</li>
-    <li>Paste the HTTPS address it displays. Make a code and scan the QR using your phone’s camera.</li>
+    <li>Use its PC setup link to fill in the private address, or paste the HTTPS address here. Wait for Serve to confirm the address, then create a code and scan the QR with your iPhone camera.</li>
   </ol>
-  <label>Private Tailscale address<input type="url" id="origin" placeholder="https://your-pc.your-network.ts.net" value="${esc(data.origin)}"></label>
+  <label>Private Tailscale address<input type="url" id="origin" autocapitalize="none" spellcheck="false" placeholder="https://your-pc.your-network.ts.net" value="${esc(origin)}"></label>
   ${btn('pair','Create pairing code','Smartphone','primary')}
   <div id="qr"></div>
   <p class="hint">Only pair a phone you trust. Each pairing has its own chats and files. It can review its own actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
   <h3>Paired browsers</h3>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
 }
 async function makeQR(){
-  let r=await api('pair',{origin:$('origin').value});
-  if(!$('qr'))return;
-  $('qr').innerHTML=`<div class="stack"><img class="qr" alt="Scan to pair your phone" src="${r.qr}"><p class="pin">${r.code.slice(0,5)} ${r.code.slice(5)}</p><p class="small">Single use. Expires in five minutes at ${when(r.expires)}. Or open the address above on your phone and enter this code.</p>${btn('endPair','Invalidate code','X')}</div>`;
-  $('qr').scrollIntoView({block:'nearest'});
+  const result=$('qr'),origin=$('origin').value.trim();
+  let url;
+  try{url=new URL(origin)}catch{throw Error('Paste the private HTTPS address shown by Phone.cmd.')}
+  const r=await api('pair',{origin});
+  if(!result.isConnected)return;
+  const link=url.protocol==='https:'&&tailnetHost.test(url.hostname)&&!url.username&&!url.password
+    ?`<p class="small">Open <a href="${esc(url.origin)}" target="_blank" rel="noreferrer">${esc(url.origin)}</a> on your iPhone and enter the code.</p>`:'';
+  result.innerHTML=`<div class="stack"><img class="qr" alt="Scan to pair your phone" src="${r.qr}"><p class="pin">${esc(r.code.slice(0,5))} ${esc(r.code.slice(5))}</p><p class="small">Single use. Expires in five minutes at ${when(r.expires)}.</p>${link}${btn('endPair','Invalidate code','X')}</div>`;
+  result.scrollIntoView({block:'nearest'});
 }
 const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}" aria-pressed="${mode===k}">${tile(modes[k][1])}<span class="grow">${modes[k][0]}<small>${k==='comfy'&&autoComfy()?'Create images or videos on your PC from a prompt.':modes[k][2]}</small></span>${I(mode===k?'Check':'ChevronRight')}</button>`;
 function modesDialog(title,ids){
@@ -3260,8 +3300,9 @@ async function handleActionClick(ev){
   }catch(err){notify(err.message)}
   finally{delete el.dataset.busy;if(el.isConnected&&a!=='send')el.disabled=false}
 }
-const code=new URLSearchParams(location.hash.slice(1)).get('join');
 if(location.hash)history.replaceState(null,'',location.pathname);
-unlock(code,true);
+unlock(joinParams.get('join'),true);
 tick();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick(0)});
+globalThis.addEventListener('online',()=>tick(0));
+globalThis.addEventListener('offline',()=>{if(data&&!localRelay)relayConnection(false)});
