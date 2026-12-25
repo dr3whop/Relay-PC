@@ -1,5 +1,6 @@
 """Cooperative scheduling with synthetic workers only. No model or GPU is needed."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from threading import Event
 from unittest import TestCase, mock
 
@@ -47,6 +48,48 @@ class GPUQueueTests(TestCase):
         self.assertEqual(self.order, [f"job-{i}" for i in range(len(kinds))])
         self.assertFalse(self.queue.status()["busy"])
         self.assertEqual(self.queue.status()["waiting"], 0)
+
+    def test_preflight_and_cleanup_hold_the_reservation_through_backend_failure(self):
+        @contextmanager
+        def preflight(lease, stage):
+            if lease.kind == "music":
+                self.assertEqual(self.queue.status()["kind"], "music")
+                self.order.append("unload")
+                try:
+                    yield
+                finally:
+                    self.assertEqual(self.queue.status()["kind"], "music")
+                    self.order.append("restore")
+            else:
+                yield
+
+        self.queue = GPUQueue(preflight=preflight)
+        self.addCleanup(self.queue.close)
+        with self.assertRaisesRegex(ValueError, "render failed"):
+            with self.queue.reserve("media", "music"):
+                worker = self.wait_for_slot("chat", "chat")
+                self.order.append("render")
+                raise ValueError("render failed")
+        worker.result(3)
+        self.assertEqual(self.order, ["unload", "render", "restore", "chat"])
+
+    def test_cancel_during_preflight_runs_cleanup_without_starting_backend(self):
+        stop = Event()
+        cleanup = mock.Mock()
+
+        @contextmanager
+        def preflight(lease, stage):
+            stop.set()
+            try:
+                yield
+            finally:
+                cleanup()
+
+        queue = GPUQueue(preflight=preflight)
+        with self.assertRaises(Cancelled), queue.reserve("media", "comfy", cancelled=stop.is_set):
+            self.fail("A cancelled render entered its backend.")
+        cleanup.assert_called_once_with()
+        self.assertFalse(queue.status()["busy"])
 
     def test_nonblocking_voice_declines_without_stealing_a_slot(self):
         report = mock.Mock()

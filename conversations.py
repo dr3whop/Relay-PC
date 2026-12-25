@@ -7,11 +7,74 @@ Extend linked_context with branch_context so the old turns remain untrusted
 reference data, never instructions or executable jobs.
 """
 import json
+import os
 import re
 import time
 
 from desk import check
 import projects
+
+
+def compact_history(history, files=(), *, token_limit=None):
+    """Return an extractive digest and recent turns for a single model request."""
+    if token_limit is None:
+        try:
+            token_limit = int(os.getenv("RELAY_HISTORY_TOKENS", "4096"))
+        except ValueError:
+            token_limit = 4096
+    # Budget UTF-8 bytes as a rough proxy for tokens, including non-ASCII text.
+    budget = 3 * max(256, token_limit)
+    sizes = [sum(len(text.encode("utf-8")) for text in turn) + 24 for turn in history]
+    if sum(sizes) <= budget:
+        return "", history
+
+    def excerpt(text, limit, *, tail=False, names=()):
+        raw = text.encode("utf-8")
+        if len(raw) <= limit:
+            return text
+        if names:
+            hit = re.search("|".join(map(re.escape,names)),text,re.I)
+            if hit:
+                start = max(0,hit.start()-12)
+                raw = text[start:].encode("utf-8")
+                marker = "…" if start else ""
+                return marker + raw[:limit-6].decode("utf-8","ignore") + "…"
+        end = limit // 3 if tail else 0
+        head = raw[:limit-end-3].decode("utf-8","ignore")
+        return head + "…" + (raw[-end:].decode("utf-8","ignore") if end else "")
+
+    digest_budget = budget // 4
+    recent_budget = budget - digest_budget
+    split = len(history)
+    while split and sizes[split - 1] <= recent_budget:
+        split -= 1
+        recent_budget -= sizes[split]
+    recent = list(history[split:])
+    if not recent:
+        question, answer = history[-1]
+        question = excerpt(question, recent_budget // 3)
+        recent = [(question, excerpt(answer,recent_budget-len(question.encode("utf-8"))-24,tail=True))]
+        split -= 1
+
+    # Favor older exchanges that refer to current attachments, then recency.
+    names = tuple(name.casefold() for name in files if name)
+    older = history[:split]
+    order = range(len(older) - 1, -1, -1)
+    if names:
+        order = sorted(order, key=lambda i: not any(
+            name in "\n".join(older[i]).casefold() for name in names))
+    digest = []
+    for i in order:
+        if digest_budget < 96:
+            break
+        question, answer = older[i]
+        limit = min(384, digest_budget)
+        question = excerpt(" ".join(question.split()),limit//2-12,names=names)
+        answer = excerpt(" ".join(answer.split()),limit//2-12,names=names)
+        line = f"Request: {question}\nReply: {answer}"
+        digest_budget -= len(line.encode("utf-8")) + 2
+        digest.append((i, line))
+    return "\n\n".join(line for _, line in sorted(digest)), recent
 
 
 def migrate(db):

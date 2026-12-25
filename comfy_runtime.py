@@ -1,4 +1,5 @@
 """Start a local stock-only ComfyUI worker and compile one automatic request."""
+from contextlib import contextmanager
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 from io import BytesIO
@@ -16,6 +17,8 @@ from PIL import Image, ImageOps
 import comfy_auto
 import comfy_assets
 from desk import check
+from gpu_queue import Cancelled
+from model import Studio
 import projects
 from vision_images import IMAGE_TYPES, validate_image
 
@@ -137,6 +140,110 @@ def release_idle():
         return False
     finally:
         _STARTING.release()
+
+
+def release_render(number):
+    """Confirm that a completed ComfyUI job has released its CUDA allocations."""
+    if os.getenv("RELAY_OFFLINE")=="1":
+        return False
+    conn = HTTPConnection("127.0.0.1",number,timeout=2)
+    try:
+        try:
+            conn.connect()
+        except ConnectionRefusedError:
+            child = _CHILDREN.get(number)
+            return number==port() and (child is None or child.poll() is not None)
+        conn.auto_open = 0
+        stats = _exchange(conn,"/system_stats")
+        system = stats.get("system")
+        if not isinstance(system,dict) or not isinstance(system.get("comfyui_version"),str):
+            return False
+        if number==port():
+            _worker_args(stats)
+        def idle():
+            queue = _exchange(conn,"/prompt").get("exec_info")
+            return isinstance(queue,dict) and type(queue.get("queue_remaining")) is int and queue["queue_remaining"]==0
+
+        if not idle():
+            return False
+        _exchange(conn,"/free",b'{"unload_models":true,"free_memory":true}')
+        deadline = time.monotonic()+5
+        while True:
+            devices = _exchange(conn,"/system_stats").get("devices")
+            if isinstance(devices,list) and devices and all(
+                isinstance(d,dict) and (d.get("type")=="cpu" or d.get("type")=="cuda"
+                and type(d.get("torch_vram_total")) is int
+                and type(d.get("torch_vram_free")) is int
+                and d["torch_vram_total"]==d["torch_vram_free"]>=0) for d in devices
+            ):
+                return idle()
+            if time.monotonic()>=deadline:
+                return False
+            time.sleep(.15)
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        conn.close()
+
+
+@contextmanager
+def resume_model(studio, stage):
+    if isinstance(studio,Studio) and studio.media_cleanup:
+        studio.media_cleanup(stage or (lambda message: None))
+    yield
+
+
+@contextmanager
+def media_vram(studio, cancelled, stage, *, release=None):
+    """Make room for a media backend while its caller owns the GPU queue."""
+    if not isinstance(studio,Studio):
+        yield
+        return
+    if studio.media_cleanup:
+        studio.media_cleanup(stage)
+    attempted = {}
+    release_pending = False
+
+    def finish(report):
+        nonlocal release_pending
+        if release_pending:
+            check(release(), "Media GPU memory release is unverified. Check ComfyUI or ACE Music and retry.")
+            release_pending = False
+        if attempted:
+            report("Restoring LM Studio model memory")
+            current = studio.loaded_instances()
+            for name, settings in list(attempted.items()):
+                if name not in current:
+                    studio.restore_instance(name, settings)
+                del attempted[name]
+        studio.media_cleanup = None
+
+    try:
+        if cancelled():
+            raise Cancelled()
+        check(studio.active is None, "Wait for the LM Studio request to finish before rendering.")
+        loaded = studio.loaded_instances()
+        check(all(name==settings["model"] for name, settings in loaded.items()),
+              "Unload LM Studio models with custom instance names before rendering.")
+        if loaded:
+            stage("Freeing LM Studio model memory")
+            for name, settings in loaded.items():
+                if cancelled():
+                    raise Cancelled()
+                attempted[name] = settings
+                studio.unload_instance(name)
+            check(not studio.loaded_instances(), "LM Studio still has models loaded. No render was started.")
+        if cancelled():
+            raise Cancelled()
+        release_pending = release is not None
+        yield
+    finally:
+        if attempted or release_pending:
+            studio.media_cleanup = finish
+            try:
+                finish(stage)
+            except (OSError, HTTPException, ValueError, RecursionError):
+                stage("LM Studio restoration pending GPU cleanup")
 
 
 def interpreter(app):

@@ -13,6 +13,8 @@ from unittest import TestCase, mock
 import comfy_receipts
 import comfy_runtime as runtime
 from comfy_auto import FILES
+from gpu_queue import GPUQueue
+from model import Studio
 from relay import Relay
 from test_access import ScriptedStudio
 from test_vision_images import raster
@@ -238,6 +240,93 @@ class IdleComfyReleaseTests(TestCase):
             self.conn.connect.assert_called_once()
 
 
+class MediaVRAMTests(TestCase):
+    def setUp(self):
+        self.studio = Studio()
+        self.studio.offline = False
+        self.manage = self.enterContext(mock.patch.object(self.studio,"_model_management"))
+        self.name = "qwen/qwen4-35b"
+        self.config = {"context_length":8192, "flash_attention":True}
+        self.loaded = True
+        self.events = []
+        self.manage.side_effect = self.manage_model
+        self.release = mock.Mock(side_effect=lambda: self.events.append("release") or True)
+        self.queue = GPUQueue(preflight=lambda lease, stage: runtime.media_vram(
+            self.studio, lease.cancelled, stage or (lambda message: None), release=self.release))
+
+    def manage_model(self, action="", payload=None, timeout=5):
+        if action == "/unload":
+            self.assertEqual(payload, {"instance_id":self.name})
+            self.events.append("unload")
+            self.loaded = False
+            return {"instance_id":self.name}
+        if action == "/load":
+            self.assertEqual(payload, {"model":self.name, **self.config})
+            self.events.append("restore")
+            self.loaded = True
+            return {"status":"loaded", "instance_id":self.name}
+        instances = [{"id":self.name, "config":self.config}] if self.loaded else []
+        return {"models":[{"key":self.name, "loaded_instances":instances}]}
+
+    def test_restores_original_settings_after_release_even_when_render_fails(self):
+        with self.assertRaisesRegex(ValueError, "render failed"):
+            with self.queue.reserve("render", "comfy"):
+                self.assertFalse(self.loaded)
+                self.events.append("render")
+                raise ValueError("render failed")
+        self.assertTrue(self.loaded)
+        self.assertEqual(self.events, ["unload", "render", "release", "restore"])
+
+    def test_refuses_to_unload_while_studio_is_active(self):
+        self.studio.active = object()
+        with self.assertRaisesRegex(ValueError, "request to finish"):
+            with self.queue.reserve("render", "comfy"):
+                self.fail("A render started while LM Studio was active.")
+        self.manage.assert_not_called()
+
+    def test_uncertain_unload_reconciles_before_reloading(self):
+        def timeout_after_unload(action="", payload=None, timeout=5):
+            result = self.manage_model(action, payload, timeout)
+            if action == "/unload":
+                raise TimeoutError()
+            return result
+
+        self.manage.side_effect = timeout_after_unload
+        with self.assertRaises(TimeoutError), self.queue.reserve("render", "comfy"):
+            self.fail("A render started after an unconfirmed unload.")
+        self.assertTrue(self.loaded)
+        self.release.assert_not_called()
+        self.assertEqual(self.events, ["unload", "restore"])
+
+    def test_failed_media_release_defers_reload_until_the_next_reservation(self):
+        self.release.side_effect = None
+        self.release.return_value = False
+        with self.queue.reserve("render", "comfy"):
+            self.assertFalse(self.loaded)
+        self.assertEqual(self.events, ["unload"])
+        queue = GPUQueue(preflight=lambda lease, stage: runtime.resume_model(self.studio,stage))
+        with self.assertRaisesRegex(ValueError, "release is unverified"), queue.reserve("chat","chat"):
+            self.fail("A model request started before media GPU memory cleared.")
+        self.release.return_value = True
+        with queue.reserve("chat","chat"):
+            self.assertTrue(self.loaded)
+        self.assertEqual(self.events, ["unload", "restore"])
+
+    def test_comfy_release_waits_for_cuda_allocations_to_clear(self):
+        stats = {"system":{"comfyui_version":"test"}}
+        busy = {"devices":[{"type":"cuda","torch_vram_total":4096,"torch_vram_free":0}]}
+        free = {"devices":[{"type":"cuda","torch_vram_total":4096,"torch_vram_free":4096}]}
+        queue = {"exec_info":{"queue_remaining":0}}
+        with (mock.patch.dict(os.environ,RELAY_OFFLINE="0",RELAY_COMFY_AUTO_PORT="8197"),
+              mock.patch.object(runtime,"HTTPConnection") as dial,
+              mock.patch.object(runtime,"_exchange",side_effect=[stats,queue,{},busy,free,queue]) as exchange,
+              mock.patch.object(runtime.time,"sleep")):
+            self.assertTrue(runtime.release_render(8188))
+        self.assertEqual([call.args[1] for call in exchange.call_args_list],
+                         ["/system_stats","/prompt","/free","/system_stats","/system_stats","/prompt"])
+        self.assertEqual(dial.return_value.auto_open,0)
+
+
 class AutomaticComfyTests(TestCase):
     def setUp(self):
         base = Path(self.enterContext(TemporaryDirectory()))
@@ -375,6 +464,18 @@ class AutomaticComfyTests(TestCase):
         self.ensure.assert_not_called()
         with self.assertRaises(ValueError):
             self.api("action",action="retry",id=self.jid)
+
+    def test_automatic_image_eviction_surrounds_the_submitted_render(self):
+        media = MediaVRAMTests()
+        self.addCleanup(media.doCleanups)
+        media.setUp()
+        self.core.studio = media.studio
+        self.submit()
+        self.on_post = lambda: self.assertFalse(media.loaded)
+        with mock.patch.object(runtime,"release_render",side_effect=lambda number: media.release()):
+            self.process()
+        self.assertTrue(media.loaded)
+        self.assertEqual(media.events,["unload","release","restore"])
 
     def test_movie_frame_and_motion_keep_receipt_bindings_without_publishing_intermediates(self):
         args = (lambda:None,lambda stage:None,lambda:False)

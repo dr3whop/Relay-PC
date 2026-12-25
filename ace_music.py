@@ -275,6 +275,15 @@ def _wav(raw, seconds):
     return output.getvalue()
 
 
+def released():
+    """A reused ACE service can keep its model resident after the song ends."""
+    try:
+        _call("identity", timeout=4)
+    except ConnectionRefusedError:
+        return True
+    return False
+
+
 def generate(caption, seconds, lyrics, stopped, stage, *, seed=None):
     """Submit once, poll a validated song ID, return only a complete, bounded WAV."""
     check(isinstance(caption, str) and 0 < len(caption.strip()) <= 2000
