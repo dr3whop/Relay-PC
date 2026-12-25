@@ -19,6 +19,7 @@ import approved_code
 import desktop_learning
 import evidence
 from gpu_queue import Busy, Cancelled
+import preferences
 import project_spaces
 import projects
 import role_registry
@@ -37,6 +38,163 @@ MAX_CASES = 64
 _INVALID = "This practice case is unavailable. Refresh the project."
 _PATTERN = re.compile(r"what fraction of the combined overrun came from (?:the )?"
                       r"([\w]+(?:[ -][\w]+){0,5}), as a percentage[?.]?")
+_REMEMBER = re.compile(r"^(?:remember that |/remember\s+)(.*)$", re.I)
+_FORGET = re.compile(r"^(?:forget (?:my |that |the remembered )|/forget\s+)(.*)$", re.I)
+_SELF_FACT = re.compile(r"^(?:my |the )?(.{1,70}?) (?:is|are|has|have) (.+)$", re.I)
+_PREFERENCE = re.compile(r"^I (?:prefer|use|always use|usually use) (.+)$", re.I)
+_SENSITIVE = re.compile(
+    r"\b(?:password|passphrase|secret|credentials?|(?:api|private|ssh|access)[ -]key|(?:access|auth|bearer)[ -]token)\b"
+    r"|https?://[^/\s]+@|https?://\S*[?&][^=\s]+=", re.I)
+_TEMPORARY = re.compile(r"\b(?:for (?:now|this (?:chat|task|request))|today|temporarily)\b|[?!]$", re.I)
+_SLOTS = {
+    "gpu": r"\bgpu\b|\bgraphics (?:card|processor)\b",
+    "cpu": r"\bcpu\b|\bprocessor\b|\bryzen\b",
+    "ram": r"\bram\b|\bsystem memory\b",
+    "vram": r"\bvram\b|\bvideo memory\b",
+    "hardware": r"\bhardware\b|\b(?:my )?(?:pc|workstation|laptop)(?: specs)?$",
+    "model": r"\blm studio\b|\b(?:language|llm|local|preferred|default) model\b|\bqwen\b",
+    "reply": r"\b(?:responses?|replies|reply|output style|writing style|bullet points?|concise|brief|markdown)\b",
+    "name": r"\b(?:my )?name$",
+    "repo": r"\b(?:repo(?:sitory)?|github)\b",
+    "path": r"\b(?:folder|directory|file path|workspace|output path)\b",
+    "workflow": r"\bworkflow\b",
+}
+_SLOTS = {slot: re.compile(pattern, re.I) for slot, pattern in _SLOTS.items()}
+_FILLER = frozenset(
+    "about all an and are can could do does for from have how in is it me my of on or our "
+    "current default main prefer preferred primary please should tell that the these this to use "
+    "using was what where which with would you your".split())
+
+
+def _fact_text(text):
+    text = text.strip()
+    if (not text or len(text) > 240 or not text.isprintable() or _SENSITIVE.search(text)
+            or _TEMPORARY.search(text) or re.search(r"[.!?]\s+\S", text)):
+        return ""
+    return text.rstrip(".")
+
+
+def _fact_slot(subject):
+    for slot, pattern in _SLOTS.items():
+        match = pattern.search(subject)
+        if match:
+            if slot in ("repo", "path"):
+                name = _keywords(subject[:match.start()] + " " + subject[match.end():])
+                if name:
+                    return slot + ":" + "-".join(sorted(name))
+            return slot
+    return None
+
+
+def _keywords(text):
+    return {word for word in re.findall(r"[^\W_]+", text.casefold())
+            if len(word) > 1 and word not in _FILLER}
+
+
+def _extract_fact(prompt, explicit=False):
+    fact = _fact_text(prompt)
+    if not fact:
+        return None
+    statement = _SELF_FACT.fullmatch(fact)
+    preference = _PREFERENCE.fullmatch(fact)
+    if statement and (explicit or fact.lower().startswith("my ")):
+        subject, _ = statement.groups()
+    elif preference:
+        subject = preference[1]
+    elif explicit:
+        subject = fact
+    else:
+        return None
+    slot = _fact_slot(subject)
+    if slot or explicit:
+        return slot or "fact:" + subject.casefold(), fact
+    if preference and not fact.lower().startswith("i use "):
+        return "workflow:" + subject.casefold(), fact
+    return None
+
+
+def _facts_available(core, project):
+    row = core.one("""SELECT s.memory,coalesce(c.paused,0) paused FROM project_spaces s
+                      LEFT JOIN learning_controls c ON c.project=s.id WHERE s.id=?""", project)
+    return bool(row and row["memory"] and not row["paused"])
+
+
+def _fact_chat(core, job):
+    meta = job["context"]
+    return (job.get("mode") == "chat" and job.get("origin") == "desktop"
+            and isinstance(job.get("actor"), str) and core.desktop_session(job["actor"])
+            and job.get("files") == []
+            and bool(meta.get("offline")) == bool(core.offline)
+            and not any(meta.get(key) for key in ("temporary", "memoryOff", "links", "targets", "spaceFiles",
+                                                   "revision", "document", "workbook", "recurrence", "webQuery")))
+
+
+def memory_command(prompt):
+    return bool(_REMEMBER.fullmatch(prompt.strip()) or _FORGET.fullmatch(prompt.strip()))
+
+
+def memory_message(prompt):
+    return memory_command(prompt) or _extract_fact(prompt.strip()) is not None
+
+
+def remember_chat(core, job):
+    """Update facts within the transaction accepting an authenticated chat."""
+    prompt = job["prompt"].strip()
+    remember, forget = _REMEMBER.fullmatch(prompt), _FORGET.fullmatch(prompt)
+    command = remember or forget
+    fact = None if forget else _extract_fact(remember[1] if remember else prompt, bool(remember))
+    if not command and not fact:
+        return None
+    if not _fact_chat(core, job):
+        return "Memory commands are available in signed-in PC text chats." if command else None
+    project = job["project"]
+    if not forget and not _facts_available(core, project):
+        return "Project memory is turned off or paused." if command else None
+    if forget:
+        target = _fact_text(forget[1])
+        slot = _fact_slot(target)
+        rows = preferences.remembered_facts(core, project)
+        matches = [row for row in rows if row["fact"].casefold() == target.casefold()]
+        if not matches and not _SELF_FACT.fullmatch(target):
+            words = _keywords(target)
+            matches = [row for row in rows if row["slot"] == slot or (words and words <= _keywords(row["fact"]))]
+        if len(matches) == 1:
+            preferences.forget_fact(core, project, matches[0]["slot"])
+            return "I forgot that saved fact."
+        if matches:
+            return "Several saved facts match, so please name one more specifically."
+        return "I couldn't find a matching saved fact."
+    if not fact:
+        return "Give me one short fact without sensitive information to remember."
+    preferences.remember_fact(core, project, *fact)
+    return "I saved that fact for future chats." if remember else None
+
+
+def relevant_facts(core, job):
+    """Return up to four related facts, ordered by category and keyword overlap."""
+    if not _fact_chat(core, job):
+        return []
+    prompt = job["prompt"]
+    words = _keywords(prompt)
+    categories = {slot for slot, pattern in _SLOTS.items() if pattern.search(prompt)}
+    if re.search(r"\b(?:answer|draft|explain|summari[sz]e|write)\b", prompt, re.I):
+        categories.add("reply")
+    if "hardware" in categories:
+        categories.update(("gpu", "cpu", "ram", "vram"))
+    with core.lock:
+        if not _facts_available(core, job["project"]):
+            return []
+        rows = preferences.remembered_facts(core, job["project"])
+    scored = []
+    for row in rows:
+        category = row["slot"].split(":", 1)[0]
+        overlap = len(words & _keywords(row["fact"]))
+        if category == "name" and re.search(r"\bmy name\b", prompt, re.I):
+            overlap += 1
+        score = 2 * (category in categories) + overlap
+        if score:
+            scored.append((score, row["fact"]))
+    return [fact for _, fact in sorted(scored, key=lambda item: item[0], reverse=True)[:4]]
 
 
 def migrate(db):
@@ -746,6 +904,7 @@ def dispatch(core, session, project, version, data):
                 core.sql("DELETE FROM learning_outcomes WHERE project=?", project)
                 core.sql("DELETE FROM review_attempts WHERE project=?", project)
                 core.sql("DELETE FROM approved_changes WHERE project=?", project)
+                core.sql("DELETE FROM remembered_facts WHERE project=?", project)
                 desktop_learning.reset(core,project)
                 if project == "owner":
                     core.sql("DELETE FROM improvement_events")

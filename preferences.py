@@ -1,5 +1,6 @@
-"""Owner-only reply defaults. A profile is a writing preset, never a workspace."""
+"""Project-local remembered facts and owner-only reply defaults."""
 import json
+import time
 
 from desk import check
 import projects
@@ -33,6 +34,7 @@ _TEXT = {
 _DEFAULTS = {"profile": "default", "length": "auto", "tone": "auto", "style": "auto"}
 _STALE = "Reply settings changed. Reopen Settings to review the latest choices."
 _INVALID = "Choose a supported reply style."
+_MAX_FACTS = 128
 
 
 def migrate(db):
@@ -40,6 +42,29 @@ def migrate(db):
     db.execute("""CREATE TABLE IF NOT EXISTS reply_preferences (
         project TEXT PRIMARY KEY, version INTEGER NOT NULL,
         settings TEXT NOT NULL, previous TEXT)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS remembered_facts (
+        project TEXT NOT NULL REFERENCES project_spaces(id) ON DELETE CASCADE,
+        slot TEXT NOT NULL, fact TEXT NOT NULL, updated REAL NOT NULL,
+        PRIMARY KEY(project, slot))""")
+
+
+def remembered_facts(core, project):
+    return core.many("""SELECT slot,fact FROM remembered_facts WHERE project=?
+                       ORDER BY updated DESC,slot""", project)
+
+
+def remember_fact(core, project, slot, fact):
+    """Write within the caller's memory-controls transaction."""
+    core.sql("""INSERT INTO remembered_facts VALUES(?,?,?,?)
+                ON CONFLICT(project,slot) DO UPDATE SET fact=excluded.fact,updated=excluded.updated""",
+             project, slot, fact, time.time())
+    core.sql("""DELETE FROM remembered_facts WHERE project=? AND slot IN
+                (SELECT slot FROM remembered_facts WHERE project=?
+                 ORDER BY updated DESC,slot LIMIT -1 OFFSET ?)""", project, project, _MAX_FACTS)
+
+
+def forget_fact(core, project, slot):
+    core.sql("DELETE FROM remembered_facts WHERE project=? AND slot=?", project, slot)
 
 
 def _valid(settings):

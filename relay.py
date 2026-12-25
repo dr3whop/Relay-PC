@@ -642,6 +642,11 @@ class Relay:
         check(isinstance(files,list) and len(files)<=limit and all(isinstance(f,str) for f in files),
               "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
+        memory_chat=(origin=="desktop" and mode=="chat" and not retrying and not files
+                     and not (clipboard or setting or search or research_from or image_edit)
+                     and not any(d.get(k) for k in ("due","option","targets","links","branch"))
+                     and learning.memory_message(prompt))
+        memory_command=memory_chat and learning.memory_command(prompt)
         if movie:
             check("movieQuality" not in d or d["movieQuality"] in ("standard","wan","wan-full","ltx"),
                   "Choose an available cinematic quality.")
@@ -716,7 +721,8 @@ class Relay:
                       "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
-            check(model or clipboard and clipboard[0]=="copy" or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
+            check(model or memory_command or (clipboard and clipboard[0]=="copy")
+                  or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -727,7 +733,7 @@ class Relay:
             for linked in links:
                 check(self.topic_allowed(linked,project) and self.one("SELECT 1 FROM jobs WHERE topic=? AND state='done'",linked),
                       "A linked chat has no completed messages. Unlink it and try again.")
-            private=any(self.pc_only(t) for t in [topic,*links])
+            private=memory_command or any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if clipboard:
@@ -933,6 +939,10 @@ class Relay:
                         project,origin,actor,request_id,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta),
                         project,origin,actor,request_id,request_hash)
+                    if memory_chat and not (image_edit or ratio or want_open is not None):
+                        reply=learning.remember_chat(self,self.job(jid))
+                        if reply:
+                            self.update(jid,state="done",answer=reply)
                     if remember:
                         self.remember_desktop(session["id"],topic)
                 if due <= now:
