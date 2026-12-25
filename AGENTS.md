@@ -27,12 +27,61 @@ For every goal or fix, record **how to build it** in the [build guide](docs/BUIL
 
 Use [status](docs/STATUS.md) for the reader-facing summary and [change history](CHANGELOG.md) for dated outcomes. Separate proposed work, simulations, Windows checks and real model results. In a planning session, update plans, design examples and test materials only. Keep private data outside Git. Check the path allowlist and inspect the diff before publishing.
 
+## Subsystem File Router (Auto-Target)
+
+Match the requested behavior to the most specific row. Open the relevant listed source files and use their matching tests. A dash means there is no matching file under `tests/`.
+
+| Task | Open first | Matching tests |
+| --- | --- | --- |
+| Desktop task planning, clicks, and progress | `desktop.py`, `desktop_plan.py`, `desktop_navigation.py` | `tests/test_desktop_progress.py` |
+| Open apps or navigate websites | `desktop_navigation.py`, `desktop_apps.py`, `desktop_browser.py` | `tests/test_live_desktop.py` |
+| Desktop model decisions | `desktop_model.py`, `desktop_plan.py` | `tests/test_live_desktop.py` |
+| Compound desktop commands | `desktop_sequences.py` | — |
+| Desktop talk and learned actions | `desktop_talk.py`, `desktop_learning.py` | `tests/test_desktop_talk.py`, `tests/test_desktop_learning.py` |
+| Desktop stop hotkeys and smoke checks | `desktop_stop.py`, `desktop_smoke.py` | — |
+| Verified form filling and readback | `form_control.py` | `tests/test_form_control.py` |
+| Live desktop guidance and input | `live_desktop.py` | `tests/test_live_desktop.py` |
+| Live overlay and physical takeover | `live_overlay.py` | `tests/test_live_overlay.py` |
+| Live game capture and moves | `live_game.py` | `tests/test_live_game.py` |
+| Live game pause, resume, and commands | `live_game_control.py` | `tests/test_live_game_control.py` |
+| ComfyUI jobs, approval, and receipts | `comfy_jobs.py`, `comfy_receipts.py` | `tests/test_comfy_jobs.py`, `tests/test_comfy_receipts.py` |
+| ComfyUI runtime and workflow assets | `comfy_runtime.py`, `comfy_assets.py` | `tests/test_comfy_runtime.py`, `tests/test_comfy_assets.py` |
+| ComfyUI workflow graphs and LTX video | `comfy_auto.py`, `ltx_auto.py` | `tests/test_comfy_auto.py`, `tests/test_ltx_auto.py` |
+| Movie jobs and story planning | `movie_jobs.py`, `movie_plan.py` | `tests/test_movie_jobs.py`, `tests/test_movie_plan.py` |
+| Movie assembly, cuts, and export | `movie_edit.py` | `tests/test_movie_edit.py` |
+| Movie narration and audio mixing | `movie_sound.py`, `movie_voice.py` | `tests/test_movie_sound.py` |
+| Music jobs and ACE Music | `music_jobs.py`, `ace_music.py` | `tests/test_music_jobs.py`, `tests/test_ace_music.py` |
+| Local speech and natural voices | `local_speech.py`, `neural_voice.py` | `tests/test_local_speech.py`, `tests/test_voice_settings.py` |
+| Request routing and orchestration | `orchestrator.py` | `tests/test_orchestrator.py` |
+| Model handoffs and role choices | `model_handoff.py`, `model_choices.py` | `tests/test_model_handoff.py`, `tests/test_model_choices.py` |
+| Model generation, recovery, and saved results | `model.py`, `model_results.py` | `tests/test_model_recovery.py`, `tests/test_model_results.py` |
+| Code workers and approved execution | `code_worker.py`, `approved_code.py` | `tests/test_code_worker.py`, `tests/test_approved_code.py` |
+| GPU queue scheduling and cancellation | `gpu_queue.py` | `tests/test_gpu_queue.py` |
+| Document jobs and Office publishing | `document_operations.py` | `tests/test_document_operations.py`, `tests/test_document_jobs.py` |
+| Research-paper prompts and follow-ups | `paper_dialog.py`, `talk_session.py` | `tests/test_talk_session.py` |
+| Research-paper DOCX exports and citations | `paper_export.py` | `tests/test_paper_export.py` |
+| Spreadsheet exports | `spreadsheet_export.py` | `tests/test_spreadsheet_export.py` |
+| Slide layouts, PPTX exports, and slide media | `presentation_design.py`, `presentation_export.py`, `presentation_media.py` | `tests/test_presentation_design.py`, `tests/test_presentation_export.py`, `tests/test_presentation_media.py` |
+| PDF rendering and verification | `pdf_copy.py` | `tests/test_pdf_copy.py` |
+| Library OCR and OCR worker | `library_ocr.py`, `ocr_worker.py` | `tests/test_library_ocr.py`, `tests/test_ocr_worker.py` |
+| Analysis exports | `analysis_exports.py` | `tests/test_analysis_exports.py` |
+| Git branch access and GitHub reads | `git_connection.py`, `github_reader.py` | `tests/test_git_connection.py`, `tests/test_github_reader.py` |
+| GitHub service and saved connections | `github_service.py`, `connections.py` | `tests/test_github_service.py`, `tests/test_connections.py` |
+| GitHub issues and connections UI | `web/github-issues.js`, `web/connections.js` | — |
+| Web shell, layout, and accessibility | `web/index.html`, `web/app.js`, `web/style.css` | `tests/test_release_accessibility.py` |
+| Live desktop preview startup | `Start Live Preview.cmd`, `relay.py` | `tests/test_live_desktop.py` |
+| Standard and offline launch | `Start.cmd` | `tests/test_offline_assets.py` |
+| Qwen startup | `Start with Qwen.cmd` | `tests/test_startup.py` |
+| Phone access launcher | `Phone.cmd` | `tests/test_offline_launchers.py` |
+| Setup check launcher | `Check.cmd` | — |
+
 ## Token-Lean Execution Rules
 
 Apply these rules on every task. They take precedence when other project rules call for broader file access or testing.
 
-- **Scope strictly.** Read and edit only files explicitly named in the owner's prompt and their matching test files in `tests/`. Inspect another module only when a direct import requires it.
-- **Targeted reads.** Read only the target functions or classes first. Read an entire large file only when necessary.
-- **Surgical edits.** Make minimal, focused edits that match existing codebase conventions.
-- **Targeted testing.** Run only the specific unittest file for the modified module, for example `python -m unittest tests/test_xyz.py`. Run the full suite only when the owner asks for it.
-- **Concise responses.** Keep final summaries under five bullet points and omit filler.
+- **Auto-route first.** Use the router for function additions and edits, bug fixes, and feature wiring. Open only the 1–3 source files in the best-matching row and their matching tests as needed. Follow explicit file scope in the owner's prompt. For tasks without a matching route, read and edit only explicitly named files and their matching tests. Inspect another module only when a direct import requires it.
+- **Targeted reads.** Read only the relevant functions or classes first. Read an entire large file only when necessary.
+- **Surgical edits.** Reuse existing helpers and make minimal edits that match repository conventions.
+- **Single-file tests.** Run only the matching unittest file for each modified module, for example `python -m unittest tests/test_xyz.py`. Run the full suite only when the owner asks for it.
+- **Model escalation notice.** If a task spans four or more modules and warrants a model switch, end the reply by suggesting `/model gpt-6.3-astra`.
+- **Concise summaries.** Keep final responses under five bullet points and omit filler.
