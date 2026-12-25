@@ -1,10 +1,13 @@
-"""PC-only registry of local, read-only mail and calendar previews.
+"""PC-only registry of local capabilities and read-only mail and calendar previews.
 
 No source path, credential, attachment, or raw file is persisted. A connection
 is immutable. A changed export needs a disconnect and a fresh import.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from http.client import HTTPException
+from importlib.util import find_spec
 import json
+import os
 import re
 import secrets
 import time
@@ -21,6 +24,80 @@ _FIELDS = ("id,project,kind,format,target,capability,imported,last_access,revisi
            "entry_count AS count,truncated")
 _MISSING = "This connection is unavailable. Refresh Connections."
 _CHANGED = "This connection changed. Refresh Connections and try again."
+
+_OPTIONAL_TOOLS = {
+    "markitdown": "MarkItDown",
+    "pyperclip": "pyperclip",
+    "faster_whisper": "Faster-Whisper",
+    "chromadb": "ChromaDB",
+    "playwright": "Playwright",
+    "psutil": "psutil",
+}
+_PROBE_TIMEOUT = .25
+_PROBE_ERRORS = (ValueError, OSError, HTTPException, RecursionError)
+
+
+def _package_status(module, label):
+    try:
+        installed = find_spec(module) is not None
+    except (ImportError, OSError, ValueError):
+        installed = None
+    status = {True: "installed", False: "installable", None: "unknown"}[installed]
+    return dict(label=label, installed=installed, active=None,
+                ready=False if installed is False else None, status=status)
+
+
+def _service_status(label, detect_install, probe, *, enabled=True):
+    installed = False
+    with suppress(*_PROBE_ERRORS):
+        installed = bool(detect_install())
+    active, ready = False, False
+    if enabled:
+        with suppress(*_PROBE_ERRORS):
+            active, ready = probe()
+    status = ("disabled" if not enabled else "active" if active else
+              "installed" if installed else "unavailable")
+    return dict(label=label, installed=installed or active, active=active,
+                ready=ready, status=status)
+
+
+def get_capability_status_report(core):
+    """On-demand PC inventory. Packages are discovered without importing them.
+
+    Service probes use read-only loopback requests with short socket timeouts.
+    Readiness describes the service, and does not verify a generation job.
+    Call outside the worker lock. Nothing is stored, launched or provisioned.
+    """
+    import ace_music
+    import comfy_runtime
+    import model_choices
+
+    def comfy_probe():
+        comfy_runtime._probe(_PROBE_TIMEOUT)
+        return True, True
+
+    def ace_probe():
+        if not ace_music._identity(_PROBE_TIMEOUT):
+            return False, False
+        with suppress(*_PROBE_ERRORS):
+            config = ace_music._call("service/config", timeout=_PROBE_TIMEOUT)
+            if config.get("model") == "flash" and not (config.get("audiocpp") or config.get("upstream-port")):
+                info = ace_music._call("info", timeout=_PROBE_TIMEOUT)
+                return True, info.get("readiness") == "ready" and not (info.get("busy") or info.get("queued"))
+        return True, False
+
+    media_enabled = not (core.offline or os.getenv("RELAY_OFFLINE") == "1")
+    return {
+        "tools": {module: _package_status(module, label) for module, label in _OPTIONAL_TOOLS.items()},
+        "services": {
+            "lm_studio": _service_status("LM Studio", model_choices.studio_installed,
+                                         lambda: model_choices.studio_readiness(core.studio, _PROBE_TIMEOUT)),
+            "comfyui": _service_status("ComfyUI", lambda: comfy_runtime.interpreter(comfy_runtime.root()),
+                                       comfy_probe, enabled=media_enabled),
+            "ace_music": _service_status("ACE Music", ace_music._executable, ace_probe,
+                                         enabled=media_enabled),
+        },
+    }
 
 
 def migrate(db):

@@ -11,6 +11,7 @@ import re
 import stat
 
 from desk import CONTROL, check, directory, safe_name
+from connections import get_capability_status_report
 import project_spaces
 import projects
 import space_files
@@ -173,6 +174,14 @@ def invalidate(core, project, name=None):
 
 def dispatch(core, session, project, version, data):
     """Only the Memory screen's explicit profile and reference IDs are writable."""
+    if data == {"op": "capabilities"}:
+        with core.lock:
+            project_spaces.require_current(core, session, project, version)
+        report = get_capability_status_report(core)
+        with core.lock:
+            project_spaces.require_current(core, session, project, version)
+        return report
+
     with core.lock, core.db:
         if data != {"op":"get"}:
             core.sql("BEGIN IMMEDIATE")
