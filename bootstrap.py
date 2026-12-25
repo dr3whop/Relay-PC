@@ -1,6 +1,8 @@
 """Create the app-only environment. Never request administrator privileges."""
 import argparse
+import csv
 import hashlib
+from importlib.metadata import distributions
 import json
 import os
 from pathlib import Path
@@ -192,6 +194,38 @@ def ensure_local_tool(package_name, import_name=None, post_install_cmd=None):
     return python
 
 
+def _missing_whisper_files(python):
+    # Inspect the target Windows venv even if a different Python launched setup.
+    site_packages = python.parent.parent / "Lib" / "site-packages"
+    if not site_packages.is_dir():
+        return []
+    wheel = next(distributions(name="pywhispercpp", path=[str(site_packages)]), None)
+    if wheel is None:
+        return ["pywhispercpp is not installed"]
+    # Some Python versions omit missing entries from Distribution.files.
+    entries = (Path(row[0]) for row in csv.reader((wheel.read_text("RECORD") or "").splitlines()))
+    return [entry.name for entry in entries
+            if entry.suffix.lower() in (".dll", ".pyd") and not wheel.locate_file(entry).is_file()]
+
+
+def _repair_windows_whisper(python):
+    """Restore a missing native wheel without changing the rest of the environment."""
+    command = [str(python), "-E", "-s"]
+    try:
+        missing = _missing_whisper_files(python)
+        if not missing:
+            return
+        print(f"Repairing local whisper.cpp package ({', '.join(missing)}).", flush=True)
+        subprocess.run([*command, "-m", "pip", "--isolated", "--disable-pip-version-check",
+                        "install", "--no-input", "--no-deps", "--only-binary=:all:",
+                        "--force-reinstall", "pywhispercpp>=1.5.1,<2"],
+                       check=True, timeout=90)
+        subprocess.run([*command, "-c", "from pywhispercpp.model import Model"],
+                       check=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Could not repair local whisper.cpp: {exc}", flush=True)
+
+
 def online_python():
     env = ROOT / ".venv"
     python = interpreter(env)
@@ -205,6 +239,8 @@ def online_python():
         subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
                         "--only-binary=:all:", "-r", "requirements.txt"], check=True)
         marker.write_text(digest)
+    if sys.platform == "win32":
+        _repair_windows_whisper(python)
     return python
 
 
