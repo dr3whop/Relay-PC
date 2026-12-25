@@ -1,0 +1,45 @@
+"""Rate-limit phone pairing independently of desktop unlock."""
+from math import ceil
+from secrets import compare_digest
+from time import monotonic
+
+
+class PairingCooldown:
+    """One cooldown for the PC's single pairing ticket, across phone identities."""
+
+    def __init__(self, clock=monotonic):
+        self._clock = clock
+        self.reset()
+
+    def reset(self):
+        self._failures = 0
+        self._last_failure = None
+        self._blocked_until = 0
+
+    def require_ready(self):
+        seconds = ceil(self._blocked_until - self._clock())
+        if seconds > 0:
+            raise ValueError(f"Too many pairing attempts. Try again in {seconds} seconds.")
+
+    def verify_pin(self, ticket, scope, code, now):
+        """Check an active ticket under the caller's lock without consuming it."""
+        incorrect = "Incorrect or expired code. Check the code on your PC."
+        if not ticket or ticket["end"] <= now or scope.split("|", 1)[0] != ticket["origin"]:
+            raise ValueError(incorrect)
+        self.require_ready()
+        code = code.strip() if isinstance(code, str) else ""
+        if 0 < len(code) <= 64:
+            normalized = code.replace(" ", "").replace("-", "")
+            if normalized.isascii() and compare_digest(normalized, ticket["code"]):
+                return
+        self.failed()
+        raise ValueError(incorrect)
+
+    def failed(self):
+        now = self._clock()
+        if self._last_failure is not None and now - self._last_failure >= 900:
+            self.reset()
+        self._last_failure = now
+        self._failures = min(self._failures + 1, 9)
+        if self._failures >= 5:
+            self._blocked_until = now + min(30 * 2 ** (self._failures - 5), 300)
