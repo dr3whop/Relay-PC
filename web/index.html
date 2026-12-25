@@ -136,7 +136,13 @@
    <button id="send" data-do="send" aria-label="Send" data-icon="ArrowUp" class="primary"></button>
   </div>
  </div>
- <div id="composeMeta" class="access-footer"><button type="button" id="pcAccess" hidden></button><div id="below"></div></div>
+ <div id="composeMeta" class="access-footer">
+  <span hidden><button type="button" id="pcAccess" hidden></button></span>
+  <details id="composeGuidance">
+   <summary id="capabilitiesToggle" hidden><span aria-hidden="true">ⓘ</span> Capabilities &amp; limits</summary>
+   <div id="below"></div>
+  </details>
+ </div>
 </section>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogbody"></div></dialog>
 <div id="snack" role="status" hidden></div>
