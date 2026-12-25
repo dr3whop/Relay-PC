@@ -6,7 +6,7 @@ function setupRecurrences(){
   let mounted=null;
   const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const states={done:'Completed',queued:'Queued',running:'Running',review:'Awaiting review',applying:'Saving',
-    failed:'Failed',cancelled:'Stopped',
+    failed:'Failed',cancelled:'Stopped',no_issues:'No recurring issues',interrupted:'Interrupted',
     missed:'Skipped outside the scheduled minute',busy:'Skipped while busy',deleted:'Chat removed',
     baseline:'Watching for changes',unchanged:'No change',changed:'Change detected',check_failed:'Check failed'};
   const conditions={always:'Every scheduled time',file_changed:'File or folder changes',url_changed:'URL changes'};
@@ -15,7 +15,8 @@ function setupRecurrences(){
   const eligible=()=>view==='recurrences'&&ticket&&data?.pc===true&&data.workspace?.project==='owner';
   const live=row=>['running','queued'].includes(row.last?.state);
   const cadence=row=>row.cadence==='weekly'?'Every '+days[row.weekday]:row.cadence==='weekdays'?'Weekdays':'Daily';
-  const choice=row=>row.kind==='chat'?row.prompt:row.kind==='workbook'?row.source:row.condition.target;
+  const choice=row=>row.kind==='chat'?row.prompt:row.kind==='workbook'?row.source:
+    row.kind==='overnight'?'Prepares one sandbox-tested patch for Memory → Improve Relay.':row.condition.target;
   const short=text=>text.length>130?text.slice(0,129)+'…':text;
 
   function cleanup(){
@@ -39,7 +40,14 @@ function setupRecurrences(){
     $('recError').textContent=error;
   }
   function updateForm(s){
-    const kind=$('recKind').value,copy=kind==='workbook',chat=kind==='chat';
+    const kind=$('recKind').value,copy=kind==='workbook',chat=kind==='chat',overnight=kind==='overnight';
+    if(overnight){
+      $('recCondition').value='always';
+      $('recMissed').value='skip';
+    }
+    $('recCondition').disabled=overnight;
+    $('recMissed').disabled=overnight;
+    $('recOvernight').hidden=!overnight;
     const weekly=$('recCadence').value==='weekly',condition=$('recCondition').value;
     const watch=condition!=='always';
     $('recUrlOption').disabled=!!data.offline;
@@ -53,9 +61,10 @@ function setupRecurrences(){
     $('recPrompt').disabled=!chat;
     $('recCopy').hidden=!copy;
     $('recSource').disabled=!copy;
-    $('recSubmit').textContent=copy?'Schedule copies':chat?'Schedule chat':'Schedule check';
+    $('recSubmit').textContent=copy?'Schedule copies':chat?'Schedule chat':overnight?'Schedule overnight scan':'Schedule check';
     const warning=!s.available?'Check the time zone and refresh before scheduling.':
-      chat&&!data.model?'Choose a Chat model in Local settings.':
+      overnight&&!data.sourceImprovements?'Improve Relay is unavailable in this profile.':
+      (chat||overnight)&&!data.model?'Choose a Chat model in Local settings.':
       kind==='check'&&!watch?'Choose a target for the check.':
       condition==='url_changed'&&data.offline?'URL checks are available in the Standard profile.':
       copy&&!data.workbookCopies?'Enable verified workbook copies in Local settings.':
@@ -96,7 +105,7 @@ function setupRecurrences(){
       &&Number.isFinite(run.timestamp)&&typeof run.summary==='string'&&typeof run.outcome==='string'
       &&(run.id===null||validId(run.id));
     return validId(row?.id)&&Number.isSafeInteger(row.revision)&&row.revision>0
-      &&['active','paused'].includes(row.state)&&['chat','workbook','check'].includes(row.kind)
+      &&['active','paused'].includes(row.state)&&['chat','workbook','check','overnight'].includes(row.kind)
       &&Object.hasOwn(conditions,condition?.type)&&(condition.type==='always'||typeof condition.target==='string')
       &&typeof row.notify_only_on_change==='boolean'
       &&['daily','weekdays','weekly'].includes(row.cadence)
@@ -128,7 +137,8 @@ function setupRecurrences(){
     const control=(action,label,cls='')=>'<button type="button" class="secondary mini '+cls+
       '" data-recurrence="'+action+'" data-id="'+row.id+'" data-revision="'+row.revision+'"'+
       (action==='resume'&&(!s.available||row.timezone!==s.zone)?' disabled':'')+'>'+label+'</button>';
-    const title=copy?'Verified workbook copy':row.kind==='chat'?'Chat':'Check only';
+    const title=copy?'Verified workbook copy':row.kind==='chat'?'Chat':
+      row.kind==='overnight'?'Overnight self-improvement':'Check only';
     const watch=row.condition.type!=='always';
     const description=copy?'Save a separate copy':esc(row.model);
     const runDetails=run=>esc(new Date(run.timestamp*1000).toLocaleString())+
@@ -231,7 +241,7 @@ function setupRecurrences(){
     const kind=$('recKind').value,at=$('recTime').value,cadence=$('recCadence').value,missed=$('recMissed').value;
     const trigger=$('recCondition').value,target=$('recTarget').value.trim();
     if(!s.available||!validTime(at)||!['daily','weekdays','weekly'].includes(cadence)
-        ||!['chat','workbook','check'].includes(kind)||!['latest','skip'].includes(missed))
+        ||!['chat','workbook','check','overnight'].includes(kind)||!['latest','skip'].includes(missed))
       return status('','Choose a task, time, repeat interval and missed-run policy.');
     const body={op:'create',kind,at,cadence,missed};
     if(trigger!=='always'){
@@ -300,7 +310,8 @@ function setupRecurrences(){
       '<button class="secondary" id="recNew" type="button" aria-controls="recForm" aria-expanded="false" disabled>'+I('Plus')+'New schedule</button></div>'+
       '<form id="recForm" autocomplete="off" hidden><fieldset id="recFields" class="card stack" aria-label="New schedule">'+
       '<div class="rec-grid"><label>Task<select id="recKind"><option value="chat">Chat</option>'+
-      '<option value="workbook">Verified workbook copy</option><option value="check">Check only</option></select></label>'+
+      '<option value="workbook">Verified workbook copy</option><option value="check">Check only</option>'+
+      '<option value="overnight">Overnight self-improvement</option></select></label>'+
       '<label>Windows local time<input id="recTime" type="time" required step="60" aria-describedby="recZone"></label>'+
       '<label>Repeat<select id="recCadence"><option value="daily">Daily</option><option value="weekdays">Weekdays</option>'+
       '<option value="weekly">Weekly</option></select></label>'+
@@ -320,6 +331,7 @@ function setupRecurrences(){
       '<div class="rec-entry" id="recCopy" hidden><label>Personal print log<select id="recSource" required></select></label>'+
       '<p class="small">Use a CSV or XLSX file with Part, Planned_g and Used_g. Each run saves and verifies a separate copy with Extra_g in Relay Files. '+
       'The original must stay unchanged. Relay won’t open the copy.</p>'+btn('files','Go to Files','FolderClosed','secondary mini')+'</div>'+
+      '<p class="small" id="recOvernight" hidden>Choose a quiet time while Relay is running. A verified patch waits in Memory → Improve Relay for your approval.</p>'+
       '<p id="recWarning" class="rec-warning" role="status"></p><div class="rec-actions">'+
       '<button class="primary" type="submit" id="recSubmit">Schedule chat</button>'+btn('settings','Local settings','','secondary')+'</div>'+
       '</fieldset></form><p id="recStatus" role="status" aria-live="polite"></p><p class="err" id="recError" role="alert"></p>'+

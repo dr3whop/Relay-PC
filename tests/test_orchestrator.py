@@ -5,6 +5,7 @@ from pathlib import Path
 from hashlib import sha256
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
+from zipfile import ZipFile
 
 import document_operations
 import operations
@@ -558,6 +559,38 @@ class Jobs(TestCase):
                 row = self.utility_result(self.submit("Check LM Studio"), "service_probe", state="failed")
                 self.assertIn("offline", row["error"])
             probe.assert_not_called()
+
+    def test_maker_chat_reads_only_the_current_workspace(self):
+        payload = b"; estimated printing time (normal mode) = 1h 2m\n; filament used [g] = 12.5\n"
+        desktop_file = self.core.upload("pc.gcode", payload, projects.OWNER)
+        self.core.persist("model", "")
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        phone_file = self.core.upload("phone.gcode", payload, projects.workspace(False, phone))
+
+        def phone_submit(prompt, **kwargs):
+            return self.core.dispatch("submit", dict(prompt=prompt, **kwargs), scope, phone)
+
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as sliced:
+            sliced.writestr("Metadata/plate_1.gcode", payload)
+        phone_plate = self.core.upload("plate.3mf", archive.getvalue(), projects.workspace(False, phone))
+        for ticket in (
+            self.submit("Inspect this 3D print (.3mf or .gcode). Report the material, estimated print time and cost.",
+                        files=[desktop_file]),
+            phone_submit('Check the AMS assignments for "' + phone_file + '"'),
+            phone_submit("What does this file say?", files=[phone_plate]),
+        ):
+            row = self.utility_result(ticket, "maker")
+            self.assertIn("12.5", row["answer"])
+            self.assertIsNone(row["output"])
+        with self.assertRaisesRegex(ValueError, "workspace"):
+            phone_submit("Inspect this print.", files=[desktop_file])
+        self.utility_result(phone_submit('Inspect "' + desktop_file + '"'), "maker", state="failed")
+        self.utility_result(phone_submit(r'Inspect "C:\private\phone.gcode"'), "maker", state="failed")
+        row = self.utility_result(phone_submit("Inspect the slicer settings."), "maker")
+        self.assertIn("Attach a .3mf or .gcode file", row["answer"])
 
     def test_paired_chat_uses_its_own_attachments_and_safe_targets(self):
         scope = "https://relay.example.ts.net"

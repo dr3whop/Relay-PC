@@ -99,6 +99,29 @@ class RecurrenceTests(TestCase):
         self.core.update(job["id"], state="running")
         return operations.execute(self.core, job, guard, mock.Mock(), mock.Mock())
 
+    def test_overnight_is_opt_in_and_claims_only_the_scheduled_minute(self):
+        controller = self.core.improvements = mock.Mock(overnight=mock.Mock(return_value="running"))
+        data = dict(op="create", requestId="c"*32, kind="overnight", at="02:00",
+                    cadence="daily", missed="skip")
+        with self.assertRaisesRegex(ValueError, "skip missed"):
+            self.send(dict(data, missed="latest"))
+        self.tick("03-03", "07:00")
+        controller.overnight.assert_not_called()
+        row, = self.send(data)
+        self.tick("03-04", "07:02")
+        self.assertEqual(self.send()[0]["last"]["state"], "missed")
+        controller.overnight.assert_not_called()
+        self.tick("03-05", "07:00")
+        self.tick("03-05", "07:00")
+        controller.overnight.assert_called_once()
+        actor, model, run, finished = controller.overnight.call_args.args
+        self.assertEqual((actor["id"], model, run), (self.pc["id"], "fixture", (row["id"], "2026-03-05")))
+        self.assertEqual(self.core.many("SELECT id FROM jobs"), [])
+        finished("review")
+        self.assertIn("Improve Relay", self.send()[0]["last"]["summary"])
+        self.change("pause", self.send()[0])
+        controller.cancel_overnight.assert_called_once_with(row["id"])
+
     def test_idempotent_creation_and_versioned_controls(self):
         first, = self.send(self.chat)
         self.assertEqual(first["nextLocal"], "2026-03-02 09:00 UTC-05:00")

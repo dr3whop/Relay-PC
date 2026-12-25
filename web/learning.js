@@ -45,7 +45,9 @@ function mountSourceImprovements(anchor,current,watchCount){
     if(!info)return v.summary?'<p class="source-summary">'+esc(v.summary)+'</p>':'';
     const files=info.files.map(f=>'<li><code dir="ltr">'+esc(f.path)+'</code>'+
       '<span class="source-counts"><span>+'+f.added+' added</span><span>−'+f.removed+' removed</span></span></li>');
-    return learningExplanation(info,rollback(v))+
+    const risk=['low','medium','high'].includes(info.risk)?
+      '<p><span class="learning-label'+(info.risk==='high'?' danger':'')+'">'+esc(info.risk)+' risk</span></p>':'';
+    return risk+learningExplanation(info,rollback(v))+
       '<div class="source-files"><strong>Files affected</strong><ul>'+files.join('')+'</ul></div>';
   }
   function validate(v){

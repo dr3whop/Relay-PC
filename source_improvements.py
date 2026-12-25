@@ -80,6 +80,7 @@ class Controller:
         self.state, self.key, self.message = "", "", ""
         self.task = self.proposal = self.handoff = self.owner = None
         self.next_check = 0
+        self.overnight_run = None
         # A release or checkout switch invalidates a review from the previous process.
         self.boot = _code_stamp(update.tracked(root))
 
@@ -142,6 +143,33 @@ class Controller:
         self._launch("generating","Preparing a patch with the local model.",self._generate,
                      actor, model, goal.strip(), candidate, automatic, self._auto_apply())
 
+    def overnight(self, actor, model, run, finished):
+        """Start one review-only proposal while the scheduler holds the core lock."""
+        if self.proposal or not self._idle_locked():
+            return "busy"
+        candidates = learning.improvement_candidates(self.core)
+        if not candidates:
+            return "no_issues"
+        self._current(actor)
+
+        def generate():
+            try:
+                self._generate(actor, model, "Address recurring Relay friction.", candidates[0],
+                               automatic=True, auto_apply=False, overnight=True)
+            finally:
+                with self.core.lock:
+                    outcome = ("review" if self.proposal else "cancelled" if self._cancelled() else "failed")
+                    self.overnight_run = None
+                    finished(outcome)
+
+        self.overnight_run = run
+        self._launch("generating", "Preparing an overnight patch for review.", generate)
+        return "running"
+
+    def cancel_overnight(self, schedule):
+        if self.overnight_run and self.overnight_run[0] == schedule:
+            self.stop.set()
+
     def _launch(self, state, message, target, *args):
         self.key, self.state, self.message = secrets.token_hex(24), state, message
         self.stop = threading.Event()
@@ -164,7 +192,7 @@ class Controller:
             with self.core.lock:
                 self.task = None
 
-    def _generate(self, actor, model, goal, candidate, automatic, auto_apply):
+    def _generate(self, actor, model, goal, candidate, automatic, auto_apply, *, overnight=False):
         with self.core.gpu.reserve("improve-"+self.key, "source review", idle=True,
                                    cancelled=self._cancelled, blocking=False) as lease:
             files = self._snapshot()
@@ -192,6 +220,9 @@ class Controller:
                 except (SyntaxError, ValueError) as exc:
                     repair = str(exc)
                     continue
+                if tools and overnight:
+                    repair = "Use the existing dependencies. The scheduled checker cannot provision packages."
+                    continue
                 if tools:
                     report = "Approval will provision " + ", ".join(tools) + " in Relay's .venv and run the isolated checks."
                     break
@@ -206,7 +237,8 @@ class Controller:
                 with self.core.lock:
                     self._current(actor)
                     check(not lease.cancelled(), _STALE)
-                    learning.handle_candidate(self.core, candidate)
+                    if not overnight:
+                        learning.handle_candidate(self.core, candidate)
                     self.state, self.message = "failed", "Discarded the improvement after three unsuccessful attempts."
                 return
 
@@ -217,7 +249,7 @@ class Controller:
 
         with self.core.lock:
             self._current(actor)
-            check(not self._cancelled() and
+            check(not self._cancelled() and (not overnight or self.core.pref("model") == model) and
                   (not automatic or learning.improvement_enabled(self.core)), _STALE)
             proposal = dict(summary=summary, diff=diff, changes=changes, snapshot=update.stamp(files), tools=tools,
                             explanation=explanation, report=report, candidate=candidate)

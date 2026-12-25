@@ -19,7 +19,7 @@ import zipfile
 _METADATA_LIMIT = 8 * 1024 * 1024
 _GCODE_WINDOW = 1024 * 1024
 _ZIP_FOOTER_LIMIT = 32 * 1024 * 1024
-_EXTENSIONS = {".3mf", ".gcode"}
+PRINT_TYPES = frozenset({".3mf", ".gcode"})
 _DURATION_PART = re.compile(r"(\d{1,12})\s*([dhms])", re.I)
 _COMMENT = re.compile(r"\s*;\s*([^:=;]+?)\s*[:=]\s*(.*)")
 _HEATER = re.compile(r"^\s*M(104|109|140|190)\b[^;\r\n]*?\b[SR]\s*(\d+(?:\.\d+)?)", re.I | re.M)
@@ -33,7 +33,7 @@ _QUERY = re.compile(
 
 def _resolve_print_path(path, allowed_dirs):
     candidate = Path(path)
-    if candidate.suffix.lower() not in _EXTENSIONS:
+    if candidate.suffix.lower() not in PRINT_TYPES:
         raise ValueError("Choose a .3mf or .gcode file.")
     if any(":" in part for part in candidate.parts[1 if candidate.anchor else 0:]):
         raise ValueError("Choose a regular print file.")

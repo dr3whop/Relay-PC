@@ -660,12 +660,12 @@ class Relay:
             setting=True
         utility = (orchestrator.chat_utility(d) if (paired or session and project==projects.OWNER)
                    and not (retrying or setting or clipboard or search or research_from or image_edit) else "")
-        if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files
+        if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files and not utility
                 and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
                 and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
                 and not learning.memory_message(prompt) and orchestrator.relay_help_request(prompt)):
             setting=capabilities=True
-        memory_chat=(origin=="desktop" and mode=="chat" and not retrying and not files
+        memory_chat=(origin=="desktop" and mode=="chat" and not retrying and not files and not utility
                      and not (clipboard or setting or search or research_from or image_edit)
                      and not any(d.get(k) for k in ("due","option","targets","links","branch"))
                      and learning.memory_message(prompt))

@@ -15,11 +15,12 @@ import zipfile
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
+from maker_assistant import PRINT_TYPES
 from vision_images import IMAGE_TYPES, validate_image
 
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
-TYPES = TEXT | OFFICE | {".pdf", ".wav", ".html", ".yaml", ".yml"} | IMAGE_TYPES
+TYPES = TEXT | OFFICE | {".pdf", ".wav", ".html", ".yaml", ".yml"} | IMAGE_TYPES | PRINT_TYPES
 UTILITY_TYPES = {".svg", ".stl", ".html", ".json", ".md", ".yaml"}
 RENDER_TYPES = TYPES | UTILITY_TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
