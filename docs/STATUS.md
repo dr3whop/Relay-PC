@@ -29,6 +29,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Windows simulations.** All 78 orchestrator tests passed. A disposable profile answered with no model selected and no public lookup. Tests also exercised missing guide files, normal chat and request replay.
 - **Live checks pending.** The tests did not pair a phone or authorize a GitHub account. The running Relay process was left in service. The next verification is to ask the help questions in the signed-in UI after the next planned restart.
 
+### Conditional schedules · December 25
+
+- **Implemented.** Personal can watch a local file, folder or HTTP response before creating a job. Check-only watches and quiet change notifications use the same occurrence ledger. [Build and rollback](BUILD.md#conditional-schedules)
+- **Windows simulation.** The focused checks passed 57 Python tests and 13 Node tests. They use disposable files, simulated HTTP responses and a test clock.
+- **Next live check.** In a disposable Windows profile, let a file watch establish a baseline, leave the file unchanged for one check, then edit it and verify one change in Schedules.
+
 ### GPU memory for ACE Music · December 25
 
 - **Fixed.** A resident chat model could leave too little GPU memory for Flash to start. [The shared startup check](BUILD.md#gpu-memory-before-starting-flash) now waits briefly for memory and reports the required and free amounts before starting a song or score. Relay leaves LM Studio models loaded.

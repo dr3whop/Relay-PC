@@ -130,7 +130,7 @@ For a single silent shot, **Text to video** and **Image to video** default to fi
 | Read a screenshot | Attach one image in a fresh Chat and choose **Read exact text**. Check numbers against the original. [Vision examples](docs/VISION_TRIALS.md#windows-results) |
 | Delete a saved file | On the PC, open **Personal → Files** and select the trash icon beside **Download** for any supported file type. Check the filename, then choose **Cancel** or **Delete permanently**. Only the Relay copy is deleted. Chat text and separate copies stay intact. |
 | Create a video | With local ComfyUI, [animate a chat image](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images) for 5 or 10 seconds. |
-| Repeat a report | [Schedule a Chat or print-log workbook](docs/WORKSPACE.md#project-profiles-and-schedules). The PC must be awake and Relay running. **Catch up once** handles the latest missed run. |
+| Repeat a report or watch for changes | [Schedule a Chat, print-log workbook or change check](docs/WORKSPACE.md#project-profiles-and-schedules). Watch a local file, folder or URL. The PC must be awake with Relay running. |
 | Connect local data | [Inspect a Git branch or import a read-only mail or calendar snapshot](docs/APPS.md#available-in-settings--connections). The optional [GitHub issue reader](docs/GITHUB_READER.md) needs separate setup. Live sign-in remains untested. |
 
 ## Code with Relay
