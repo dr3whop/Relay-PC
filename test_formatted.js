@@ -5,6 +5,9 @@ const {join}=require('node:path');
 const vm=require('node:vm');
 const source=readFileSync(join(__dirname,'web','formatted.js'),'utf8');
 const format=vm.runInNewContext(source+'\nformatMessage');
+const app=readFileSync(join(__dirname,'web','app.js'),'utf8');
+const stream=vm.runInNewContext(source+'\n'+
+  app.slice(app.indexOf('function rich('),app.indexOf('function desktopStep('))+'\nstreamingAnswer');
 
 // Only examine actual tags. A code example can legitimately contain the
 // words "button", "script" or an entire URL as visible text.
@@ -38,6 +41,24 @@ test('inline code stays literal inside emphasis and unmatched punctuation surviv
   assert.ok(html.includes('A **partial and `open'));
   assert.ok(html.includes('2**3 + 4**2 = 24'));
   safeMarkup(html);
+});
+
+test('stream previews render emphasis, lists, open fences and emerging tables using safe markup',()=>{
+  for(const [input,expected] of [
+    ['**Title',/<strong>Title<\/strong>/],
+    ['**Title*',/<strong>Title<\/strong>/],
+    ['**Title**\n\n- First\n- Second',/<ul><li>First<\/li><li>Second<\/li><\/ul>/],
+    ['Intro **',/<p>Intro<\/p>/],
+    ['```html\n  <img onerror=run()>',/<code>  &lt;img onerror=run\(\)&gt;<\/code>/],
+    ['| Part | Count |\n| --- | --- |\n| A | 2 |',/<td>A<\/td><td>2<\/td>/],
+    ['| Part | Count |\n| --- | --- |\n| A | 2 |\n| B',/<td>A<\/td><td>2<\/td>/]
+  ]){
+    const output=stream(input);
+    assert.match(output,expected);
+    safeMarkup(output);
+  }
+  assert.doesNotMatch(stream('| Part | Count |\n| ---'),/Part|---/);
+  assert.equal(stream(''), '');
 });
 
 test('fences keep raw indentation and embedded short fences while escaping arbitrary language labels',()=>{

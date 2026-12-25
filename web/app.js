@@ -1095,7 +1095,7 @@ function mountTalk(){
     <div id="talkBody">
       <div id="talkTurns" tabindex="0" role="log" aria-label="Recent conversation"></div>
     </div>`;
-  document.body.append(node);
+  $('talkDock').appendChild(node);
   const panel=talkPanel={node,desktop:false,get:id=>(panel.pip?.document||document).getElementById(id)};
   const grip=$('talkGrip'),fold=$('talkFold'),body=$('talkBody'),pop=$('talkPop');
   const options=$('talkOptions'),settings=$('talkSettings');
@@ -1122,11 +1122,12 @@ function mountTalk(){
     const rect=node.getBoundingClientRect(),margin=8;
     const x=Math.max(margin,Math.min(left??rect.left,window.innerWidth-rect.width-margin));
     const y=Math.max(margin,Math.min(top??rect.top,window.innerHeight-rect.height-margin));
+    node.classList.add('talk-positioned');
     node.style.left=Math.round(x)+'px';
     node.style.top=Math.round(y)+'px';
     node.style.right='auto';
   }
-  const fit=()=>place();
+  const fit=()=>{if(node.style.left)place()};
   grip.onpointerdown=e=>{
     if(e.button!==0||panel.pip||drag)return;
     const rect=node.getBoundingClientRect();
@@ -1175,8 +1176,9 @@ function mountTalk(){
   function dock(){
     const previous=panel.pip;
     panel.pip=null;
-    document.body.append(node);
-    node.classList.remove('popped');
+    $('talkDock').appendChild(node);
+    node.classList.remove('popped','talk-positioned');
+    node.style.left=node.style.top=node.style.right='';
     pop.textContent='Pop out';
     pop.title=popTitle();
     showSettings(false);
@@ -1725,7 +1727,7 @@ function renderComposer(){
   }
   if(desktop)talkComposer();
   const guidance=$('composeGuidance'),toggle=$('capabilitiesToggle');
-  const collapsible=view==='new'&&mode==='chat'&&!pcFiles.auto&&!branchDraft&&canUsePersonalTools();
+  const collapsible=(view==='new'||view==='chat')&&mode==='chat'&&!pcFiles.auto&&!branchDraft&&canUsePersonalTools();
   if(!collapsible||toggle.hidden)guidance.open=!collapsible;
   toggle.hidden=!collapsible;
   guidance.hidden=!$('below').textContent;
@@ -1756,7 +1758,30 @@ function renderSetup(){
 }
 function screen(title,sub,action,content){
   $('title').textContent=title;
-  $('page').innerHTML=`<section class="wrapbox screen"><div class="split section-head"><div><h1>${title}</h1><p class="sub">${sub}</p></div>${action}</div>${content}</section>`;
+  const compact=view==='memory'||view==='recurrences';
+  $('page').innerHTML=`<section class="wrapbox screen${compact?' compact-page '+view+'-page':''}"><div class="split section-head"><div><div class="page-heading"><h1>${title}</h1>${compact?'<span class="page-help"></span>':''}</div><p class="sub">${sub}</p></div>${action}</div>${content}</section>`;
+  if(!compact)return;
+  const page=$('page');
+  const help=page.querySelector?.('.page-help');
+  if(view==='memory'){
+    help?.insertAdjacentHTML('beforeend',infoDisclosure('Memory help','Save preferences you want Relay to use. Keep passwords and sensitive details out of notes.'));
+    page.querySelector?.('.space-memory > .hint')?.remove();
+    const explanation=$('space-explain');
+    if(explanation)explanation.textContent='Applies to new requests.';
+  }else{
+    help?.insertAdjacentHTML('beforeend',infoDisclosure('Schedules help','Keep Relay running in Personal. Signing out removes these schedules.'));
+    page.querySelector?.('#recurrencePanel > .rec-head:first-child p.small')?.remove();
+    for(const [id,label,tip] of [
+      ['recText','Chat schedule limits','Each run starts a text-only chat without notes, files or tools.'],
+      ['recCopy','Workbook schedule requirements','Use a CSV or XLSX with Part, Planned_g and Used_g. Relay verifies a separate copy with Extra_g.']
+    ]){
+      const note=page.querySelector?.('#'+id+' > p.small:not([id])');
+      if(note)note.outerHTML=infoDisclosure(label,tip);
+    }
+  }
+}
+function infoDisclosure(label,content){
+  return content?`<details class="info-disclosure"><summary aria-label="${esc(label)}" title="${esc(label)}">ⓘ</summary><div class="info-content">${content}</div></details>`:'';
 }
 function tasks(){
   const j=data.items.filter(j=>filter==='All'||(filter==='Review'&&j.state==='review')||(filter==='Active'&&active(j.state))||(filter==='Finished'&&!active(j.state)));
@@ -1866,11 +1891,52 @@ function memory(){
     return;
   }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
-  screen('Memory','These notes go to the local model with every request.',data.pc?btn('remember','Add note','Plus','primary'):'',
-    `<div class="stack">${rows?'<div class="list">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”')}<div class="hint">Only you can add notes on the PC. Keep passwords and sensitive details out of memory.</div></div>`)
+  screen('Memory','Saved notes',data.pc?btn('remember','Add note','Plus','primary'):'',
+    rows?'<div class="list memory-notes">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”'))
 }
 function rich(s){
   return typeof formatMessage==='function'?formatMessage(s):esc(s);
+}
+function streamingAnswer(answer){
+  if(!answer)return '';
+  // Preview open fences with the same formatter used for the finished reply.
+  // Add a temporary closing fence and keep the received text intact.
+  const lines=answer.replace(/\r\n?/g,'\n').split('\n');
+  let fence='';
+  for(const line of lines){
+    const marker=/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if(!marker)continue;
+    if(!fence)fence=marker[1];
+    else if(marker[1][0]===fence[0]&&marker[1].length>=fence.length&&!marker[2].trim())fence='';
+  }
+  if(fence){
+    const tail=lines.at(-1).trim();
+    if(tail&&fence.startsWith(tail))lines.pop();
+    return rich(lines.concat(fence).join('\n'));
+  }
+  while(lines.length&&!lines.at(-1).trim())lines.pop();
+  const last=lines.at(-1)||'',before=lines.at(-2)||'';
+  // Wait for a data row before rendering a table. Hide a separator in flight.
+  if(before.includes('|')&&/^\s*\|?[\s|:-]+$/.test(last))lines.splice(-2);
+  else if(/^\s*\|/.test(last)||last.includes('|')){
+    const separator=/^\s*\|?\s*:?-{3,}:?\s*\|[\s|:-]+$/;
+    let row=lines.length-2;
+    while(row>=0&&lines[row].includes('|')&&!separator.test(lines[row]))row--;
+    if(separator.test(lines[row]||'')){
+      const columns=line=>line.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).length;
+      if(columns(last)!==columns(lines[row]))lines.pop();
+      if(lines.length===row+1)lines.splice(row-1);
+    }else if(/^\s*\|/.test(last))lines.pop();
+  }else if(/^\s*(?:[#*~`>-]+|\d+[.)])\s*$/.test(last))lines.pop();
+  // Preview emphasis as soon as its content arrives.
+  const end=lines.length-1,tail=lines[end]||'';
+  const visible=tail.replace(/`[^`]*`/g,'');
+  const markers=visible.match(/(?<![\\*])\*\*(?!\*)/g);
+  if(markers?.length%2){
+    if(/(?:^|\s)\*\*\S/.test(visible))lines[end]=tail.replace(/(?<!\*)\*$/,'').trimEnd()+'**';
+    else if(visible.endsWith('**'))lines[end]=tail.slice(0,-2).trimEnd();
+  }else if(/\s\*$/.test(visible))lines[end]=tail.slice(0,-1).trimEnd();
+  return lines.length?rich(lines.join('\n')):'';
 }
 function desktopStep(job){
   const p=job.plan;
@@ -2068,14 +2134,13 @@ async function dictateNextLive(id){
 function runningResponse(job){
   const desktop=job.mode==='desktop';
   const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
-  return `<div id="liveAnswer" class="prose">${esc(job.answer)}</div>
-    <section class="run-info" aria-label="Task progress">
+  return `<div id="liveAnswer" class="prose reply-prose">${streamingAnswer(job.answer)}</div>
+    <section class="run-info${job.mode==='chat'?' response-progress':''}" aria-label="Task progress">
       ${liveJob(job)?liveStatus(job):job.mode==='desktop'&&desktopAccess?`<div class="desktop-live"><strong>${entireDesktop(desktopAccess)?'Full access':'Window access'}</strong>
         <bdi class="cut">${esc(desktopAccess.name)}</bdi>
         <span>Stop or <kbd>${desktopStopKey}</kbd> ends the task and turns off automatic control.</span></div>`:''}
       ${desktop?talkStatus(job):''}
       <div class="run-summary">
-        <div class="run-stage">${I('LoaderCircle','spin')}<strong id="runStage" role="status">${esc(stage(job))}</strong></div>
         <span id="runTime" aria-label="Elapsed time" ${job.state==='running'?'':'hidden'}>${elapsed(job.elapsed)}</span>
         <div class="run-actions">
           <button type="button" class="secondary mini" id="steerJob" data-do="steer" data-id="${esc(job.id)}" ${canSteer(job)?'':'hidden'}>${I('SlidersHorizontal')}Steer</button>
@@ -2101,8 +2166,9 @@ function showProgress(job,update){
   }
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value};
+  const previousAnswer=job.answer;
   Object.assign(job,update);
-  text('liveAnswer',job.answer||'');
+  if(job.answer!==previousAnswer)$('liveAnswer').innerHTML=streamingAnswer(job.answer);
   text('runStage',stage(job));
   text('runTime',elapsed(job.elapsed));
   $('runTime').hidden=job.state!=='running';
@@ -2213,13 +2279,14 @@ function renderChat(){
       [5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':
       (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
+    const secondary=(!running?conversations?.actions(j)||'':'')+(opinions?.slot(j)||'');
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
-     <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${j.state!=='done'&&!running?badge(j):''}</div>
+     <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
-     ${show?`<div class="prose">${rich(answer)}</div>`:''}
+     ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
      ${imageEditResult(j)}
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
@@ -2228,12 +2295,14 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${readAloud?.button(j)||''}${workPanel?.button(j)||''}${conversations?.actions(j)||''}</div>`}${opinions?.slot(j)||''}</div>`;
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${readAloud?.button(j)||''}${workPanel?.button(j)||''}</div>`}
+     ${secondary?actionDisclosure('More response actions',secondary):''}</div>`;
     return {id:j.id,html};
   });
+  const chatActions=(last&&conversations?btn('conversationManage','Manage chat','Ellipsis','mini small',current):'')+
+    (last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):'');
   const tail=`${desktopAccess&&last&&active(last.state)&&last.mode!=='desktop'?desktopRevokeChip():''}
-  ${last&&conversations?btn('conversationManage','Manage chat','Ellipsis','mini small',current):''}
-  ${last&&data.pc&&!active(last.state)?btn('delete','Delete chat','Trash2','mini small'):''}`;
+  ${chatActions?actionDisclosure('Chat actions',chatActions):''}`;
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   opinions?.sync();
@@ -2244,6 +2313,9 @@ function renderChat(){
   else desktopReview=null;
   showPreviews();
   if(forcedBottom||bottom){page.scrollTop=page.scrollHeight;forcedBottom=false}
+}
+function actionDisclosure(label,content){
+  return `<details class="message-actions"><summary>${label}</summary><div class="actions">${content}</div></details>`;
 }
 
 const narrowLayout=matchMedia('(max-width:900px)');
@@ -2328,6 +2400,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
   if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
+  $('composeGuidance').open=false;
   renderSidebar();
   if(v==='new')hero();
   if(v==='tasks')tasks();
@@ -2603,22 +2676,33 @@ async function loadModels(reconnecting=false){
   }
   if(data){renderSidebar();renderSetup()}
 }
-function settings(){
+function settings(selected='models'){
   if(!data.pc){
     popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject();
-  popup(data.offline?'Local settings · Offline':'Local settings',`${voiceControls('settings')}<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
+  const tabs=[
+    ['models','Models & Reasoning','Cpu'],
+    ['voice','Voice & Talk','Mic'],
+    ['system','GPU & System','Gauge'],
+    ['privacy','Privacy & Connections','Lock']
+  ];
+  const panel=(id,body)=>`<section class="stack settings-panel" id="settingsPanel-${id}" role="tabpanel" aria-labelledby="settingsTab-${id}" tabindex="0" ${id===selected?'':'hidden'}>${body}</section>`;
+  popup(data.offline?'Local settings · Offline':'Local settings',`<div class="settings-layout">
+    <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+      ${tabs.map(([id,label,icon])=>`<button type="button" role="tab" id="settingsTab-${id}" aria-controls="settingsPanel-${id}" aria-selected="${id===selected}" tabindex="${id===selected?0:-1}">${I(icon)}${esc(label)}</button>`).join('')}
+    </div>
+    <div class="settings-content">${panel('models',`<div class="split"><span class="row">${I('Cpu')}<strong>LM Studio</strong></span>${btn('scan','Refresh','RefreshCw','secondary mini')}</div>
   <p class="small">In LM Studio, use <b>Developer → Start server</b> on <code>127.0.0.1:${data.port}</code>. Keep network sharing off.</p>
   <div class="stack" id="modelList"></div>
-  ${named?'':gpuPanel?.placeholder()||''}
-  ${data.pc?'<p class="small">Hold Ctrl+Shift+Space in your message or guidance to talk. Release to transcribe.</p>':''}
-  <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
   <details><summary>LM Studio API token</summary><p class="small">Only if you turned on authentication in LM Studio. The token stays in PC memory until you close Relay.</p><br><input id="lmkey" aria-label="LM Studio API token" type="password" autocomplete="off" placeholder="Local API token"><br>${btn('scan','Use token & refresh','KeyRound')}</details>
-  <div id="appearancePanel"></div>
-  <div id="replyPanel"></div>
-  ${named?'':`<details><summary>Personal greeting</summary>
+  <div id="replyPanel"></div>`)}
+  ${panel('voice',`${voiceControls('settings')}
+    <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
+    <p class="small">Hold Ctrl+Shift+Space to dictate. Release to transcribe.</p>`)}
+  ${panel('system',`${named?'':gpuPanel?.placeholder()||''}<div id="appearancePanel"></div>`)}
+  ${panel('privacy',`${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
@@ -2634,7 +2718,30 @@ function settings(){
   </details>`}
   <details><summary>Storage and privacy</summary><div class="stack"><p>Relay stores chat history, notes and files locally on this PC without separate encryption.</p><p>Drafts are saved in this browser. Sign out to clear drafts from this session. Avoid entering secrets.</p>
     ${named?'<p>Each project has its own chats, notes and files. Choose Personal for PC tools.</p>':`<p>A paired phone has its own chats and files. PC files and notes stay private. Never send anyone your pairing code.</p><p class="hint">${esc(data.folder)}</p>`}</div></details>
-  <div class="split">${named?'':data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`,'settings');
+  <div class="split">${named?'':data.offline?'<span>Phone pairing is off</span>':btn('phone','Pair phone','Smartphone')}${btn('logout','Sign out here','Lock','mini')}</div>`)}</div></div>`,'settings');
+  const select=index=>{
+    for(const [i,[id]] of tabs.entries()){
+      const current=i===index;
+      const tab=$('settingsTab-'+id);
+      tab.setAttribute('aria-selected',String(current));
+      tab.tabIndex=current?0:-1;
+      $('settingsPanel-'+id).hidden=!current;
+    }
+    $('settingsPanel-'+tabs[index][0]).parentElement?.scrollTo?.(0,0);
+    $('settingsTab-'+tabs[index][0]).focus();
+  };
+  tabs.forEach(([id],index)=>{
+    const tab=$('settingsTab-'+id);
+    tab.onclick=()=>select(index);
+    tab.onkeydown=event=>{
+      const steps={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1};
+      const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:
+        event.key in steps?(index+steps[event.key]+tabs.length)%tabs.length:null;
+      if(next===null)return;
+      event.preventDefault();
+      select(next);
+    };
+  });
   syncVoiceControls();
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();loadModels()
 }
@@ -3129,13 +3236,13 @@ async function handleActionClick(ev){
     if(a==='documentAccess'){
       const result=await api('document_access',{enabled:!data.documentCopies});
       data.documentCopies=result.enabled;
-      settings();renderComposer();
+      settings('privacy');renderComposer();
       $('dialogbody').querySelector('button[data-do="documentAccess"]')?.closest('details')?.setAttribute('open','');
     }
     if(a==='workbookAccess'){
       const result=await api('workbook_access',{enabled:!data.workbookCopies});
       data.workbookCopies=result.enabled;
-      settings();renderComposer();
+      settings('privacy');renderComposer();
       $('dialogbody').querySelector('button[data-do="workbookAccess"]')?.closest('details')?.setAttribute('open','');
     }
     if(a==='readImage'&&typeof ocrReading==='function')return ocrReading(id);
