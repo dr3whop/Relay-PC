@@ -54,25 +54,10 @@ class HelpRetrieval(TestCase):
 
 
 class Routes(TestCase):
-    def test_standalone_utility_intents(self):
-        for prompt, files, expected in (
-            ("Turn this into a 3D-print SVG", ["logo.png"], "vectorize"),
-            ("Convert this photo to STL", [], "vectorize"),
-            (r'Organize the folder "C:\My Files"', [], "folder_plan"),
-            (r'Find duplicates in "C:\My Files"', [], "folder_scan"),
-            ("Can you check my GPU temperature?", [], "pc_health"),
-            ("Make an architecture diagram: Browser -> API -> DB", [], "diagram"),
-            ("Extract the transcript of https://youtu.be/abcdefghijk", [], "video_transcript"),
-            ("Convert this to Markdown", ["report.pdf"], "pdf_markdown"),
-            ("Check if LM Studio is running", [], "service_probe"),
-            ("Validate this YAML: port: 8188", [], "validate_config"),
-            ("Fix something and then make something", [], "refine_prompt"),
-            ("What is a flowchart?", [], "chat"),
-            ("Explain JSON validation", [], "file"),
-            ("What can you do?", [], "capabilities"),
-        ):
-            with self.subTest(prompt=prompt):
-                self.assertEqual(route(prompt, files)[0], expected)
+    def test_literal_route_does_not_select_standalone_utilities(self):
+        self.assertNotEqual(route("Check my GPU temperature")[0], "pc_health")
+        self.assertNotEqual(route("Inspect this 3D print", ["plate.3mf"])[0], "maker")
+        self.assertNotEqual(route("Convert the photo into SVG", ["photo.png"])[0], "vectorize")
 
     def test_clipboard_commands_must_be_standalone(self):
         self.assertEqual(route("Please summarize my clipboard.")[0], "clipboard")
@@ -480,16 +465,35 @@ class Jobs(TestCase):
     def submit(self,prompt,**args):
         return self.core.dispatch("submit",dict(prompt=prompt,autoRoute=True,mode="chat",**args),"desktop",self.owner)
 
+    def select_utility(self, *choices):
+        steps = [dict(tool=choice, arguments={}) if isinstance(choice, str) else
+                 dict(tool=choice[0], arguments=choice[1]) for choice in choices]
+        return self.enterContext(mock.patch("orchestrator._utility_steps", side_effect=[(step,) for step in steps]))
+
     def utility_result(self, ticket, kind, *, state="done"):
-        self.assertEqual(self.core.job(ticket["id"])["context"]["chatUtility"], kind)
+        value = self.core.job(ticket["id"])["context"]["chatUtility"]
+        self.assertEqual(value["tool"], kind)
         self.assertTrue(self.core.process_one())
         row = self.core.job(ticket["id"])
         self.assertEqual(row["state"], state, row["error"])
         return row
 
+    def test_chat_model_receives_attachment_context_and_original_content(self):
+        self.core.desk.store("example.json", b'{"9":{"class_type":"SaveImage","inputs":{}}}', upload=True)
+        ticket = self.submit("What have I got here?", files=["example.json"])
+        self.finish(ticket, "A workflow.")
+        messages, tools = self.studio.requests[-1]
+        context = messages[-1]["content"]
+        self.assertIn("[Attachment Context]", context)
+        self.assertIn("ComfyUI API workflow JSON", context)
+        self.assertIn("What have I got here?", context)
+        self.assertIn("SaveImage", context)
+        self.assertFalse(tools)
+
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
-        self.core.persist("model", "")
+        self.select_utility(("vectorize", {"format": "svg"}), ("vectorize", {"format": "stl"}),
+                            "diagram", "validate_config", "refine_prompt", "pc_health")
         from PIL import Image, ImageDraw
 
         image = Image.new("RGB", (32, 32), "white")
@@ -531,6 +535,7 @@ class Jobs(TestCase):
         self.assertFalse(self.studio.requests)
 
     def test_folder_commands_are_read_only_and_service_probes_never_opt_into_remote(self):
+        self.select_utility("folder_plan", "folder_scan", "service_probe", "service_probe")
         folder = r"C:\My Downloads"
         plan = dict(moves=[{}], errors=[])
         scan = dict(duplicate_groups=[{}], large_files=[], stale_files=[], errors=[])
@@ -555,42 +560,59 @@ class Jobs(TestCase):
                 mock.call("http://127.0.0.1:8188/system_stats", allow_remote=False),
             ])
             probe.reset_mock()
-            with mock.patch.object(self.core, "offline", True):
-                row = self.utility_result(self.submit("Check LM Studio"), "service_probe", state="failed")
+            ticket = self.submit("Check LM Studio")
+            with mock.patch.dict("os.environ", {"RELAY_OFFLINE": "1"}):
+                row = self.utility_result(ticket, "service_probe", state="failed")
                 self.assertIn("offline", row["error"])
             probe.assert_not_called()
 
-    def test_maker_chat_reads_only_the_current_workspace(self):
-        payload = b"; estimated printing time (normal mode) = 1h 2m\n; filament used [g] = 12.5\n"
-        desktop_file = self.core.upload("pc.gcode", payload, projects.OWNER)
-        self.core.persist("model", "")
+    def test_semantic_print_route_reads_only_the_current_workspace(self):
+        payload = b"G90\nG1 X1\n; filament used [g] = 12.5\n"
+        name = self.core.upload("pc.gcode", payload, projects.OWNER)
+        selector = self.select_utility("maker")
+        ticket = self.submit("How much will this take off the roll?", files=[name], requestId="a"*32)
+        self.assertEqual(self.submit("How much will this take off the roll?", files=[name], requestId="a"*32), ticket)
+        selector.assert_called_once()
+        self.assertIn("[Attachment Context]", selector.call_args.args[3])
+        self.assertIn("G-code", selector.call_args.args[3])
+        self.assertNotIn("G1 X1", selector.call_args.args[3])
+        self.assertIn("12.5", self.utility_result(ticket, "maker")["answer"])
+        with self.assertRaisesRegex(ValueError, "missing|workspace"):
+            self.submit("How much is needed?", files=["missing.gcode"])
+
+    def test_casual_chat_and_multi_step_abstention_use_standard_chat(self):
+        from orchestrator import _UtilitySubmission, chat_utility
+        self.assertEqual(chat_utility({"step": {"tool": "pc_health"}}), "")
+        self.assertEqual(chat_utility({"chatUtility": {"tool": "pc_health"}}), "")
+        self.assertTrue(chat_utility(_UtilitySubmission({}, {"tool": "pc_health"})))
+        for prompt, steps in (
+            ("I think my graphics card is great.", ()),
+            ("That flowchart was interesting.", ()),
+            ("Make me a picture and then convert it", ({"tool": "maker"}, {"tool": "pc_health"})),
+        ):
+            with self.subTest(prompt=prompt), mock.patch("orchestrator._utility_steps", return_value=steps):
+                ticket = self.submit(prompt)
+                row = self.core.job(ticket["id"])
+                self.assertNotIn("chatUtility", row["context"])
+
+    def test_paired_chat_can_route_inside_its_reserved_worker(self):
+        from model import Studio
         scope = "https://relay.example.ts.net"
         self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
         phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
-        phone_file = self.core.upload("phone.gcode", payload, projects.workspace(False, phone))
-
-        def phone_submit(prompt, **kwargs):
-            return self.core.dispatch("submit", dict(prompt=prompt, **kwargs), scope, phone)
-
-        archive = io.BytesIO()
-        with ZipFile(archive, "w") as sliced:
-            sliced.writestr("Metadata/plate_1.gcode", payload)
-        phone_plate = self.core.upload("plate.3mf", archive.getvalue(), projects.workspace(False, phone))
-        for ticket in (
-            self.submit("Inspect this 3D print (.3mf or .gcode). Report the material, estimated print time and cost.",
-                        files=[desktop_file]),
-            phone_submit('Check the AMS assignments for "' + phone_file + '"'),
-            phone_submit("What does this file say?", files=[phone_plate]),
-        ):
-            row = self.utility_result(ticket, "maker")
-            self.assertIn("12.5", row["answer"])
-            self.assertIsNone(row["output"])
-        with self.assertRaisesRegex(ValueError, "workspace"):
-            phone_submit("Inspect this print.", files=[desktop_file])
-        self.utility_result(phone_submit('Inspect "' + desktop_file + '"'), "maker", state="failed")
-        self.utility_result(phone_submit(r'Inspect "C:\private\phone.gcode"'), "maker", state="failed")
-        row = self.utility_result(phone_submit("Inspect the slicer settings."), "maker")
-        self.assertIn("Attach a .3mf or .gcode file", row["answer"])
+        project = projects.workspace(False, phone)
+        phone_pdf = self.core.upload("phone.pdf", b"%PDF-1.4 fixture", project)
+        ticket = self.core.dispatch("submit", dict(prompt="I need the text from this", files=[phone_pdf]), scope, phone)
+        self.core.studio = Studio()
+        with (mock.patch("orchestrator._classify_utility", return_value=(
+                    dict(tool="pdf_markdown", arguments={}),)) as classify,
+              mock.patch("media_ingest.extract_fast_pdf_markdown", return_value="# Paired text")):
+            self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        self.assertEqual(projects.read(self.core, row["output"], project), b"# Paired text")
+        self.assertIn("PDF document", classify.call_args.args[3])
+        self.assertNotIn("folder_scan", classify.call_args.args[4])
 
     def test_paired_chat_uses_its_own_attachments_and_safe_targets(self):
         scope = "https://relay.example.ts.net"
@@ -598,40 +620,43 @@ class Jobs(TestCase):
         phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
         project = projects.workspace(False, phone)
 
-        def submit(prompt, **kwargs):
-            return self.core.dispatch("submit", dict(prompt=prompt, **kwargs), scope, phone)
+        from orchestrator import _UtilitySubmission
+
+        def submit(prompt, tool, **kwargs):
+            data = _UtilitySubmission(dict(prompt=prompt, **kwargs), dict(tool=tool, arguments={}))
+            return self.core.submit(data, paired=phone)
 
         desktop_pdf = self.core.upload("private.pdf", b"Only on PC", "owner")
         phone_pdf = self.core.upload("phone.pdf", b"Paired PDF", project)
         with self.assertRaisesRegex(ValueError, "workspace"):
-            submit("Extract PDF to Markdown", files=[desktop_pdf])
+            submit("Extract PDF to Markdown", "pdf_markdown", files=[desktop_pdf])
 
         def extract_pdf(path):
             self.assertEqual(path.read_bytes(), b"Paired PDF")
             return "# PDF text"
         with mock.patch("media_ingest.extract_fast_pdf_markdown", side_effect=extract_pdf) as extract:
-            row = self.utility_result(submit("Convert this to Markdown", files=[phone_pdf]), "pdf_markdown")
+            row = self.utility_result(submit("Convert this to Markdown", "pdf_markdown", files=[phone_pdf]), "pdf_markdown")
             self.assertEqual(projects.read(self.core, row["output"], project), b"# PDF text")
             with self.assertRaisesRegex(ValueError, "workspace"):
                 projects.read(self.core, row["output"], "owner")
             extract.assert_called_once()
 
         with mock.patch("media_ingest.extract_video_transcript", return_value="# Captions") as extract:
-            row = self.utility_result(submit("Get the transcript for https://youtu.be/abcdefghijk?t=3"), "video_transcript")
+            row = self.utility_result(submit("Get the transcript for https://youtu.be/abcdefghijk?t=3", "video_transcript"), "video_transcript")
             self.assertEqual(projects.read(self.core, row["output"], project), b"# Captions")
             extract.assert_called_once_with("https://www.youtube.com/watch?v=abcdefghijk")
-            row = self.utility_result(submit("Transcribe the video at http://127.0.0.1:9000/private"),
+            row = self.utility_result(submit("Transcribe the video at http://127.0.0.1:9000/private", "video_transcript"),
                                       "video_transcript", state="failed")
             self.assertIn("public YouTube", row["error"])
             self.assertEqual(extract.call_count, 1)
 
         with mock.patch("api_workbench.probe_local_endpoint") as probe:
-            row = self.utility_result(submit("Probe the local service http://192.168.1.2/private"),
+            row = self.utility_result(submit("Probe the local service http://192.168.1.2/private", "service_probe"),
                                       "service_probe", state="failed")
             self.assertIn("default LM Studio", row["error"])
             probe.assert_not_called()
         with mock.patch("file_organizer.scan_directory_health") as scan:
-            row = self.utility_result(submit(r'Scan for duplicates in "C:\private"'), "folder_scan", state="failed")
+            row = self.utility_result(submit(r'Scan for duplicates in "C:\private"', "folder_scan"), "folder_scan", state="failed")
             self.assertIn("on the PC", row["error"])
             scan.assert_not_called()
 

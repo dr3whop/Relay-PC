@@ -1,0 +1,225 @@
+"""Tool descriptions and bounded, read-only input metadata for intent selection."""
+
+import json
+import math
+import re
+from collections import Counter
+from io import BytesIO
+from pathlib import PureWindowsPath
+from zipfile import BadZipFile, ZipFile
+
+
+def _tool(purpose, **parameters):
+    return {
+        "purpose": purpose,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                name: {"type": kind, "description": description}
+                for name, (kind, description) in parameters.items()
+            },
+            "additionalProperties": False,
+        },
+    }
+
+
+_FILE = ("string", "Name of a file already attached to this turn.")
+_FOLDER = ("string", "Local folder supplied by the user.")
+_FORMAT = ("string", "Requested output format.")
+_TEXT = ("string", "Text supplied by the user.")
+_URL = ("string", "User-supplied URL.")
+TOOLS = {
+    "maker": _tool("Inspect sliced 3D print jobs. Read print time, material usage and AMS slot assignments from G-code or 3MF.", file=_FILE),
+    "vectorize": _tool("Trace an attached image outline and export an SVG or extruded STL.", file=_FILE, format=_FORMAT),
+    "folder_scan": _tool("Inspect a directory for duplicate, large or stale files.", folder=_FOLDER),
+    "folder_plan": _tool("Preview how to organize files in a local directory without moving them.", folder=_FOLDER),
+    "pc_health": _tool("Report CPU usage, GPU temperatures and Windows process resource usage."),
+    "diagram": _tool("Draw an architecture diagram or flowchart as an exportable Mermaid preview.", source=_TEXT),
+    "video_transcript": _tool("Extract available captions from a video URL and save a Markdown transcript.", url=_URL),
+    "pdf_markdown": _tool("Extract the text layer of an attached PDF into Markdown.", file=_FILE),
+    "validate_config": _tool("Check and format structured JSON or YAML configuration.", file=_FILE, text=_TEXT),
+    "service_probe": _tool("Check whether an explicitly named local service is responding, such as LM Studio or ComfyUI.", url=_URL),
+    "refine_prompt": _tool("Clarify a complex or underspecified request and turn it into an actionable prompt.", text=_TEXT),
+    "stl_cad_generator": _tool("Generate a parametric 3D part from measurements or render an OpenSCAD design to STL.",
+                               file=_FILE, part=("string", "Part design requested by the user."),
+                               dimensions=("object", "Named measurements in millimeters.")),
+    "filament_tracker": _tool("Check whether a particular spool has enough filament left to finish a sliced print job. "
+                              "Compare remaining grams by spool color or AMS slot with G-code or 3MF consumption.",
+                              file=_FILE, color=("string", "Spool color supplied by the user."),
+                              spool_id=("string", "Known inventory spool identifier."),
+                              grams=("number", "Required filament mass in grams.")),
+    "print_bed_packer": _tool("Arrange STL parts on print plates using their mesh dimensions and available bed area.",
+                              bed_width_mm=("number", "Usable bed width in millimeters."),
+                              bed_depth_mm=("number", "Usable bed depth in millimeters.")),
+    "nozzle_advisor": _tool("Recommend slicer settings for a material and nozzle size given desired strength or detail.",
+                           material=("string", "Filament material."),
+                           nozzle_mm=("number", "Nozzle diameter in millimeters.")),
+    "comfy_workflow_manager": _tool("Inspect or edit the node graph in a ComfyUI workflow JSON. Review node types, prompts, seeds and model settings.",
+                                   file=_FILE, prompt=("string", "Replacement generation prompt."),
+                                   seed=("integer", "Replacement seed.")),
+    "audio_mastering": _tool("Analyze or normalize audio loudness and apply fades to a user-supplied recording.",
+                             file=_FILE, target_lufs=("number", "Target integrated loudness."),
+                             fade_in_sec=("number", "Fade-in duration in seconds."),
+                             fade_out_sec=("number", "Fade-out duration in seconds.")),
+    "log_doctor": _tool("Diagnose a Python exception traceback or local application log and explain the likely failure.", file=_FILE, text=_TEXT),
+    "backup_packager": _tool("Package Relay state into a backup archive or verify an existing backup.", file=_FILE, folder=_FOLDER),
+    "dataset_curator": _tool("Curate, deduplicate and redact examples for a language-model dataset.", file=_FILE, format=_FORMAT),
+    "prompt_ab_tester": _tool("Compare two language-model prompt variants on evaluation cases and report quality and latency.",
+                             file=_FILE, variant_a=("string", "First prompt variant."),
+                             variant_b=("string", "Second prompt variant.")),
+    "network_scanner": _tool("Check reachability of owner-specified devices on their private LAN.",
+                             target=("string", "An explicitly supplied private IPv4 host address.")),
+    "bench_mode": _tool("Describe a photo of a physical part as a short hands-free workshop inspection.", file=_FILE, text=_TEXT),
+    "snippet_vault": _tool("Find and fill reusable saved snippets or templates by their subject.", query=_TEXT,
+                           variables=("object", "Values for named template variables.")),
+    "webhook_bridge": _tool("Receive and validate a signed webhook, then dispatch the configured local event.",
+                            event=("object", "Event payload supplied by the webhook sender."),
+                            timestamp=("string", "Signed event timestamp."),
+                            signature=("string", "Signature supplied by the webhook sender.")),
+    "xlsx": _tool("Create an Excel workbook with tabular output such as formulas, data or summaries.", file=_FILE),
+    "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE),
+    "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE),
+    "library": _tool("Retrieve relevant reference passages from the user's indexed local Library.", query=_TEXT),
+}
+
+_TEXT_LIMIT = 128 * 1024
+_ARCHIVE_LIMIT = 2 * 1024 * 1024
+_GCODE = re.compile(rb"(?m)^(?:[GM]\d{1,3}(?:[ \t;]|$))")
+_TRACE = re.compile(r'(?m)^[ \t]*File "[^"\r\n]+", line \d+(?:, in [^\r\n]+)?\r?$')
+_FENCE = re.compile(r"(?ms)^ *\x60{3}[\w+-]*[ \t]*\r?\n(.+?)^ *\x60{3}[ \t]*$")
+_TOKENS = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _json_kind(text):
+    if not text.lstrip().startswith(("{", "[")):
+        return ""
+    try:
+        obj = json.loads(text)
+    except (ValueError, RecursionError):
+        return ""
+    if isinstance(obj, dict):
+        nodes = obj.get("prompt", obj)
+        if isinstance(nodes, dict) and any(
+            isinstance(node, dict) and isinstance(node.get("class_type"), str)
+            and isinstance(node.get("inputs"), dict) for node in nodes.values()
+        ):
+            return "ComfyUI API workflow JSON with a typed node graph"
+        if isinstance(obj.get("nodes"), list) and isinstance(obj.get("links"), list):
+            return "Workflow JSON with nodes and links"
+    return "Structured JSON data"
+
+
+def _text_kind(text):
+    if _TRACE.search(text):
+        return "Python traceback with exception stack frames"
+    for sample in (text, *_FENCE.findall(text)[:4]):
+        kind = _json_kind(sample)
+        if kind:
+            return kind
+    return ""
+
+
+def _archive_kind(raw):
+    if not raw.startswith(b"PK\x03\x04") or len(raw) > _ARCHIVE_LIMIT:
+        return ""
+    try:
+        with ZipFile(BytesIO(raw)) as package:
+            entries = {entry.filename.lower() for entry in package.infolist()}
+    except (BadZipFile, OSError, UnicodeError, ValueError):
+        return ""
+    if "xl/workbook.xml" in entries:
+        return "Excel spreadsheet workbook package"
+    if any(name.startswith("3d/") and name.endswith(".model") for name in entries):
+        return "3MF 3D model package, potentially with slicer plate settings"
+    return ""
+
+
+_FORMAT_HINTS = {
+    ".3mf": "3MF 3D model or slicer package",
+    ".gcode": "G-code slicer output with printer moves and material estimates",
+    ".stl": "STL 3D mesh",
+    ".scad": "OpenSCAD parametric CAD source",
+    ".wav": "WAV audio recording",
+    ".mp3": "MP3 audio recording",
+    ".xlsx": "Excel spreadsheet workbook",
+    ".csv": "CSV table",
+    ".pdf": "PDF document",
+    ".json": "JSON structured data",
+    ".yaml": "YAML configuration",
+    ".yml": "YAML configuration",
+    ".log": "Application log",
+    ".png": "PNG image",
+    ".jpg": "JPEG image",
+    ".jpeg": "JPEG image",
+    ".webp": "WebP image",
+}
+
+
+def file_kind(name, raw):
+    """Inspect format metadata without expanding archives or running input."""
+    header = raw[:_TEXT_LIMIT]
+    extension = PureWindowsPath(name).suffix.lower()
+    if kind := _archive_kind(raw):
+        return kind
+    if header.startswith(b"%PDF-"):
+        return "PDF document"
+    if header.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
+        return "Raster image"
+    if header.startswith(b"RIFF") and header[8:12] in (b"WAVE", b"WEBP"):
+        return "WAV audio recording" if header[8:12] == b"WAVE" else "WebP image"
+    if header.startswith(b"ID3") or (extension == ".mp3" and header[:1] == b"\xff"):
+        return "MP3 audio recording"
+    if len(header) >= 84 and extension == ".stl":
+        triangles = int.from_bytes(header[80:84], "little")
+        if triangles and 84 + 50 * triangles == len(raw):
+            return f"Binary STL mesh with {triangles} triangles"
+    if len(_GCODE.findall(header)) >= 2:
+        return "G-code slicer output with printer moves and material estimates"
+    if len(raw) <= _TEXT_LIMIT and b"\0" not in header:
+        if kind := _text_kind(header.decode("utf-8-sig", "replace")):
+            return kind
+    hint = _FORMAT_HINTS.get(extension)
+    return f"{hint} (filename format hint)" if hint else "File of unrecognized format"
+
+
+def attachment_context(prompt, files=()):
+    """Return only filenames and derived format descriptions for the current turn."""
+    lines = []
+    for name, raw in files:
+        display = json.dumps(PureWindowsPath(name).name[:140], ensure_ascii=True)
+        lines.append(f"- {display}: {file_kind(name, raw)}")
+    if kind := _text_kind(prompt[:_TEXT_LIMIT]):
+        lines.append(f"- Pasted input: {kind}")
+    return "[Attachment Context]\n" + "\n".join(lines) if lines else ""
+
+
+def _cosine(left, right):
+    magnitude = math.hypot(*left) * math.hypot(*right)
+    return math.fsum(a * b for a, b in zip(left, right)) / magnitude if magnitude else 0.0
+
+
+def shortlist(prompt, context="", *, embed=None, k=5, names=None):
+    """Rank eligible tools by local embedding cosine, with lexical cosine as a fallback."""
+    names = tuple(TOOLS if names is None else names)
+    if not names or k <= 0:
+        return ()
+    query = "\n".join(part for part in (prompt, context) if part)
+    descriptions = [TOOLS[name]["purpose"] for name in names]
+    scores = None
+    if embed:
+        try:
+            vectors = list(embed([query, *descriptions]))
+            if (len(vectors) == len(names) + 1 and vectors[0]
+                    and all(len(row) == len(vectors[0]) and all(math.isfinite(n) for n in row)
+                            and any(row) for row in vectors)):
+                scores = [_cosine(vectors[0], row) for row in vectors[1:]]
+        except (OSError, TypeError, ValueError, OverflowError):
+            pass
+    if scores is None:
+        query_terms = Counter(_TOKENS.findall(query.casefold()))
+        scores = []
+        for description in descriptions:
+            terms = Counter(_TOKENS.findall(description.casefold()))
+            vocabulary = query_terms.keys() | terms.keys()
+            scores.append(_cosine([query_terms[t] for t in vocabulary], [terms[t] for t in vocabulary]))
+    return tuple(sorted(names, key=dict(zip(names, scores)).__getitem__, reverse=True)[:k])
