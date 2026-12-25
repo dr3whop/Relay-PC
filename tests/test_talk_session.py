@@ -2,12 +2,14 @@
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 from unittest import TestCase, mock
 
 import talk_session
+import web_pages
 from desk import extract
 from desktop_apps import App
 from desktop_plan import InvalidDecision
@@ -19,6 +21,83 @@ from model import Stopped
 from relay import Relay
 from tests import test_desktop_talk as fixtures
 from window_control import Target
+
+
+class RenderedResearchTests(TestCase):
+    url = "https://science.example.org/mars"
+    passage = "Radar measurements show that water ice lies beneath the surface of Mars."
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(web_pages.os.environ,RELAY_OFFLINE="0",
+                                          RELAY_DISABLE_TOOL_PROVISIONING="0"))
+
+    def test_sparse_blocked_and_empty_http_pages_use_rendered_text(self):
+        for response in (("<div id='app'></div>","text/html"),
+                         ("<main>Please enable JavaScript to view this page.</main>","text/html"),
+                         ("","text/plain"),web_pages._RenderCandidate()):
+            with self.subTest(response=response), mock.patch.object(web_pages,"_get",side_effect=[response]), \
+                    mock.patch.object(web_pages,"fetch_rendered_page",return_value=("Mars",self.passage)) as fetch:
+                rows = web_pages.read([self.url],"water ice on Mars",lambda: False)
+                self.assertEqual(rows,{self.url:dict(title="Mars",snippet=self.passage)})
+                self.assertEqual(fetch.call_args.args,(self.url,))
+
+    def test_usable_static_text_and_private_modes_skip_rendering(self):
+        with mock.patch.object(web_pages,"_get",return_value=(self.passage,"text/plain")) as get, \
+                mock.patch.object(web_pages,"fetch_rendered_page") as fetch, \
+                mock.patch.object(web_pages,"ensure_local_tool") as provision:
+            self.assertIn(self.url,web_pages.read([self.url],"",lambda: False))
+            with mock.patch.dict(web_pages.os.environ,RELAY_DISABLE_TOOL_PROVISIONING="1"):
+                get.return_value = ("","text/html")
+                self.assertEqual(web_pages.read([self.url],"",lambda: False),{})
+            with mock.patch.dict(web_pages.os.environ,RELAY_OFFLINE="1"):
+                get.reset_mock()
+                with self.assertRaisesRegex(ValueError,"offline"):
+                    web_pages.read([self.url],"",lambda: False)
+                get.assert_not_called()
+            fetch.assert_not_called()
+            provision.assert_not_called()
+
+    def test_chromium_provisioning_rendered_text_and_cleanup(self):
+        api = mock.Mock(Error=RuntimeError,TimeoutError=TimeoutError)
+        api.sync_playwright.return_value = manager = mock.MagicMock()
+        chromium = manager.__enter__.return_value.chromium
+        chromium.executable_path = "/cache/chromium-123/chrome-win64/chrome.exe"
+        browser = chromium.launch.return_value
+        context = browser.new_context.return_value
+        page = context.new_page.return_value
+        page.evaluate.return_value = "Chromium"
+        page.title.return_value = "  Mars  "
+        page.locator.return_value.inner_text.return_value = self.passage
+        page.locator.return_value.first.count.return_value = 0
+
+        def navigate(*args,**kwargs):
+            handler = context.route.call_args.args[1]
+            for target,method,kind,expected in (
+                    (self.url,"GET","document",True),
+                    ("https://science.example.org/app.js","GET","script",True),
+                    ("https://127.0.0.1/secret","GET","fetch",False),
+                    ("https://elsewhere.example.org/collect","GET","fetch",False),
+                    (self.url,"POST","document",False)):
+                route = mock.Mock()
+                route.request.url,route.request.method,route.request.resource_type = target,method,kind
+                handler(route)
+                self.assertEqual(route.fulfill.called,expected)
+                self.assertEqual(route.abort.called,not expected)
+
+        page.goto.side_effect = navigate
+        with mock.patch.dict(sys.modules,{"playwright.sync_api":api}), \
+                mock.patch.object(web_pages,"_BROWSER_ROOT",None), \
+                mock.patch.object(web_pages,"ensure_local_tool",return_value=Path(".venv/Scripts/python.exe")) as setup, \
+                mock.patch.object(web_pages,"_get",return_value=("<main>Mars</main>","text/html")) as get:
+            self.assertEqual(web_pages.fetch_rendered_page(self.url),("Mars",self.passage))
+            self.assertEqual(get.call_count,2)
+            setup.assert_called_once_with("playwright","playwright",post_install_cmd="playwright install chromium")
+            self.assertTrue(chromium.launch.call_args.kwargs["headless"])
+            browser.close.assert_called_once()
+            manager.__exit__.assert_called_once()
+            page.goto.side_effect = RuntimeError("navigation failed")
+            self.assertIsNone(web_pages.fetch_rendered_page(self.url))
+            self.assertEqual(browser.close.call_count,2)
 
 
 class ResearchTurnTests(TestCase):

@@ -1,15 +1,17 @@
-"""Read public HTTPS passages without a browser, redirects, cookies or subrequests."""
+"""Read public HTTPS passages, using an isolated renderer for sparse pages."""
 from html.parser import HTMLParser
 from http.client import HTTPSConnection, HTTPException
 import os
+from pathlib import Path
 from queue import Empty, Queue
 import re
 import ssl
-from threading import BoundedSemaphore, Event, Thread
+from threading import BoundedSemaphore, Event, Lock, Thread
 from time import monotonic
 from urllib.parse import unquote, urlsplit
 
 import image_drop
+from bootstrap import ensure_local_tool
 from model import Stopped
 import web_lookup
 
@@ -18,7 +20,22 @@ _LIMIT = 2 * 1024 * 1024
 _SECONDS = 6
 _SLOTS = BoundedSemaphore(5)
 _TYPES = ("text/html","text/plain","application/xhtml+xml")
+_RENDER = object()
+_RENDER_SETUP = Lock()
+_RENDER_SLOTS = BoundedSemaphore(2)
+_BROWSER_ROOT = None
+_ASSET_TYPES = ("application/javascript", "text/javascript", "application/json", "text/css", "text/plain")
+_PLACEHOLDER = re.compile(
+    r"\b(?:please enable javascript|javascript (?:is )?required|enable javascript to (?:continue|view|run)"
+    r"|checking your browser|verify (?:that )?you are human|access denied|just a moment)\b", re.I)
+_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        "style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; "
+        "sandbox allow-scripts allow-same-origin")
 _EXTRA_SECRET = re.compile(r"(?:^|[&;])(?:code|state|ticket|sid|sessionid|pass|pwd|auth_code)=",re.I)
+
+
+class _RenderCandidate(ValueError):
+    """HTTP returned no usable content but can be retried with Chromium."""
 
 
 def allowed(url):
@@ -136,7 +153,7 @@ def _paragraphs(text,plain):
         yield pending
 
 
-def _extract(text,mime,host,topic):
+def _extract(text,mime,host,topic,*,allow_render=False):
     if "\0" in text:
         return None
     title = ""
@@ -152,13 +169,22 @@ def _extract(text,mime,host,topic):
         main = " ".join(parser.main)
         focused = len(main.strip())>=35
         prose = "\n\n".join(p for inside,p in parser.prose if inside or not focused)
+        text = main if focused else " ".join(parser.body)
+        if allow_render and _sparse(text,title) and _sparse(prose,title):
+            return _RENDER
         if prose:
             snippet = _passage(prose,True,title,terms)
-        text = main if focused else " ".join(parser.body)
+    elif allow_render and _sparse(text,title):
+        return _RENDER
     if not snippet:
         snippet = _passage(text,mime=="text/plain",title,terms)
     if snippet:
         return dict(title=title or host,snippet=snippet)
+
+
+def _sparse(text,title=""):
+    text = _clean(text)
+    return len(text)<35 or (len(text)<450 and bool(_PLACEHOLDER.search(title+" "+text)))
 
 
 def _passage(text,plain,title,terms):
@@ -192,6 +218,8 @@ def _read(response,conn,remaining,types):
     mime = response.getheader("Content-Type","").partition(";")[0].strip().lower()
     length = response.getheader("Content-Length")
     transfer = response.getheader("Transfer-Encoding","").lower()
+    if response.status in (204,403,429,503) or (response.status==200 and mime in types and length=="0"):
+        raise _RenderCandidate()
     if (response.status!=200 or mime not in types
             or response.getheader("Content-Encoding","identity").lower()!="identity"
             or (transfer and (transfer!="chunked" or length is not None))
@@ -211,7 +239,7 @@ def _read(response,conn,remaining,types):
     return data.decode("utf-8-sig",errors="replace"),mime
 
 
-def _get(url,remaining,types):
+def _get(url,remaining,types,*,user_agent=None):
     """GET a prevalidated HTTPS address with a caller-specific MIME allowlist."""
     parts = urlsplit(url)
     host = parts.hostname
@@ -227,7 +255,7 @@ def _get(url,remaining,types):
             conn.sock = context.wrap_socket(sock,server_hostname=host)
             conn.sock.settimeout(remaining())
             conn.request("GET",path,headers={
-                "User-Agent":"RelayPC/1.0 (Desktop research; +https://github.com/dr3whop/Relay-PC)",
+                "User-Agent":user_agent or "RelayPC/1.0 (Desktop research; +https://github.com/dr3whop/Relay-PC)",
                 "Accept":", ".join(types),"Accept-Encoding":"identity",
             })
             with conn.getresponse() as response:
@@ -239,8 +267,134 @@ def _get(url,remaining,types):
 
 
 def _download(url,topic,remaining):
-    text,mime = _get(url,remaining,_TYPES)
-    return _extract(text,mime,urlsplit(url).hostname,topic)
+    try:
+        text,mime = _get(url,remaining,_TYPES)
+    except _RenderCandidate:
+        return _RENDER
+    return _extract(text,mime,urlsplit(url).hostname,topic,allow_render=True)
+
+
+def _render_available():
+    return os.getenv("RELAY_OFFLINE")!="1" and os.getenv("RELAY_DISABLE_TOOL_PROVISIONING")!="1"
+
+
+def _browser_root(remaining):
+    global _BROWSER_ROOT
+    if not _RENDER_SETUP.acquire(timeout=remaining()):
+        raise TimeoutError()
+    try:
+        remaining()
+        if _BROWSER_ROOT is None:
+            python = ensure_local_tool("playwright","playwright",post_install_cmd="playwright install chromium")
+            _BROWSER_ROOT = python.parent.parent / "relay-browsers"
+        return _BROWSER_ROOT
+    finally:
+        _RENDER_SETUP.release()
+
+
+def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None):
+    """Return the rendered title and readable text, or None when rendering fails."""
+    if not _render_available() or not allowed(url) or timeout_ms<=0:
+        return None
+    end = monotonic()+timeout_ms/1000
+
+    def time_left():
+        left = min(end-monotonic(),remaining()) if remaining else end-monotonic()
+        if left<=0 or not _render_available():
+            raise TimeoutError()
+        return left
+
+    def milliseconds():
+        return max(1,int(time_left()*1000))
+
+    try:
+        if not _RENDER_SLOTS.acquire(timeout=time_left()):
+            return None
+    except TimeoutError:
+        return None
+    try:
+        root = _browser_root(time_left)
+        from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_playwright
+
+        try:
+            with sync_playwright() as playwright:
+                executable = Path(playwright.chromium.executable_path)
+                revision = next(p for p in executable.parents if re.fullmatch(r"chromium-\d+",p.name))
+                browser = playwright.chromium.launch(
+                    headless=True, chromium_sandbox=True, timeout=milliseconds(),
+                    executable_path=str(root / revision.name / executable.relative_to(revision)),
+                    proxy={"server":"http://127.0.0.1:1","bypass":"<-loopback>"},
+                    args=["--disable-quic","--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
+                try:
+                    context = browser.new_context(service_workers="block",accept_downloads=False,offline=True)
+                    page = context.new_page()
+                    context.route_web_socket("**/*",lambda socket: socket.close())
+                    user_agent = page.evaluate("navigator.userAgent")
+                    address = urlsplit(url)
+                    document_url = address._replace(path=address.path or "/").geturl()
+                    requests = 0
+
+                    def route_request(route):
+                        nonlocal requests
+                        request = route.request
+                        target = request.url
+                        kind = request.resource_type
+                        if (requests>=24 or request.method!="GET" or not allowed(target)
+                                or urlsplit(target).netloc!=address.netloc or
+                                (target!=document_url if kind=="document"
+                                 else kind not in ("script","stylesheet","fetch","xhr"))):
+                            route.abort()
+                            return
+                        requests += 1
+                        try:
+                            text,mime = _get(target,time_left,_TYPES if kind=="document" else _ASSET_TYPES,
+                                             user_agent=user_agent)
+                            time_left()
+                        except (OSError,HTTPException,ValueError):
+                            route.abort()
+                            return
+                        route.fulfill(content_type=mime+"; charset=utf-8",body=text,
+                                      headers={"Content-Security-Policy":_CSP} if kind=="document" else {})
+
+                    context.route("**/*",route_request)
+                    page.goto(url,wait_until="domcontentloaded",timeout=milliseconds())
+                    try:
+                        page.wait_for_function(
+                            """pattern => {
+                                const text = (document.querySelector('main, article, [role=main]') ||
+                                              document.body)?.innerText.trim() || '';
+                                const ready = text.length >= 35 &&
+                                    (text.length >= 450 || !new RegExp(pattern, 'i').test(text));
+                                if (!ready || window.__relayLastText !== text) {
+                                    window.__relayLastText = text;
+                                    window.__relayLastChange = performance.now();
+                                }
+                                return ready && performance.now() - window.__relayLastChange >= 300;
+                            }""",
+                            arg=_PLACEHOLDER.pattern,
+                            timeout=min(3500,max(1,milliseconds()-500)))
+                    except PlaywrightTimeout:
+                        pass
+                    page.locator("nav, aside, footer, form, [role=navigation], [aria-hidden=true]").evaluate_all(
+                        "nodes => nodes.forEach(node => node.remove())")
+                    text = page.locator("body").inner_text(timeout=milliseconds())[:_LIMIT]
+                    main = page.locator("main, article, [role=main]").first
+                    if main.count():
+                        visible = main.inner_text(timeout=milliseconds())[:_LIMIT]
+                        if not _sparse(visible):
+                            text = visible
+                    title = _clean(page.title())[:180]
+                    time_left()
+                    if not _sparse(text,title):
+                        return title,text
+                finally:
+                    browser.close()
+        except (Error,StopIteration):
+            return None
+    except (ImportError,OSError,ValueError):
+        return None
+    finally:
+        _RENDER_SLOTS.release()
 
 
 def read(urls,topic,cancelled):
@@ -250,8 +404,21 @@ def read(urls,topic,cancelled):
             if allowed(url):
                 yield url
 
-    return _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
+    rows = _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
                     cancelled,monotonic()+_SECONDS)
+    pending = [url for url,row in rows.items() if row is _RENDER]
+    if pending and _render_available():
+        def render(url,remaining):
+            result = fetch_rendered_page(url,remaining=remaining)
+            if result:
+                title,text = result
+                snippet = _passage(text,True,title,web_lookup._terms(topic))
+                if snippet:
+                    return dict(title=title or urlsplit(url).hostname,snippet=snippet)
+
+        rendered = _bounded(pending,render,cancelled,monotonic()+15)
+        rows.update(rendered)
+    return {url:row for url,row in rows.items() if row is not _RENDER}
 
 
 def _bounded(urls,fetch,cancelled,end):
