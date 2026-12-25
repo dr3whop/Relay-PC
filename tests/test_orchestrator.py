@@ -107,6 +107,34 @@ class Routes(TestCase):
                 self.assertNotEqual(route(prompt)[0],"capabilities")
         self.assertNotEqual(route("Set up GitHub.",["notes.txt"])[0],"capabilities")
 
+    def test_implied_mobile_workflow_questions_route_to_help(self):
+        for prompt in (
+            "Can I make a video with music and narration from my iPhone?",
+            "Could I generate music from my iPad?",
+            "Can I add narration from my phone?",
+            "Can I share my screen from a tablet?",
+            "How can I control the desktop from mobile?",
+            "Can I schedule a task from my iPad?",
+            "Can I access the Library on my tablet?",
+            "Is it possible to use GitHub from my phone?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(route(prompt), ("capabilities", prompt))
+        for prompt in (
+            "Create a video with music and narration from my iPhone.",
+            "Can you make a video with music and narration from my iPhone?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(route(prompt)[0], "movie")
+        for prompt in (
+            "How do I replace the screen on my phone?",
+            "Can I record a video on my iPhone?",
+            "Can I watch videos on my tablet?",
+            "Can I schedule a text message from my phone?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertNotEqual(route(prompt)[0], "capabilities")
+
     def test_media_studio_requires_a_direct_video_and_audio_request(self):
         combined = "Create a 30-second sci-fi trailer with custom background music and narration"
         self.assertEqual(route(combined)[0], "movie")
@@ -453,6 +481,31 @@ class Jobs(TestCase):
             read.assert_called_once()
             self.assertEqual(ensure.call_args_list, [mock.call("pyperclip"), mock.call("pyperclip")])
 
+    def test_clipboard_fallback_summarizes_and_copies_once(self):
+        clipboard = "The garden opens at noon."
+        with (mock.patch("operations.ensure_local_tool", side_effect=ValueError("Provisioning failed")),
+              mock.patch("pdf_copy.pyperclip") as pyperclip,
+              mock.patch("pdf_copy._clipboard_powershell", side_effect=[clipboard.encode(), b""]) as shell):
+            source = self.submit("Summarize my clipboard.")
+            self.finish(source, clipboard)
+            self.assertIn(clipboard, self.studio.requests[-1][0][-1]["content"])
+            args = dict(topic=source["topic"], requestId="b" * 32)
+            copied = self.submit("Copy that to clipboard.", **args)
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(copied["id"])["answer"], "Copied the reply to your clipboard.")
+            self.assertEqual(self.submit("Copy that to clipboard.", **args), copied)
+            self.assertEqual(shell.call_count, 2)
+            self.assertIn("Get-Clipboard", shell.call_args_list[0].args[0])
+            self.assertIn("Set-Clipboard", shell.call_args_list[1].args[0])
+            self.assertEqual(shell.call_args_list[1].args[1], clipboard.encode())
+            self.assertEqual(pyperclip.mock_calls, [])
+            self.web.assert_not_called()
+
+    def test_clipboard_fallback_preserves_summary_character_limit(self):
+        with mock.patch("pdf_copy._clipboard_powershell", return_value=b"x" * 12_001):
+            with self.assertRaisesRegex(ValueError, "12,000 characters"):
+                operations.read_clipboard(None)
+
     def test_html_upload_indexes_and_reopens_through_the_library(self):
         filename = self.core.upload("garden.html", b"<h1>Bloom</h1>", "owner")
         with mock.patch("operations.document_markdown", return_value="# Bloom"):
@@ -560,6 +613,19 @@ class Jobs(TestCase):
                 self.assertIn(source,messages[0]["content"])
                 generate.assert_called_once()
                 self.assertEqual(generate.call_args.args[0],self.core.pref("model"))
+        self.core.planner.assert_not_called()
+        self.web.assert_not_called()
+
+    def test_implied_mobile_workflow_in_manual_chat_uses_grounded_help(self):
+        prompt = "Can I make a video with music and narration from my iPhone?"
+        self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the task planner"))
+        ticket = self.core.dispatch("submit", {"prompt": prompt, "mode": "chat"}, "desktop", self.owner)
+        self.finish(ticket, "Use the PC workflow from your paired phone.")
+        messages, tools = self.studio.requests[-1]
+        self.assertEqual(messages[-1], {"role": "user", "content": prompt})
+        self.assertIn("Pair an iPhone", messages[0]["content"])
+        self.assertIn("Make a cinematic clip", messages[0]["content"])
+        self.assertFalse(tools)
         self.core.planner.assert_not_called()
         self.web.assert_not_called()
 

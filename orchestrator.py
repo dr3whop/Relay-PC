@@ -684,6 +684,17 @@ _HELP_QUESTION = re.compile(
 _HELP_SETUP = re.compile(
     r"\b(?:setup|set up|install\w*|start\w*|configur\w*|enabl\w*|connect\w*|"
     r"link\w*|pair\w*|use|access|(?:get|getting) started)\b", re.I)
+_HELP_MOBILE_QUESTION = re.compile(
+    r"^(?:(?:can|could|may|would) (?:i|we)\b|how (?:can|could|do|would) (?:i|we)\b|"
+    r"(?:is|would) it (?:be )?possible to\b)", re.I)
+_HELP_MOBILE_DEVICE = re.compile(
+    r"\b(?:from|on|using|via|with) (?:(?:my|our|an?|the) )?"
+    r"(?:iphones?|ipads?|phones?|tablets?|mobile(?: (?:phones?|devices?))?)\b", re.I)
+_HELP_MOBILE_WORKFLOW = re.compile(
+    r"\b(?:(?:make|create|generate|render|produce|add|edit|export)\b.{0,80}"
+    r"\b(?:videos?|music|narration)|(?:see|view|share|control|access|use)\b.{0,80}"
+    r"\b(?:screens?|desktop|library|github|schedules?)|schedul(?:e|ing) "
+    r"(?:(?:a|an|my|our|the|recurring) )*(?:tasks?|jobs?|runs?|workflows?|reminders?))\b", re.I)
 _HELP_ACTION = re.compile(
     r"^(?:i (?:need|want|have) to )?(?:search|look up|look into|find|browse|research|open|visit|go to|launch|"
     r"pull up|bring up|write|draft|prepare|build|create|"
@@ -707,6 +718,9 @@ def relay_help_request(prompt):
             or model_handoff.reason(prompt) == "Requested reasoning model"):
         return False
     if request.strip(" .?!").casefold() == "help":
+        return True
+    if (_HELP_MOBILE_QUESTION.match(request) and _HELP_MOBILE_DEVICE.search(request)
+            and _HELP_MOBILE_WORKFLOW.search(request)):
         return True
     subject = _HELP_SUBJECT.search(request)
     relay = _HELP_REFERENCE.search(prompt)
