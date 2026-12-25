@@ -23,6 +23,13 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 - **Windows simulations.** All 78 orchestrator tests passed. A disposable profile answered with no model selected and no public lookup. Tests also exercised missing guide files, normal chat and request replay.
 - **Live checks pending.** The tests did not pair a phone or authorize a GitHub account. The running Relay process was left in service. The next verification is to ask the help questions in the signed-in UI after the next planned restart.
 
+### GPU memory for ACE Music · December 25
+
+- **Fixed.** A resident chat model could leave too little GPU memory for Flash to start. [The shared startup check](BUILD.md#gpu-memory-before-starting-flash) now waits briefly for memory and reports the required and free amounts before starting a song or score. Relay leaves LM Studio models loaded.
+- **Windows.** With a chat model resident, both requests in a disposable profile stopped before launching Flash. Neither produced a file. The song offered a retry in the original PC session. Resuming the movie kept references to all five synthetic shots. The loaded model list was unchanged.
+- **Simulation.** The original ACE build passed 1,954 Python checks and 483 JavaScript checks. Focused tests cover recovery during the wait, cancellation, a service starting independently, unavailable readings and a shortage after the initial check.
+- **Next check.** After integrating other work in the Windows checkout, restart Relay from the tested revision and verify a retry in the original PC session. When GPU memory is available, confirm the downloaded WAV matches Files.
+
 ### ACE Music in Personal · December 24
 
 - **Implemented.** [Create music](../README.md#create-music) saves a playable WAV. Cinematic clips can request an instrumental alone or mixed with narration. Default soundtrack choices are unchanged. [Setup, tests and rollback](BUILD.md#ace-music)
