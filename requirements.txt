@@ -9,3 +9,4 @@ lxml>=6.0.2,<7
 numpy>=1.26,<3
 pywhispercpp>=1.5.1,<2
 Pillow>=11,<14
+av>=16,<20

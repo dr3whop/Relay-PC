@@ -1,4 +1,4 @@
-"""Assemble staged stock ComfyUI shots in its PyAV environment, never on a URL.
+"""Assemble staged movie files in a local PyAV worker, never on a URL.
 
 The Relay process needs only the standard library. The disposable worker receives
 private paths over stdin and has no service, queue, database or publication role.
@@ -20,7 +20,7 @@ import wave
 _LIMIT = 8 * 1024 * 1024
 _FPS, _SIZE, _RATE = 16, (1280, 720), 48000
 _WAV = "Choose a mono or stereo PCM WAV up to 8 MB, sampled at 8 to 96 kHz."
-_CHECK = "Could not decode and check the movie. Check PyAV, NumPy and Pillow in the ComfyUI environment."
+_CHECK = "Could not decode and check the movie. Check PyAV, NumPy and Pillow in the movie editor environment."
 _TIMING = "Expected complete five-second shots at the selected speed of 16 or 24 fps."
 _STOP = "Stopped editing the movie."
 
