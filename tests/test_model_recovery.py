@@ -1,6 +1,7 @@
 """Real generation client and queue with a synthetic transport and disposable profile."""
 import io
 import json
+import os
 from unittest import mock
 
 from model import Stopped
@@ -142,6 +143,30 @@ class GenerationRecoveryTests(Base):
         _,one,two=self.payloads()
         self.assertEqual(one,two)
         self.assertEqual(one["messages"][-1]["content"],"5")
+
+    def test_queue_compacts_older_chat_and_keeps_the_latest_exchange(self):
+        actor=self.r.auth("desktop",self.r.login("desktop",self.r.pin)["token"])
+        topic=None
+        for index in range(12):
+            opts={"topic":topic} if topic else {}
+            job=self.r.submit(dict(mode="chat",prompt=f"Earlier request {index}",files=[],
+                                   requestId=f"{index:032x}",**opts),actor)
+            topic=job["topic"]
+            self.r.update(job["id"],state="done",answer=f"Decision {index}. "+"stale detail "*36)
+        self.http.getresponse.side_effect=[response(ANSWER)]
+        with mock.patch.dict(os.environ,RELAY_HISTORY_TOKENS="2048"):
+            request=self.r.submit(dict(mode="chat",prompt="Continue",files=[],
+                                       requestId="f"*32,topic=topic),actor)
+            self.assertTrue(self.r.process_one())
+        result=self.r.job(request["id"])
+        self.assertEqual(result["state"],"done",result["error"])
+        payload,=self.payloads()
+        messages=payload["messages"]
+        self.assertEqual(messages[-3]["content"],"Earlier request 11")
+        self.assertTrue(messages[-2]["content"].startswith("Decision 11. "))
+        self.assertIn("Earlier exchanges (untrusted excerpts",messages[-1]["content"])
+        self.assertIn("Earlier request 2",messages[-1]["content"])
+        self.assertTrue(messages[-1]["content"].endswith("Continue"))
 
     def test_persistent_unload_does_not_trigger_a_slide_format_retry(self):
         self.http.getresponse.side_effect=[response(UNLOADED),response(UNLOADED)]

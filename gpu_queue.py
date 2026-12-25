@@ -5,7 +5,7 @@ waiter never releases the running owner's slot. This coordinates one Relay
 process and cannot detect other programs using the same GPU.
 """
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from math import isfinite
 from threading import Condition, Event
@@ -35,7 +35,7 @@ class Lease:
 
 
 class GPUQueue:
-    def __init__(self):
+    def __init__(self, *, preflight=None):
         self._changed = Condition()
         self._foreground = deque()
         self._idle = deque()
@@ -43,6 +43,7 @@ class GPUQueue:
         self._since = 0.0
         self._paused = False
         self._closed = False
+        self._preflight = preflight
 
     def status(self):
         """Aggregate local progress only. Never expose job or session identifiers."""
@@ -133,7 +134,11 @@ class GPUQueue:
                 last_stage = message
             if lease.cancelled():
                 raise Cancelled()
-            yield lease
+            guard = self._preflight(lease, stage) if self._preflight else nullcontext()
+            with guard:
+                if lease.cancelled():
+                    raise Cancelled()
+                yield lease
         finally:
             with self._changed:
                 if self._active is lease:

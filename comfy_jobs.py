@@ -373,6 +373,16 @@ def _automatic(core,job,guard,stage,stopped):
 @files._errors
 def execute(core, job, cancelled, log, stage, *, timeout=120):
     """Run in the job worker outside core.lock. Return verified answer and filename."""
+    _authorize(core, job, job["actor"])
+    op = _receipt(core, job["id"])
+    if op and op["state"] in ("publishing","saved"):
+        return _execute(core,job,cancelled,log,stage,timeout=timeout)
+    number = op["port"] if op else comfy_runtime.port()
+    with comfy_runtime.media_vram(core.studio,cancelled,stage,release=lambda: comfy_runtime.release_render(number)):
+        return _execute(core,job,cancelled,log,stage,timeout=timeout)
+
+
+def _execute(core, job, cancelled, log, stage, *, timeout):
     jid, actor = job["id"], job["actor"]
 
     def stopped():

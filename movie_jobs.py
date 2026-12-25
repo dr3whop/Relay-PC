@@ -461,7 +461,11 @@ def execute(core, job, cancelled, log, stage):
             movie_sound.preflight(voice)
             movie_sound.lines(movie)
         log(f"{count} shots and a title · " + plan["title"])
-        with tempfile.TemporaryDirectory(prefix="relay-movie-") as directory:
+        def release():
+            return (not ace or ace_music.released()) and comfy_runtime.release_render(movie["port"])
+
+        with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release),
+              tempfile.TemporaryDirectory(prefix="relay-movie-") as directory):
             root = Path(directory)
             track = root / "soundtrack.wav" if audio else None
             if audio:

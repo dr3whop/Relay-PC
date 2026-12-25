@@ -205,7 +205,7 @@ class Relay:
             from github_service import GitHubService
             self.github=GitHubService(self)
         self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
-        self.gpu=GPUQueue()
+        self.gpu=GPUQueue(preflight=lambda lease, stage: comfy_runtime.resume_model(self.studio, stage))
         self.planner=None
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
@@ -1174,8 +1174,9 @@ class Relay:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
             if job["mode"]=="music":
-                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
-                    music_jobs.execute(self,job,cancelled,live.status)
+                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
+                    with comfy_runtime.media_vram(self.studio,lease.cancelled,live.status,release=ace_music.released):
+                        music_jobs.execute(self,job,lease.cancelled,live.status)
                 return True
             if "imageEdit" in job["context"]:
                 image_edits.execute(self,job,live.status,log,cancelled)
@@ -1201,9 +1202,9 @@ class Relay:
                     duration=job["context"].get("videoSeconds",1)
                     label=f"{duration} seconds" if duration>1 else "Short preview"
                     log(label+(" · Starting image: "+job["files"][0] if job["files"] else " · From prompt"))
-                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status):
+                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
                     render=movie_jobs if job["option"]=="auto-movie" else comfy_jobs
-                    answer,filename=render.execute(self,job,cancelled,log,live.status)
+                    answer,filename=render.execute(self,job,lease.cancelled,log,live.status)
                     with self.lock:
                         if not cancelled():
                             self.update(jid,state="done",answer=answer,output=filename,plan=None)
@@ -1447,10 +1448,11 @@ class Relay:
             else:
                 desk=projects.ProjectDesk(self,project if paired else projects.OWNER,
                                           inputs=job["context"]["document"]["inputs"] if document else None)
+            compact=job["mode"] in ("chat","agent")
             past=self.many("""SELECT prompt,answer FROM jobs WHERE topic=? AND state='done'
-                AND (project=? OR (?='owner' AND project='legacy')) ORDER BY created DESC LIMIT 8""",
-                job["topic"],project,project)
-            hist=history_window(past)
+                AND (project=? OR (?='owner' AND project='legacy'))
+                ORDER BY created DESC,rowid DESC LIMIT ?""",job["topic"],project,project,64 if compact else 8)
+            hist=[(row["prompt"],row["answer"]) for row in reversed(past)] if compact else history_window(past)
             if (job["mode"]=="chat" and job["origin"]=="desktop" and project==projects.OWNER
                     and job["actor"] and not meta.get("memoryOff") and not meta.get("links")
                     and not meta.get("recurrence") and not meta.get("webQuery") and not job["files"]):
