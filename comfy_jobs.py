@@ -4,6 +4,7 @@ start() consumes an approved review. The normal worker calls execute() instead
 of generating a fresh prompt. An explicit recheck() can only revisit a known
 ID or reconcile an interrupted file publication. No restart submits again.
 """
+from contextlib import ExitStack
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 import json
@@ -14,6 +15,7 @@ import sqlite3
 import tempfile
 import time
 
+import comfy_assets
 import comfy_receipts as receipts
 import comfy_runtime
 from desk import SIZES, check, safe_name
@@ -313,11 +315,18 @@ def _publish(core, folder, op, image, guard, seconds):
     else:
         validate_image(image.raw, ext)
     jid = op["job_id"]
-    with core.lock:
-        guard()
-        stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
-    temp = Path(stream.name)
-    try:
+    with ExitStack() as cleanup:
+        with core.lock:
+            guard()
+            if video:
+                comfy_assets.check_media_disk_space(directory=folder)
+                scratch = cleanup.enter_context(comfy_assets.media_temp_directory(directory=folder))
+                temp = scratch / "video.tmp"
+                stream = temp.open("xb")
+            else:
+                stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
+                temp = Path(stream.name)
+                cleanup.callback(temp.unlink, missing_ok=True)
         with stream:
             files._write(stream, image.raw)
         with core.lock:
@@ -343,14 +352,21 @@ def _publish(core, folder, op, image, guard, seconds):
             check(claim.rowcount == 1, "Another worker already claimed this image.")
             operations._publish(temp, dest)
             return _record(core, folder, _receipt(core, jid), seconds)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 def _automatic(core,job,guard,stage,stopped):
     """Commit the one-attempt boundary before posting the internally built graph."""
     _authorize(core,job,job["actor"])
+    video = job["option"] != "auto-image"
+    if video:
+        guard()
+        comfy_assets.cleanup_stale_media_temp(directory=core.desk.files)
+        comfy_assets.check_media_disk_space(directory=core.desk.files)
+        runtime = comfy_runtime.home() / "ComfyRuntime"
+        comfy_assets.check_media_disk_space(directory=runtime)
     graph,seed = comfy_runtime.prepare(core,job,guard,stage,stopped)
+    if video:
+        comfy_assets.check_media_disk_space(directory=runtime)
     body = json.dumps({"prompt":graph},allow_nan=False).encode()
     binding = sha256(body).hexdigest()
     check(len(body)<=SIZES and graph["90"]["class_type"]==(

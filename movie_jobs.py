@@ -4,10 +4,10 @@ import json
 import os
 import re
 from pathlib import Path
-import tempfile
 import time
 
 import ace_music
+import comfy_assets
 import comfy_jobs
 import comfy_receipts
 import comfy_runtime
@@ -144,6 +144,7 @@ def _ace_score(movie, stopped, stage):
              else f'{plan["title"]}. {plan["premise"]}')
     caption = "Cinematic instrumental, no vocals. Build to a closing title and resolve cleanly. " + brief
     stage("Preparing ACE Music after the final shot")
+    comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ACE-Music" / "library")
     comfy_runtime.release_idle()
     check(not stopped(), _STOP)
     raw = ace_music.generate(caption, 30, "", stopped, stage, seed=movie["aceSeed"])
@@ -209,6 +210,7 @@ def _matching_shot(core, job, movie, index):
 def _submit(core, movie, item, graph, seed, save, guard, log, label, kind):
     body = json.dumps({"prompt": graph}, allow_nan=False).encode()
     check(len(body) <= SIZES and graph["90"]["class_type"] == kind, _CHANGED)
+    comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ComfyRuntime")
     item.update(seed=seed, graph=sha256(body).hexdigest(), promptId=None)
     save()
     guard()
@@ -328,17 +330,14 @@ def _publish(core, job, movie, save, guard, raw=None):
                   "Make room in Relay Files before importing the movie.")
             files._require_absent(dest)
             check(not core.one("SELECT 1 FROM artifacts WHERE normalized=?", name.casefold()), _CHANGED)
-            stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
-            temp = Path(stream.name)
-            try:
-                with stream:
+            with comfy_assets.media_temp_directory(directory=folder) as scratch:
+                temp = scratch / "movie.tmp"
+                with temp.open("xb") as stream:
                     files._write(stream, raw)
                 check(files._read(temp, SIZES, full=True)[0] == raw, _CHANGED)
                 movie["output"] = dict(digest=sha256(raw).hexdigest(), identity=operations._file_id(temp))
                 save()
                 operations._publish(temp, dest)
-            finally:
-                temp.unlink(missing_ok=True)
         record = movie["output"]
         check(dest.exists() and operations._file_id(dest) == record["identity"]
               and sha256(files._read(dest, SIZES, full=True)[0]).hexdigest() == record["digest"], _CHANGED)
@@ -447,7 +446,14 @@ def execute(core, job, cancelled, log, stage):
     if "output" in movie:
         name = _publish(core, job, movie, save, guard)
     else:
+        comfy_assets.cleanup_stale_media_temp()
+        comfy_assets.cleanup_stale_media_temp(directory=core.desk.files)
+        comfy_assets.check_media_disk_space()
+        comfy_assets.check_media_disk_space(directory=core.desk.files)
+        runtime = comfy_runtime.home() / "ComfyRuntime"
+        comfy_assets.check_media_disk_space(directory=runtime)
         if ace:
+            comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ACE-Music" / "library")
             stage("Checking the local ACE Music setup")
             ace_music.preflight()
             guard()
@@ -465,8 +471,7 @@ def execute(core, job, cancelled, log, stage):
             return (not ace or ace_music.released()) and comfy_runtime.release_render(movie["port"])
 
         with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release),
-              tempfile.TemporaryDirectory(prefix="relay-movie-") as directory):
-            root = Path(directory)
+              comfy_assets.media_temp_directory() as root):
             track = root / "soundtrack.wav" if audio else None
             if audio:
                 track.write_bytes(audio)
@@ -475,6 +480,7 @@ def execute(core, job, cancelled, log, stage):
             paths = []
             for index in range(count):
                 guard()
+                comfy_assets.check_media_disk_space()
                 generated = references.get(index)
                 if isinstance(generated, int):
                     stage(f"Matching the returning character from shot {generated+1} for shot {index+1}")
@@ -501,6 +507,7 @@ def execute(core, job, cancelled, log, stage):
                 guard()
             if narrate:
                 track = movie_sound.create(python, root, movie, track, guard, stage, stopped)
+            comfy_assets.check_media_disk_space()
             stage("Editing the shots, animating the title and checking playback")
             target = root / "movie.mp4"
             movie_edit.assemble(python, paths, plan["title"], target, soundtrack=track, stopped=stopped, fps=fps)
@@ -508,6 +515,7 @@ def execute(core, job, cancelled, log, stage):
             _soundtrack(core, job)
             if narrate and movie.get("localScore"):
                 _soundtrack(core, dict(job, context={**job["context"], **movie["localScore"]}))
+            comfy_assets.check_media_disk_space(directory=core.desk.files)
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
     score = movie.get("localScore", job["context"]).get("movieScore")
     sound = score.title()+" score" if score else "Attached soundtrack" if audio else "Silent"
