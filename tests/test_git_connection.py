@@ -15,6 +15,57 @@ from test_access import ScriptedStudio
 A, B = "a" * 40, "b" * 40
 
 
+class ChangelogSummaryTests(TestCase):
+    def test_groups_recent_subjects_and_preserves_pr_references(self):
+        history = "\n".join((
+            "Check PR readiness",
+            "Add iPhone pairing (#108)",
+            "Improve local reasoning",
+            "Level movie narration",
+            "Add iPhone pairing (#108)",
+            "Polish café dictation",
+            "Show <details> and *literal* text",
+        )).encode()
+        with mock.patch.object(git, "_git", return_value=history) as run:
+            summary = git.generate_changelog_summary()
+        run.assert_called_once_with(Path(git.__file__).resolve().parent, "log", "--no-merges",
+                                    "--format=%s", "--max-count=30", "HEAD", "--")
+        self.assertEqual(summary, (
+            "### AI & Reasoning\n\n- Improve local reasoning\n\n"
+            "### Voice & Media\n\n- Level movie narration\n- Polish café dictation\n\n"
+            "### Desktop & Mobile\n\n- Add iPhone pairing (#108)\n\n"
+            "### Developer & Infrastructure\n\n- Check PR readiness\n"
+            "- Show &lt;details&gt; and \\*literal\\* text\n"
+        ))
+
+    def test_omits_subjects_with_private_paths_credentials_and_machine_details(self):
+        private = (
+            r"Use C:\Users\someone\Desktop\private.txt",
+            "Read /home/someone/private.txt",
+            r"Open \\example\share",
+            "Record local-reports",
+            "Update .env",
+            "Use " + "ghp_" + "Example42" * 4,
+            "Set api_key=example",
+            "Update host 192.0.2.22",
+            "Update node.example.internal",
+            "Contact person@example.invalid",
+        )
+        with mock.patch.object(git, "_git", return_value="\n".join(private).encode()):
+            self.assertEqual(git.generate_changelog_summary(10), "")
+
+    def test_limit_and_safe_git_failure(self):
+        with mock.patch.object(git, "_git", side_effect=OSError("private path")) as run:
+            self.assertEqual(git.generate_changelog_summary(0), "")
+            for invalid in (-1, True, "10"):
+                with self.subTest(limit=invalid), self.assertRaisesRegex(ValueError, "nonnegative"):
+                    git.generate_changelog_summary(invalid)
+            run.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "^Could not read Relay's Git history[.]$"):
+                git.generate_changelog_summary(3)
+            self.assertIn("--max-count=3", run.call_args.args)
+
+
 @skipUnless(shutil.which("git"), "Git is required for local PR readiness")
 class PrReadinessTests(TestCase):
     def setUp(self):
