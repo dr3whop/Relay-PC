@@ -22,6 +22,29 @@ _EXPIRED = "The supporting chats are unavailable or expired. Relay restored its 
 _DEFAULT = "Relay restored its original behavior for future requests."
 
 
+# The model can edit only these Python modules. Test files remain fixed.
+PATCH_TESTS = {
+    "orchestrator.py": "test_orchestrator",
+    "desktop_navigation.py": "test_live_desktop",
+    "live_desktop.py": "test_live_desktop",
+    "relay.py": "test_orchestrator",
+    "code_worker.py": "test_code_worker",
+}
+
+
+def verify_patch(files, changes, cancelled):
+    from code_worker import check_patch
+
+    if not 1 <= len(changes) <= 3 or not changes.keys() <= PATCH_TESTS.keys():
+        raise ValueError("Choose one to three source modules with matching local tests.")
+    modules = {PATCH_TESTS[name] for name in changes}
+    if any("tests/" + module + ".py" not in files for module in modules):
+        raise ValueError("The candidate is missing a matching test file.")
+    failure = check_patch(files | changes, changes, modules, cancelled=cancelled)
+    report = "Syntax and targeted unit tests passed (" + ", ".join(sorted(modules)) + ")."
+    return report, failure
+
+
 def migrate(db):
     db.execute("""CREATE TABLE IF NOT EXISTS approved_changes(
         project TEXT NOT NULL REFERENCES project_spaces(id) ON DELETE CASCADE,

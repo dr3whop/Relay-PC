@@ -145,6 +145,15 @@ class GPUQueueTests(TestCase):
         second.result(2)
         self.assertEqual(self.order, ["question", "later"])
 
+    def test_submitted_foreground_signals_idle_before_acquiring_gpu(self):
+        with self.queue.reserve("improve", "source review", idle=True) as lease:
+            self.queue.yield_idle()
+            self.assertTrue(lease.cancelled())
+            self.assertTrue(self.queue.status()["busy"])
+        with self.queue.reserve("chat", "chat") as lease:
+            self.queue.yield_idle()
+            self.assertFalse(lease.cancelled())
+
     def test_pause_finishes_current_foreground_and_holds_both_queues_until_resume(self):
         self.assertIs(self.queue.status()["paused"], False)
         with self.queue.reserve("render", "comfy") as active:

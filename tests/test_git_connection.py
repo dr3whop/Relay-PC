@@ -1,16 +1,87 @@
-"""Synthetic Git metadata in throwaway grants only. Never invoke Git or use a checkout."""
+"""Git preview and source checkpoint tests using throwaway directories."""
 import json
 import os
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, mock
+from unittest import TestCase, mock, skipUnless
 
 import git_connection as git
+import source_update as update
 from relay import Relay, key
 from test_access import ScriptedStudio
 
 
 A, B = "a" * 40, "b" * 40
+
+
+@skipUnless(shutil.which("git"), "Git is required for local checkpoints")
+class SourceCheckpointTests(TestCase):
+    def test_checkpoint_preserves_head_index_and_verified_local_source(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            git._git(root, "init")
+            source = root / "example.py"
+            source.write_bytes(b"x = 1\n")
+            git._git(root, "add", "--", source.name)
+            git._git(root, "-c", "user.name=Relay Test", "-c", "user.email=test@localhost",
+                     "-c", "commit.gpgSign=false", "commit", "-m", "Initial source")
+            head = git._git(root, "rev-parse", "HEAD")
+            tag = git.source_checkpoint(root)
+            self.assertTrue(tag.startswith("relay-checkpoint-"))
+            self.assertEqual(git._git(root, "rev-parse", tag), head)
+
+            source.write_bytes(b"x = 2\n")
+            with self.assertRaises(ValueError):
+                git.source_checkpoint(root)
+            tag = git.source_checkpoint(root, allow_verified_edits=True)
+            self.assertEqual(git._git(root, "show", tag + ":" + source.name), b"x = 2")
+            self.assertEqual(git._git(root, "rev-parse", "HEAD"), head)
+            self.assertEqual(git._git(root, "show", ":" + source.name), b"x = 1")
+            self.assertEqual(source.read_bytes(), b"x = 2\n")
+
+            git._git(root, "add", "--", source.name)
+            with self.assertRaises(ValueError):
+                git.source_checkpoint(root, allow_verified_edits=True)
+
+
+    def test_failed_post_apply_probe_restores_checkpoint_bytes(self):
+        with TemporaryDirectory() as folder:
+            home = Path(folder)
+            root = home / "checkout"
+            root.mkdir()
+            profile = home / "profile"
+            profile.mkdir()
+            base = home / "update"
+            base.mkdir()
+            files = {"relay.py": b"x = 1\n", "source_update.py": b"# recovery\n",
+                     "web/app.js": b"// relay\n", "tools/required_tests.json": b"{}\n"}
+            update.tree(root, files)
+            git._git(root, "init")
+            git._git(root, "add", "--", *files)
+            git._git(root, "-c", "user.name=Relay Test", "-c", "user.email=test@localhost",
+                     "-c", "commit.gpgSign=false", "commit", "-m", "Initial source")
+            slot = update.freeze(root, profile, base, files, {"relay.py": b"x = 2\n"},
+                                 "Passed", "Update x", "diff", checkpoint=True)
+
+            def start(checkout, probe=False):
+                if probe:
+                    self.assertEqual((checkout / "relay.py").read_bytes(), b"x = 2\n")
+                    raise ValueError("Startup probe failed")
+                self.assertEqual((checkout / "relay.py").read_bytes(), files["relay.py"])
+
+            with (mock.patch.object(update, "free_port"),
+                  mock.patch.object(update, "preserve", return_value={}),
+                  mock.patch.object(update, "restore_profile") as restore,
+                  mock.patch.object(update, "start", side_effect=start) as restart):
+                update.supervise(slot)
+            tag = update.read(slot / "plan.json")["gitCheckpoint"]
+            self.assertEqual(git._git(root, "show", tag + ":relay.py"), b"x = 1")
+            self.assertEqual(update.tracked(root), files)
+            self.assertEqual(update.status(base)["state"], "failed")
+            restore.assert_called_once_with(profile, slot)
+            self.assertEqual(restart.call_count, 2)
+            self.assertFalse((base / "pending.json").exists())
 
 
 class GitConnectionTests(TestCase):

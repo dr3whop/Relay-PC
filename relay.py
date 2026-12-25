@@ -928,6 +928,8 @@ class Relay:
                         project,origin,actor,request_id,request_hash)
                     if remember:
                         self.remember_desktop(session["id"],topic)
+                if due <= now:
+                    self.gpu.yield_idle()
             except Exception:
                 task=self.desktop.tasks.pop(jid,None)
                 # Roll back a new permission, but keep an existing full grant if
@@ -1149,6 +1151,8 @@ class Relay:
             self.live=live=LiveTask(self.lock)
             self.update(jid, state="running")
         events=job["events"] if job["mode"]=="desktop" else []
+        if job["topic"] != jid and orchestrator.is_user_correction(job["prompt"]):
+            learning.friction(job,"user correction","orchestrator.py")
         reservation=ExitStack()
         last=0
         def cancelled():
@@ -1161,6 +1165,12 @@ class Relay:
                         self.update(jid,answer=visible(s))
                 last=time.monotonic()
         def log(m):
+            if job["mode"]=="desktop" and m.startswith("Rechecking ·"):
+                learning.friction(job,"desktop verification retry",
+                                  "live_desktop.py" if job["context"].get("desktopLive") else "desktop_navigation.py")
+            if m.startswith(("Ora is not loaded ·", "Reasoning model handoff unavailable",
+                             "Reasoning model unavailable ·")):
+                learning.friction(job,"local model fallback","relay.py")
             events.append(m)
             if job["mode"]=="desktop":
                 del events[:-80]
@@ -1566,6 +1576,7 @@ class Relay:
                         else:
                             self.desktop.revoke(task.choice.owner,job["topic"])
                     self.update(jid,state="failed",error=readable(e))
+                    learning.command_failed(job)
         finally:
             reservation.close()
             with self.lock:
@@ -1573,6 +1584,7 @@ class Relay:
                     self.desktop.tasks.pop(jid,None)
                 self.running=None
                 self.live=None
+        learning.record_friction(self,job)
         if job["context"].get("learningProbe"):
             learning.completed(self,job)
         if job.get("_reviewFirst") and job["context"].get("reviewScope"):

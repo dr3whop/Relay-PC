@@ -15,7 +15,8 @@ class SourceReview(TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(TemporaryDirectory()))
         self.root = self.base/"source"
-        self.files = {"voice_settings.py":b"limit = 60\n","web/app.js":b"let limit = 60;\n",
+        self.files = {"orchestrator.py":b"limit = 60\n","code_worker.py":b"steps = 60\n",
+                      "desktop_navigation.py":b"pass\n",
                       "source_update.py":b"# original updater\n","assets/icon.png":b"data"}
         update.tree(self.root,self.files)
         self.core = Relay(self.base/"RelayPC",ScriptedStudio())
@@ -27,12 +28,12 @@ class SourceReview(TestCase):
             side_effect=lambda root:{n:(root/n).read_bytes() for n in self.files}))
         self.control = self.core.improvements = changes.Controller(self.core,self.root,self.shutdown)
         self.model = self.enterContext(mock.patch("source_proposal.propose",return_value=(
-            "Make voice input more consistent.",{"voice_settings.py":"limit = 65\n","web/app.js":"let limit = 65;\n"})))
+            "Make chat routing more consistent.",{"orchestrator.py":"limit = 65\n","code_worker.py":"steps = 65\n"})))
         self.explain = self.enterContext(mock.patch("source_proposal.explain",return_value=dict(
             action="Allow slightly longer voice input.",
             change="Both the browser and the server would accept 65 seconds instead of 60.",
             purpose="This would help finish a thought without splitting the recording.")))
-        self.runner = self.enterContext(mock.patch("source_checks.run",return_value="All checks passed."))
+        self.runner = self.enterContext(mock.patch("approved_code.verify_patch",return_value=("All checks passed.","")))
 
     def login(self):
         return dict(self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"]),
@@ -72,23 +73,22 @@ class SourceReview(TestCase):
         self.assertEqual(self.core.home(False,{"id":"other"})["improvementCount"],0)
         self.assertEqual(self.call("dismiss",id=proposal["id"])["improvementCount"],1)
         self.assertEqual(count(),1)
-        self.runner.assert_not_called()
+        self.runner.assert_called_once()
 
     def test_freeform_multi_file_review_and_tested_handoff(self):
+        def test(files, paths, cancelled):
+            self.assertFalse(cancelled())
+            self.assertEqual(files, self.files)
+            self.assertEqual(paths, {"orchestrator.py":b"limit = 65\n","code_worker.py":b"steps = 65\n"})
+            update.verify(self.root,self.files)
+            return "Five tests passed.", ""
+        self.runner.side_effect = test
         token = self.propose()
         self.assertIn("-limit = 60",self.call()["diff"])
-        self.assertIn("+let limit = 65;",self.call()["diff"])
+        self.assertIn("+steps = 65",self.call()["diff"])
         self.assertNotIn("assets/icon.png",self.model.call_args.args[2])
-        self.runner.assert_not_called()
+        self.runner.assert_called_once()
         self.shutdown.assert_not_called()
-        def test(folder,cancelled,paths):
-            self.assertFalse(cancelled())
-            self.assertFalse(folder.is_relative_to(self.root))
-            self.assertEqual(paths,["voice_settings.py","web/app.js"])
-            self.assertEqual((folder/"voice_settings.py").read_bytes(),b"limit = 65\n")
-            update.verify(self.root,self.files)
-            return "Five tests passed."
-        self.runner.side_effect = test
         self.call("approve",id=token)
         self.assertEqual(self.finish()["state"],"restarting")
         self.shutdown.assert_called_once()
@@ -96,26 +96,28 @@ class SourceReview(TestCase):
         self.assertFalse(undo)
         self.assertEqual((slot/"recover.py").read_bytes(),self.files["source_update.py"])
         self.assertEqual(update.read(slot/"plan.json")["explanation"],self.call()["explanation"])
-        self.assertEqual((slot/"after/web/app.js").read_bytes(),b"let limit = 65;\n")
+        self.assertEqual((slot/"after/code_worker.py").read_bytes(),b"steps = 65\n")
+        self.assertTrue(update.read(slot/"plan.json")["checkpoint"])
+        self.runner.assert_called_once()
         update.verify(self.root,self.files)
 
     def test_explanation_uses_real_paths_and_counts_and_follows_the_diff_in_chat(self):
         token = self.propose()
         item = self.call()
         details = item["explanation"]
-        self.assertEqual(details["files"],[dict(path="voice_settings.py",added=1,removed=1),
-                                          dict(path="web/app.js",added=1,removed=1)])
+        self.assertEqual(details["files"],[dict(path="code_worker.py",added=1,removed=1),
+                                          dict(path="orchestrator.py",added=1,removed=1)])
         self.assertEqual(self.explain.call_args.args[4],item["diff"])
         reply = learning.improvement_reply(self.core,self.actor,"owner",0)
         for field in ("action","change","purpose"):
             self.assertIn(details[field],reply)
-        for path in ("voice_settings.py","web/app.js"):
+        for path in ("code_worker.py","orchestrator.py"):
             self.assertIn(path,reply)
-        self.assertNotIn("let limit",reply)
+        self.assertNotIn("steps = 65",reply)
         self.assertIn("Nothing has been installed",reply)
         self.control.proposal["explanation"]["purpose"]="A different purpose."
         self.assertRaises(ValueError,self.call,"approve",id=token)
-        self.runner.assert_not_called()
+        self.runner.assert_called_once()
 
     def test_missing_or_incomplete_explanation_never_offers_approval(self):
         self.explain.side_effect = [ValueError("private input"),dict(action="A",change="B"),
@@ -128,7 +130,7 @@ class SourceReview(TestCase):
             self.assertIsNone(item["explanation"])
             self.assertNotIn("private input",item["message"])
             self.assertRaises(ValueError,self.call,"approve",id=item["id"])
-        self.runner.assert_not_called()
+        self.assertEqual(self.runner.call_count,3)
         self.shutdown.assert_not_called()
 
     def test_reject_untrusted_arguments_stale_owner_busy_and_replayed_consent(self):
@@ -147,33 +149,33 @@ class SourceReview(TestCase):
         fresh = self.propose()
         self.assertNotEqual(token,fresh)
         self.assertRaises(ValueError,self.call,"approve",id=token)
-        self.runner.assert_not_called()
+        self.assertEqual(self.runner.call_count,2)
 
     def test_failed_tests_and_changed_snapshot_never_install(self):
-        self.runner.side_effect = ValueError("JavaScript checks failed.")
-        self.call("approve",id=self.propose())
-        self.assertIn("JavaScript",self.finish()["message"])
+        self.runner.return_value = ("", "AssertionError: wrong value")
+        self.call("propose",goal="")
+        self.assertIn("three unsuccessful attempts",self.finish()["message"])
+        self.assertEqual(self.runner.call_count,3)
+        self.assertIn("AssertionError",self.model.call_args.kwargs["repair"])
+        self.runner.return_value = ("Passed", "")
         token = self.propose()
-        (self.root/"web/app.js").write_bytes(b"local work\n")
+        (self.root/"orchestrator.py").write_bytes(b"local work\n")
         self.call("approve",id=token)
         self.assertEqual(self.finish()["state"],"failed")
-        self.assertEqual(self.runner.call_count,1)
-        self.assertEqual((self.root/"web/app.js").read_bytes(),b"local work\n")
+        self.assertEqual(self.runner.call_count,4)
+        self.assertEqual((self.root/"orchestrator.py").read_bytes(),b"local work\n")
         self.shutdown.assert_not_called()
 
     def test_edit_during_tests_or_revocation_blocks_activation(self):
-        def change(folder,*_):
-            (folder/"web/app.js").write_bytes(b"unexpected")
-            return "passed"
-        self.runner.side_effect = change
-        self.call("approve",id=self.propose())
-        self.assertEqual(self.finish()["state"],"failed")
+        self.call("auto_apply",enabled=True)
         def expire(*_):
             self.core.sql("DELETE FROM sessions WHERE id=?",self.actor["id"])
-            return "passed"
+            return "Passed", ""
         self.runner.side_effect = expire
-        self.call("approve",id=self.propose())
-        self.control.task.join(10)
+        self.call("propose",goal="")
+        task = self.control.task
+        if task:
+            task.join(10)
         self.assertEqual(self.control.state,"failed")
         self.shutdown.assert_not_called()
         update.verify(self.root,self.files)
@@ -183,11 +185,11 @@ class SourceReview(TestCase):
         def test(stage,cancelled,paths):
             entered.set()
             resume.wait(5)
-            return "passed"
+            return "passed", ""
         self.runner.side_effect = test
-        pending = self.call("approve",id=self.propose())
+        self.call("propose",goal="")
         self.assertTrue(entered.wait(5))
-        self.call("cancel",id=pending["id"])
+        self.call("cancel",id=self.call()["id"])
         resume.set()
         self.assertEqual(self.finish()["state"],"failed")
         self.shutdown.assert_not_called()
@@ -195,10 +197,13 @@ class SourceReview(TestCase):
     def test_auto_proposes_only_after_new_work_and_cannot_install(self):
         self.assertFalse(self.call()["automatic"])
         self.call("automatic",enabled=True)
-        self.core.persist("sourceLastReview","1")
-        for i in range(10):
+        self.model.return_value = ("Improve routing", {"orchestrator.py":"limit = 65\n"})
+        for i in range(2):
             task = self.core.submit(dict(prompt="Private test phrase "+str(i)),self.actor)
             self.core.update(task["id"],state="failed",error="Sensitive text")
+            job = self.core.job(task["id"])
+            learning.command_failed(job)
+            learning.record_friction(self.core,job)
         self.core.dispatch("learning",dict(op="pause"),"desktop",self.actor)
         self.control.idle()
         self.model.assert_not_called()
@@ -208,12 +213,25 @@ class SourceReview(TestCase):
         self.assertEqual(self.finish()["state"],"proposed")
         self.assertNotIn("Sensitive",str(self.model.call_args))
         self.assertNotIn("Private test",str(self.model.call_args))
-        self.assertIn('"total": 10',self.model.call_args.args[4])
+        self.assertIn('"count": 2',self.model.call_args.args[4])
+        self.assertEqual(set(self.model.call_args.args[2]),{"orchestrator.py"})
+        self.shutdown.assert_not_called()
         self.call("dismiss",id=self.call()["id"])
         self.control.next_check=0
         self.control.idle()
         self.model.assert_called_once()
-        self.runner.assert_not_called()
+        self.runner.assert_called_once()
+
+    def test_auto_apply_hands_off_a_verified_patch(self):
+        self.assertFalse(self.call()["autoApply"])
+        self.call("auto_apply",enabled=True)
+        self.call("propose",goal="")
+        self.assertEqual(self.finish()["state"],"restarting")
+        self.runner.assert_called_once()
+        self.shutdown.assert_called_once()
+        slot, undo = self.control.handoff
+        self.assertFalse(undo)
+        self.assertTrue(update.read(slot/"plan.json")["checkpoint"])
 
     def test_untracked_path_hidden_edit_and_oversize_diff_rejected(self):
         for path, value in (("../outside.py","x"),("assets/icon.png","x"),

@@ -1,7 +1,65 @@
 """Synthetic first drafts and real versioned modules in an isolated profile."""
 from unittest import TestCase, mock
 
+import approved_code
+from gpu_queue import GPUQueue
+import learning
+from source_improvements import Controller
 from tests import test_review_learning as jobs
+
+
+class SourceImprovementTests(TestCase):
+    def test_friction_groups_distinct_jobs_and_excludes_temporary_ones(self):
+        fixture = jobs.ReviewProgress()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        core = fixture.core
+        for index in range(3):
+            job = core.job(fixture.run_task("Calculate 1 + 2. Return only a number.", "3")["id"])
+            job["context"]["temporary"] = index == 2
+            learning.friction(job, "user correction", "orchestrator.py")
+            learning.record_friction(core, job)
+            learning.record_friction(core, job)
+        candidate, = learning.improvement_candidates(core)
+        self.assertEqual((candidate["count"], candidate["priority"], candidate["target"]),
+                         (2, 6, "orchestrator.py"))
+        learning.handle_candidate(core, candidate)
+        self.assertEqual(learning.improvement_candidates(core), [])
+
+    def test_patch_checks_only_matching_suites_and_keeps_test_files_fixed(self):
+        files = {"orchestrator.py": b"original", "tests/test_orchestrator.py": b"suite"}
+        changes = {"orchestrator.py": b"updated"}
+        with mock.patch("code_worker.check_patch", return_value="AssertionError: wrong result") as run:
+            _, failure = approved_code.verify_patch(files, changes, lambda: False)
+            self.assertIn("AssertionError", failure)
+            self.assertEqual(run.call_args.args, (files | changes, changes, {"test_orchestrator"}))
+            with self.assertRaises(ValueError):
+                approved_code.verify_patch(files, {"tests/test_orchestrator.py": b"fake"}, lambda: False)
+            self.assertEqual(run.call_count, 1)
+
+    def test_retries_use_traceback_and_default_mode_stops_at_verified_review(self):
+        controller = Controller.__new__(Controller)
+        controller.core = mock.MagicMock()
+        controller.core.gpu = GPUQueue()
+        controller._cancelled = mock.Mock(return_value=False)
+        controller._current = mock.Mock()
+        controller.key = "test"
+        originals = {"orchestrator.py": b"x = 1\n"}
+        controller._snapshot = mock.Mock(return_value=originals)
+        controller._install = mock.Mock()
+        candidate = {"target": "orchestrator.py", "kind": "user correction"}
+        notes = {"action": "Review this edit.", "change": "Use the corrected value.", "purpose": "Fix routing."}
+        with (mock.patch("source_improvements.source_proposal.propose",
+                         return_value=("Fix routing", {"orchestrator.py": "x = 2\n"})) as propose,
+              mock.patch("source_improvements.source_proposal.explain", return_value=notes),
+              mock.patch("source_improvements.approved_code.verify_patch",
+                         side_effect=[("report","traceback"), ("report","")])):
+            controller._generate({}, "local-model", "", candidate, False, False)
+        self.assertEqual(propose.call_count, 2)
+        self.assertEqual(propose.call_args.args[2], {"orchestrator.py": "x = 1\n"})
+        self.assertIn("traceback", propose.call_args.kwargs["repair"])
+        self.assertEqual(controller.state, "proposed")
+        controller._install.assert_not_called()
 
 
 class ApprovedCode(TestCase):

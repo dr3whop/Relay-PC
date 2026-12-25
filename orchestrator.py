@@ -1183,6 +1183,13 @@ _INFORMATION = re.compile(r"^(?:(?:why|how|when|what (?:is|are|was|were|would|sh
 _PRIVATE_SUBJECT = re.compile(r"\b(?:pin|passphrase|ssn|confidential|payment|bank|patient|login)\b",re.I)
 
 
+def is_user_correction(prompt):
+    return bool(re.match(
+        r"^(?:no[, ]+)?(?:i (?:meant|was asking(?: about| for)?|asked for)|"
+        r"that(?:'s| is) (?:wrong|not what i (?:asked|meant))|"
+        r"you (?:misunderstood|got that wrong))\b", prompt.lstrip(), re.I))
+
+
 def plan_turn(core,actor,data,*,anchor=None,spoken_question="",cancelled=None,research=None):
     """Plan outside the job lock. A prior ID is a scope check, never model output."""
     with core.lock:

@@ -1,17 +1,60 @@
 """Read local Git branch pointers from one existing, explicitly granted PC folder.
 
-No Git executable, repository discovery, object lookup, configuration, remote,
-hook or symbolic path resolution. IDs describe refs, not verified commit objects.
+The granted-folder preview reads refs directly. Source-update checkpoints use
+local Git only on Relay's own checkout, outside the granted-folder API.
 """
 from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
 import stat
+import subprocess
+from tempfile import TemporaryDirectory
 import time
+from uuid import uuid4
 
 from desk import check
 import workspace_files as fs
+
+
+def _git(root, *args, index=None):
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args],
+        env=env, timeout=15, stdin=subprocess.DEVNULL, capture_output=True, check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout.rstrip(b"\r\n")
+
+
+def source_checkpoint(root, *, allow_verified_edits=False):
+    """Tag the tracked source without moving HEAD or modifying the working index."""
+    if Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))).resolve() != root.resolve():
+        raise ValueError("Relay must be installed at the root of a local Git checkout.")
+    head = _oid(_git(root, "rev-parse", "--verify", "HEAD").decode("ascii"))
+    if not head:
+        raise ValueError("Relay has no local Git commit to checkpoint.")
+    dirty = _git(root, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
+    if dirty:
+        # The caller has already verified every tracked byte against its last
+        # successful installation. Refuse staged changes even in that case.
+        if not allow_verified_edits or any(line[:1] != b" " or line[1:2] != b"M" for line in dirty.splitlines()):
+            raise ValueError("Commit or set aside local source changes before installing an improvement.")
+        with TemporaryDirectory(prefix="relay-checkpoint-") as folder:
+            index = Path(folder) / "index"
+            _git(root, "read-tree", head, index=index)
+            _git(root, "add", "--update", "--", ".", index=index)
+            tree = _git(root, "write-tree", index=index).decode("ascii")
+            head = _git(root, "-c", "user.name=Relay", "-c", "user.email=relay@localhost",
+                        "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", head,
+                        "-m", "Checkpoint verified local Relay source", index=index).decode("ascii")
+    tag = "relay-checkpoint-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid4().hex[:8]
+    _git(root, "update-ref", "refs/tags/" + tag, head, "0" * len(head))
+    if _git(root, "rev-parse", "--verify", "refs/tags/" + tag).decode("ascii") != head:
+        raise ValueError("The local Git checkpoint could not be verified.")
+    return tag
 
 
 MAX_REFS = 80

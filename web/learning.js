@@ -49,7 +49,7 @@ function mountSourceImprovements(anchor,current,watchCount){
       '<div class="source-files"><strong>Files affected</strong><ul>'+files.join('')+'</ul></div>';
   }
   function validate(v){
-    if(!labels.has(v?.state)||typeof v.canRollback!=='boolean'||typeof v.automatic!=='boolean'||
+    if(!labels.has(v?.state)||typeof v.canRollback!=='boolean'||typeof v.automatic!=='boolean'||(v.autoApply!==undefined&&typeof v.autoApply!=='boolean')||
        typeof v.id!=='string'||(v.id&&!/^[a-f0-9]{64}$/.test(v.id))||
        (!v.id&&(v.canRollback||['generating','proposed','testing'].includes(v.state)))||
        typeof v.message!=='string'||v.message.length>2000||
@@ -58,7 +58,7 @@ function mountSourceImprovements(anchor,current,watchCount){
        (v.explanation!=null&&!validExplanation(v.explanation))||
        (v.state==='proposed'&&(!v.diff.trim()||!v.summary.trim()||!v.explanation)))
       throw Error('Unexpected improvement status');
-    return v;
+    return {...v,autoApply:v.autoApply===true};
   }
   const button=(op,label,style='secondary')=>'<button type="button" class="'+style+
     ' mini" data-improve="'+op+'">'+label+'</button>';
@@ -81,30 +81,34 @@ function mountSourceImprovements(anchor,current,watchCount){
           body+='<h3>Review all changes</h3><p class="small">Lines starting with − are removed. Lines starting with + are added.</p>'+
             diff(v,'Proposed changes')+
             '<div class="learning-confirm"><strong>Approve this change for everyone on this PC?</strong>'+
-            '<p>Code and tests can run with your Windows account privileges. Approve only code you trust.</p>'+
-            '<p>Relay tests a separate copy first. If tests pass, it installs the change and restarts. '+
-            'Failed tests leave your current version in place. If startup fails, Relay restores it automatically.</p>'+
+            '<p>The patch passed its targeted checks in a Windows sandbox. Installed code runs with your '+
+            'Windows account privileges. Approve only code you trust.</p>'+
+            '<p>Relay saves a local Git checkpoint and restarts. A failed startup restores the prior version automatically.</p>'+
             '<div class="learning-actions">'+button('back','Back')+
-            button('approve','Approve, test &amp; install','primary')+'</div></div>';
+            button('approve','Approve &amp; install','primary')+'</div></div>';
         }else body+='<div class="learning-actions">'+button('review','Review changes','primary')+
           button('dismiss','Dismiss')+'</div>';
       }else if(busy(v)){
         if(v.state!=='restarting')body+='<div class="learning-actions">'+button('cancel','Cancel')+'</div>';
-        if(v.state!=='generating')body+='<p class="small">Reload this page after Relay restarts.</p>';
+        if(v.state==='restarting')body+='<p class="small">Reload this page after Relay restarts.</p>';
       }else{
         if(rollback(v)&&v.diff)body+='<details><summary>View installed changes</summary>'+
           diff(v,'Installed changes')+'</details>';
-        body+='<p>Let your local model look for an improvement anywhere in Relay’s code, or give it a focus. '+
-          'You review the changes before anything runs.</p>'+
-          '<label>Focus (optional)<textarea rows="2" maxlength="1000" placeholder="Make long chat histories open faster"></textarea></label>'+
+        body+='<p>Relay prioritizes recurring problems and tests a focused patch with your local model.</p>'+
+          '<label>Focus (optional)<textarea rows="2" maxlength="1000" placeholder="Improve desktop completion checks"></textarea></label>'+
           '<div class="learning-actions">'+button('propose','Find an improvement','primary')+
           (rollback(v)?button('undo','Roll back Relay'):'')+'</div>';
       }
-      if(!confirm&&!busy(v))body+='<div class="source-auto split"><div><strong id="source-auto-label">Automatic suggestions</strong>'+
-        '<p class="small">Look for improvements while idle after 10 new tasks, at most once every six hours. '+
-        'Requires memory and learning. You still approve every install.</p></div>'+
+      if(!confirm&&!busy(v))body+='<div class="source-auto split"><div><strong id="source-auto-label">Idle improvements</strong>'+
+        '<p class="small">Look for recurring problems while the GPU is idle. Requires memory and learning.</p></div>'+
         '<button type="button" class="secondary mini" data-improve="automatic" role="switch" '+
-        'aria-labelledby="source-auto-label" aria-checked="'+v.automatic+'">'+(v.automatic?'On':'Off')+'</button></div>';
+        'aria-labelledby="source-auto-label" aria-checked="'+(v.automatic||v.autoApply)+'"'+(v.autoApply?' disabled':'')+'>'+
+        (v.automatic||v.autoApply?'On':'Off')+'</button></div>'+
+        '<fieldset class="source-auto"><legend>Installation mode</legend>'+
+        '<button type="button" class="secondary mini" data-improve="auto_apply" data-enabled="false" aria-pressed="'+!v.autoApply+'">Review &amp; Approve</button> '+
+        '<button type="button" class="secondary mini" data-improve="auto_apply" data-enabled="true" aria-pressed="'+v.autoApply+'">Auto-Apply Verified Patches</button>'+
+        '<p class="small">Auto-apply enables idle improvements and can restart Relay after the targeted checks pass. '+
+        'Installed code runs with your Windows account privileges.</p></fieldset>';
     }
     root.innerHTML='<div class="split"><h2>Improve Relay</h2>'+button('status','Refresh')+'</div>'+body+
       (error?'<p role="alert" class="danger">'+esc(error)+'</p>':'');
@@ -186,7 +190,8 @@ function mountSourceImprovements(anchor,current,watchCount){
       focus('back');
     }else if((op==='dismiss'&&v.state==='proposed')||(op==='cancel'&&['generating','testing'].includes(v.state)))
       return run({op,id:v.id});
-    else if(op==='automatic'&&!busy(v))return run({op,enabled:!v.automatic});
+    else if(op==='automatic'&&!busy(v)&&!v.autoApply)return run({op,enabled:!v.automatic});
+    else if(op==='auto_apply'&&!busy(v))return run({op,enabled:clicked.dataset.enabled==='true'});
     else if(op==='propose'&&!busy(v)&&v.state!=='proposed')return run({op,goal:goal.trim()});
   };
   root.innerHTML='<h2>Improve Relay</h2><p role="status">Checking for suggestions…</p>';
