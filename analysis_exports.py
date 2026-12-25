@@ -254,7 +254,7 @@ def dispatch(core, session, project, version, data, *, cancelled=None):
         source, initial = _source(core, name, data.get("sha256"))
     if not exporting:
         result = (table_analysis.catalog(name, source) if action == "catalog"
-                  else table_analysis.analyze(name, source, data["selections"], **options))
+                  else table_analysis.analyze(name, source, data["selections"], insights=True, **options))
         with core.lock:
             gate()
             check(_source(core, name) == (source, initial), _SOURCE)
@@ -262,7 +262,9 @@ def dispatch(core, session, project, version, data, *, cancelled=None):
 
     if existing and existing["state"] != "prepared":
         return _finish(core, actor, existing["id"], version, gate, resume=True)
-    output, receipt = table_analysis.export(name, source, data["selections"], **options)
+    # Retry prepared operations with the same workbook format and receipt.
+    insights = not existing or json.loads(existing["receipt"])["version"] == table_analysis.INSIGHTS_VERSION
+    output, receipt = table_analysis.export(name, source, data["selections"], insights=insights, **options)
     with core.lock:
         gate()
         op = _existing(core, actor, key, fingerprint)

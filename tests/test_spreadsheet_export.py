@@ -13,13 +13,31 @@ from workbook import inspect_log
 
 
 class SpreadsheetExportTests(TestCase):
-    def export(self, body):
+    def export(self, body, *, insights=False):
+        if insights:
+            body = "# relay-insights\n" + body
         raw = desk.make_file("report.xlsx", body)
         desk.verify_zip(raw)
         book = load_workbook(BytesIO(raw), data_only=False)
-        self.assertEqual(book.sheetnames, ["Report"])
+        self.assertEqual(book.sheetnames, ["Report", "Summary"] if insights else ["Report"])
         self.assertEqual(book.active.freeze_panes, "A2")
         return raw, book.active
+
+    def test_summary_profiles_ragged_csv_and_preserves_literal_labels(self):
+        raw, _ = self.export("=Category,Sales,Cost,Product ID\nA,10,90,0001\nA,20,80,0002\n"
+                             "B,,70,0003\nA,40,60,0004\nB,50,50,0005\nA,1000,40", insights=True)
+        with BytesIO(raw) as stream:
+            summary = load_workbook(stream)["Summary"]
+        self.assertEqual(summary["A4"].value, "=Category")
+        self.assertEqual(summary["A4"].data_type, "s")
+        self.assertEqual(summary["E4"].value, "A (4)\nB (2)")
+        self.assertEqual(summary["B2"].value, 6)
+        self.assertEqual(summary["F2"].value, 2)
+        self.assertEqual(summary["C5"].value, "1 of 6 blank")
+        self.assertEqual(summary["F5"].value, "Rising")
+        self.assertIn("Row 7: 1000", summary["G5"].value)
+        self.assertEqual(summary["F6"].value, "Falling")
+        self.assertEqual(summary["B7"].value, "Text")
 
     def test_table_freezes_filters_formats_and_wraps_without_shifting_rows(self):
         long = "Review the next step. " * 7
