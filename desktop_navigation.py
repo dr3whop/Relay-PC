@@ -1,4 +1,6 @@
 """Whole-desktop jobs. Choices are resolved from local snapshots, never model-supplied paths."""
+import ctypes
+from ctypes import wintypes
 from hashlib import sha256
 import re
 import time
@@ -55,6 +57,93 @@ def _capture_class(app):
     if name in ("notepad.exe", "wordpad.exe", "winword.exe", "notepad++.exe"):
         return "editor"
     return "other"
+
+
+_PASTE = re.compile(r"paste text:(?:[ \t]*\r?\n|[ \t]?)", re.I)
+_PASTE_FOCUS = "Focus a writable Windows Edit or RichEdit field in the target app."
+
+
+def _message(control, message, wparam=0, lparam=0):
+    send = ctypes.WinDLL("user32").SendMessageTimeoutW
+    send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                     wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t))
+    send.restype = ctypes.c_ssize_t
+    result = ctypes.c_size_t()
+    # Abort on a hung target or a window destroyed while processing the message.
+    if not send(control, message, wparam, lparam, 0x22, 600, ctypes.byref(result)):
+        raise ValueError("Windows could not confirm the field operation. Check the field before trying again.")
+    return result.value
+
+
+def _quick_paste(task, text, stage, guard, commit):
+    """Use the already focused native edit control under an automatic Desktop grant."""
+    from form_control import PasteField, paste_field
+    from pdf_copy import MAX_CLIPBOARD_BYTES
+
+    if not task.automatic or not task.choice.entire:
+        raise ValueError("Allow the entire desktop for this chat to use quick paste.")
+    api = windows.native()
+    selected = None
+
+    def writable_focus(hwnd):
+        control = windows.focused_control(api, hwnd)
+        if not control or api.focus_root_handle() != hwnd:
+            return None
+        handle = wintypes.HWND(control)
+        name = api._window_class(handle).casefold()
+        if ((name != "edit" and not name.startswith("richedit"))
+                or api._user32.GetWindowLongW(handle, -16) & 0x800):  # ES_READONLY
+            return None
+        return control, name
+
+    stage("Focus the target text field within eight seconds")
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        guard()
+        current = windows.current_target()
+        if current and writable_focus(current.handle):
+            selected = current
+            break
+        time.sleep(.1)
+    if selected is None:
+        raise ValueError(_PASTE_FOCUS)
+    windows.verify(api, selected)
+
+    def focus():
+        hwnd = api.active_root_handle()
+        if hwnd != selected.handle or not selected.matches(windows.current_target()):
+            raise ValueError("The target window changed. " + _PASTE_FOCUS)
+        field = writable_focus(hwnd)
+        if field is None:
+            raise ValueError(_PASTE_FOCUS)
+        return field
+
+    def observe():
+        control, name = focus()
+        length = _message(control, 0x000E)  # WM_GETTEXTLENGTH
+        if length > MAX_CLIPBOARD_BYTES:
+            raise ValueError("The field is too large to verify.")
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        _message(control, 0x000D, len(buffer), ctypes.addressof(buffer))  # WM_GETTEXT
+        start, end = wintypes.DWORD(), wintypes.DWORD()
+        _message(control, 0x00B0, ctypes.addressof(start), ctypes.addressof(end))  # EM_GETSEL
+        if focus() != (control, name):
+            raise ValueError("Keyboard focus changed. Check the target field.")
+        # RichEdit counts paragraph breaks as one character when reporting a selection.
+        value = buffer.value if name == "edit" else buffer.value.replace("\r\n", "\r")
+        return PasteField(control, value, start.value, end.value)
+
+    def paste(control):
+        if focus()[0] != control:
+            raise ValueError("Keyboard focus changed. No paste sent.")
+        _message(control, 0x0302)  # WM_PASTE
+
+    stage("Pasting into the focused field and checking the result")
+    clipboard_version = api._user32.GetClipboardSequenceNumber
+    clipboard_version.restype = wintypes.DWORD
+    paste_field(text, observe=observe, paste=paste, guard=guard, commit=commit,
+                clipboard_version=clipboard_version)
+    return "Pasted and verified the text in the focused field."
 
 
 class Progress:
@@ -478,12 +567,17 @@ def _operate(nav, studio, planner, vision, request, cancelled):
 
 def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_chosen):
     guard()
+    prompt = job["prompt"]
+    if not task.approved:
+        if prompt.casefold() == "paste clipboard":
+            return _quick_paste(task, None, stage, guard, commit)
+        if paste := _PASTE.match(prompt):
+            return _quick_paste(task, prompt[paste.end():], stage, guard, commit)
     stage("Checking installed programs and open windows")
     nav = Navigator(task,stage,log,guard,commit)
     nav.practice = job.get("_desktopLearning")
     nav.reasoner = job["context"].get("roleMap",{}).get("roles",{}).get("reasoning",{}).get("selected")
     guard()
-    prompt = job["prompt"]
     reviewed = task.approved
     if reviewed:
         # Never replay a reviewed step or split a request that is already in progress.

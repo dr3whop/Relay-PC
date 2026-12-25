@@ -26,6 +26,47 @@ def changed(raw, mutate):
     return result.getvalue()
 
 
+class ClipboardTests(TestCase):
+    def test_pyperclip_preserves_unicode_whitespace_and_empty_text(self):
+        with mock.patch.object(pdf, "pyperclip") as backend, mock.patch.object(pdf, "_clipboard_powershell") as fallback:
+            for text in ("  Échantillon\t📋\r\nsecond line\n", ""):
+                backend.paste.return_value = text
+                pdf.write_clipboard_text(text)
+                backend.copy.assert_called_with(text)
+                self.assertEqual(pdf.read_clipboard_text(), text)
+            fallback.assert_not_called()
+
+    def test_unavailable_backend_uses_powershell_and_keeps_text_out_of_arguments(self):
+        text = '  📋\t$env:USERNAME; "quotes"\r\nnext\n'
+        with mock.patch.object(pdf, "pyperclip", None), mock.patch.object(pdf, "_clipboard_powershell") as shell:
+            pdf.write_clipboard_text(text)
+            script, payload = shell.call_args.args
+            self.assertIn("Set-Clipboard", script)
+            self.assertNotIn(text, script)
+            self.assertEqual(payload, text.encode("utf-8"))
+            for value in (text, ""):
+                shell.return_value = value.encode("utf-8")
+                self.assertEqual(pdf.read_clipboard_text(), value)
+                self.assertIn("Get-Clipboard -Raw", shell.call_args.args[0])
+
+    def test_failed_backend_falls_back_and_rejects_unusable_text(self):
+        with mock.patch.object(pdf, "pyperclip") as backend, mock.patch.object(pdf, "_clipboard_powershell") as shell:
+            backend.PyperclipException = RuntimeError
+            backend.copy.side_effect = backend.paste.side_effect = RuntimeError
+            shell.return_value = b"fallback"
+            self.assertEqual(pdf.read_clipboard_text(), "fallback")
+            pdf.write_clipboard_text("")
+            self.assertEqual(shell.call_args.args[1], b"")
+            shell.return_value = b"\0"
+            with self.assertRaisesRegex(ValueError, "1 MiB"):
+                pdf.read_clipboard_text()
+            shell.reset_mock()
+            for value in ("é" * (pdf.MAX_CLIPBOARD_BYTES // 2 + 1), "nul\0", "\ud800", None):
+                with self.subTest(value_type=type(value)), self.assertRaises(ValueError):
+                    pdf.write_clipboard_text(value)
+            shell.assert_not_called()
+
+
 class PDFCopyTests(TestCase):
     def test_literal_content_and_quoted_commands_cannot_create_actions_or_links(self):
         content = ('# Keep this heading\n- Keep this list item\n'

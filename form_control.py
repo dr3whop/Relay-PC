@@ -66,6 +66,65 @@ class Change:
     value: str
 
 
+@dataclass(frozen=True)
+class PasteField:
+    control: int
+    value: str
+    start: int
+    end: int
+
+
+def _windows_lines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda: None):
+    """Paste once into a checked field and verify its complete value independently.
+
+    The driver reports the selection as UTF-16 offsets into its observed value.
+    With text=None, paste the clipboard as-is. Supplied text replaces the clipboard.
+    """
+    from pdf_copy import MAX_CLIPBOARD_BYTES, read_clipboard_text, write_clipboard_text
+
+    guard()
+    from_clipboard = text is None
+    if from_clipboard:
+        text = read_clipboard_text()
+        check(text, "The clipboard has no text to paste.")
+    else:
+        check(text, "Include the text to paste after Paste text:.")
+    guard()
+    before = observe()
+    value = before.value.encode("utf-16-le")
+    start, end = 2 * before.start, 2 * before.end
+    check(0 <= start <= end <= len(value), "The selection could not be read. No paste sent.")
+    try:
+        expected = value[:start].decode("utf-16-le") + text + value[end:].decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise ValueError("The selection could not be read. No paste sent.") from None
+    check(len(_windows_lines(expected).replace("\n", "\r\n").encode("utf-16-le")) // 2
+          <= MAX_CLIPBOARD_BYTES, "The resulting field would be too large to verify.")
+    guard()
+    if not from_clipboard:
+        write_clipboard_text(text)
+        guard()
+    version = clipboard_version()
+    changed = "The clipboard changed. No paste sent."
+    check(read_clipboard_text() == text and clipboard_version() == version, changed)
+
+    def send():
+        check(observe() == before, "The field or selection changed. No paste sent.")
+        guard()
+        check(clipboard_version() == version, changed)
+        paste(before.control)
+
+    commit(send)
+    guard()
+    after = observe()
+    check(after.control == before.control and _windows_lines(after.value) == _windows_lines(expected),
+          "The paste could not be verified. Check the field before trying again.")
+
+
 def parse(prompt):
     """None for unrelated tasks. Invalid local form commands must stop here."""
     if not isinstance(prompt, str) or not _PREFIX.match(prompt.lstrip()):
