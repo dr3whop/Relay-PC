@@ -1,13 +1,15 @@
-"""Install only the fixed Wan weights needed by an authorized local video job."""
+"""Preflight local media storage and install pinned Wan weights."""
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from http.client import HTTPException, HTTPSConnection
+from math import isfinite
 import os
 from pathlib import Path
 import shutil
 import stat
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
+import time
 from urllib.parse import urlsplit
 
 from desk import check
@@ -22,6 +24,8 @@ _CDN = frozenset(("us.aws.cdn.hf.co","eu.aws.cdn.hf.co","cas-bridge.xethub.hf.co
                   "cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs.huggingface.co"))
 _BLOCK = 1024 * 1024
 _RESERVE = 1024 ** 3
+_MEDIA_PREFIX = ".relay-media-"
+_MEDIA_LEASE = ".render-lease"
 _LOCATION = "Choose an existing local ComfyUI folder without links or junctions."
 _NETWORK = "Could not retrieve the pinned ComfyUI weights from Hugging Face. Check the connection and retry."
 _MISMATCH = "The model size or checksum does not match the pinned Wan weights. No file was replaced."
@@ -66,6 +70,80 @@ def _folder(directory):
         info = item.lstat()
         check(_ordinary(info) and stat.S_ISDIR(info.st_mode),_LOCATION)
     return info
+
+
+def check_media_disk_space(min_free_gb=5.0, *, directory=None):
+    """Require free GiB on the volume where the job will write."""
+    path = Path(directory if directory is not None else gettempdir()).absolute()
+    existing = path
+    try:
+        while not existing.exists() and existing != existing.parent:
+            existing = existing.parent
+        free = shutil.disk_usage(existing).free / _RESERVE
+    except OSError:
+        raise ValueError(f"Could not check media disk space for {path}.") from None
+    check(free >= min_free_gb,
+          f"Low disk space for media in {path}. Free at least {min_free_gb:g} GiB "
+          f"before rendering ({free:.2f} GiB available).")
+
+
+def _lock_media_lease(handle):
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextmanager
+def media_temp_directory(*, directory=None):
+    """Keep a live lease on a private scratch directory until its writer exits."""
+    parent = Path(directory if directory is not None else gettempdir()).absolute()
+    with TemporaryDirectory(prefix=_MEDIA_PREFIX, dir=parent) as name:
+        root = Path(name)
+        with (root / _MEDIA_LEASE).open("xb") as lease:
+            # Lock from offset zero. Windows allows a byte-range lock past EOF.
+            _lock_media_lease(lease)
+            yield root
+
+
+def cleanup_stale_media_temp(max_age_hours=24, *, directory=None):
+    """Prune only expired Relay scratch directories whose live lease is gone."""
+    check(isfinite(max_age_hours) and max_age_hours >= 0, "Choose a nonnegative media cleanup age.")
+    parent = Path(directory if directory is not None else gettempdir()).absolute()
+    cutoff = time.time() - max_age_hours * 3600
+    removed = 0
+    try:
+        identity = _folder(parent)
+        candidates = list(parent.glob(_MEDIA_PREFIX + "*"))
+    except (OSError, ValueError):
+        return removed
+    for root in candidates:
+        try:
+            info = root.lstat()
+            if not _ordinary(info) or not stat.S_ISDIR(info.st_mode) or info.st_mtime >= cutoff:
+                continue
+            marker = root / _MEDIA_LEASE
+            saved = marker.lstat()
+            if not (_ordinary(saved) and stat.S_ISREG(saved.st_mode) and saved.st_nlink == 1
+                    and saved.st_size == 0 and saved.st_mtime < cutoff):
+                continue
+            with marker.open("r+b") as lease:
+                if not os.path.samestat(saved, os.fstat(lease.fileno())):
+                    continue
+                _lock_media_lease(lease)
+            # Windows requires the lease handle to close before removal. Scratch
+            # directories are never adopted by later jobs.
+            if (os.path.samestat(identity, _folder(parent))
+                    and os.path.samestat(info, _folder(root))
+                    and os.path.samestat(saved, marker.lstat())):
+                shutil.rmtree(root)
+                removed += 1
+        except (OSError, ValueError):
+            # A live writer, another cleanup, or a changed path wins the race.
+            continue
+    return removed
 
 
 def _find(directory, asset, cancelled):

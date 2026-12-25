@@ -2,12 +2,11 @@
 from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
-import tempfile
 import time
 
 import ace_music
+import comfy_assets
 import comfy_runtime
 from desk import check, SIZES
 import operations
@@ -116,6 +115,9 @@ def execute(core, job, cancelled, stage):
             return finish(path)
         files._require_absent(path)
 
+    comfy_assets.cleanup_stale_media_temp(directory=folder)
+    comfy_assets.check_media_disk_space(directory=folder)
+    comfy_assets.check_media_disk_space(directory=comfy_runtime.home() / "ACE-Music" / "library")
     stage("Checking ACE Music on this PC")
     ace_music.preflight()
     check(not stopped(), _STOP)
@@ -132,25 +134,23 @@ def execute(core, job, cancelled, stage):
           "ACE Music returned an invalid WAV.")
     stage("Verifying music and saving in Relay Files")
     digest = sha256(raw).hexdigest()
-    with files._folder(core.desk.files) as folder:
+    with (files._folder(core.desk.files) as folder,
+          comfy_assets.media_temp_directory(directory=folder) as scratch):
+        comfy_assets.check_media_disk_space(directory=folder)
         path = folder/name
-        stream = tempfile.NamedTemporaryFile(dir=folder, prefix=".relay-", suffix=".tmp", delete=False)
-        temp = Path(stream.name)
-        try:
-            with stream:
-                files._write(stream, raw)
-            with core.lock:
-                guard()
-                check(sum(f["size"] for f in core.desk.listing())+len(raw) <= 512*1024*1024,
-                      "Make room in Relay Files before saving music.")
-                files._require_absent(path)
-                check(not core.one("SELECT 1 FROM artifacts WHERE normalized=?", name.casefold()), _CHANGED)
-                check(sha256(files._read(temp, _MAX_WAV, full=True)[0]).hexdigest() == digest, _CHANGED)
-                meta["musicOutput"] = dict(identity=operations._file_id(temp), digest=digest,
-                                           seconds=round((len(raw)-44)/_BYTES_PER_SECOND, 2))
-                core.update(jid, context=json.dumps(meta))
-                guard()
-                operations._publish(temp, path)
-                finish(path)
-        finally:
-            temp.unlink(missing_ok=True)
+        temp = scratch / "music.tmp"
+        with temp.open("xb") as stream:
+            files._write(stream, raw)
+        with core.lock:
+            guard()
+            check(sum(f["size"] for f in core.desk.listing())+len(raw) <= 512*1024*1024,
+                  "Make room in Relay Files before saving music.")
+            files._require_absent(path)
+            check(not core.one("SELECT 1 FROM artifacts WHERE normalized=?", name.casefold()), _CHANGED)
+            check(sha256(files._read(temp, _MAX_WAV, full=True)[0]).hexdigest() == digest, _CHANGED)
+            meta["musicOutput"] = dict(identity=operations._file_id(temp), digest=digest,
+                                       seconds=round((len(raw)-44)/_BYTES_PER_SECOND, 2))
+            core.update(jid, context=json.dumps(meta))
+            guard()
+            operations._publish(temp, path)
+            finish(path)

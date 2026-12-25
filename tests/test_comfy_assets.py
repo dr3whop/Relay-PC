@@ -4,6 +4,7 @@ from io import BytesIO
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
@@ -78,6 +79,54 @@ class ComfyAssetsTests(TestCase):
         with self.assertRaisesRegex(ValueError,"GiB"):
             self.ensure(("t2v_high","t2v_low"))
         self.http.assert_not_called()
+
+    def test_media_preflight_warns_before_rendering_and_accepts_exact_reserve(self):
+        target = self.root / "ComfyRuntime" / "output"
+        self.disk.return_value.free = 5 * 1024**3 - 1
+        with self.assertRaisesRegex(ValueError, r"Low disk space.*5 GiB"):
+            assets.check_media_disk_space(directory=target)
+        self.disk.assert_called_once_with(self.root)
+        self.disk.return_value.free += 1
+        assets.check_media_disk_space(directory=target)
+        assets.check_media_disk_space(min_free_gb=2, directory=target)
+
+    def test_media_cleanup_preserves_outputs_receipts_and_live_scratch(self):
+        old = time.time() - 25 * 3600
+
+        def age(root):
+            for path in (root / "shot-0.mp4", root / assets._MEDIA_LEASE, root):
+                os.utime(path, (old, old))
+
+        orphan = self.root / ".relay-media-abandoned"
+        orphan.mkdir()
+        (orphan / assets._MEDIA_LEASE).touch()
+        (orphan / "shot-0.mp4").write_bytes(self.data)
+        age(orphan)
+        unrelated = self.root / ".relay-media-unmarked"
+        unrelated.mkdir()
+        os.utime(unrelated, (old, old))
+        finished = self.root / "Relay-render-finished.mp4"
+        receipt = self.root / "receipt.json"
+        for path in (finished, receipt):
+            path.write_bytes(self.data)
+            os.utime(path, (old, old))
+        fresh = self.root / ".relay-media-fresh"
+        fresh.mkdir()
+        (fresh / assets._MEDIA_LEASE).touch()
+
+        with assets.media_temp_directory(directory=self.root) as active:
+            chunk = active / "shot-0.mp4"
+            chunk.write_bytes(self.data)
+            age(active)
+            self.assertEqual(assets.cleanup_stale_media_temp(directory=self.root), 1)
+            self.assertEqual(chunk.read_bytes(), self.data)
+        self.assertFalse(active.exists())
+        self.assertFalse(orphan.exists())
+        self.assertTrue(unrelated.is_dir())
+        self.assertTrue(fresh.is_dir())
+        self.assertEqual(finished.read_bytes(), self.data)
+        self.assertEqual(receipt.read_bytes(), self.data)
+        self.assertEqual(assets.cleanup_stale_media_temp(directory=self.root), 0)
 
     def test_publication_uses_pinned_revision_and_verified_redirect(self):
         conn=self.http.return_value

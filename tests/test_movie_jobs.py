@@ -28,6 +28,9 @@ class MovieJobTests(TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, RELAY_OFFLINE="0", RELAY_COMFY_AUTO_PORT="8197"))
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(mock.patch("comfy_assets.gettempdir", return_value=str(self.root)))
+        self.enterContext(mock.patch("comfy_runtime.home", return_value=self.root))
+        self.disk = self.enterContext(mock.patch("comfy_assets.check_media_disk_space"))
         self.core = Relay(self.root, ScriptedStudio())
         self.addCleanup(lambda: self.core.close())
         self.owner = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
@@ -136,6 +139,15 @@ class MovieJobTests(TestCase):
         start = self.still.call_count
         self.assertEqual([s.read_bytes() for s in shots], [f"p{i+start}".encode() for i in range(len(shots))])
         path.write_bytes(b"checked movie")
+
+    def test_low_disk_stops_before_comfyui_or_ace_music_starts(self):
+        self.submit()
+        self.disk.side_effect = ValueError("Low disk space for media")
+        self.assertIn("Low disk space", self.run_job("failed")["error"])
+        self.post.assert_not_called()
+        self.ready.assert_not_called()
+        self.ace_check.assert_not_called()
+        self.assertFalse(self.core.desk.listing())
 
     def test_five_bound_shots_one_download_and_no_post_on_duplicate_request(self):
         first = self.submit()
