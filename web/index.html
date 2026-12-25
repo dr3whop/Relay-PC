@@ -96,6 +96,7 @@
    <button id="chatAccess" type="button" hidden></button>
    <button id="focusView" type="button" aria-pressed="false" hidden>Focus</button>
    <button class="model" id="model" data-do="settings"></button>
+   <button id="restartRelay" class="icon" type="button" data-icon="RefreshCw" aria-label="Restart Relay" title="Restart Relay" hidden></button>
    <button class="icon" id="more" data-do="settings" data-icon="SlidersHorizontal" aria-label="Settings"></button>
    <button id="telemetry" class="telemetry" type="button" data-do="diagnose" aria-haspopup="dialog" aria-controls="dialog" aria-label="PC status" hidden>
     <span id="telemetryVram">VRAM —</span>
@@ -175,6 +176,9 @@
  </div>
 </section>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogbody"></div></dialog>
+<div id="restartStatus" hidden>
+ <p role="status"><span data-icon="LoaderCircle" aria-hidden="true"></span>Restarting Relay…</p>
+</div>
 <div id="snack" role="status" hidden></div>
 <input type="file" id="pick" hidden multiple accept=".3mf,.gcode,.wav,audio/wav,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/png,image/jpeg,image/webp,image/gif,image/bmp,.pdf,.md,.txt,.csv,.log,.json,.yaml,.yml,.tsv,.xlsx,.docx,.pptx,.html">
 </body></html>
