@@ -50,7 +50,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <h2>3 &nbsp; Pair a phone from anywhere</h2>
 <ol>
 <li>Get <a href="https://tailscale.com/download">Tailscale</a> for the Windows PC and phone. Sign in to the same private network on each device. Keep both connected. Use personal, untagged devices.</li>
-<li>While Relay is running, double-click <b>Phone.cmd</b>. This starts <a href="https://tailscale.com/docs/features/tailscale-serve">Tailscale Serve</a> in the foreground. Follow its HTTPS setup if prompted. Keep Funnel off. Leave this window open. No router port forwarding is needed.</li>
+<li>Start Relay in normal mode with <b>Start.cmd</b>, then double-click <b>Phone.cmd</b>. This starts <a href="https://tailscale.com/docs/features/tailscale-serve">Tailscale Serve</a> in the foreground. Follow its HTTPS setup if prompted. Keep Funnel off. Leave this window open. No router port forwarding is needed.</li>
 <li>Copy the private address beginning with <code>https://</code> and ending in <code>.ts.net</code> from that window. On your PC in Relay, open <b>Pair phone</b>, paste the address and choose <b>Create pairing code</b>.</li>
 <li>Scan the QR with your phone’s camera. Alternatively, open the private address in your phone’s browser and enter the five-minute, single-use code there. You can bookmark the clean address. Each new browser needs its own pairing.</li>
 <li>For a remote check, keep Tailscale connected, switch the phone to cellular data and try <b>PC status</b> from the menu. To disconnect a phone, use <b>Pair phone → Refresh devices → Disconnect</b> on the PC. Sessions expire after 28 days.</li>

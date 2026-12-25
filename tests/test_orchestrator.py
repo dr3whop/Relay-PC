@@ -14,6 +14,30 @@ from tests.test_comfy_jobs import PNG
 
 
 class Routes(TestCase):
+    def test_relay_help_routes_only_standalone_requests(self):
+        for prompt in (
+            "How do I link my phone?",
+            "Pair my iPhone with Relay.",
+            "Set up GitHub.",
+            "How do I connect GitHub to Relay?",
+            "How do I use Code with Relay?",
+            "How do I start Relay PC on Windows?",
+            "What can you do?",
+            "What tools do you have?",
+            "What can Relay-PC do?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(route(prompt),("capabilities",prompt))
+        for prompt in (
+            "Search GitHub for Python web frameworks.",
+            "How do I connect my phone to my car?",
+            "Explain how to set up GitHub Actions.",
+            "Write a scene where somebody asks 'What can you do?'",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertNotEqual(route(prompt)[0],"capabilities")
+        self.assertNotEqual(route("Set up GitHub.",["notes.txt"])[0],"capabilities")
+
     def test_request_for_movie_is_separate_from_writing_and_single_shots(self):
         story="A storm leaves an island isolated. " * 145
         for prompt in (
@@ -305,6 +329,49 @@ class Jobs(TestCase):
 
     def submit(self,prompt,**args):
         return self.core.dispatch("submit",dict(prompt=prompt,autoRoute=True,mode="chat",**args),"desktop",self.owner)
+
+    def test_relay_help_uses_bundled_docs_without_planning_or_inference(self):
+        self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the planner"))
+        self.core.persist("model","")
+        examples = {
+            "How do I link my phone?": ("START_HERE.html", "Tailscale", "Start.cmd", "Phone.cmd",
+                                       ".ts.net", "Create pairing code", "Scan the QR"),
+            "How do I connect GitHub?": ("README.md", "Personal → Auto → Code with Relay", "Inspect Git",
+                                         "Settings → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
+            "How do I set up GitHub issues?": ("docs/GITHUB_READER.md", "RELAY_GITHUB_CLIENT_ID",
+                                               "Read recent issues"),
+            "What can you do?": ("What Relay can do", "Chat and Talk", "Library", "Code with Relay", "ComfyUI"),
+            "What tools do you have?": ("What Relay can do", "check a spreadsheet"),
+            "How do I set up Relay?": ("First run on Windows", "FIRST_SESSION.html", "Save model selection"),
+        }
+        for index, (prompt, expected) in enumerate(examples.items()):
+            with self.subTest(prompt=prompt):
+                request_id = f"{index + 1:032x}"
+                ticket = self.submit(prompt,requestId=request_id)
+                self.assertTrue(self.core.process_one())
+                row = self.core.job(ticket["id"])
+                self.assertEqual((row["state"],row["mode"],row["prompt"]),("done","chat",prompt))
+                for excerpt in expected:
+                    self.assertIn(excerpt,row["answer"])
+                with mock.patch("orchestrator._help_excerpt") as read:
+                    self.assertEqual(self.submit(prompt,requestId=request_id),ticket)
+                    read.assert_not_called()
+        self.assertFalse(self.core.process_one())
+        self.core.planner.assert_not_called()
+        self.pages.assert_not_called()
+        self.web.assert_not_called()
+        self.assertFalse(self.studio.requests)
+
+    def test_relay_help_is_lazy_and_missing_docs_return_local_guidance(self):
+        with mock.patch("orchestrator._help_excerpt",side_effect=FileNotFoundError) as read:
+            self.finish(self.submit("Tell me a joke."),"A joke.")
+            read.assert_not_called()
+            ticket = self.submit("How do I link my phone?")
+            self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"],"done")
+        self.assertIn("Open `START_HERE.html`",row["answer"])
+        self.web.assert_not_called()
 
     def finish(self,ticket,text):
         self.studio.steps.append(text)

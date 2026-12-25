@@ -10,6 +10,16 @@
 
 Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
+## What Relay can do
+
+- **Chat and Talk.** Ask questions, draft text, dictate a prompt or hear a reply. Relay uses models running on your PC through LM Studio.
+- **Research and make files.** In Personal Auto, ask for public research with sources, check a spreadsheet, or create Word, Excel and PowerPoint files. Use the Library to search your project files.
+- **Work with your PC.** Use Agent to work in a folder you grant, Desktop to point out controls or review actions, and **Personal → Auto → Code with Relay** to check and propose edits in a local Git clone.
+- **Create media.** With local ComfyUI and the matching models, generate images or videos. With the optional ACE Music setup, make music locally.
+- **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files.
+
+Ask “What can you do?” in Personal Auto for this guide, or ask about a specific setup.
+
 ## First run on Windows
 
 **Upgrading?** Finish any jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Copies share the same Windows profile.
@@ -125,6 +135,12 @@ For a single silent shot, **Text to video** and **Image to video** default to fi
 In **Personal → Auto → Code with Relay**, select a trusted local Git folder and grant access for the chat. Choose **Inspect Git** to check the branch before editing. Pick a Python file, optionally name a function or method, and describe the change.
 
 Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
+
+## Connect GitHub for issue reading
+
+On your signed-in Windows PC, use a separate online session. Create a dedicated GitHub App with device sign-in, expiring tokens and read-only Issues and Metadata access. Install it for one repository. Set `RELAY_ENABLE_GITHUB=1`, `RELAY_GITHUB_APP_ID` and `RELAY_GITHUB_CLIENT_ID` before launching Relay. In Personal, open **Settings → GitHub issues**, confirm the repository and its numeric ID, then complete device sign-in and select **Read recent issues**.
+
+The reader is off by default and reads recent issues from one repository. Use a local clone for coding. [Setup and recovery](docs/GITHUB_READER.md)
 
 ## Review improvements
 

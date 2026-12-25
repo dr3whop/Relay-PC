@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Built-in Relay help · December 25
+
+- **Implemented.** In Personal Auto, ask how to pair a phone, connect GitHub, use Code with Relay or start Relay. “What can you do?” returns the capabilities guide. Replies use the installed guides and name their source. [Build and rollback](BUILD.md#local-relay-help)
+- **Windows simulations.** All 78 orchestrator tests passed. A disposable profile answered with no model selected and no public lookup. Tests also exercised missing guide files, normal chat and request replay.
+- **Live checks pending.** The tests did not pair a phone or authorize a GitHub account. The running Relay process was left in service. The next verification is to ask the help questions in the signed-in UI after the next planned restart.
+
 ### ACE Music in Personal · December 24
 
 - **Implemented.** [Create music](../README.md#create-music) saves a playable WAV. Cinematic clips can request an instrumental alone or mixed with narration. Default soundtrack choices are unchanged. [Setup, tests and rollback](BUILD.md#ace-music)
