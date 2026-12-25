@@ -12,7 +12,7 @@ from unittest import TestCase, mock
 
 import comfy_receipts
 import comfy_runtime as runtime
-from comfy_auto import FILES
+from comfy_auto import FILES, enrich_video_prompt
 from gpu_queue import GPUQueue
 from model import Studio
 from relay import Relay
@@ -428,7 +428,8 @@ class AutomaticComfyTests(TestCase):
             return dict(name=self.upload,type="input",subfolder="")
         if path=="/prompt":
             self.graph = json.loads(body)["prompt"]
-            self.assertEqual(_inputs(self.graph,"CLIPTextEncode")[0]["text"],PROMPT)
+            expected_prompt = PROMPT if self.option == "auto-image" else enrich_video_prompt(PROMPT)
+            self.assertEqual(_inputs(self.graph,"CLIPTextEncode")[0]["text"], expected_prompt)
             self.binding = sha256(body).hexdigest()
             self.seed = str(_inputs(self.graph,"KSamplerAdvanced")[-1]["noise_seed"])
             db = sqlite3.connect(self.profile/"relay.sqlite3")

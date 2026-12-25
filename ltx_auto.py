@@ -62,8 +62,8 @@ def build(info, prompt, seed, source):
     model = add("CheckpointLoaderSimple", ckpt_name=CHECKPOINT)
     vae = [model[0], 2]
     clip = add("LTXAVTextEncoderLoader", text_encoder=ENCODER, ckpt_name=CHECKPOINT, device="default")
-    positive = add("CLIPTextEncode", clip=clip, text=prompt)
-    negative = add("CLIPTextEncode", clip=clip, text="")
+    positive = add("CLIPTextEncode", clip=clip, text=comfy_auto.enrich_video_prompt(prompt))
+    negative = add("CLIPTextEncode", clip=clip, text=comfy_auto.VIDEO_NEGATIVE)
     cond = add("LTXVConditioning", positive=positive, negative=negative, frame_rate=24.0)
     image = add("LoadImage", image=source)
     image = add("ImageScale", image=image, width=1280, height=704, crop="center", upscale_method="lanczos")

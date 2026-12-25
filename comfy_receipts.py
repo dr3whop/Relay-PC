@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException, IncompleteRead
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -25,7 +26,11 @@ _LEAF = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_. -]{0,109}")
 _HISTORY_LIMIT = 2 * 1024 * 1024
 _POLL_LIMIT = 120
 _READ_RETRIES = 3
+_QUEUE_CHECK_INTERVAL = 180
+_LOG = logging.getLogger(__name__)
 _TIMEOUT = "Relay could not confirm the render in time. Check this ID again before submitting another render."
+_STALLED = ("ComfyUI has no history or queue entry for this render after a second check. "
+            "Recheck the original prompt ID before submitting another render.")
 _DISCONNECTED = "Lost the connection to ComfyUI. Recheck this prompt ID before submitting another render."
 _UNRESOLVED = "Relay could not verify this render. Check the original ComfyUI job before submitting another."
 _STOP = "Relay stopped checking this job. ComfyUI may still be rendering."
@@ -426,6 +431,22 @@ def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None, *,
     return Receipt("verified", prompt_id, f"Verified one {kind} from this ComfyUI job.", image)
 
 
+def _in_queue(prompt_id, port, deadline, cancelled):
+    """Return None when queue data cannot establish whether the render is present."""
+    try:
+        queue = _json(_get(port, "/queue", _HISTORY_LIMIT, deadline, cancelled), _HISTORY_LIMIT)
+        ids = set()
+        for key in ("queue_running", "queue_pending"):
+            entries = queue.get(key)
+            check(type(entries) is list, _UNRESOLVED)
+            for item in entries:
+                check(type(item) is list and len(item) >= 2 and _identifier(item[1]), _UNRESOLVED)
+                ids.add(item[1])
+        return prompt_id in ids
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return None
+
+
 def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds, *, fps=16):
     if not _identifier(prompt_id):
         return Receipt("unresolved", None, _UNRESOLVED)
@@ -446,7 +467,10 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds,
     if long_poll:
         interval = max(1,interval)
         limit = int(timeout/interval)+1
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    deadline = started + timeout
+    next_queue_check = started + _QUEUE_CHECK_INTERVAL
+    missing = False
     failures = 0
     try:
         for attempt in range(limit):
@@ -463,8 +487,22 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds,
                 failures += 1
             else:
                 if result.state != "pending" or interval is None:
+                    if result.state == "cancelled":
+                        _LOG.info("ComfyUI reported an interrupted render for prompt %s.", prompt_id)
+                    elif missing and result.state == "verified":
+                        _LOG.info("Verified ComfyUI prompt %s on a receipt retry.", prompt_id)
                     return result
                 failures = 0
+                if long_poll and video and (missing or time.monotonic() >= next_queue_check):
+                    queued = _in_queue(prompt_id, port, deadline, cancelled)
+                    _remaining(deadline, cancelled)
+                    if queued is False:
+                        if missing:
+                            _LOG.warning("ComfyUI prompt %s is missing after a receipt retry.", prompt_id)
+                            return Receipt("unresolved", prompt_id, _STALLED)
+                        _LOG.info("ComfyUI prompt %s is missing. Rechecking its receipt once.", prompt_id)
+                    missing = queued is False
+                    next_queue_check = time.monotonic() + _QUEUE_CHECK_INTERVAL
             if attempt + 1 >= limit:
                 break
             delay = min(interval, _remaining(deadline, cancelled))
@@ -491,5 +529,5 @@ def check_once(prompt_id, *, port=None, offline=False, cancelled=lambda: False, 
 
 def poll(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=30, interval=1, video=False,
          seconds=None, fps=16) -> Receipt:
-    """Wait for history. Long polls also retry transient reads, never submissions."""
+    """Wait for history. Long video polls check for a missing render before timing out."""
     return _run(prompt_id, port, offline, cancelled, timeout, interval,video,seconds,fps=fps)

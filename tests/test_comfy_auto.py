@@ -81,6 +81,27 @@ class AutomaticGraphsTests(TestCase):
         self.assertEqual(_inputs(graph,"CLIPTextEncode")[0]["text"],_PROMPT)
         return graph
 
+    def test_wan_enriches_brief_video_ideas_with_artifact_only_negatives(self):
+        idea = "  sunset over a lake  "
+        for kind, source in (("video", None), ("animate", _IMAGE)):
+            with self.subTest(kind=kind):
+                positive, negative = _inputs(build(self.info, kind, idea, 17, source), "CLIPTextEncode")
+                self.assertEqual(positive["text"].splitlines(), [
+                    idea, "Camera motion: slow, steady movement.",
+                    "Lighting: natural light consistent with the scene.",
+                    "Image quality: coherent detail and stable frames.",
+                ])
+                self.assertEqual(negative["text"],
+                                 "flicker, frame jitter, temporal warping, compression artifacts, watermark")
+        self.assertEqual(_inputs(build(self.info, "image", idea, 17), "CLIPTextEncode")[0]["text"], idea)
+
+    def test_wan_keeps_explicit_direction_and_detailed_prompts(self):
+        idea = "Locked-off shot of a candlelit lake"
+        positive = _inputs(build(self.info, "video", idea, 17), "CLIPTextEncode")[0]["text"]
+        self.assertEqual(positive.splitlines(), [idea, "Image quality: coherent detail and stable frames."])
+        for idea in ("Camera: fixed\nLighting: neon", "lake " * 21, "lake" + " " * 3996):
+            self.assertEqual(_inputs(build(self.info, "video", idea, 17), "CLIPTextEncode")[0]["text"], idea)
+
     def test_one_frame_still_prefers_exact_checkpoint_and_never_uses_unknown_weights(self):
         graph = self.build()
         self.assertEqual(_inputs(graph,"EmptyHunyuanLatentVideo")[0]["length"],1)
