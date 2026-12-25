@@ -1,23 +1,33 @@
 # Relay change history
 
-## Recent merged PRs · December 25, 2026
+## Recent merged PRs · December 25, 2026 · through PR #162
 
 ### Chat utilities
 
-- Route photo SVG/STL, diagrams, captions, PDF text, config validation, PC health, service checks and prompt refinement from Chat. Personal Chat on Windows also supports folder scans and cleanup previews.
+- Route photo SVG/STL, diagrams, captions, PDF text, config validation, PC health, service checks and prompt refinement from Chat. Personal Chat on Windows also supports folder scans and cleanup previews. [#139](https://github.com/dr3whop/Relay-PC/pull/139)
+- Select supported Auto Chat utilities by semantic intent without command keywords (`dynamic-intent-router`). [#155](https://github.com/dr3whop/Relay-PC/pull/155)
+- Run tool chains in order and accept `.wav`, `.mp3`, `.stl` and `.scad` attachments in Chat (`relay-upload-passthrough`). [#158](https://github.com/dr3whop/Relay-PC/pull/158)
 
 ### AI & Reasoning
 
+- Route jobs between Qwen3.5 9B and Qwen4 35B Ora in LM Studio, gate loads on available VRAM and unload the secondary model after 180 seconds idle (`auto-dual-model`). [#161](https://github.com/dr3whop/Relay-PC/pull/161)
 - Add optional ChromaDB retrieval to Library search. [#97](https://github.com/dr3whop/Relay-PC/pull/97)
 
 ### Voice & Media
 
+- Add standalone Windows audio switching and a daily briefing. [#157](https://github.com/dr3whop/Relay-PC/pull/157)
+- Add standalone ComfyUI workflow and audio mastering tools, and bench voice helpers. [#148](https://github.com/dr3whop/Relay-PC/pull/148), [#145](https://github.com/dr3whop/Relay-PC/pull/145)
+- Recover Windows Whisper dictation when native dependencies fail. [#143](https://github.com/dr3whop/Relay-PC/pull/143)
 - Enrich ComfyUI video prompts and diagnose stalled receipts. [#109](https://github.com/dr3whop/Relay-PC/pull/109)
 - Clean spoken reply text and level movie narration. [#107](https://github.com/dr3whop/Relay-PC/pull/107)
 - Accelerate local dictation with optional faster-whisper. [#98](https://github.com/dr3whop/Relay-PC/pull/98)
 
 ### Desktop & Mobile
 
+- Smooth streamed tokens with `requestAnimationFrame` at a 60 fps target (`smooth-streaming`). [#162](https://github.com/dr3whop/Relay-PC/pull/162)
+- Add a local-PC Restart button to the top bar. [#154](https://github.com/dr3whop/Relay-PC/pull/154)
+- Refresh the workspace and bring cached sidebar navigation below 16 ms on the warm path. [#153](https://github.com/dr3whop/Relay-PC/pull/153)
+- Add a quick tools drawer, inline SVG previews and Free VRAM. [#142](https://github.com/dr3whop/Relay-PC/pull/142)
 - Prefill iPhone pairing and surface mobile PC status. [#108](https://github.com/dr3whop/Relay-PC/pull/108)
 - Extract live screen context and label overlay targets. [#105](https://github.com/dr3whop/Relay-PC/pull/105)
 - Save and replay verified Desktop macros. [#104](https://github.com/dr3whop/Relay-PC/pull/104)
@@ -26,8 +36,16 @@
 - Improve Relay chat formatting and workspace ergonomics. [#95](https://github.com/dr3whop/Relay-PC/pull/95)
 - Refresh Relay welcome screen as a desktop AI studio. [#93](https://github.com/dr3whop/Relay-PC/pull/93)
 
+### Maker and connected devices
+
+- Add a standalone 3D printing Maker Assistant and route maker requests through Chat. [#141](https://github.com/dr3whop/Relay-PC/pull/141), [#144](https://github.com/dr3whop/Relay-PC/pull/144)
+- Add standalone CAD export, filament inventory, print-bed packing and nozzle advice. [#147](https://github.com/dr3whop/Relay-PC/pull/147), [#151](https://github.com/dr3whop/Relay-PC/pull/151)
+- Add optional Bambu Lab P1S/AMS LAN and Google Home bridges. The Google Home bridge uses Home Assistant. [#156](https://github.com/dr3whop/Relay-PC/pull/156)
+
 ### Developer & Infrastructure
 
+- Add a standalone warm worker pool and response cache, and schedule review-only overnight improvements. [#140](https://github.com/dr3whop/Relay-PC/pull/140), [#144](https://github.com/dr3whop/Relay-PC/pull/144)
+- Add LAN diagnostics, a prompt vault, a signed webhook bridge, backup and log diagnosis, dataset curation and prompt A/B evaluation. [#145](https://github.com/dr3whop/Relay-PC/pull/145), [#146](https://github.com/dr3whop/Relay-PC/pull/146), [#149](https://github.com/dr3whop/Relay-PC/pull/149), [#152](https://github.com/dr3whop/Relay-PC/pull/152)
 - Report local capability and service readiness. [#110](https://github.com/dr3whop/Relay-PC/pull/110)
 - Add conditional schedules and quiet run history. [#106](https://github.com/dr3whop/Relay-PC/pull/106)
 - Triage Relay GitHub issues and check PR readiness. [#102](https://github.com/dr3whop/Relay-PC/pull/102)

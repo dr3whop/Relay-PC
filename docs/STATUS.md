@@ -19,9 +19,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Standalone chat utilities
 
-Personal Chat and paired iPhone Chat route explicit utility requests without model planning. Windows orchestration tests exercise the signed-in PC and paired request paths and their download permissions. Phone browser, live services and hardware checks remain separate. Try the commands in the [capability guide](../README.md#set-up-more-capabilities) and see the [build and rollback steps](BUILD.md#standalone-utilities-in-chat).
+The initial Chat integration (#139) routes explicit utility requests in Personal Chat and paired iPhone Chat. Semantic intent routing (#155) lets Auto Chat select supported utilities without requiring command keywords. Ordered execution and `.wav`, `.mp3`, `.stl` and `.scad` Chat attachments followed in #158. Windows orchestration tests exercise the signed-in PC and paired request paths and their download permissions. Phone browser, live services and hardware checks remain separate. Try the commands in the [capability guide](../README.md#set-up-more-capabilities) and see the [build and rollback steps](BUILD.md#standalone-utilities-in-chat).
 
-### Merged capabilities through PR #137
+<a name="merged-capabilities-through-pr-137"></a>
+
+### Merged capabilities through PR #162
 
 This table records the merged implementation. The [Windows setup](../START_HERE.html#capability-setup) and [capability guide](../README.md#set-up-more-capabilities) explain prerequisites and first tasks. The exact Windows and model checks recorded below apply to the revisions and profiles named there. Live checks with your own models, optional services, hardware and phone are separate.
 
@@ -38,6 +40,14 @@ This table records the merged implementation. The [Windows setup](../START_HERE.
 | Interface and phone | #85 streamlines private iPhone pairing and its workspace. #93 updates the Studio welcome screen. #95 improves workspace ergonomics, including four-tab Settings and live Markdown. #100 adds the VRAM and model telemetry pill. #108 adds Quick-Remote HTTPS auto-prefill and PC status. #116 rate-limits PIN attempts and audits sessions. Use private Tailscale Serve, then test pairing and revocation in Safari. |
 | GitHub and readiness | #102 adds issue triage and PR readiness. #110 adds the Unified Capability Registry. #130 routes Relay-PC issue triage through chat. After configuring the read-only connection, ask Personal Auto for triage and review the returned issue links. |
 | Development and Windows checks | #86, #91, #96 and #133 define isolated worktrees, non-overlapping tasks and scoped execution. #92 fixes Windows integrated checks. #111 adds grouped changelog drafting. #112 bounds launcher readiness checks and releases stop listeners. #113 adds sandboxed subsystem smoke coverage. On Windows, run `.\Check.cmd --no-pause` and `python desktop_smoke.py --e2e` from the checkout. |
+| Chat routing and attachments | #139 wires standalone utilities into Chat. #155 (`dynamic-intent-router`) adds keyword-free utility selection in Auto Chat. #158 (`relay-upload-passthrough`) runs multiple tools in order and accepts `.wav`, `.mp3`, `.stl` and `.scad` Chat attachments. |
+| Automated dual-model routing | #161 (`auto-dual-model`) routes jobs between Qwen3.5 9B and Qwen4 35B Ora in LM Studio. It checks available VRAM before admitting a model load and unloads the secondary model after 180 seconds idle. |
+| Web controls and performance | #142 adds a quick tools drawer, inline SVG previews and Free VRAM. #153 refreshes the workspace and brings cached sidebar navigation below 16 ms on the warm path. #154 adds a top-bar Restart button in the local PC session. #162 (`smooth-streaming`) uses `requestAnimationFrame` to smooth streamed tokens at a 60 fps target. |
+| Maker and connected devices | #141 adds the standalone 3D printing Maker Assistant. #144 routes maker requests through Chat and schedules review-only overnight improvements. #147 adds CAD export and filament inventory. #151 adds print-bed packing and nozzle advice. #156 adds optional Bambu P1S/AMS LAN and Google Home bridges, with Home Assistant required for the Google Home bridge. |
+| Standalone utilities and media | #140 adds a warm worker pool and response cache. #145 adds LAN diagnostics and bench voice helpers. #146 adds a prompt vault and signed webhook bridge. #148 adds ComfyUI workflow and audio mastering tools. #149 adds backup and log diagnosis. #152 adds dataset curation and prompt A/B evaluation. #157 adds Windows audio device switching and a daily briefing. |
+| Windows dictation recovery | #143 repairs incomplete Windows Whisper dependencies and retries faster-whisper on CPU before falling back to whisper.cpp. |
+
+The new rows summarize merged code. Live dual-model VRAM and idle-unload behavior, browser timings, Windows audio and connected devices need their own checks on the target setup.
 
 ### Optional local tools · December 25
 
