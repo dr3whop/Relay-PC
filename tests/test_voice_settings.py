@@ -323,10 +323,25 @@ class VoiceWorkerTests(TestCase):
             ("Try `Relay`.\n```python\nprint('skip')\n```\nThen continue [^note].\n[^note]: Source",
              "Try Relay. Then continue."),
             ("Start at <https://example.org>. Next, see (www.example.org/path) 【source】.",
-             "Start at. Next, see."),
+             "Start at example.org. Next, see (example.org)."),
             ("**7 * 8** equals 56. [Report][ref]\n[ref]: https://example.org",
              "7*8 equals 56. Report"),
-            ("https://example.org\n~~~text\nno speech", ""),
+            ("https://example.org\n~~~text\nno speech", "example.org"),
+        ]
+        for raw, spoken in examples:
+            with self.subTest(raw=raw):
+                self.assertEqual(neural_voice.prepare_text_for_speech(raw), spoken)
+
+    def test_prepare_text_keeps_domains_labels_and_sentence_punctuation(self):
+        examples = [
+            ("### **Release notes** ###\r\n\r\n"
+             "See **https://www.Example.org:443/docs_(draft)?mode=full*#start**, then "
+             "[read the guide](https://docs.example.org/start) [2—4].",
+             "Release notes See example.org, then read the guide."),
+            ('Try "https://example.org/first", or `https://example.net/next`?',
+             'Try "example.org", or example.net?'),
+            ("Check <https://example.org/path?>, then check www.example.net!",
+             "Check example.org, then check example.net!"),
         ]
         for raw, spoken in examples:
             with self.subTest(raw=raw):
@@ -372,7 +387,8 @@ class VoiceWorkerTests(TestCase):
         reader=mock.Mock()
         reader.generate.return_value.sample_rate=24000
         stdin=mock.Mock(buffer=io.BytesIO(json.dumps(dict(
-            voice="heart",speed=1,text="**7 times 8** is 56 [1].\n```text\nSkipped\n```")).encode()))
+            voice="heart",speed=1,text="**7 times 8** is 56 [1]. See https://example.org/math.\n"
+            "```text\nSkipped\n```")).encode()))
         with mock.patch.object(neural_voice,"available",return_value=True), \
              mock.patch.dict(neural_voice.sys.modules,{"sherpa_onnx":mock.Mock()}), \
              mock.patch.object(neural_voice,"_load",return_value=reader) as load, \
@@ -382,7 +398,7 @@ class VoiceWorkerTests(TestCase):
             neural_voice._main()
         load.assert_called_once_with(neural_voice.folder(),"heart")
         config=reader.generate.call_args.kwargs["config"]
-        reader.generate.assert_called_once_with("seven times eight is fifty six.",config=config)
+        reader.generate.assert_called_once_with("seven times eight is fifty six. See example.org.",config=config)
         self.assertEqual((config.sid,config.speed,config.silence_scale),(3,1.0,.45))
         self.assertEqual(config.extra,{"min_words_in_sentence":"12","max_words_in_sentence":"32"})
 
