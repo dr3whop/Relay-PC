@@ -3330,14 +3330,53 @@ function phones(origin=data.origin){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
   popup('Pair your phone',`<ol class="sub">
     <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on your PC and phone. Connect both using the same private account.</li>
-    <li>Run <b>Phone.cmd</b> on this PC. Approve Serve and HTTPS if asked. Leave the window open. Keep Funnel off.</li>
-    <li>Use its PC setup link to fill in the private address, or paste the HTTPS address here. Wait for Serve to confirm the address, then create a code and scan the QR with your iPhone camera.</li>
+    <li>Start private phone access below and approve Serve and HTTPS if prompted. If you run <b>Phone.cmd</b> manually, keep its window open and paste the confirmed address here.</li>
+    <li>Create a code and scan the QR with your iPhone camera.</li>
   </ol>
+  ${localRelay&&data.pc&&!data.offline?`<div class="phone-setup">
+    ${btn('startPhone','Start Phone.cmd','Smartphone','secondary')}
+    <span id="phoneSetupStatus" class="small" role="status"></span>
+    <a id="phoneSetupApproval" href="#" target="_blank" rel="noopener noreferrer" hidden>Approve Tailscale Serve</a>
+  </div>`:''}
   <label>Private Tailscale address<input type="url" id="origin" autocapitalize="none" spellcheck="false" placeholder="https://your-pc.your-network.ts.net" value="${esc(origin)}"></label>
   ${btn('pair','Create pairing code','Smartphone','primary')}
   <div id="qr"></div>
   <p class="hint">Only pair a phone you trust. Each pairing has its own chats and files. It can review its own actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
   <h3>Paired browsers</h3>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
+}
+async function startPhone(button){
+  const field=$('origin'),status=$('phoneSetupStatus'),approval=$('phoneSetupApproval');
+  const open=()=>status.isConnected&&$('dialog').open&&liveDialog==='phones';
+  button.disabled=true;
+  status.textContent='Starting Tailscale Serve…';
+  approval.hidden=true;
+  try{
+    let progress=await api('system/phone-setup',{start:true});
+    while(open()){
+      if(progress.state==='ready'){
+        field.value=progress.origin;
+        approval.hidden=true;
+        status.textContent='Private address ready. Create a pairing code to continue.';
+        return;
+      }
+      if(progress.state==='failed'){
+        approval.hidden=true;
+        status.textContent=progress.message;
+        return;
+      }
+      if(progress.state==='approval'&&['https://tailscale.com','https://login.tailscale.com'].includes(new URL(progress.approval).origin)){
+        approval.href=progress.approval;
+        approval.hidden=false;
+        status.textContent='Approve Serve in Tailscale. Relay will fill in the address when it is ready.';
+      }
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      if(open())progress=await api('system/phone-setup');
+    }
+  }catch(error){
+    if(open())status.textContent=error.message;
+  }finally{
+    if(button.isConnected)button.disabled=false;
+  }
 }
 async function makeQR(){
   const result=$('qr'),origin=$('origin').value.trim();
@@ -3794,7 +3833,7 @@ async function handleActionClick(ev){
     if(a==='deleteMedia'||a==='confirmDeleteMedia')return await deleteMedia(id,a==='confirmDeleteMedia');
     if(namedProject()&&['pc','launch','create','comfy','refreshComfy','flow','modes','taskmode','choose',
       'desktopPicker','desktopToggle','desktopRevoke','schedule','setTime','accessPicker','crop','cropSource',
-      'connections','phone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
+      'connections','phone','startPhone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')toggleSidebar();
     if(['tasks','new','memory','files','library','analysis','recurrences'].includes(a)){filter='All';await navigate(a)}
@@ -3848,6 +3887,7 @@ async function handleActionClick(ev){
     }
     if(a==='close')closePop();
     if(a==='phone'&&!data.offline)phones();
+    if(a==='startPhone')await startPhone(el);
     if(a==='pair')await makeQR();
     if(a==='endPair'||a==='revoke'||a==='refreshPhone'){
       if(a!=='refreshPhone')await api(a==='endPair'?'end_pair':'revoke',{id});
