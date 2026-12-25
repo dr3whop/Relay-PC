@@ -7,6 +7,29 @@ import test_desktop_auto as prior
 import live_desktop as live
 
 
+class ScreenContextTests(unittest.TestCase):
+    def test_formats_bounded_screenshot_evidence(self):
+        button = dict(kind="button", label="  Export\n PDF ", bounds=[30, 60, 300, 150])
+        field = dict(kind="input", label="Name", bounds=[30, 200, 400, 280], value="private")
+        data = dict(window_title="Guessed title", controls=[
+            button, button, field, dict(kind="button", bounds=[False, 0, 100, 100]),
+            dict(kind="link", bounds=[100, 0, 50, 50]), None],
+            errors=[" Disk\n full ", "Disk full", "", None, "X" * 250])
+        self.assertEqual(live._format_screen_context(data, "  Active\twindow  "), dict(
+            window_title="Active window", controls=[
+                dict(kind="button", label="Export PDF", bounds=[30, 60, 300, 150]),
+                dict(kind="input", label="Name", bounds=[30, 200, 400, 280])],
+            errors=["Disk full", "X" * 180]))
+
+    def test_malformed_model_response_preserves_verified_title(self):
+        with patch("desktop_plan.generate", return_value="unreadable") as generate:
+            self.assertEqual(live.extract_screen_context(None, "local", "image", lambda: False, "Editor"),
+                             dict(window_title="Editor", controls=[], errors=[]))
+        messages = generate.call_args.args[2]
+        self.assertEqual(messages[1]["content"][0]["image_url"]["url"], "image")
+        self.assertEqual(messages[1]["content"][1]["text"], "{}")
+
+
 class LiveTests(unittest.TestCase):
     pc = prior.DesktopAutoTests.pc
     thread = prior.DesktopAutoTests.thread
@@ -30,6 +53,8 @@ class LiveTests(unittest.TestCase):
         self.preview = self.enterContext(patch("window_control.check_preview"))
         self.verify = self.enterContext(patch("desktop_plan.check_target", return_value=("ok", "Field")))
         self.readback = self.enterContext(patch("desktop_plan.check_result", return_value=("complete", "Visible")))
+        self.context = self.enterContext(patch("live_desktop.extract_screen_context",
+                                               return_value=live._format_screen_context({})))
         self.point = self.enterContext(patch("live_desktop.locate", return_value=prior.CLICK))
         self.capture.side_effect = lambda *a, **kw: prior.window_control.Frame(
             (640, 480), f"frame {len(self.sent)}".encode(), 42)
@@ -56,7 +81,7 @@ class LiveTests(unittest.TestCase):
             result=self.run_steps()
         self.assertEqual(result["state"],"done",result)
         self.assertEqual(grab.call_count,2)
-        self.watch.show.assert_any_call(prior.CLICK,guide=True)
+        self.watch.show.assert_any_call(prior.CLICK, guide=True, step=1, label="", bounds=None)
         self.assertFalse(activate.called or self.sent or self.capture.called)
 
     def test_entire_act_changes_windows_but_never_carries_focus(self):
@@ -227,11 +252,25 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(result["desktopLive"])
         self.assertTrue(result["desktopGuide"])
         self.assertNotIn("liveWindow", result)
-        self.watch.show.assert_any_call(prior.CLICK, guide=True)
+        self.watch.show.assert_any_call(prior.CLICK, guide=True, step=1, label="", bounds=None)
         self.assertFalse(self.apply.called or self.propose.called)
         self.assertIsNone(self.thread().get("desktopAccess"))
         self.denied("submit", self.body | dict(topic=self.topic))
         self.assertNotIn(self.window["id"], str(self.r.job(self.jid)))
+
+    def test_guide_uses_visible_region_and_finishes_when_dismissed(self):
+        x, y = prior.CLICK["x"], prior.CLICK["y"]
+        bounds = [x - 5, y - 5, x + 5, y + 5]
+        self.context.return_value = dict(window_title="Editor", errors=[], controls=[
+            dict(kind="button", label="Export", bounds=bounds)])
+        self.watch.dismissed.return_value = True
+        self.submit(desktopGuide=True)
+        self.assertEqual(self.run_steps()["state"], "done")
+        self.point.assert_called_once()
+        self.assertIs(self.point.call_args.kwargs["screen_context"], self.context.return_value)
+        self.watch.show.assert_any_call(prior.CLICK, guide=True, step=1, label="Export", bounds=bounds)
+        self.watch.dismissed.assert_called_once()
+        self.apply.assert_not_called()
 
     def test_guide_refuses_input_and_changed_frame(self):
         self.point.return_value = prior.TYPE

@@ -135,6 +135,12 @@ class GameTests(TestCase):
             self.play(START,*([tile_reader.Unclear()]*6))
         self.assertEqual(self.apply.call_count,2)
 
+    def test_blocking_error_overlay_stops_without_replaying_a_move(self):
+        self.end.return_value = "error"
+        with self.assertRaisesRegex(ValueError, "visible error is blocking"):
+            self.play(*([tile_reader.Unclear()] * 6))
+        self.apply.assert_not_called()
+
     def test_delayed_win_overlay_does_not_allow_an_extra_arrow(self):
         before = (1024,1024)+(0,)*14
         after = (2048,0,2)+(0,)*13
