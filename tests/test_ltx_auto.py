@@ -48,7 +48,8 @@ class LtxGraphTests(TestCase):
         self.assertEqual(_inputs(graph, "CheckpointLoaderSimple"), [dict(ckpt_name=CHECKPOINT)])
         self.assertEqual(_inputs(graph, "LTXAVTextEncoderLoader"),
                          [dict(text_encoder=ENCODER, ckpt_name=CHECKPOINT, device="default")])
-        self.assertEqual([n["text"] for n in _inputs(graph, "CLIPTextEncode")], [prompt, ""])
+        self.assertEqual([n["text"] for n in _inputs(graph, "CLIPTextEncode")],
+                         [prompt, "flicker, frame jitter, temporal warping, compression artifacts, watermark"])
         self.assertEqual(_inputs(graph, "LTXVConditioning")[0]["frame_rate"], 24)
         self.assertEqual(_inputs(graph, "EmptyLTXVLatentVideo"),
                          [dict(width=1280, height=704, length=121, batch_size=1)])
@@ -74,6 +75,17 @@ class LtxGraphTests(TestCase):
         video, = _inputs(graph, "CreateVideo")
         self.assertEqual(video["fps"], 24)
         self.assertNotIn("audio", video)
+
+    def test_enriches_brief_ideas_without_overriding_explicit_camera_direction(self):
+        idea = "The camera pans across a lake at sunset"
+        graph = build(_ltx(), idea, 8, _IMAGE)
+        positive = _inputs(graph, "CLIPTextEncode")[0]["text"]
+        self.assertEqual(positive.splitlines(), [
+            idea, "Lighting: natural light consistent with the scene.",
+            "Image quality: coherent detail and stable frames.",
+        ])
+        rebuilt = build(_ltx(), positive, 8, _IMAGE)
+        self.assertEqual(rebuilt, graph)
 
     def test_current_nested_codec_and_combo_input(self):
         info = _ltx()

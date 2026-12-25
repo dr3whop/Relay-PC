@@ -31,7 +31,28 @@ _EXTRAS = {
 _DYNAMIC = "COMFY_DYNAMICCOMBO_V3"
 _BAD_SCHEMA = "Check the installed stock ComfyUI node and its available inputs. "
 _NEGATIVE = "blur, compression artifacts, text, watermark, distorted shapes, poor anatomy, flicker"
+VIDEO_NEGATIVE = "flicker, frame jitter, temporal warping, compression artifacts, watermark"
+_CINEMATIC_DEFAULTS = (
+    (r"camera|shot|lens|framing|tracking|dolly|zoom|pan|tilt|orbit|handheld|static|locked[- ]off|pov",
+     "Camera motion: slow, steady movement."),
+    (r"light\w*|backlit|sunlit|candlelit|shadow\w*|silhouette|neon|overcast|golden hour|blue hour",
+     "Lighting: natural light consistent with the scene."),
+    (r"detail\w*|sharp\w*|grain\w*|blur\w*|soft focus|low[- ]fi|pixel\w*|\d+k|quality",
+     "Image quality: coherent detail and stable frames."),
+)
 _FPS = 16
+
+
+def enrich_video_prompt(prompt):
+    """Append missing direction to brief, unstructured video ideas."""
+    if len(prompt.split()) > 20 or re.search(r"[:\r\n]", prompt):
+        return prompt
+    additions = [direction for cues, direction in _CINEMATIC_DEFAULTS
+                 if not re.search(r"\b(?:" + cues + r")\b", prompt, re.IGNORECASE)]
+    if not additions:
+        return prompt
+    enriched = "\n".join([prompt, *additions])
+    return enriched if len(enriched) <= 4000 else prompt
 
 
 def validate_video_seconds(kind, seconds):
@@ -192,6 +213,9 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=N
                 or source not in _choices(info,"LoadImage","image")):
             raise ValueError("The prepared animation image is not available in ComfyUI.")
     still, models = _models(info, kind, source)
+    video = kind in ("video", "animate")
+    positive_text = enrich_video_prompt(prompt) if video else prompt
+    negative_text = VIDEO_NEGATIVE if video else _NEGATIVE
     graph = {}
 
     def add(name, **values):
@@ -213,8 +237,8 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=N
         return [node_id,0]
 
     def encode(clip):
-        return (add("CLIPTextEncode",text=prompt,clip=clip),
-                add("CLIPTextEncode",text=_NEGATIVE,clip=clip))
+        return (add("CLIPTextEncode",text=positive_text,clip=clip),
+                add("CLIPTextEncode",text=negative_text,clip=clip))
 
     if models:
         vae = add("VAELoader",vae_name=models["vae"])

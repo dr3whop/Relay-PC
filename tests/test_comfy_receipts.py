@@ -125,7 +125,7 @@ class ComfyReceiptTests(TestCase):
             connection.close.assert_called_once_with()
         for _, method, path in self.calls:
             self.assertEqual(method, "GET")
-            self.assertTrue(path == "/history/" + ID or path.startswith("/view?filename="))
+            self.assertTrue(path in ("/history/" + ID, "/queue") or path.startswith("/view?filename="))
         self.assertEqual(self.replies, [])
 
     def once(self, *values, **options):
@@ -294,6 +294,39 @@ class ComfyReceiptTests(TestCase):
         self.assertEqual((result.state,result.image.raw),("verified",raw))
         self.assertEqual([path for _,_,path in self.calls],
                          ["/history/"+ID,"/view?filename=Relay_00001_.mp4&subfolder=&type=output"]*2)
+
+    def test_missing_video_retries_the_same_receipt_once_then_reports_a_stall(self):
+        queue = dict(queue_running=[[1, "another-job"]], queue_pending=[])
+        self.replies.extend(Response(item) for item in ({}, {}, queue, {}, queue))
+        with mock.patch.object(receipts, "_QUEUE_CHECK_INTERVAL", 0.5):
+            with self.assertLogs(receipts.__name__, level="INFO") as logs:
+                result = receipts.poll(ID, video=True, timeout=3600)
+        self.assertEqual((result.state, result.prompt_id, result.image), ("unresolved", ID, None))
+        self.assertIn("no history or queue entry", result.message)
+        self.assertEqual([path for _, _, path in self.calls],
+                         ["/history/" + ID, "/history/" + ID, "/queue", "/history/" + ID, "/queue"])
+        self.assertEqual(len(logs.output), 2)
+        self.assertTrue(all(ID in line for line in logs.output))
+
+    def test_video_completed_between_queue_snapshot_and_retry_is_verified(self):
+        queue = dict(queue_running=[], queue_pending=[])
+        raw = structure()
+        self.replies.extend(Response(item) for item in ({}, {}, queue, video_history(), raw))
+        with mock.patch.object(receipts, "_QUEUE_CHECK_INTERVAL", 0.5):
+            result = receipts.poll(ID, video=True, timeout=3600)
+        self.assertEqual((result.state, result.prompt_id, result.image.raw), ("verified", ID, raw))
+        self.assertEqual(sum(path == "/queue" for _, _, path in self.calls), 1)
+
+    def test_queued_video_or_unavailable_queue_does_not_trigger_a_retry(self):
+        for queue in (dict(queue_running=[], queue_pending=[[1, ID]]),
+                      dict(queue_running=[[1, ID]], queue_pending=[]),
+                      {"queue_running": []}, Response({}, 503)):
+            with self.subTest(queue=queue):
+                self.replies.extend([Response({}), Response({}),
+                                     queue if isinstance(queue, Response) else Response(queue),
+                                     Response(video_history()), Response(structure())])
+                with mock.patch.object(receipts, "_QUEUE_CHECK_INTERVAL", 0.5):
+                    self.assertEqual(receipts.poll(ID, video=True, timeout=3600).state, "verified")
 
     def test_long_poll_exhaustion_keeps_confirmed_id_and_stops_after_three_retries(self):
         self.replies.extend(ConnectionResetError() for _ in range(4))
