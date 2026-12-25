@@ -1,7 +1,9 @@
 """Render a Word draft while preserving the paragraphs checked by document_operations."""
+from copy import deepcopy
 import re
 
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -16,13 +18,19 @@ _INLINE = re.compile(
 _SOURCE = re.compile(r"\[[1-9][0-9]*\] .+ — (\S+)$")
 
 
+_INK = "152D3B"
+_TEAL = "006E68"
+_TAKEAWAY_HEADINGS = {"executive summary", "executive takeaway", "executive takeaways", "key takeaways"}
+_CALLOUT = "Executive Takeaways"
+
+
 def _layout(doc):
     section = doc.sections[0]
     section.page_width, section.page_height = Inches(8.5), Inches(11)
     section.top_margin = section.bottom_margin = Inches(1)
     section.left_margin = section.right_margin = Inches(1)
-    for name, size in (("Normal", 12), ("Title", 18), ("Heading 1", 15),
-                       ("Heading 2", 13), ("Heading 3", 12), ("Footer", 11)):
+    for name, size in (("Normal", 12), ("Title", 23), ("Heading 1", 16),
+                       ("Heading 2", 14), ("Heading 3", 12), ("Footer", 10)):
         style = doc.styles[name]
         style.font.name = "Times New Roman"
         # The template's theme fonts otherwise override its explicit typeface in Word.
@@ -30,7 +38,7 @@ def _layout(doc):
         for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
             fonts.attrib.pop(qn("w:" + attr), None)
         style.font.size = Pt(size)
-        style.font.color.rgb = RGBColor(0, 0, 0)
+        style.font.color.rgb = RGBColor.from_string(_TEAL if name.startswith("Heading") else _INK)
         fmt = style.paragraph_format
         fmt.space_before = Pt(0)
         fmt.space_after = Pt(6)
@@ -41,10 +49,27 @@ def _layout(doc):
             fmt.keep_together = fmt.keep_with_next = True
             if name == "Title":
                 fmt.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                fmt.space_after = Pt(15)
                 for border in style.element.xpath("w:pPr/w:pBdr/w:bottom"):
                     border.set(qn("w:val"), "nil")
             else:
-                fmt.space_before = Pt(10)
+                fmt.space_before = Pt(14 if name == "Heading 1" else 10)
+    callout = doc.styles.add_style(_CALLOUT, WD_STYLE_TYPE.PARAGRAPH)
+    callout.base_style = doc.styles["Normal"]
+    fmt = callout.paragraph_format
+    inset = max(.18, min(.30, (section.page_width - section.left_margin - section.right_margin) / Inches(1) * .04))
+    fmt.left_indent = fmt.right_indent = Inches(inset)
+    fmt.space_before, fmt.space_after = Pt(3), Pt(6)
+    properties = callout.element.get_or_add_pPr()
+    border = OxmlElement("w:pBdr")
+    accent = OxmlElement("w:left")
+    for attr, value in (("val", "single"), ("sz", "16"), ("space", "6"), ("color", _TEAL)):
+        accent.set(qn("w:" + attr), value)
+    border.append(accent)
+    properties.insert_element_before(border, "w:spacing", "w:ind")
+    shade = OxmlElement("w:shd")
+    shade.set(qn("w:fill"), "E0EFEC")
+    properties.insert_element_before(shade, "w:spacing", "w:ind")
 
     footer = section.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -96,18 +121,28 @@ def write_docx(stream, lines):
     doc = Document()
     _layout(doc)
     long_document = len(" ".join(lines).split()) > 500
-    in_sources = False
+    in_sources = in_takeaways = False
     for line in lines:
         if line.startswith("#"):
             level = len(line) - len(line.lstrip("#"))
             text = line.lstrip("# ")
             heading = doc.add_heading(level=min(3, level - 1))
             _inline(heading, text)
-            in_sources = text.casefold() in ("search sources", "references")
+            label = text.casefold().rstrip(":")
+            in_sources = label in ("search sources", "references")
+            in_takeaways = level > 1 and label in _TAKEAWAY_HEADINGS
             if in_sources and long_document:
                 heading.paragraph_format.page_break_before = True
         elif line.startswith(("- ", "* ")):
-            _inline(doc.add_paragraph(style="List Bullet"), line[2:])
+            paragraph = doc.add_paragraph(style="List Bullet")
+            if in_takeaways:
+                # Preserve Word's list numbering and apply the callout formatting.
+                callout = doc.styles[_CALLOUT].element.pPr
+                fmt = paragraph.paragraph_format
+                fmt.right_indent = doc.styles[_CALLOUT].paragraph_format.right_indent
+                for element in callout.xpath("w:pBdr | w:shd"):
+                    paragraph._p.get_or_add_pPr().insert_element_before(deepcopy(element), "w:ind")
+            _inline(paragraph, line[2:])
         elif not line:
             # Keep a real paragraph for verification without doubling the style spacing.
             fmt = doc.add_paragraph().paragraph_format
@@ -115,7 +150,7 @@ def write_docx(stream, lines):
             fmt.line_spacing = Pt(1)
             fmt.keep_with_next = True
         else:
-            paragraph = doc.add_paragraph()
+            paragraph = doc.add_paragraph(style=_CALLOUT if in_takeaways else None)
             source = in_sources and _SOURCE.fullmatch(line)
             if source or re.match(r"[0-9]+[.)] ", line):
                 fmt = paragraph.paragraph_format

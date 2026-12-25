@@ -5,7 +5,7 @@ from decimal import Decimal
 from io import StringIO
 from math import ceil
 import re
-from unicodedata import east_asian_width
+from unicodedata import category, east_asian_width
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
@@ -22,7 +22,9 @@ _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?")
 _IDENTIFIER = re.compile(r"(?:^| )(?:id|identifier|sku|barcode|code|zip|postcode|isbn|upc|"
                          r"(?:invoice|account|serial|part|order|phone)(?: number| no| #)?)$")
 _DATE = re.compile(r"(?:^| )(?:date|due|deadline)$")
-_ACCENT = "17564D"
+_ACCENT = "006E68"
+_INK = "152D3B"
+_MIN_WIDTH, _MAX_WIDTH = 14, 56
 
 
 def _read(body):
@@ -121,7 +123,33 @@ def _chart(sheet, data, kind):
 
 
 def _width(line):
-    return sum(2 if east_asian_width(c) in ("W", "F") else 1 for c in line)
+    return sum(2 if east_asian_width(c) in ("W", "F") else 4 if c == "\t" else 1
+               for c in line if category(c) not in ("Mn", "Me", "Cf"))
+
+
+def _display_text(cell, text):
+    if cell.data_type == "n" and cell.number_format.startswith("#,##0"):
+        # Count separators Excel displays even though the source CSV omits them.
+        whole, point, fraction = text.partition(".")
+        return f"{int(whole):,}{point}{fraction}"
+    return text
+
+
+def _wrapped_lines(text, available):
+    lines = 0
+    for line in text.split("\n"):
+        used = 0
+        lines += 1
+        for part in re.findall(r"\S+\s*|\s+", line):
+            word = _width(part.rstrip())
+            if used and used + word > available:
+                lines, used = lines + 1, 0
+            if word > available:
+                extra = ceil(word / available) - 1
+                lines += extra
+                word -= extra * available
+            used += word + _width(part[len(part.rstrip()):])
+    return lines
 
 
 def write_xlsx(stream, body):
@@ -133,15 +161,18 @@ def write_xlsx(stream, body):
     sheet = book.active
     sheet.title = "Report"
     sheet.freeze_panes = "A2"
+    sheet.sheet_view.showGridLines = False
     headings = [" ".join(name.casefold().replace("_", " ").split()) for name in data[0]]
     head_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     head_fill = PatternFill(fill_type="solid", fgColor=_ACCENT)
-    body_font = Font(name="Calibri", size=10, color="1D3037")
+    body_font = Font(name="Calibri", size=11, color=_INK)
     center = Alignment(horizontal="center", vertical="center", wrap_text=True)
     left = Alignment(horizontal="left", vertical="center", wrap_text=True)
     right = Alignment(horizontal="right", vertical="center")
     widths = {}
+    wrap_cells = []
     for i, row in enumerate(data, 1):
+        wrapped = []
         for j, text in enumerate(row, 1):
             cell = sheet.cell(i, j)
             header = headings[j - 1] if j <= len(headings) else ""
@@ -153,15 +184,18 @@ def write_xlsx(stream, body):
             else:
                 cell.font = body_font
                 cell.alignment = right if cell.data_type in ("n", "d") else left
-            size = max(map(_width, text.split("\n")))
-            pad = 6 if i == 1 or cell.data_type == "n" else 3
-            widths[j] = min(56, max(widths.get(j, 14), size + pad))
+            display = _display_text(cell, text)
+            size = max(map(_width, display.split("\n")))
+            pad = 6 if i == 1 else 3
+            widths[j] = min(_MAX_WIDTH, max(widths.get(j, _MIN_WIDTH), size + pad))
+            if cell.alignment.wrap_text:
+                wrapped.append((j, display, pad))
+        wrap_cells.append(wrapped)
     for j, width in widths.items():
         sheet.column_dimensions[get_column_letter(j)].width = width
-    for i, row in enumerate(data, 1):
-        lines = max((sum(max(1, ceil(_width(s) / (widths[j] - 4))) for s in text.split("\n"))
-                     for j, text in enumerate(row, 1)), default=1)
-        sheet.row_dimensions[i].height = min(409, (24 if i == 1 else 18) + 15 * (lines - 1))
+    for i, wrapped in enumerate(wrap_cells, 1):
+        lines = max((_wrapped_lines(text, widths[j] - pad) for j, text, pad in wrapped), default=1)
+        sheet.row_dimensions[i].height = min(409, (26 if i == 1 else 19) + 16 * (lines - 1))
     if table:
         records = Table(displayName="ReportData", ref=sheet.dimensions)
         records.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=True)

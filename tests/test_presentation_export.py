@@ -15,6 +15,40 @@ from test_vision_images import raster
 
 
 class PowerPointTests(TestCase):
+    def test_overflow_is_rejected_by_preflight_and_writer(self):
+        from presentation_export import check_draft
+
+        for draft in ("W" * 170, "Heading\n" + "界" * 800,
+                      "Cover\n" + "M" * 450 + "\n---\nDetail\nOne point",
+                      "Heading\nPicture: 1 | Test\n" + "W" * 400 + "\n- One more point"):
+            pictures = [from_bytes(raster(size=(60,40)), ".png", 1)] if "Picture:" in draft else []
+            for export in (lambda: check_draft(draft, len(pictures)),
+                           lambda: make_file("Test.pptx", draft, pictures=pictures)):
+                with self.subTest(start=draft[:22], export=export), self.assertRaisesRegex(ValueError, "too crowded"):
+                    export()
+
+    def test_takeaways_preserve_count_notes_and_title_spacing(self):
+        from presentation_export import check_draft, from_plan
+
+        rows = [dict(title="Study", layout="text", points=["Data review"], exhibit=[], notes=""),
+                dict(title="Executive takeaways", layout="takeaways",
+                     points=["One finding [1]", "One next step"], exhibit=[], notes="Explain the finding.")]
+        draft = from_plan(json.dumps({"slides": rows}), 2, 0)
+        check_draft(draft, 0)
+        raw = make_file("Test.pptx", draft)
+        _verify(raw, "pptx", draft)
+        deck = Presentation(BytesIO(raw))
+        self.assertEqual(len(deck.slides), 2)
+        slide = deck.slides[1]
+        body = slide.shapes[-1]
+        self.assertEqual(body.name, "Executive takeaways")
+        self.assertEqual(body.text, "One finding [1]\nOne next step")
+        self.assertGreater(body.top, slide.shapes.title.top + slide.shapes.title.height)
+        self.assertGreater(body.text_frame.margin_top, 0)
+        self.assertIn("Explain the finding.", slide.notes_slide.notes_text_frame.text)
+        with self.assertRaisesRegex(ValueError, "no exhibit"):
+            check_draft(draft + "\nChart: Measure | A=1 | B=2", 0)
+
     def test_concept_diagram_keeps_editable_peers_notes_and_sources(self):
         from pptx.enum.shapes import MSO_SHAPE_TYPE
         from presentation_export import check_draft,parse

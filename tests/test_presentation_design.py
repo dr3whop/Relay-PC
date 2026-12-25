@@ -113,6 +113,19 @@ class ResearchDesignTests(TestCase):
         with self.assertRaisesRegex(ValueError,"Omit charts"):
             arrange("Claims\nChart: Unsupported | A=3 | B=4","Text only.",[],(),(),mock.Mock())
 
+    def test_arrangement_preserves_takeaway_slide_for_text(self):
+        from presentation_design import arrange
+        from presentation_export import parse
+
+        draft = ("Cover\n---\nExecutive takeaways\nLayout: takeaways\n- First conclusion\n"
+                 "- Second conclusion\n---\nDetails\n- First concept\n- Second concept")
+        arranged, pictures = arrange(draft, "", (), (), (), lambda _: None)
+        cover, summary, details = map(parse, arranged.split("\n---\n"))
+        self.assertTrue(summary.takeaways)
+        self.assertFalse(summary.diagram)
+        self.assertEqual(details.diagram, "concepts")
+        self.assertEqual(len(pictures), 0)
+
     def test_chart_requires_same_range_units_and_source_or_uses_a_concept_diagram(self):
         for wrong in ("8–12 days", "9–12 months", "8–12 month"):
             draft=DECK.replace("8–12 month",wrong).replace("[1]","[2]")

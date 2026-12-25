@@ -8,7 +8,7 @@ from decimal import Decimal
 from io import BytesIO
 import json
 import re
-import textwrap
+from unicodedata import category, east_asian_width
 
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -57,7 +57,7 @@ def series_guide(rows):
 
 def schema(count, pictures, rows=()):
     """Give the writer a separate place for each audience and presenter decision."""
-    choices = ["table","column","line"] + (["picture"] if pictures else []) + ["text"]
+    choices = ["table","column","line"] + (["picture"] if pictures else []) + ["text", "takeaways"]
     if rows:
         choices = ["data_column","data_line"] + (["data_table"] if len(rows)<=4 else []) + [
             "custom_"+key if key in ("column","line","table") else key for key in choices]
@@ -75,8 +75,11 @@ GUIDE = """Build a JSON presentation for the audience. Each slide has a short ti
 points for the audience, exhibit data and speaker notes. Respect the requested slide count.
 For a talk, open with a title and a single subtitle. Set up a concrete question, develop the
 evidence, then close with an answer. Limit each point to twelve words. Avoid generic slogans.
-Choose layout by meaning. Text uses an empty exhibit. Use a table for at least one useful
-comparison when possible. Table exhibit strings are pipe-separated rows, header first,
+Choose layout by meaning. Text uses an empty exhibit. When an executive summary or
+takeaways slide is requested, use takeaways for one content slide within the requested
+count. Give it a short title, one to four evidence-based points and an empty exhibit.
+Use a table for at least one useful comparison when possible. Table exhibit strings
+are pipe-separated rows, header first,
 2-3 columns, up to 4 data rows, headers under 18 characters, cells under 35.
 For column comparisons or line trends with known values only, use one exhibit string
 formatted as measure (units) | label=number | label=number with no chart prefix.
@@ -132,6 +135,9 @@ def from_plan(raw, count, pictures, rows=()):
         if layout=="table" and len(data)>1:
             lines.append("Table: "+data[0])
             lines.extend("Row: "+s for s in data[1:])
+        elif layout == "takeaways":
+            check(points and not data, "Use one to four points and no exhibit on the takeaway slide.")
+            lines.append("Layout: takeaways")
         elif layout in ("column","line","picture") and len(data)==1 and "|" in data[0]:
             check(layout!="picture" or pictures, "Choose an attached image.")
             lines.append({"column":"Chart","line":"Trend","picture":"Picture"}[layout]+": "+data[0])
@@ -157,6 +163,7 @@ class Slide:
     table: list = field(default_factory=list)
     chart: tuple = ()
     diagram: str = ""
+    takeaways: bool = False
 
 
 def _wording(line):
@@ -198,6 +205,8 @@ def parse(part, pictures=(), sources=()):
             speaking = True
             if value:
                 page.notes.append(value)
+        elif not speaking and key == "layout" and value.casefold() == "takeaways":
+            page.takeaways = True
         elif not speaking and key == "diagram" and value.casefold() == "concepts":
             check(not page.diagram, "Use one concept diagram per slide.")
             page.diagram = "concepts"
@@ -228,6 +237,9 @@ def parse(part, pictures=(), sources=()):
             page.points.append(line)
     check(sum(map(bool, (page.picture, page.chart, page.table, page.diagram))) <= 1,
           "Use one picture, chart, table or diagram per slide.")
+    if page.takeaways:
+        check(1 <= len(page.points) <= 4 and not (page.picture or page.chart or page.table or page.diagram),
+              "Use one to four points and no exhibit on the takeaway slide.")
     if page.diagram:
         check(2 <= len(page.points) <= 4 and all(len(p) <= 48 for p in page.points),
               "Use two to four concepts of up to 48 characters each.")
@@ -277,14 +289,60 @@ def _bullet(p, indent=24):
     pr.insert_element_before(mark, "a:defRPr", "a:extLst")
 
 
+def _glyph_width(char):
+    if category(char) in ("Mn", "Me", "Cf"):
+        return 0
+    if east_asian_width(char) in ("W", "F"):
+        return 1.08
+    if char in "MW@%&":
+        return 1.0
+    if char in " ilI.,:;!'|":
+        return .42
+    return .76 if char.isupper() else .65
+
+
+def _wrapped_lines(text, capacity):
+    lines, used, spacing = 1, 0, 0
+    for token in re.findall(r"\s+|\S+", text):
+        if token.isspace():
+            spacing = sum(4 * .42 if char == "\t" else .42 for char in token)
+            continue
+        widths = [_glyph_width(char) for char in token]
+        width = sum(widths)
+        if used and used + spacing + width > capacity:
+            lines, used = lines + 1, 0
+        if width <= capacity:
+            used += width + (spacing if used else 0)
+            continue
+        for glyph in widths:
+            if used and used + glyph > capacity:
+                lines, used = lines + 1, 0
+            used += glyph
+    return lines
+
+
 def _fits(strings, w, h, maximum, minimum=18, gap=0):
-    # Leave headroom for font substitution, glyph width and word wrapping.
+    # Use glyph estimates and reserve space for font substitutions and line spacing.
+    spacing = max(0, len(strings)-1) * gap
     for size in range(maximum, minimum-1, -1):
-        width = max(1, int(w*72/(size*.56)))
-        lines = sum(max(1, len(textwrap.wrap(s, width))) for s in strings)
-        if lines*size*1.23 + max(0, len(strings)-1)*gap <= h*72:
+        lines = sum(_wrapped_lines(s, w*72/size) for s in strings)
+        if lines*size*1.23 + spacing <= h*72:
             return size
     raise ValueError("This slide is too crowded. Move detail to Notes or split it into more slides.")
+
+
+def _cover(page, n, total):
+    return n == 1 and total > 1 and not (page.table or page.chart or page.takeaways) and len(page.points) <= 1
+
+
+def _picture_text(cover):
+    if cover:
+        return (.72,.55,5.4,3.8), (.72,4.59,5.4,1.46)
+    return (.72,.25,11.9,1.33), (7.7,1.76,4.9,4.95)
+
+
+def _body_size(points, w, h, maximum, bullets, gap):
+    return _fits(points, w-(.35 if bullets else 0), h, maximum, gap=gap)
 
 
 def _box(slide, role, rect, strings, size, color, *, bold=False, bullets=False, gap=0,
@@ -352,6 +410,7 @@ def _table(slide, rows, y, height):
             cell.fill.solid()
             cell.fill.fore_color.rgb = rgb(DARK if not i else ("E0EFEC" if i%2 else "EDF4F3"))
             cell.margin_left = cell.margin_right = Inches(.15)
+            cell.margin_top = cell.margin_bottom = Inches(.05)
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             cell.text = text
             p = cell.text_frame.paragraphs[0]
@@ -435,8 +494,8 @@ def _concepts(slide, page):
 
 
 def _add(slide, page, n, total, pictures):
-    cover = n == 1 and total > 1 and not (page.table or page.chart) and len(page.points) <= 1
-    closing = n == total and total > 2 and not (page.picture or page.chart or page.table) and len(page.points) == 1
+    cover = _cover(page, n, total)
+    closing = n == total and total > 2 and not (page.picture or page.chart or page.table or page.takeaways) and len(page.points) == 1
     hero = cover or closing
     background = slide.background.fill
     background.solid()
@@ -446,15 +505,17 @@ def _add(slide, page, n, total, pictures):
     _box(slide, "Folio", (11.1,6.99,1.5,.32), ["" if cover else f"{n:02d} / {total:02d}"],
          13, LIGHT if hero else TEAL, bold=True, align=PP_ALIGN.RIGHT)
     split = bool(page.picture)
-    title_w = 5.4 if split and hero else 11.9
-    title_h = (3.8 if split else 3.0) if hero else 1.33
-    title_y = (.55 if split else 1.1) if hero else .25
+    if split:
+        title_rect, picture_body = _picture_text(cover)
+    else:
+        title_rect = (.72,1.1,11.9,3.0) if hero else (.72,.25,11.9,1.33)
+    _, title_y, title_w, title_h = title_rect
     if page.diagram:
         _concepts(slide, page)
     else:
         size = _fits([page.title], title_w, title_h, 52 if hero else 35, 24)
-        _box(slide, "Title", (.72,title_y,title_w,title_h), [page.title], size,
-             "FFFFFF" if hero else INK, bold=True, anchor=MSO_ANCHOR.BOTTOM if hero else MSO_ANCHOR.MIDDLE)
+        _box(slide, "Title", title_rect, [page.title], size,
+             "FFFFFF" if hero else INK, bold=True, anchor=MSO_ANCHOR.BOTTOM)
     if split and pictures[page.picture-1] is not None:
         picture = pictures[page.picture-1]
         if cover:
@@ -476,20 +537,28 @@ def _add(slide, page, n, total, pictures):
         sources = page.title.casefold() in ("search sources","sources","references")
         bullets = len(page.points) > 1 and not sources
         gap = 16 if len(page.points) <= 4 else 8
-        if hero:
+        if split:
+            rect, maximum = picture_body, 23
+        elif hero:
             rect, maximum = (.72,title_y+title_h+.24,title_w,1.46), 23
-        elif split:
-            rect, maximum = (7.7,1.73,4.9,4.95), 23
         elif page.chart or page.table:
-            rect, maximum = (.73,1.53,11.85,1.08), 21
+            rect, maximum = (.72,1.71,11.9,.93), 21
             gap = 4
+        elif page.takeaways:
+            rect, maximum = (.72,1.8,11.9,4.8), 29
         else:
-            rect = (.8,1.8,11.6,4.78)
+            rect = (.72,1.86,11.9,4.72)
             maximum = 20 if sources else 27 if bullets else 33
-        size = _fits(page.points, rect[2]-(.35 if bullets else 0), rect[3], maximum, gap=gap)
-        _box(slide, "Subtitle" if hero else "Body", rect, page.points, size,
-             LIGHT if hero else TEAL if not bullets and not sources else INK, bullets=bullets,
-             gap=gap, anchor=MSO_ANCHOR.TOP if hero else MSO_ANCHOR.MIDDLE)
+        inset = .36 if page.takeaways else 0
+        size = _body_size(page.points, rect[2]-2*inset, rect[3]-2*inset, maximum, bullets, gap)
+        body = _box(slide, "Executive takeaways" if page.takeaways else "Subtitle" if hero else "Body",
+                    rect, page.points, size, LIGHT if hero else INK, bullets=bullets,
+                    gap=gap, anchor=MSO_ANCHOR.TOP)
+        if page.takeaways:
+            body.fill.solid()
+            body.fill.fore_color.rgb = rgb("E0EFEC")
+            body.text_frame.margin_left = body.text_frame.margin_right = Inches(inset)
+            body.text_frame.margin_top = body.text_frame.margin_bottom = Inches(inset)
     if page.footer:
         _box(slide, "Sources", (.72,6.8,10.1,.56), [page.footer],
              _fits([page.footer],10.1,.56,13,10), LIGHT if hero else TEAL)
@@ -555,7 +624,7 @@ def verify(deck, body, pictures=(), sources=()):
     for n, (slide, part) in enumerate(zip(deck.slides, parts), 1):
         error = f"Slide {n} failed verification."
         page = parse(part, pictures, sources)
-        cover = n == 1 and len(parts)>1 and not (page.table or page.chart) and len(page.points)<=1
+        cover = _cover(page, n, len(parts))
         expected = ["" if cover else f"{n:02d} / {len(parts):02d}", page.title]
         if page.diagram:
             expected.extend(page.points)
@@ -583,6 +652,8 @@ def verify(deck, body, pictures=(), sources=()):
               and charts == ([page.chart] if page.chart else [])
               and images == ([(pictures[page.picture-1].data, page.alt)] if page.picture else [])
               and notes == "\n".join(s for s,_ in _notes(page)), error)
+        if page.takeaways:
+            check(any(shape.name == "Executive takeaways" for shape in slide.shapes), error)
         if page.diagram:
             children = [shape for shape in slide.shapes if shape.name.startswith("Concept ")]
             check(slide.shapes.title is not None and len(children)==len(page.points)
