@@ -47,14 +47,16 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <p class="tip">Only use locally hosted models for private work. Relay speaks to the local LM Studio API. It does not need an OpenAI key. An installed model or external workflow can have its own limitations and terms.</p>
 </section>
 <section>
-<h2>3 &nbsp; Pair a phone from anywhere</h2>
+<h2>3 &nbsp; Pair an iPhone</h2>
 <ol>
 <li>Get <a href="https://tailscale.com/download">Tailscale</a> for the Windows PC and phone. Sign in to the same private network on each device. Keep both connected. Use personal, untagged devices.</li>
-<li>Start Relay in normal mode with <b>Start.cmd</b>, then double-click <b>Phone.cmd</b>. This starts <a href="https://tailscale.com/docs/features/tailscale-serve">Tailscale Serve</a> in the foreground. Follow its HTTPS setup if prompted. Keep Funnel off. Leave this window open. No router port forwarding is needed.</li>
-<li>Copy the private address beginning with <code>https://</code> and ending in <code>.ts.net</code> from that window. On your PC in Relay, open <b>Pair phone</b>, paste the address and choose <b>Create pairing code</b>.</li>
-<li>Scan the QR with your phone’s camera. Alternatively, open the private address in your phone’s browser and enter the five-minute, single-use code there. You can bookmark the clean address. Each new browser needs its own pairing.</li>
-<li>For a remote check, keep Tailscale connected, switch the phone to cellular data and try <b>PC status</b> from the menu. To disconnect a phone, use <b>Pair phone → Refresh devices → Disconnect</b> on the PC. Sessions expire after 28 days.</li>
+<li>Start Relay in normal mode with <b>Start.cmd</b>, then double-click <b>Phone.cmd</b>. Wait for <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve</a> to confirm the private HTTPS address. Enable HTTPS if prompted, keep Funnel off and leave the window open.</li>
+<li>Open the PC setup link from that window on your PC. It fills in the HTTPS address under <b>Pair phone</b>. You can also paste the address there yourself. Choose <b>Create pairing code</b>.</li>
+<li>Scan the QR with your iPhone camera. You can also open the <code>https://…ts.net</code> address in Safari and enter the five-minute, single-use code. Bookmark the clean address. Pair each browser once.</li>
+<li>Look for <b>Connected to Relay</b> in Safari and check <b>Pair phone → Refresh devices</b> on the PC. To verify access away from home, switch the iPhone to cellular with Tailscale connected and open <b>PC status</b>. Choose <b>Disconnect</b> on the PC to revoke that browser. Sessions expire after 28 days.</li>
 </ol>
+<p>The iPhone uses the <code>.ts.net</code> address on home Wi-Fi and on cellular. The LAN and Tailscale IPs are diagnostics. Relay listens on the PC’s loopback address, so keep port 8765 closed in Windows Firewall and on your router. If Safari cannot reach the page, check that Serve is still running, both devices are connected, and your tailnet policy allows the iPhone to reach the PC over HTTPS.</p>
+<p>When Safari asks for microphone access, choose <b>Allow</b>. If you previously denied it, open the page menu → <b>Website Settings → Microphone</b>. Typing and the iPhone keyboard’s dictation are also available.</p>
 <p class="tip warn">Each paired browser has its own chats and files. PC history, notes and files stay private. A paired browser can still submit work and approve supported actions in its own workspace. Only pair your own trusted devices. Never post the code or QR. Tailscale HTTPS puts the machine and network DNS names in public certificate logs. Use a neutral name before enabling HTTPS. <a href="https://tailscale.com/docs/how-to/set-up-https-certificates">Read the HTTPS notice</a>.</p>
 </section>
 <section>

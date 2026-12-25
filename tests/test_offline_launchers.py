@@ -7,6 +7,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 
 import phone_check
 from relay import LOCAL, make_app
@@ -88,8 +91,9 @@ class LauncherProfileTests(TestCase):
             self.assertEqual(conn.close.call_count, 3)
 
     def test_only_normal_mode_can_start_phone_or_reconnect_model(self):
-        with mock.patch.object(phone_check, "running_mode") as mode:
-            for args in ([], ["--before-model"]):
+        with (mock.patch.object(phone_check, "running_mode") as mode,
+              mock.patch.object(phone_check, "serve_phone") as serve):
+            for args in ([], ["--before-model"], ["--phone"]):
                 mode.return_value = "online"
                 self.assertIsNone(phone_check.main(args))
                 for value in ("offline","unknown"):
@@ -99,12 +103,50 @@ class LauncherProfileTests(TestCase):
             mode.return_value = "absent"
             self.assertIsNone(phone_check.main(["--before-model"]))
             with self.assertRaises(SystemExit):
-                phone_check.main([])
+                phone_check.main(["--phone"])
             mode.reset_mock()
             with mock.patch.dict(os.environ, RELAY_OFFLINE="1"):
                 with self.assertRaises(SystemExit):
                     phone_check.main([])
             mode.assert_not_called()
+            serve.assert_called_once_with()
+
+    def test_windows_lan_diagnostics_keep_only_valid_private_ipv4(self):
+        with mock.patch.object(phone_check, "command_output", return_value=(
+                "192.168.1.2\n172.20.1.2\n192.168.1.2\n10.88.2.1\n10.0.0.999\n"
+                "127.0.0.1\n169.254.2.1\n100.70.58.11\n2001:db8::3\n")):
+            self.assertEqual(phone_check.lan_addresses(Path("Windows/System32")),
+                             ["10.88.2.1", "172.20.1.2", "192.168.1.2"])
+
+    def test_phone_prints_private_setup_link_and_serves_only_loopback(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        install = root / "Programs" / "Tailscale" / "tailscale.exe"
+        install.parent.mkdir(parents=True)
+        install.touch()
+        self.enterContext(mock.patch.dict(os.environ, SystemRoot=str(root), ProgramFiles=str(root / "Programs")))
+        self.enterContext(mock.patch.object(phone_check, "lan_addresses", return_value=["192.168.0.42"]))
+        status = {"BackendState": "Running", "Self": {
+            "DNSName": "relay.test-tailnet.ts.net.", "TailscaleIPs": ["100.64.1.2", "fd7a:115c:a1e0::1"]}}
+        output = self.enterContext(redirect_stdout(StringIO()))
+        with (mock.patch.object(phone_check, "command_output", return_value=json.dumps(status)) as read,
+              mock.patch.object(phone_check.subprocess, "run",
+                                return_value=mock.Mock(returncode=0)) as run):
+            phone_check.serve_phone()
+            read.assert_called_once_with([str(install), "status", "--json"])
+            run.assert_called_once_with([str(install), "serve", "http://127.0.0.1:8765"],
+                                         cwd=root / "System32")
+            for state, name in (("Stopped", "relay.test-tailnet.ts.net."),
+                                ("Running", "relay.example.com.")):
+                status["BackendState"] = state
+                status["Self"]["DNSName"] = name
+                read.return_value = json.dumps(status)
+                with self.assertRaises(SystemExit):
+                    phone_check.serve_phone()
+            self.assertEqual(run.call_count, 1)
+        self.assertIn("LAN IPv4 (diagnostic): 192.168.0.42", output.getvalue())
+        self.assertIn("Tailscale IP: 100.64.1.2", output.getvalue())
+        self.assertIn("https://relay.test-tailnet.ts.net/", output.getvalue())
+        self.assertIn("http://127.0.0.1:8765/#phone=relay.test-tailnet.ts.net", output.getvalue())
 
     def test_windows_launchers_obey_the_check_before_starting_helpers(self):
         if os.name != "nt":
@@ -125,7 +167,7 @@ class LauncherProfileTests(TestCase):
             run = subprocess.run([str(launch)],cwd=root,env=env,input="\n",capture_output=True,
                                  timeout=15,text=True,creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertEqual(run.returncode,1,run.stdout)
-            self.assertIn("probe --before-model" if name.startswith("Start") else "probe", run.stdout)
+            self.assertIn("probe --before-model" if name.startswith("Start") else "probe --phone", run.stdout)
             self.assertNotIn("Tailscale",run.stdout)
             self.assertNotIn("LM Studio",run.stdout)
             self.assertNotIn("Could not start Qwen",run.stdout)

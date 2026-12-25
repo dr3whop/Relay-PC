@@ -72,8 +72,8 @@
    <h1>Connect to your PC</h1>
    <p id="gateHelp">Enter the code from the Relay window on your PC.</p>
    <label for="code">Connection code</label>
-   <input type="text" id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="18" placeholder="00000 00000" required>
-   <button class="primary" type="submit">Connect</button>
+   <input type="text" id="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="18" placeholder="00000 00000" required>
+   <button id="connect" class="primary" type="submit">Connect</button>
    <p id="gateError" role="alert"></p>
   </div>
  </form>
@@ -98,6 +98,7 @@
    <button class="model" id="model" data-do="settings"></button>
    <button class="icon" id="more" data-do="settings" data-icon="SlidersHorizontal" aria-label="Settings"></button>
   </header>
+  <p id="relayConnection" role="status" data-state="connected">Connected to Relay</p>
   <div id="page"></div>
   <div id="dock"></div>
  </main>
@@ -107,6 +108,7 @@
   <div id="uploadStatus" role="status" hidden></div>
   <div id="chips"></div>
   <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
+  <p id="micFallback" class="small" hidden>Relay dictation is unavailable here. You can type or use the keyboard’s dictation.</p>
   <div class="voice-review" id="voiceReview" hidden>
    <span id="voiceLabel" role="status"></span><button type="button" id="voiceRestore" class="mini">Use original</button>
    <button type="button" id="voiceRemove" class="mini">Remove dictation</button>
