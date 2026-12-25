@@ -79,7 +79,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 
 Apply these rules on every task. They take precedence when other project rules call for broader file access or testing.
 
-- **Auto-route first.** Use the router for function additions and edits, bug fixes, and feature wiring. Open only the 1–3 source files in the best-matching row and their matching tests as needed. Follow explicit file scope in the owner's prompt. For tasks without a matching route, read and edit only explicitly named files and their matching tests. Inspect another module only when a direct import requires it.
+- **Auto-route first.** Use the router for function additions and edits, bug fixes, and feature wiring. Open only the 1–3 source files in the best-matching row and their matching tests as needed. Follow explicit file scope in the owner's prompt. For tasks without a matching route, read and edit only explicitly named files and their matching tests. Use the Hands-Free Execution rules for necessary scope expansion.
 - **Targeted reads.** Read only the relevant functions or classes first. Read an entire large file only when necessary.
 - **Surgical edits.** Reuse existing helpers and make minimal edits that match repository conventions.
 - **Single-file tests.** Run only the matching unittest file for each modified module, for example `python -m unittest tests/test_xyz.py`. Run the full suite only when the owner asks for it.
@@ -92,3 +92,9 @@ Apply these rules on every task. They take precedence when other project rules c
 2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (e.g., `../Relay-<task-slug>` on branch `feat/<task-slug>`) before making edits, or pause and ask before touching dirty files.
 3. **High-collision file guard:** Treat `orchestrator.py`, `conversations.py`, `checked_planning.py`, `model.py`, and `relay.py` as shared core hubs. Keep edits to these files minimal, modular (preferring new helper functions over rewriting existing blocks), and check `git diff` right before finishing to ensure no concurrent edits were clobbered.
 4. **Clean PR/commit handoff:** Leave each task on a clean, tested branch ready to merge sequentially into `main` without conflicts.
+
+## Hands-Free Execution
+
+- **Follow direct dependencies.** Within the authorized task, you may inspect and edit direct imports, callers, and dispatch hooks needed to complete the requested behavior without pausing for additional permission. Follow only those direct connections and keep searches targeted. Repo-wide scans are prohibited.
+- **Isolate dirty checkouts.** If the root checkout has uncommitted changes, use a dedicated clean worktree or a separate clean checkout on a task branch before editing. Preserve the existing changes.
+- **Cap retries.** Attempt at most three fix-and-test iterations per task. If tests still fail after the third iteration, stop immediately and summarize the blocker.
