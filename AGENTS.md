@@ -26,3 +26,13 @@ Use the connected GitHub tools or the [noninteractive sync helper](docs/RELEASES
 For every goal or fix, record **how to build it** in the [build guide](docs/BUILD.md) or a linked issue using the [contribution checklist](CONTRIBUTING.md#plan-every-change). Identify existing code by file and symbol. Separate proposed code and specify its inputs, outputs, callers and failure behavior. Record dependencies, official sources, the order of changes, reproducible tests, rollback and unresolved decisions. Keep the explanation synchronized when the approach changes.
 
 Use [status](docs/STATUS.md) for the reader-facing summary and [change history](CHANGELOG.md) for dated outcomes. Separate proposed work, simulations, Windows checks and real model results. In a planning session, update plans, design examples and test materials only. Keep private data outside Git. Check the path allowlist and inspect the diff before publishing.
+
+## Token-Lean Execution Rules
+
+Apply these rules on every task. They take precedence when other project rules call for broader file access or testing.
+
+- **Scope strictly.** Read and edit only files explicitly named in the owner's prompt and their matching test files in `tests/`. Inspect another module only when a direct import requires it.
+- **Targeted reads.** Read only the target functions or classes first. Read an entire large file only when necessary.
+- **Surgical edits.** Make minimal, focused edits that match existing codebase conventions.
+- **Targeted testing.** Run only the specific unittest file for the modified module, for example `python -m unittest tests/test_xyz.py`. Run the full suite only when the owner asks for it.
+- **Concise responses.** Keep final summaries under five bullet points and omit filler.
