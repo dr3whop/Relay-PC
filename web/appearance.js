@@ -2,7 +2,7 @@
 
 // Appearance belongs to this PC workspace. Focus is a temporary layout, even
 // when the same conversation is reopened. Neither changes the composer.
-function setupAppearance(){
+function setupAppearance({defaultTheme='system'}={}){
   const root=document.documentElement.dataset,focus=document.getElementById('focusView');
   if(!focus)return;
   const dark=window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -11,7 +11,7 @@ function setupAppearance(){
     size:['16','18','20'],density:['comfortable','compact'],
     scenery:[true,false],reduceMotion:[false,true]
   };
-  const defaults=()=>Object.fromEntries(Object.entries(options).map(([key,values])=>[key,values[0]]));
+  const defaults=()=>({...Object.fromEntries(Object.entries(options).map(([key,values])=>[key,values[0]])),theme:defaultTheme});
   const unavailable='Changes apply here, but this browser could not save them. Earlier choices may return on reload.';
   let key='',prefs=defaults(),status='';
 

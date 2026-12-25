@@ -17,7 +17,8 @@ function browser(overrides={}){
     addEventListener(k,v){this['on'+k]=v},showModal(){this.open=true},close(){this.open=false},
     focus(){this.focused=true},replaceChildren(){},appendChild(){},replaceWith(){}};
   const context=vm.createContext({
-    document:{getElementById:el,addEventListener(k,v){events[k]=v},querySelectorAll:()=>[]},
+    document:{getElementById:el,addEventListener(k,v){events[k]=v},querySelectorAll:()=>[],
+      createElement:()=>({remove(){}})},
     addEventListener(k,v){events['window'+k]=v},navigator:{},
     location:{hostname:'127.0.0.1',hash:''},matchMedia:()=>({matches:true}),
     localStorage:{getItem:k=>saved[k],setItem(k,v){saved[k]=v}},

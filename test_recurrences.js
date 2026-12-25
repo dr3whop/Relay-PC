@@ -20,7 +20,7 @@ function deferred(){
   const promise=new Promise(done=>{resolve=done});
   return {promise,resolve};
 }
-function fixture(){
+function fixture(cache){
   const nodes={},calls=[],responses=[],signals=[],timers=new Map();
   const defaults={recKind:'chat',recTime:'',recCadence:'daily',recDay:'0',recMissed:'skip',
     recPrompt:'',recSource:'',recCondition:'always',recTarget:''};
@@ -42,6 +42,7 @@ function fixture(){
     }
   }
   const env={
+    cache,
     document,ticket:'private-ticket',view:'recurrences',liveDialog:'',AbortController,esc,
     crypto:{getRandomValues:bytes=>bytes.fill(++nonce)},
     setTimeout:(fn,delay)=>{timers.set(++timeout,{fn,delay});return timeout},
@@ -63,7 +64,7 @@ function fixture(){
       return reply;
     }
   };
-  const ui=vm.runInNewContext(code+'\nsetupRecurrences()',env);
+  const ui=vm.runInNewContext(code+'\nsetupRecurrences(cache)',env);
   const mount=(response=result())=>{responses.push(response);return ui.mount()};
   const manage=(op,row=chat)=>nodes.recList.onclick({target:{closest:()=>({
     dataset:{recurrence:op,id:row.id,revision:String(row.revision)}
@@ -343,4 +344,17 @@ test('Conditional check submits a quiet watch and announces only changes while p
   assert.equal(nodes.recStatus.textContent,'The watched target changed.');
   assert.match(nodes.recList.innerHTML,/Recent runs.*No change/);
   assert.doesNotMatch(nodes.recList.innerHTML,/Open last run/);
+});
+
+test('a warm Schedules view shows its existing rows during a quiet refresh',async()=>{
+  const {mount,ui,nodes,responses}=fixture(new Map());
+  await mount(result(chat));
+  const waiting=deferred();
+  responses.push(waiting.promise);
+  const refresh=ui.mount();
+  assert.match(nodes.recList.innerHTML,/Suggest a walk/);
+  assert.equal(nodes.recNew.disabled,false);
+  waiting.resolve(result({...chat,prompt:'Updated schedule'}));
+  await refresh;
+  assert.match(nodes.recList.innerHTML,/Updated schedule/);
 });
