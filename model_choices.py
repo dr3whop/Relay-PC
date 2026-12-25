@@ -1,5 +1,6 @@
 """One previous local selection per model role, separate for each Relay profile."""
 from desk import check
+from model_handoff import reasoning_models
 from vision_models import vision_models
 import role_registry
 import review
@@ -24,11 +25,14 @@ def _validate(studio, choices):
     for role, value in choices.items():
         check(role in ROLES and isinstance(value, str) and (value or role != "model"),
               "Select an available model and try again.")
-    if any(choices.get(key) for key in ("model", "agent_model", "reasoning_model")):
+    if any(choices.get(key) for key in ("model", "agent_model")):
         available = studio.models()
-        for role in ("model", "agent_model", "reasoning_model"):
+        for role in ("model", "agent_model"):
             check(not choices.get(role) or choices[role] in available,
                   "Select an available model and try again.")
+    if choices.get("reasoning_model"):
+        check(choices["reasoning_model"] in reasoning_models(studio),
+              "Select an available model and try again.")
     if choices.get("vision_model"):
         check(choices["vision_model"] in vision_models(studio),
               "Choose an available vision model or Automatic.")

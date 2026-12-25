@@ -45,6 +45,9 @@ _DECISION = re.compile(r"\b(?:choose|pick|recommend(?:ation)?|decide|weigh|best 
                        r"compare|comparison|contrast|evaluate|synthesi[sz]e)\b")
 _CRITERIA = re.compile(r"\b(?:constraints?|criteria|budget|deadline|costs?|risks?|benefits?|strengths?|weaknesses|"
                        r"(?:dis)?advantages?|in terms of|based on|given|across)\b")
+_QUESTION_PART = re.compile(
+    r"(?:^|\?\s+|\band\s+)(?:\d+[.)] )?(?:and )?"
+    r"(?:what|which|how|why|when|where|who|can|could|should|would)\b")
 _ERRORS=(OSError,HTTPException,ValueError,TypeError,KeyError,RecursionError)
 
 
@@ -57,12 +60,12 @@ def declined(prompt):
     return bool(_NO_HANDOFF.search(_normalized(prompt)))
 
 
-def reason(prompt, mode="chat", count=0, *, research=False):
+def reason(prompt, mode="chat", count=0, *, research=False, local=False):
     """Use the requested work and resolved inputs, never the contents of a file or page."""
     office = mode in ("docx", "pptx", "xlsx")
     if not office and mode not in ("chat", "agent"):
         return ""
-    if declined(prompt) or relay_commands.capability(prompt):
+    if (not local and declined(prompt)) or relay_commands.capability(prompt):
         return ""
     text = _LITERAL.sub(" ", _normalized(prompt))
     if _EXPLICIT.search(text) or (research and _DEEP_REQUEST.match(text)):
@@ -87,6 +90,8 @@ def reason(prompt, mode="chat", count=0, *, research=False):
     actions = set(_ACTION.findall(text))
     if actions - {"create", "write", "draft"} and (len(actions) >= 2 or len(text) > 550 or count >= 2):
         return "Multi-step analysis"
+    if "?" in text and len(_QUESTION_PART.findall(text)) >= 2:
+        return "Multi-part question"
     if re.search(r"\b(?:write|implement|build|design|create)\b.{0,65}\b(?:code|program|script|algorithm|application|function)\b",text):
         return "Programming task"
     if office and re.search(r"\b(?:\d{3,4} words?|(?:[2-9]|two|three|four|five)[ -]pages?|comprehensive)\b",text):
@@ -117,6 +122,34 @@ def _instances(row):
     return [item["id"] for item in loaded]
 
 
+def _local_model(row):
+    return (isinstance(row,dict) and row.get("type")=="llm" and row.get("format")=="gguf"
+            and _id(row.get("key")))
+
+
+def reasoning_models(studio):
+    """Include downloaded keys and loaded aliases accepted by the native handoff."""
+    if getattr(studio,"offline",False) is not True and hasattr(studio,"http"):
+        try:
+            rows=_request(studio,"")["models"]
+            check(isinstance(rows,list),"Invalid LM Studio catalog.")
+            return {name for row in rows if _local_model(row) for name in [row["key"],*_instances(row)]}
+        except _ERRORS:
+            pass  # Older servers may expose only the compatibility endpoint.
+    return studio.models()
+
+
+def _reasoning(row):
+    value=row["capabilities"].get("reasoning")
+    if value is True:
+        return True,False
+    if not isinstance(value,dict) or not isinstance(value.get("allowed_options"),list):
+        return False,False
+    options={option for option in value["allowed_options"] if isinstance(option,str)}
+    enabled=bool(options & {"on","low","medium","high","minimal","xhigh"})
+    return enabled,enabled and not options.intersection({"off","none"})
+
+
 def _scale(row):
     # Only a simple total is comparable. LM Studio can report e.g. "256x23B" for a 35B MoE.
     raw=row.get("params_string")
@@ -132,8 +165,7 @@ def _scale(row):
 
 
 def _choose(rows,current,selected,tools):
-    rows=[row for row in rows if isinstance(row,dict) and row.get("type")=="llm"
-          and row.get("format")=="gguf" and _id(row.get("key")) and type(row.get("size_bytes")) is int
+    rows=[row for row in rows if _local_model(row) and type(row.get("size_bytes")) is int
           and row["size_bytes"]>0 and isinstance(row.get("capabilities"),dict)
           and isinstance(row.get("loaded_instances"),list)]
     def matches(row,name):
@@ -146,15 +178,23 @@ def _choose(rows,current,selected,tools):
     if len(base)!=1:
         return None
     total,label=_scale(base[0])
+    if total is None and label:
+        total=label[1]*1e9
     def larger(row):
         if row["size_bytes"]<=base[0]["size_bytes"]:
             return False
         size,other=_scale(row)
         if label and other and label[0]==other[0] and other[1]<=label[1]:
             return False
+        if size is None and other:
+            size=other[1]*1e9
         return total is None or size is None or size>total
-    return max((r for r in candidates if r["capabilities"].get("reasoning") and larger(r)),
-               key=lambda r:(r["size_bytes"],r["key"]),default=None)
+    eligible=[]
+    for row in candidates:
+        enabled,dedicated=_reasoning(row)
+        if row is not base[0] and enabled and (larger(row) or dedicated):
+            eligible.append(row)
+    return max(eligible,key=lambda r:(bool(_instances(r)),r["size_bytes"],r["key"]),default=None)
 
 
 def _available():
@@ -230,6 +270,7 @@ def borrow(studio,job,log,stage,cancelled):
         except _ERRORS:
             if cancelled():
                 raise Stopped()
+            log("Reasoning model handoff unavailable")
             chosen=current
         if cancelled():
             raise Stopped()
@@ -238,7 +279,7 @@ def borrow(studio,job,log,stage,cancelled):
             log(meta["handoff"]+" · Handed off to "+chosen)
         else:
             log(meta["handoff"]+(" · Using the selected model " if selected==current else
-                " · No suitable alternate model available. Continuing with ")+current)
+                " · Continuing with the active model ")+current)
         yield chosen
     finally:
         if owned:

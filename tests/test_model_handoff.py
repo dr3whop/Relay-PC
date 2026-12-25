@@ -6,13 +6,15 @@ from unittest import TestCase, mock
 
 from model import Studio, Stopped
 import model_handoff as handoff
+from checked_planning import PLAN_INSTRUCTION
+from model_choices import _validate
 from qwen_runtime import NINE, ORA
 from relay import Relay
 
 
 def entry(name,size,loaded=False,tools=True):
     return dict(key=name,type="llm",format="gguf",size_bytes=size,max_context_length=32768,
-                capabilities=dict(reasoning={"allowed_options":["on"]},trained_for_tool_use=tools),
+                capabilities=dict(reasoning={"allowed_options":["off","on"]},trained_for_tool_use=tools),
                 loaded_instances=[dict(id=name+"-loaded")] if loaded else [])
 
 
@@ -95,10 +97,12 @@ class ModelHandoffTests(TestCase):
         self.available=self.enterContext(mock.patch.object(handoff,"_available",return_value=64))
         self.idle=self.enterContext(mock.patch("comfy_runtime.release_idle",return_value=False))
         self.calls=[]
+        self.plans=[]
         self.fail_load=False
 
     def request(self,route,payload=None,**kwargs):
-        self.calls.append((route,payload))
+        private=route=="/v1/chat/completions" and PLAN_INSTRUCTION in payload["messages"][0]["content"]
+        (self.plans if private else self.calls).append((route,payload))
         if route=="/api/v1/models":
             result=dict(models=self.catalog)
         elif route=="/api/v1/models/load":
@@ -239,11 +243,13 @@ class ModelHandoffTests(TestCase):
     def test_simple_request_keeps_chat_complex_one_loads_runs_and_releases_just_its_instance(self):
         self.assertEqual(self.finish(self.queue("What is the capital of Spain?"))["model"],"chat")
         self.assertEqual([r for r,_ in self.calls],["/v1/chat/completions"])
+        self.assertEqual(self.plans,[])
         result=self.finish(self.queue())
         self.assertEqual(result["model"],"larger-new")
         self.assertIn("Handed off",str(result["events"]))
         self.assertEqual(self.calls[-3],("/api/v1/models/load",dict(model="larger",context_length=16384)))
         self.assertEqual(self.calls[-2][1]["model"],"larger-new")
+        self.assertEqual([payload["model"] for _,payload in self.plans],["larger-new"])
         self.assertEqual(self.calls[-1],("/api/v1/models/unload",dict(instance_id="larger-new")))
         self.assertEqual(self.core.pref("model"),"chat")
         self.idle.assert_not_called()
@@ -256,6 +262,9 @@ class ModelHandoffTests(TestCase):
         self.core.persist("model",alias)
         self.assertEqual(self.finish(self.queue())["model"],alias)
         self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+        self.assertEqual([payload["model"] for _,payload in self.plans],[alias])
+        self.assertNotIn("tools",self.plans[0][1])
+        self.assertIn("private checklist",self.calls[-1][1]["messages"][0]["content"])
         self.core.persist("reasoning_model",other["key"])
         self.assertEqual(self.finish(self.queue())["model"],other["key"]+"-new")
 
@@ -276,6 +285,25 @@ class ModelHandoffTests(TestCase):
             with self.subTest(key=key):
                 candidate=dict(entry(key,20),params_string=size)
                 self.assertIs(handoff._choose([current,candidate],current["key"],"",True),candidate)
+
+    def test_loaded_dedicated_reasoner_wins_over_loading_a_larger_model(self):
+        current=entry("qwen4-35b",35,True)
+        resident=entry("dedicated",15,True)
+        resident["capabilities"]["reasoning"]={"allowed_options":["on"]}
+        off_only=entry("off-only",60,True)
+        off_only["capabilities"]["reasoning"]={"allowed_options":["off"]}
+        self.core.persist("model",current["key"])
+        self.catalog=[current,resident,off_only,entry("larger",50)]
+        self.assertEqual(self.finish(self.queue())["model"],"dedicated-loaded")
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+
+    def test_reasoning_selection_accepts_downloaded_keys_and_loaded_aliases(self):
+        studio=self.core.studio
+        with mock.patch.object(studio,"models",return_value=["chat"]):
+            _validate(studio,{"model":"chat","reasoning_model":"larger"})
+            _validate(studio,{"reasoning_model":"chat-loaded"})
+            with self.assertRaisesRegex(ValueError,"available model"):
+                _validate(studio,{"reasoning_model":"missing"})
 
     def test_snapshot_beats_later_changes_and_already_loaded_instance_is_never_unloaded(self):
         self.core.persist("reasoning_model","specific")

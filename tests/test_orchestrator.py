@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import document_operations
+from checked_planning import FINAL_INSTRUCTION, PLAN_INSTRUCTION
 import web_lookup
 from desk import extract
 from orchestrator import conversation_subject, movie_request, route, screenplay, wiki_topic
@@ -315,6 +316,18 @@ class Jobs(TestCase):
     def setUp(self):
         folder=Path(self.enterContext(TemporaryDirectory()))
         self.studio=ScriptedStudio()
+        self.plans=[]
+        self.plan_reply=({"role":"assistant","content":"<think>hidden reasoning</think>Check the budget."},"stop")
+        generate=self.studio.generate
+
+        def scripted_generate(model,messages,tools,progress,cancelled,**options):
+            if PLAN_INSTRUCTION in messages[0]["content"]:
+                self.plans.append((model,messages,tools))
+                progress("private streaming text",True)
+                return self.plan_reply
+            return generate(model,messages,tools,progress,cancelled,**options)
+
+        self.studio.generate=scripted_generate
         self.core=Relay(folder,self.studio)
         self.addCleanup(self.core.close)
         self.owner=self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"])
@@ -798,6 +811,32 @@ class Jobs(TestCase):
         self.assertFalse(tools)
         self.assertIn("$450 − $420 = $30.00",retry[0]["content"])
         self.assertEqual(len(self.studio.requests),2)
+        self.assertEqual(len(self.plans),1)
+
+    def test_multi_part_reply_keeps_verification_private_and_honors_no_switch(self):
+        prompt="Which option fits a $600 budget? What risks would change the choice? Stay on the current model."
+        ticket=self.submit(prompt)
+        row=self.finish(ticket,"Choose A if it includes installation. Confirm the warranty.")
+        [(model,messages,tools)]=self.plans
+        self.assertEqual(model,"synthetic")
+        self.assertEqual(tools,[])
+        self.assertIn(prompt,messages[-1]["content"])
+        self.assertNotIn("handoff",row["context"])
+        final,_=self.studio.requests[-1]
+        self.assertIn(FINAL_INSTRUCTION,final[0]["content"])
+        self.assertIn("Check the budget.",final[0]["content"])
+        self.assertNotIn("hidden reasoning",str(final))
+        self.assertEqual(row["answer"],"Choose A if it includes installation. Confirm the warranty.")
+        self.assertNotIn("private streaming text",str(row))
+        self.assertNotIn("Check the budget.",str(row))
+
+    def test_incomplete_plan_still_requests_a_checked_final_response(self):
+        self.plan_reply=({"role":"assistant","content":"Discard this incomplete checklist."},"length")
+        row=self.finish(self.submit("Which option fits? What would change the choice?"),"Both fit.")
+        final,_=self.studio.requests[-1]
+        self.assertIn(FINAL_INSTRUCTION,final[0]["content"])
+        self.assertNotIn("Discard this incomplete checklist.",str(final))
+        self.assertIn("Planning pass unavailable",str(row["events"]))
 
     def test_requested_source_count_limits_the_file_and_requires_enough_results(self):
         pages=[dict(kind="page",url=f"https://example.org/{i}",title="Mars",snippet="Mars is red.") for i in range(3)]

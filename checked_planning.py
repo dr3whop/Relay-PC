@@ -1,5 +1,19 @@
-"""Check short, explicit scheduling and pack-price questions without taking actions."""
+"""Prepare private planning passes and check explicit scheduling and price questions."""
 import re
+
+PLAN_INSTRUCTION = (
+    "Private planning pass for Relay. Return a compact checklist of at most six bullets. "
+    "Identify the requested deliverables, hard constraints, supported facts and missing evidence. "
+    "Sketch a candidate approach and critique it for missed requirements, conflicting assumptions, "
+    "edge cases, or arithmetic mistakes. Record only conclusions from those checks. "
+    "Use the given context as evidence and do not invent facts, sources, or tool results. "
+    "Do not write the final response or expose step-by-step private reasoning."
+)
+FINAL_INSTRUCTION = (
+    "Deliver the requested result directly. Privately check each part and constraint against the "
+    "available evidence. Verify any calculation and distinguish assumptions from established facts. "
+    "Use the requested format and include useful supporting details. Do not quote private planning notes."
+)
 
 _NAMES = r"[a-z][a-z0-9_-]{0,15}"
 _JOB = re.compile(
