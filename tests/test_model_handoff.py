@@ -134,6 +134,25 @@ class ModelHandoffTests(TestCase):
         self.catalog=[entry(ORA,18),dict(entry(NINE,9),loaded_instances=[dict(id=NINE)]),
                       entry("qwen4-35b-a3b-uncensored-heretic-v3",36)]
 
+    def test_code_handoff_selects_loaded_coder_without_loading_or_unloading(self):
+        self.catalog += [entry("qwen3-coder-14b",14,True), entry("codestral-22b",22)]
+        meta = dict(handoff="Programming task", roleMap={"roles":{"reasoning":{"selected":""}}})
+        job = dict(mode="code", model="chat", context=meta)
+        with handoff.borrow(self.core.studio, job, lambda *_:None, lambda *_:None, lambda:False) as chosen:
+            self.assertEqual(chosen, "qwen3-coder-14b-loaded")
+        self.assertEqual([r for r,_ in self.calls], ["/api/v1/models"])
+        self.catalog[-2]["loaded_instances"] = []
+        with handoff.borrow(self.core.studio, job, lambda *_:None, lambda *_:None, lambda:False) as chosen:
+            self.assertEqual(chosen, "chat")
+        self.assertEqual([r for r,_ in self.calls], ["/api/v1/models"] * 2)
+
+    def test_quick_chat_uses_a_smaller_loaded_model_for_generation_only(self):
+        self.catalog.append(entry("compact-chat",4,True))
+        row = self.finish(self.queue("What is the capital of Spain?"))
+        self.assertEqual(self.calls[-1][1]["model"], "compact-chat-loaded")
+        self.assertIn("Automatic quick chat model", str(row["events"]))
+        self.assertEqual(self.core.pref("model"), "chat")
+
     def test_resident_fallback_skips_automatic_upgrade_and_next_turn_returns_to_ora(self):
         self.fallback()
         job=self.finish(self.queue())
@@ -147,7 +166,7 @@ class ModelHandoffTests(TestCase):
         self.calls.clear()
         job=self.finish(self.queue("What is the capital of Spain?",topic=job["topic"]))
         self.assertEqual((job["model"],self.calls[-1][1]["model"]),(ORA,ORA))
-        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models"]*2+["/v1/chat/completions"])
 
     def test_requested_reasoning_with_a_subject_is_answered_by_the_assigned_model(self):
         self.fallback()
@@ -242,7 +261,7 @@ class ModelHandoffTests(TestCase):
 
     def test_simple_request_keeps_chat_complex_one_loads_runs_and_releases_just_its_instance(self):
         self.assertEqual(self.finish(self.queue("What is the capital of Spain?"))["model"],"chat")
-        self.assertEqual([r for r,_ in self.calls],["/v1/chat/completions"])
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
         self.assertEqual(self.plans,[])
         result=self.finish(self.queue())
         self.assertEqual(result["model"],"larger-new")

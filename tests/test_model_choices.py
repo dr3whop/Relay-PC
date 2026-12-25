@@ -1,7 +1,44 @@
 """Model choices are profile settings. These tests never contact a model server."""
+from unittest import TestCase
 from unittest.mock import patch
 
+from model_choices import pick_loaded
 from test_relay import Base
+
+
+class LoadedModelRoutingTests(TestCase):
+    @staticmethod
+    def model(key, size, *, vision=False, tools=False, context=16384, loaded=True):
+        return dict(key=key, type="llm", format="gguf", size_bytes=size,
+                    capabilities=dict(vision=vision, trained_for_tool_use=tools),
+                    loaded_instances=[dict(id=key + "-resident",
+                                           config=dict(context_length=context))] if loaded else [])
+
+    def test_quick_chat_prefers_smaller_general_model_with_headroom(self):
+        active = self.model("qwen-35b", 35)
+        coder = self.model("qwen-coder", 3)
+        small = self.model("qwen-4b", 4, context=2048)
+        medium = self.model("qwen-9b", 9)
+        self.assertEqual(pick_loaded([coder, active, small, medium], "qwen-35b", "quick chat",
+                                     min_context=4096), "qwen-9b-resident")
+
+    def test_vision_requires_images_and_tools_capability_when_needed(self):
+        current = self.model("qwen-chat", 12)
+        eye = self.model("gemma-vision", 8, vision=True)
+        both = self.model("qwen-vl", 7, vision=True, tools=True)
+        unloaded = self.model("gemma-xl", 30, vision=True, tools=True, loaded=False)
+        rows = [current, eye, both, unloaded]
+        self.assertEqual(pick_loaded(rows, "qwen-chat", "vision", tools=True), "qwen-vl-resident")
+        self.assertEqual(pick_loaded([current, eye, unloaded], "qwen-chat", "vision", tools=True),
+                         "qwen-chat")
+
+    def test_coding_ignores_unloaded_models_and_ambiguous_ids(self):
+        coder = self.model("qwen-coder", 14)
+        large = self.model("codestral", 22, loaded=False)
+        duplicate = self.model("embedding", 2)
+        duplicate.update(type="embedding", loaded_instances=coder["loaded_instances"])
+        self.assertEqual(pick_loaded([coder, large], "qwen-chat", "code"), "qwen-coder-resident")
+        self.assertEqual(pick_loaded([coder, large, duplicate], "qwen-chat", "code"), "qwen-chat")
 
 
 class ModelChoiceTests(Base):
