@@ -104,6 +104,15 @@
    </button>
   </header>
   <p id="relayConnection" role="status" data-state="connected">Connected to Relay</p>
+  <section class="quick-remote" aria-label="Quick remote">
+   <div class="quick-remote-actions">
+    <button class="secondary" type="button" disabled>Voice Talk</button>
+    <button class="secondary" type="button" disabled>Clipboard Summary</button>
+    <button class="secondary" type="button" disabled>Capture Screen</button>
+    <button class="secondary" type="button" data-do="diagnose" aria-haspopup="dialog" aria-controls="dialog">PC Status</button>
+   </div>
+   <p>Voice Talk, clipboard, and screen capture are available on the PC.</p>
+  </section>
   <div id="page"></div>
   <div id="dock"></div>
   <div id="talkDock"></div>

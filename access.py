@@ -11,6 +11,14 @@ import workspace_files as fs
 from edits import inspect_bytes, replace_text
 
 
+def phone_pairing_urls(lan_ipv4, tailscale_dns, port):
+    """Format detected addresses. LAN URLs are for diagnostics only."""
+    return {
+        "tailscale": f"https://{tailscale_dns}/" if tailscale_dns else None,
+        "lan": tuple(f"http://{ip}:{port}/" for ip in lan_ipv4),
+    }
+
+
 def pick_folder():
     # tkinter's native dialog owns its event loop on a separate main thread.
     script = """
