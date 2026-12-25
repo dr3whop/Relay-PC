@@ -7,9 +7,47 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 import wave
 
+import movie_edit
 import movie_jobs
 import movie_sound as sound
 import movie_voice as worker
+
+
+class MixingTests(TestCase):
+    def test_narration_levels_match_without_amplifying_pauses_or_clipping_peaks(self):
+        import numpy as np
+        time = np.arange(worker.RATE)/worker.RATE
+        tone = np.sin(2*np.pi*200*time)
+        quiet = worker._line(.02*tone, worker.RATE)
+        loud = worker._line(.8*tone, worker.RATE)
+        np.testing.assert_allclose(quiet, loud, atol=1e-6)
+        self.assertAlmostEqual(float(np.sqrt(np.mean(quiet[240:-240]**2))), worker.NARRATION_RMS, places=5)
+        transient = .02*tone
+        transient[worker.RATE//2] = 1
+        self.assertLessEqual(float(np.max(np.abs(worker._line(transient, worker.RATE)))), worker.NARRATION_PEAK)
+        track = worker._place([quiet, loud])
+        self.assertEqual(len(track), worker.RATE*worker.DURATION)
+        self.assertFalse(track[:worker.RATE].any())
+        self.assertFalse(track[24*worker.RATE:].any())
+        self.assertAlmostEqual(float(np.max(np.abs(track))), float(np.max(np.abs(loud))))
+
+    def test_score_ducks_before_speech_and_recovers_after_the_release(self):
+        import numpy as np
+        rate = movie_edit._RATE
+        music = np.full((2, 30*rate), .2, dtype=np.float32)
+        voice = np.zeros_like(music)
+        voice[:, 6*rate:9*rate] = .15
+        voice[:, 7*rate:7*rate+rate//5] = 0
+        with mock.patch.object(movie_edit, "np", np, create=True):
+            mix = movie_edit._mixdown(voice, music)
+            # Scaling either input leaves the dialogue and score targets consistent.
+            np.testing.assert_allclose(mix, movie_edit._mixdown(.25*voice, .5*music), atol=1e-7)
+        self.assertAlmostEqual(float(mix[0, 4*rate]), .070, places=3)
+        self.assertLess(mix[0, int(5.96*rate)], .070)
+        self.assertAlmostEqual(float(mix[0, int(7.1*rate)]), .022, places=3)
+        self.assertLess(mix[0, int(9.3*rate)], .070)
+        self.assertAlmostEqual(float(mix[0, 10*rate]), .070, places=3)
+        self.assertAlmostEqual(float(mix[0, 27*rate]), .105, places=3)
 
 
 class SpeechTests(TestCase):

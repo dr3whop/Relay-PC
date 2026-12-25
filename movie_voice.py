@@ -16,6 +16,9 @@ SUITE = Path("custom_nodes/TTS-Audio-Suite/engines/qwen3_tts/impl")
 QWEN = Path("models/TTS/Qwen3-TTS/Qwen3-TTS-12Hz-1.7B-CustomVoice")
 GEEKY = Path("custom_nodes/ComfyUI-Geeky-Kokoro-TTS/node.py")
 RATE = 24000
+DURATION = 30
+NARRATION_RMS = .125
+NARRATION_PEAK = .88
 LONG = "Shorten the narration to leave room for pauses and the closing title."
 
 
@@ -84,7 +87,15 @@ def _line(samples, rate):
     ramp = np.linspace(0, 1, edge)
     clip[:edge] *= ramp
     clip[-edge:] *= ramp[::-1]
-    return clip
+    # Level each line using active 20 ms blocks so pauses do not raise its gain.
+    block = RATE//50
+    frames = np.pad(clip, (0, -len(clip) % block)).reshape(-1, block)
+    rms = np.sqrt(np.mean(frames**2, axis=1, dtype=np.float64))
+    peak = float(np.max(np.abs(clip)))
+    if not np.isfinite(rms).all() or peak == 0:
+        raise ValueError("Invalid speech audio.")
+    level = np.percentile(rms[rms > .035*rms.max()], 85)
+    return clip * min(NARRATION_RMS/level, NARRATION_PEAK/peak)
 
 
 def _place(clips):
@@ -99,14 +110,14 @@ def _place(clips):
     else:
         earliest, latest = first+len(clips[0])+gap, last-len(clips[1])-gap
         starts = (first, max(earliest, min(latest, 12*RATE-len(clips[1])//2)), last)
-    track = np.zeros(30*RATE, dtype="<f4")
+    track = np.zeros(DURATION*RATE, dtype="<f4")
     end = 0
     for start, clip in zip(starts, clips, strict=True):
         if start < end+gap or start+len(clip) > int(23.8*RATE):
             raise ValueError(LONG)
         end = start+len(clip)
         track[start:end] = clip
-    return track*(.88/np.max(np.abs(track)))
+    return track
 
 
 def run():

@@ -26,6 +26,30 @@ _NUMBER = re.compile(r"(?P<currency>\$)?(?P<whole>[0-9]{1,3}(?:,[0-9]{3})+(?![0-
 _OPERATORS = {"×":"times", "x":"times", "X":"times", "*":"times", "÷":"divided by",
               "/":"divided by", "=":"equals", "+":"plus", "-":"minus", "−":"minus"}
 
+_CODE_BLOCK = re.compile(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ `~\t]*$|\Z)")
+_LINK_DESTINATION = r"(?:[^\s<>()\[\]]|\([^\s()]*\))+"
+_URL = re.compile(r"(?i)<?\b(?:https?://|www\.)" + _LINK_DESTINATION + r">?")
+_CITATION = re.compile(
+    r"\[\s*(?:\^[-\w]+|(?:\d+\s*[,;–-]\s*)*\d+|(?:source|ref(?:erence)?|citation)\s+\d+"
+    r"|citation needed)\s*\]"
+    r"|【[^】\n]+】|\ue200cite[^\ue201\n]*\ue201", re.IGNORECASE)
+
+
+def prepare_text_for_speech(text):
+    """Keep readable prose and link labels while dropping markup and references."""
+    text = _CODE_BLOCK.sub("\n", text.replace("\r\n", "\n"))
+    text = re.sub(r"(?m)^ {0,3}\[(?:\^)?[^\]\n]+\]:[^\n]*$", "", text)
+    text = re.sub(r"\[([^\[\]\n]+)\]\(<?" + _LINK_DESTINATION + r'>?(?:\s+"[^"\n]*")?\)',
+                  r"\1", text)
+    text = _CITATION.sub("", text)
+    text = re.sub(r"\[([^\[\]\n]+)\]\[[^\[\]\n]*\]", r"\1", text)
+    text = _URL.sub(lambda match: re.search(r"[.,;:!?]*$", match[0].rstrip(">")).group(), text)
+    text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
+    text = re.sub(r"(?m)^ {0,3}(?:#{1,6}|>|[-+*]|\d+[.)])[ \t]+", "", text)
+    text = re.sub(r"(?<=\d)\s*(\*)\s*(?=\$?\d)|\*|`+", r"\1", text)
+    text = re.sub(r"(?<!\w)(_+)(\S(?:[^\n]*?\S)?)\1(?!\w)", r"\2", text)
+    return re.sub(r" +([.,;:!?])", r"\1", " ".join(text.split()))
+
 
 def _digits(text):
     return " ".join(_SMALL[int(d)] for d in text)
@@ -172,7 +196,10 @@ def _main():
     data=json.loads(sys.stdin.buffer.read(12000))
     voice,speed,text=data["voice"],data["speed"],data["text"]
     if (voice not in SPEAKERS or speed not in (.85,1,1.15) or type(text) is not str
-            or not 0<len(text)<=720 or not text.isprintable() or "<" in text or ">" in text):
+            or not 0<len(text)<=720):
+        raise ValueError(UNAVAILABLE)
+    text=prepare_text_for_speech(text)
+    if not any(c.isalnum() for c in text) or not text.isprintable() or "<" in text or ">" in text:
         raise ValueError(UNAVAILABLE)
     text=spoken_numbers(text)
     if len(text)>1440:
