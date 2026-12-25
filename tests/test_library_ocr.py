@@ -1,4 +1,5 @@
 """A simulated Windows reader behind the real project and HTTP boundary."""
+import sys
 from threading import Event
 from unittest import TestCase, mock
 
@@ -74,6 +75,56 @@ class LibraryOCRTests(TestCase):
         self.assertFalse(self.f.core.many("SELECT * FROM library_ocr"))
         hit, = self.f.library("search", q="Unique marker")["hits"]
         self.f.reopen(hit)
+
+    def test_semantic_passages_join_keyword_results_and_forget_purges_vectors(self):
+        notes = self.f.add("notes.txt", b"An alternator recharges the vehicle battery.")
+        self.f.add("manual.txt", b"Check the car charging system.")
+        self.read.return_value = "A voltage regulator controls the current."
+        self.scan()
+        stored = {}
+        collection = mock.Mock()
+        collection.get.side_effect = lambda **_: {"ids": list(stored)}
+
+        def upsert(*, ids, documents, metadatas):
+            stored.update(zip(ids, zip(documents, metadatas)))
+
+        def query(*, query_texts, n_results, include):
+            self.assertEqual(query_texts, ["car charging system"])
+            self.assertEqual(n_results, 3)
+            keys = sorted(stored, key=lambda key: "regulator" in stored[key][0])
+            return {"ids": [keys], "distances": [[0.2, 0.3, 0.9]]}
+
+        def delete(*, where):
+            for key, (_, metadata) in list(stored.items()):
+                if metadata == where:
+                    del stored[key]
+
+        collection.upsert.side_effect = upsert
+        collection.query.side_effect = query
+        collection.delete.side_effect = delete
+        cache = self.f.core.desk.root / "chromadb"
+        cache.mkdir()
+        (cache / "chroma.sqlite3").touch()
+        with mock.patch.object(library_ocr, "_semantic_collection", return_value=collection):
+            result = self.f.library("search", q="car charging system")
+            self.assertEqual([hit["name"] for hit in result["hits"]], ["manual.txt", "notes.txt"])
+            hit = result["hits"][1]
+            self.assertEqual(self.f.reopen(hit)["quote"], "An alternator recharges the vehicle battery.")
+            self.assertEqual(len(stored), 3)
+            self.f.library("search", q="car charging system")
+            collection.upsert.assert_called_once()
+            self.f.library("forget", id=notes["id"])
+            collection.delete.assert_called_once_with(where={"source": notes["id"]})
+            self.assertEqual(len(stored), 2)
+            self.assertFalse(any(key.startswith(notes["id"]) for key in stored))
+
+    def test_missing_chroma_keeps_keyword_search_available(self):
+        self.scan()
+        with mock.patch.dict(sys.modules, {"chromadb": None}):
+            hit, = self.f.library("search", q="marker")["hits"]
+            self.assertEqual(hit["quote"], "Relay marker 732")
+            self.assertEqual(self.f.library("search", q="landmark")["hits"], [])
+        self.assertFalse((self.f.core.desk.root / "chromadb").exists())
 
     def test_changed_input_and_stop_before_publication_leave_no_estimate(self):
         session = dict(id=self.f.fixture.client.actors["pc"])

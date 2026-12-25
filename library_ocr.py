@@ -1,4 +1,4 @@
-"""Optional OCR for one uncovered PDF page. Preserve the unmodified text index."""
+"""Optional PDF OCR and a local semantic cache for Library passages."""
 import asyncio
 from hashlib import sha256
 import json
@@ -14,6 +14,67 @@ def migrate(db):
         source TEXT NOT NULL REFERENCES library_sources(id) ON DELETE CASCADE,
         page INTEGER NOT NULL, passage INTEGER NOT NULL, digest TEXT NOT NULL,
         body TEXT NOT NULL, PRIMARY KEY(source,page), UNIQUE(source,passage))""")
+
+
+def _semantic_collection(core, project):
+    # Import on demand so profiles can use SQLite search without Chroma installed.
+    import chromadb
+    from chromadb.config import Settings
+
+    client = chromadb.PersistentClient(
+        path=str(core.desk.root / "chromadb"),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    name = "library-v1-" + sha256(project.encode()).hexdigest()[:32]
+    return client.get_or_create_collection(name, metadata={"hnsw:space": "cosine"})
+
+
+def semantic_hits(core, project, table, query, *, has_sources):
+    """Reconcile the derived cache and return up to five authoritative FTS rows."""
+    if not has_sources and not (core.desk.root / "chromadb" / "chroma.sqlite3").is_file():
+        return []
+    try:
+        collection = _semantic_collection(core, project)
+        rows = core.many(f"SELECT source,passage,name,body FROM {table}") if has_sources else []
+        passages = {}
+        for row in rows:
+            if not row["body"].strip():
+                continue
+            digest = sha256(json.dumps([row["name"], row["body"]]).encode()).hexdigest()
+            key = f'{row["source"]}:{row["passage"]}:{digest}'
+            passages[key] = row
+
+        stored = set(collection.get(include=[])["ids"])
+        removed = list(stored - passages.keys())
+        missing = list(passages.keys() - stored)
+        for start in range(0, len(removed), 64):
+            collection.delete(ids=removed[start:start + 64])
+        for start in range(0, len(missing), 64):
+            ids = missing[start:start + 64]
+            collection.upsert(
+                ids=ids,
+                documents=[passages[key]["name"] + "\n" + passages[key]["body"] for key in ids],
+                metadatas=[{"source": passages[key]["source"]} for key in ids],
+            )
+        if passages:
+            matches = collection.query(query_texts=[query], n_results=min(5, len(passages)),
+                                       include=["distances"])
+            return [passages[key] for key, distance in zip(matches["ids"][0], matches["distances"][0])
+                    if key in passages and distance <= 0.65]
+    except Exception:
+        # Missing package or model, or an unusable cache, never disables keyword search.
+        pass
+    return []
+
+
+def forget_semantic(core, project, source):
+    if not (core.desk.root / "chromadb" / "chroma.sqlite3").is_file():
+        return
+    try:
+        _semantic_collection(core, project).delete(where={"source": source})
+    except Exception:
+        # The next usable search reconciles deleted IDs from the authoritative store.
+        pass
 
 
 def _digest(row, page, passage, body):
