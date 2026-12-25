@@ -1,4 +1,8 @@
 """One previous local selection per model role, separate for each Relay profile."""
+import json
+import os
+from pathlib import Path
+
 from desk import check
 from model_handoff import reasoning_models
 from vision_models import vision_models
@@ -7,6 +11,40 @@ import review
 
 
 ROLES = tuple(role_registry.ROLES.values())
+
+
+def studio_installed():
+    """Look in the standard Windows application directories for LM Studio."""
+    for variable, folder in (("LOCALAPPDATA", "Programs/LM Studio"), ("ProgramFiles", "LM Studio")):
+        base = Path(os.getenv(variable, ""))
+        if (base.is_absolute() and not str(base).startswith("\\")
+                and (base / folder / "LM Studio.exe").is_file()):
+            return True
+    return False
+
+
+def studio_readiness(studio, timeout):
+    """Check the configured loopback catalog without loading a model."""
+    route = "/api/v1/models" if studio.offline else "/v1/models"
+    conn, response = studio.http(route, timeout=timeout)
+    try:
+        with response:
+            raw = response.read(2_000_001)
+    finally:
+        conn.close()
+    check(len(raw) <= 2_000_000, "LM Studio returned too much model metadata.")
+    catalog = json.loads(raw)
+    rows = catalog.get("models" if studio.offline else "data") if isinstance(catalog, dict) else None
+    check(isinstance(rows, list), "LM Studio returned an invalid model catalog.")
+    if studio.offline:
+        allowed = json.loads(os.getenv("RELAY_OFFLINE_MODELS", "[]"))
+        return True, isinstance(allowed, list) and any(
+            isinstance(row, dict) and row.get("key") in allowed and row.get("type") == "llm"
+            and row.get("format") == "gguf" and isinstance(row.get("loaded_instances"), list)
+            and any(isinstance(instance, dict) and instance.get("id") for instance in row["loaded_instances"])
+            for row in rows)
+    return True, any(isinstance(row, dict) and isinstance(row.get("id"), str)
+                     and row["id"] and "embedding" not in row["id"].lower() for row in rows)
 
 
 def _key(core, role):
