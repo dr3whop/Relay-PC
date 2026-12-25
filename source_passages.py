@@ -18,7 +18,9 @@ from desk import SIZES, TEXT, check, clean, literal_cell, safe_name
 
 
 VERSION = 1
-TYPES = TEXT | {".pdf", ".xlsx", ".docx", ".pptx"}
+MARKDOWN_VERSION = 2
+VERSIONS = (VERSION, MARKDOWN_VERSION)
+TYPES = TEXT | {".pdf", ".xlsx", ".docx", ".pptx", ".html"}
 LIMITS = dict(bytes=SIZES, chars=480_000, passages=4096, passageChars=1200,
               unitChars=8192, units=50_000, pages=160, slides=300, sheets=64,
               csvRecordChars=131_072, columns=16_384,
@@ -335,7 +337,20 @@ def _workbook(out, package):
     out.coverage["total"] = out.coverage["visited"]
 
 
-def extract(name, raw):
+def _markdown(raw, ext):
+    from operations import document_markdown
+
+    text = document_markdown(raw, ext, LIMITS["unitChars"] + 1)
+    if not text:
+        return None
+    result = _Result()
+    result.scope("documents", "Markdown fallback. Locators refer to converted text.", 1)
+    result.add("Converted Markdown", text)
+    result.warn("Markdown fallback does not verify full source coverage.", True)
+    return result
+
+
+def extract(name, raw, *, version=VERSION):
     """Return a JSON-safe versioned passage set and coverage, or raise ValueError."""
     safe_name(name, TYPES)
     check(isinstance(raw, bytes) and 0 < len(raw) <= SIZES, "Use a nonempty source up to 8 MB.")
@@ -346,7 +361,7 @@ def extract(name, raw):
             _text(out, raw, ext)
         elif ext == ".pdf":
             _pdf(out, raw)
-        else:
+        elif ext != ".html":
             with ZipFile(BytesIO(raw)) as archive:
                 parser = {".docx": _word, ".pptx": _slides, ".xlsx": _workbook}[ext]
                 parser(out, _Office(archive))
@@ -358,15 +373,24 @@ def extract(name, raw):
         raise
     except Exception:
         raise ValueError(_INVALID) from None
+    markdown = None
+    if (version != VERSION and not out.passages and not out.coverage["truncated"]
+            and not out.coverage["skipped"] and not out.coverage["formulas"]):
+        if ext in {".docx", ".pptx", ".xlsx", ".pdf", ".html"}:
+            markdown = _markdown(raw, ext)
+    check(markdown or (ext != ".html" and version != MARKDOWN_VERSION),
+          "The local Markdown reader could not read this source.")
+    out = markdown or out
     out.finish()
-    return dict(name=name, sha256=sha256(raw).hexdigest(), version=VERSION,
+    return dict(name=name, sha256=sha256(raw).hexdigest(), version=MARKDOWN_VERSION if markdown else VERSION,
                 passages=out.passages, coverage=out.coverage)
 
 
 def reopen(name, raw, digest, passage_id, version=VERSION):
     """Re-derive the cited passage from a fresh, authorized copy of the same bytes."""
-    check(type(version) is int and version == VERSION and type(passage_id) is int and passage_id > 0
+    check(type(version) is int and version in VERSIONS and type(passage_id) is int and passage_id > 0
           and isinstance(raw, bytes) and len(raw) <= SIZES and sha256(raw).hexdigest() == digest, _CHANGED)
-    rows = extract(name, raw)["passages"]
+    doc = extract(name, raw) if version == VERSION else extract(name, raw, version=version)
+    rows = doc["passages"]
     check(passage_id <= len(rows), _CHANGED)
     return rows[passage_id - 1]

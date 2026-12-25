@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Optional local tools · December 25
+
+- **Implemented.** Personal Auto can summarize clipboard text or copy a finished reply. Attachments and the Library can read local HTML and use verified Markdown conversion when the usual PDF or Office reader returns no text. Improve Relay shows newly requested packages for approval and tests patches before applying them. [Build and rollback](BUILD.md#optional-local-tools)
+- **Windows verification.** The focused tests passed with scripted clipboard and local model replies. A separate Windows Python environment installed and imported all six registered tools and converted synthetic DOCX, XLSX, PPTX, PDF and HTML files.
+- **Next live check.** Try both clipboard commands with disposable text after a planned Relay restart. The package smoke checks used a separate environment.
+
 ### Built-in Relay help · December 25
 
 - **Implemented.** In Personal Auto, ask how to pair a phone, connect GitHub, use Code with Relay or start Relay. “What can you do?” returns the capabilities guide. Replies use the installed guides and name their source. [Build and rollback](BUILD.md#local-relay-help)

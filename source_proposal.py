@@ -8,6 +8,7 @@ import json
 import re
 import secrets
 
+from bootstrap import LOCAL_TOOLS
 from desk import check
 from model import Studio, Stopped
 
@@ -36,6 +37,11 @@ _DRAFT = (
     "new code\n>>>>>>> REPLACE\n\nUse exact unique complete lines from a selected file including "
     "their indentation and punctuation. Keep it short. Repeat the block only as needed for "
     "additional edits or files. No Markdown fences.")
+_TOOL_IMPORTS = (
+    "\nIf the improvement needs an optional Python tool, use a normal static import in the code. "
+    "Supported optional imports: " + ", ".join(item[1] for item in LOCAL_TOOLS.values()) +
+    ". Mention the dependency in the explanation. Relay handles package approval and installation. "
+    "No installer calls or setup commands in the patch.")
 
 
 def _object(pairs):
@@ -205,6 +211,7 @@ def propose(studio, model, sources, goal, evidence, cancelled, *, repair=""):
     if repair:
         context += "\nRepair evidence from the previous isolated check:\n" + json.dumps(repair[-9000:])
     prompt = context + _inventory(sources, goal)
+    context += _TOOL_IMPORTS
     snippets, visible = _ask(studio, model, cancelled, _SELECT, prompt,
                              lambda raw:_excerpts(_selection(raw), sources, goal))
     def replacement(raw):

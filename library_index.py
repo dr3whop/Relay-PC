@@ -62,7 +62,7 @@ def _source(core, project, name):
 
 def _verified(core, row):
     """Return current bytes or None, including on a missing file or changed owner."""
-    if row["parser"] != source_passages.VERSION:
+    if row["parser"] not in source_passages.VERSIONS:
         return None
     try:
         raw = _source(core, row["project"], row["name"])
@@ -106,12 +106,13 @@ def invalidate(core, project, name):
         _remove(core, project, row["id"])
 
 
-def index(core, session, project, version, name):
+def index(core, session, project, version, name, *, markdown=False):
     with core.lock:
         project_spaces.require_current(core, session, project, version)
         raw = _source(core, project, name)
     # Parsing may take time. Keep Stop, sign-out and project changes responsive.
-    doc = source_passages.extract(name, raw)
+    doc = (source_passages.extract(name, raw, version=None) if markdown
+           else source_passages.extract(name, raw))
     passages = doc["passages"]
     chars = doc["coverage"]["chars"]
     with core.lock, core.db:
@@ -120,7 +121,9 @@ def index(core, session, project, version, name):
         check(_source(core, project, name) == raw, _STALE)
         label = name.casefold()
         old = core.one("SELECT * FROM library_sources WHERE project=? AND normalized=?", project, label)
-        if old and old["name"] == name and old["sha256"] == doc["sha256"] and old["parser"] == doc["version"]:
+        if (old and old["name"] == name and old["sha256"] == doc["sha256"]
+                and (old["parser"] == doc["version"] or
+                     old["parser"] == source_passages.MARKDOWN_VERSION and doc["version"] == source_passages.VERSION)):
             project_spaces.require_current(core, session, project, version)
             return _public(old, True)
         used = core.one("""SELECT count(*) files, coalesce(sum(bytes),0) bytes,
@@ -229,7 +232,10 @@ def search(core, session, project, version, q, limit=6):
             items = []
             if raw is not None:
                 try:
-                    items = source_passages.extract(row["name"], raw)["passages"]
+                    if row["parser"] == source_passages.MARKDOWN_VERSION:
+                        items = source_passages.extract(row["name"], raw, version=row["parser"])["passages"]
+                    else:
+                        items = source_passages.extract(row["name"], raw)["passages"]
                     with core.lock:
                         library_ocr.extend(core, row, items)
                 except ValueError:
@@ -262,7 +268,7 @@ def dispatch(core, session, project, version, data):
     """Accept only typed operations on the authenticated project."""
     actions = {
         "list": ((), lambda *args: {"sources":list_sources(*args)}),
-        "index": (("name",), index),
+        "index": (("name",), lambda *args: index(*args, markdown=not core.offline)),
         "search": (("q",), search),
         "reopen": (("id", "passage"), reopen),
         "forget": (("id",), forget),

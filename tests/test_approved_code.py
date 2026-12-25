@@ -61,6 +61,38 @@ class SourceImprovementTests(TestCase):
         self.assertEqual(controller.state, "proposed")
         controller._install.assert_not_called()
 
+    def test_dependency_diff_requires_explicit_approval_even_with_auto_apply(self):
+        controller = Controller.__new__(Controller)
+        controller.core = mock.MagicMock()
+        controller.core.gpu = GPUQueue()
+        controller._cancelled = mock.Mock(return_value=False)
+        controller._current = mock.Mock()
+        controller._auto_apply = mock.Mock(return_value=True)
+        controller.key = "test"
+        files = {"orchestrator.py": b"x = 1\n", "tests/test_orchestrator.py": b"# suite"}
+        controller._snapshot = mock.Mock(return_value=files)
+        proposal = ("Add clipboard support", {"orchestrator.py": "import pyperclip\nx = 1\n"})
+        notes = {"action": "Review the patch.", "change": "Use a clipboard reader.", "purpose": "Summarize text."}
+        with (mock.patch("source_improvements.source_proposal.propose", return_value=proposal),
+              mock.patch("source_improvements.source_proposal.explain", return_value=notes),
+              mock.patch("code_worker.install_proposed_tools") as install,
+              mock.patch("code_worker.check_patch", return_value="assertion failed") as test,
+              mock.patch("source_improvements._quiet", return_value=True),
+              mock.patch("source_improvements.update.freeze") as freeze):
+            controller._generate({}, "local-model", "orchestrator.py", None, False, True)
+            self.assertEqual(controller.state, "proposed")
+            self.assertIn("pyperclip", controller.message)
+            install.assert_not_called()
+            test.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "approved tool list changed"):
+                approved_code.verify_patch(files, controller.proposal["changes"], controller._cancelled,
+                                           approved_tools=("psutil",))
+            controller._install({}, controller.proposal)
+            install.assert_called_once_with(("pyperclip",), controller._cancelled)
+            test.assert_called_once()
+            freeze.assert_not_called()
+            self.assertEqual(controller.state, "failed")
+
 
 class ApprovedCode(TestCase):
     def setUp(self):

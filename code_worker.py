@@ -4,6 +4,7 @@ The worker parses an AST and interprets a small allowlist. It never executes
 the supplied source as Python bytecode. Only the fixed interpreter below can
 run, and only after the job and AppContainer token are checked.
 """
+import ast
 from contextlib import ExitStack
 import ctypes as C
 import os
@@ -18,6 +19,7 @@ import threading
 import time
 
 import ocr_worker as sandbox
+from bootstrap import LOCAL_TOOLS, ensure_local_tool
 
 
 MAX_SOURCE = 2048
@@ -292,7 +294,7 @@ def _test_runtime(root, cancelled):
                         or getattr(info, "st_file_attributes", 0) & 1024):
                     continue
                 total += info.st_size
-                if total > 512 * 1024 * 1024:
+                if total > 1024 * 1024 * 1024:
                     raise ValueError("The copied Python test runtime is too large.")
                 dest = target / relative / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +306,31 @@ def _test_runtime(root, cancelled):
     version = f"python{sys.version_info.major}{sys.version_info.minor}"
     (root / (version + "._pth")).write_bytes(b"Lib\nDLLs\npackages\n")
     return [root / "python.exe", "-I", "-S", "-B", "-X", "utf8", "-c", _TEST_RUNNER]
+
+
+def proposed_tools(files, changes):
+    """Derive package names from new static imports in the reviewed source."""
+    def modules(source):
+        result = set()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                result.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                result.add(node.module.split(".")[0])
+        return result
+
+    added = set().union(*(modules(data) - modules(files[name]) for name, data in changes.items()))
+    return tuple(sorted(name for name, (_, module, _) in LOCAL_TOOLS.items() if module in added))
+
+
+def install_proposed_tools(packages, cancelled):
+    """Install a reviewed list through the fixed installer before sandbox tests."""
+    for name in packages:
+        if cancelled():
+            raise InterruptedError("Tool provisioning cancelled.")
+        ensure_local_tool(name)
+    if cancelled():
+        raise InterruptedError("Tool provisioning cancelled.")
 
 
 def check_patch(files, changed, modules, *, cancelled):

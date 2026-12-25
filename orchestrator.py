@@ -707,6 +707,8 @@ def route(prompt, files=()):
     if relay_commands.capability(prompt):
         return "chat",prompt
     request = _request(prompt)
+    if not files and _clipboard_command(request):
+        return "clipboard",prompt
     lowered = request.casefold()
     if model_handoff.SWITCH.match(request):
         return "chat",prompt
@@ -1225,6 +1227,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     text=_request(prompt)
     if core.offline:
         return Decision("chat",prompt)
+    if kind=="clipboard":
+        return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if kind=="capabilities":
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
@@ -1509,18 +1513,26 @@ def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
     if decision is None:
         with core.lock:
             # Check actor, mode and ledger before asking even the local model.
-            prepared=_prepare(core,session,data)
+            prepared=_prepare(core,session,data,anchor=anchor)
             if isinstance(prepared,dict):
                 return prepared
         decision=plan_turn(core,session,data)
     with core.lock:
-        prepared=_prepare(core,session,data)
+        prepared=_prepare(core,session,data,anchor=anchor)
         if isinstance(prepared,dict):
             return prepared
         return _submit(core,session,*prepared,anchor,spoken_subject,decision)
 
 
-def _prepare(core,session,data):
+def _clipboard_command(request):
+    if re.fullmatch(r"summari[sz]e (?:my|the) clipboard[.!?]*", request, re.I):
+        return "summarize"
+    if re.fullmatch(r"copy (?:that|your (?:last )?reply) to (?:my |the )?clipboard[.!?]*", request, re.I):
+        return "copy"
+    return ""
+
+
+def _prepare(core,session,data,*,anchor=None):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     check(session and not core.offline and data.get("mode","chat")=="chat"
           and data.get("autoRoute") is True and type(data.get("allowDesktopOnce",False)) is bool
@@ -1547,6 +1559,17 @@ def _prepare(core,session,data):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
+    action = _clipboard_command(_request(prompt))
+    if action and not any(d.get(key) for key in ("files", "assistantProfile", "draft")):
+        topic = d.get("topic","")
+        check(isinstance(topic,str),"Invalid chat.")
+        source = ""
+        if action == "copy":
+            prior = _previous_turn(core,session["id"],topic,anchor,immediate=True)
+            check(prior and prior["state"]=="done" and prior["mode"]=="chat",
+                  "Open a chat with a finished reply to copy.")
+            source = prior["id"]
+        return core.submit(d,session,routed_key=routed_key,clipboard=(action,source))
     if (not d.get("files") and not (_help_topic(prompt) and not d.get("assistantProfile"))
             and voice_settings.recognize(core,prompt)):
         d.pop("assistantProfile",None)

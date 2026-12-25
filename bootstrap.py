@@ -9,9 +9,36 @@ import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 ROOT = Path(__file__).resolve().parent
 
+# Distribution, fixed wheel requirement, import name and required converter imports.
+LOCAL_TOOLS = {
+    "markitdown": ("markitdown[docx,pptx,xlsx,pdf]==0.1.10", "markitdown",
+                   ("mammoth", "pptx", "openpyxl", "pandas", "pdfplumber")),
+    "playwright": ("playwright==1.66.1", "playwright", ("playwright.sync_api",)),
+    "psutil": ("psutil==7.2.2", "psutil", ()),
+    "pyperclip": ("pyperclip==1.11.0", "pyperclip", ()),
+    "faster-whisper": ("faster-whisper==1.2.1", "faster_whisper", ()),
+    "chromadb": ("chromadb==1.5.9", "chromadb", ()),
+}
+_TOOL_LOCK = Lock()
+_TOOL_CHECK = """import importlib, importlib.metadata, json, sys
+from pathlib import Path
+env = Path(sys.argv[1]).resolve()
+if Path(sys.prefix).resolve() != env or sys.prefix == sys.base_prefix:
+    sys.exit(2)
+packages = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions()
+            if Path(d.locate_file("")).resolve().is_relative_to(env)}
+if sys.argv[2] == "inventory":
+    print(json.dumps(packages))
+else:
+    for name in sys.argv[3:]:
+        module = importlib.import_module(name)
+        if not Path(module.__file__).resolve().is_relative_to(env):
+            sys.exit(1)
+"""
 
 # Exit codes consumed by Start with Qwen.cmd. Ordinary Python failures (1, 2)
 # must never be mistaken for a request to load a model.
@@ -107,6 +134,60 @@ def preload_ora(lms):
 
 def interpreter(env):
     return env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def ensure_local_tool(package_name, import_name=None, post_install_cmd=None):
+    """Return the verified Relay interpreter or raise a short user-facing error."""
+    if type(package_name) is not str or package_name not in LOCAL_TOOLS:
+        raise ValueError("Choose a package from Relay's local tool list.")
+    requirement, module, extras = LOCAL_TOOLS[package_name]
+    if import_name is not None and import_name != module:
+        raise ValueError("Use the registered import name for this tool.")
+    chromium = ("-m", "playwright", "install", "chromium")
+    if post_install_cmd is not None and (package_name != "playwright" or
+            type(post_install_cmd) not in (tuple, list) or tuple(post_install_cmd) != chromium):
+        raise ValueError("Choose a registered tool setup command.")
+
+    venv = ROOT / ".venv"
+    python = interpreter(venv)
+    if os.environ.get("RELAY_DISABLE_TOOL_PROVISIONING") == "1":
+        raise ValueError("Optional tool provisioning is disabled for this Relay process.")
+    if os.environ.get("RELAY_OFFLINE") == "1" or (ROOT / ".venv-offline") in Path(sys.prefix).parents:
+        raise ValueError("Optional tool provisioning is unavailable in offline mode.")
+    if not python.is_file() or venv.resolve() != venv:
+        raise ValueError("Start Relay to set up its local Python environment first.")
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("PIP_", "PLAYWRIGHT_"))}
+    env.update(PIP_CONFIG_FILE=os.devnull, PLAYWRIGHT_BROWSERS_PATH=str(venv / "relay-browsers"))
+    command = [str(python), "-I", "-B"]
+
+    def run(args, *, timeout=30, check=True):
+        return subprocess.run([*command, *args], cwd=venv, env=env, capture_output=True,
+                              timeout=timeout, check=check)
+
+    probe = ["-c", _TOOL_CHECK, str(venv)]
+    try:
+        with _TOOL_LOCK:
+            packages = json.loads(run([*probe, "inventory"]).stdout)
+            imports = [*probe, "import", module, *extras]
+            installed = any(re.sub(r"[-_.]+", "-", name.lower()) == package_name for name in packages)
+            if not installed or run(imports, check=False).returncode:
+                # Preserve existing shared packages, including Relay startup dependencies.
+                with TemporaryDirectory(dir=venv) as folder:
+                    constraints = Path(folder) / "installed.txt"
+                    constraints.write_text("".join(f"{name}=={version}\n" for name, version in packages.items()
+                                                  if re.fullmatch(r"[\w.-]+", name)
+                                                  and re.fullmatch(r"[\w.!+-]+", version)), encoding="utf-8")
+                    run(["-m", "pip", "--isolated", "--disable-pip-version-check", "install",
+                         "--no-input", "--retries", "1", "--only-binary=:all:",
+                         "--index-url", "https://pypi.org/simple", "-c", str(constraints), requirement],
+                        timeout=240)
+                run(imports)
+            if post_install_cmd is not None:
+                run(chromium, timeout=240)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise ValueError(f"Relay could not install or verify {package_name} in its local Python environment.") from error
+    return python
 
 
 def online_python():

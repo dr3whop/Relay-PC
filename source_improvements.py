@@ -8,6 +8,7 @@ import threading
 import time
 
 import approved_code
+from code_worker import proposed_tools
 from desk import check
 import learning
 import project_spaces
@@ -194,9 +195,13 @@ class Controller:
                         **({"repair": repair} if repair else {}))
                     changes, diff = review(files, summary, replacements)
                     check(changes.keys() <= available.keys(), _STALE)
-                except ValueError as exc:
+                    tools = proposed_tools(files, changes)
+                except (SyntaxError, ValueError) as exc:
                     repair = str(exc)
                     continue
+                if tools:
+                    report = "Approval will provision " + ", ".join(tools) + " in Relay's .venv and run the isolated checks."
+                    break
                 with self.core.lock:
                     check(not lease.cancelled(), _STALE)
                     self.state, self.message = "testing", f"Checking patch {attempt} of 3 in the local sandbox."
@@ -221,13 +226,14 @@ class Controller:
             self._current(actor)
             check(not self._cancelled() and
                   (not automatic or learning.improvement_enabled(self.core)), _STALE)
-            proposal = dict(summary=summary, diff=diff, changes=changes, snapshot=update.stamp(files),
+            proposal = dict(summary=summary, diff=diff, changes=changes, snapshot=update.stamp(files), tools=tools,
                             explanation=explanation, report=report, candidate=candidate)
-            if auto_apply and self._auto_apply():
+            if not tools and auto_apply and self._auto_apply():
                 check(_quiet(self.core), _BUSY)
             else:
                 self.proposal = proposal
-                self.state, self.message = "proposed", report + " Review the verified patch before installing."
+                self.state, self.message = "proposed", report + (
+                    " Review the diff and tools before approving." if tools else " Review the verified patch before installing.")
                 return
         self._install(actor, proposal)
 
@@ -237,7 +243,19 @@ class Controller:
         changes = proposal["changes"]
         check(review(files, proposal["summary"], {n:b.decode() for n,b in changes.items()})[1]
               == proposal["diff"], _STALE)
-        slot = update.freeze(self.root, self.profile, self.base, files, changes, proposal["report"],
+        report = proposal["report"]
+        if proposal["tools"]:
+            with self.core.lock:
+                self._current(actor)
+                check(not self._cancelled() and _quiet(self.core), _BUSY)
+                self.message = "Provisioning the approved tools and running isolated checks."
+            report, failure = approved_code.verify_patch(files, changes, self._cancelled, approved_tools=proposal["tools"])
+            if failure:
+                with self.core.lock:
+                    self.proposal = None
+                    self.state, self.message = "failed", "The patch failed its isolated checks. Source was not installed."
+                return
+        slot = update.freeze(self.root, self.profile, self.base, files, changes, report,
                              proposal["summary"], proposal["diff"], proposal["explanation"],
                              checkpoint=True)
         with self.core.lock:
