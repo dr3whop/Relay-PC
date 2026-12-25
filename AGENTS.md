@@ -56,6 +56,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | Model handoffs and role choices | `model_handoff.py`, `model_choices.py` | `tests/test_model_handoff.py`, `tests/test_model_choices.py` |
 | Model generation, recovery, and saved results | `model.py`, `model_results.py` | `tests/test_model_recovery.py`, `tests/test_model_results.py` |
 | Code workers and approved execution | `code_worker.py`, `approved_code.py` | `tests/test_code_worker.py`, `tests/test_approved_code.py` |
+| Optional Python tools, clipboard, and Markdown fallback | `bootstrap.py`, `operations.py`, `orchestrator.py` | `tests/test_code_worker.py`, `tests/test_orchestrator.py` |
 | GPU queue scheduling and cancellation | `gpu_queue.py` | `tests/test_gpu_queue.py` |
 | Document jobs and Office publishing | `document_operations.py` | `tests/test_document_operations.py`, `tests/test_document_jobs.py` |
 | Research-paper prompts and follow-ups | `paper_dialog.py`, `talk_session.py` | `tests/test_talk_session.py` |

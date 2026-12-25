@@ -4,7 +4,7 @@
 // stay plain text. Neither a query nor its results are saved by this screen.
 function setupLibrary(){
   let mounted=null;
-  const supported=/\.(?:pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i;
+  const supported=/\.(?:pdf|docx|pptx|xlsx|html|csv|tsv|txt|md|json|log)$/i;
   const inventory=()=>data.files.filter(f=>supported.test(f.name));
   const signature=()=>JSON.stringify(inventory().map(f=>[f.id,f.name,f.size,f.ts]));
   const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString():'unknown';

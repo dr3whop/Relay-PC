@@ -6,7 +6,65 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import code_worker as worker
+import bootstrap
 from tools import code_probe
+
+
+class PackageTests(TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.object(bootstrap, "ROOT", root))
+        self.enterContext(mock.patch.dict("os.environ", {
+            "RELAY_OFFLINE": "0", "RELAY_DISABLE_TOOL_PROVISIONING": "0", "PIP_INDEX_URL": "https://invalid.test",
+        }))
+        self.python = bootstrap.interpreter(root / ".venv")
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        self.run = self.enterContext(mock.patch("bootstrap.subprocess.run"))
+
+    def test_installs_only_the_curated_wheel_and_verifies_its_import(self):
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, b'{"numpy": "2.5.5"}'),
+                                subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0)]
+        self.assertEqual(bootstrap.ensure_local_tool("pyperclip"), self.python)
+        _, install, verify = self.run.call_args_list
+        self.assertEqual(install.args[0][:3], [str(self.python), "-I", "-B"])
+        self.assertIn("--only-binary=:all:", install.args[0])
+        self.assertIn("https://pypi.org/simple", install.args[0])
+        self.assertNotIn("PIP_INDEX_URL", install.kwargs["env"])
+        self.assertEqual(install.args[0][-1], bootstrap.LOCAL_TOOLS["pyperclip"][0])
+        self.assertEqual(verify.args[0][-2:], ["import", "pyperclip"])
+
+    def test_existing_import_skips_pip_and_invalid_requests_never_spawn(self):
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, b'{"pyperclip": "1.11.0"}'),
+                                subprocess.CompletedProcess([], 0)]
+        bootstrap.ensure_local_tool("pyperclip")
+        self.assertEqual(self.run.call_count, 2)
+        self.run.reset_mock()
+        for args in (("pyperclip --upgrade",), ("pyperclip", "os"), ("playwright", None, ("cmd",))):
+            with self.assertRaises(ValueError):
+                bootstrap.ensure_local_tool(*args)
+        with mock.patch.dict("os.environ", {"RELAY_OFFLINE": "1"}), self.assertRaises(ValueError):
+            bootstrap.ensure_local_tool("pyperclip")
+        self.run.assert_not_called()
+
+    def test_post_install_only_runs_after_import_verification(self):
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, b"{}"),
+                                subprocess.CompletedProcess([], 0),
+                                subprocess.CalledProcessError(1, "import")]
+        with self.assertRaisesRegex(ValueError, "could not install or verify playwright"):
+            bootstrap.ensure_local_tool("playwright", "playwright", ["-m", "playwright", "install", "chromium"])
+        self.assertEqual(self.run.call_count, 3)
+
+    def test_detects_new_static_imports_and_honors_worker_cancellation(self):
+        files = {"orchestrator.py": b"import psutil\n"}
+        changes = {"orchestrator.py":
+                   b"import psutil, pyperclip\nfrom faster_whisper import WhisperModel\nfrom . import chromadb\n"}
+        tools = worker.proposed_tools(files, changes)
+        self.assertEqual(tools, ("faster-whisper", "pyperclip"))
+        with mock.patch("code_worker.ensure_local_tool") as ensure:
+            with self.assertRaises(InterruptedError):
+                worker.install_proposed_tools(tools, mock.Mock(side_effect=[False, True]))
+            ensure.assert_called_once_with("faster-whisper")
 
 
 class CodeWorkerTests(TestCase):

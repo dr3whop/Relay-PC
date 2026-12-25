@@ -15,6 +15,7 @@ Start with a question and keep working in the same conversation. For example, as
 - **Chat and Talk.** Ask questions, draft text, dictate a prompt or hear a reply. Relay uses models running on your PC through LM Studio.
 - **Research and make files.** In Personal Auto, ask for public research with sources, check a spreadsheet, or create Word, Excel and PowerPoint files. Ask Relay to hand your research to its local writer for a cited paper or turn it into a presentation. Use the Library to search your project files.
 - **Work with your PC.** Use Agent to work in a folder you grant, Desktop to point out controls or review actions, and **Personal → Auto → Code with Relay** to check and propose edits in a local Git clone.
+- **Use the clipboard and read local files.** In Personal Auto, ask “summarize my clipboard” or, in a chat with a finished reply, “copy that to clipboard.” Attach or index a local HTML file, or let Relay try Markdown when its usual Office or PDF reader finds no text. Relay installs the required tool in its own Python environment on first use. [Optional tool setup](docs/BUILD.md#optional-local-tools)
 - **Create media.** With local ComfyUI and the matching models, generate images or videos. With the optional ACE Music setup, make music locally.
 - **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files.
 

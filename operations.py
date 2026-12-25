@@ -3,12 +3,127 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import tempfile
+from zipfile import BadZipFile
 
+from bootstrap import ensure_local_tool
 from checked_planning import execute_verified
-from desk import SIZES, check, safe_name
+from desk import OFFICE, SIZES, check, clean, extract, safe_name, verify_zip
 import workbook
 import workspace_files as files
+
+
+MARKDOWN_TYPES = OFFICE | {".pdf", ".html"}
+_CLIPBOARD_LIMIT = 12_000
+_MARKDOWN = """import sys
+from io import BytesIO
+from markitdown import MarkItDown, StreamInfo
+extension, limit = sys.argv[1:]
+result = MarkItDown(enable_plugins=False).convert_stream(
+    BytesIO(sys.stdin.buffer.read()), stream_info=StreamInfo(extension=extension))
+sys.stdout.buffer.write(result.text_content[:int(limit)].encode("utf-8"))
+"""
+_CLIPBOARD = """import sys
+import pyperclip
+if sys.argv[1] == "read":
+    sys.stdout.buffer.write(pyperclip.paste()[:int(sys.argv[2])].encode("utf-8", "replace"))
+else:
+    pyperclip.copy(sys.stdin.buffer.read().decode("utf-8"))
+"""
+
+
+def _tool_output(python, script, args, data, timeout):
+    return subprocess.run([str(python), "-I", "-B", "-c", script, *args],
+                          cwd=python.parent, input=data, capture_output=True, check=True,
+                          timeout=timeout).stdout.decode("utf-8")
+
+
+def read_clipboard(python):
+    try:
+        text = _tool_output(python, _CLIPBOARD, ["read", str(_CLIPBOARD_LIMIT + 1)], b"", 5)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Relay could not read the Windows clipboard.") from None
+    check(text.strip(), "The clipboard has no text to summarize.")
+    check(len(text) <= _CLIPBOARD_LIMIT, "Copy up to 12,000 characters to summarize.")
+    return text
+
+
+def write_clipboard(python, text):
+    check(text.strip() and "\0" not in text, "There is no plain-text reply to copy.")
+    try:
+        _tool_output(python, _CLIPBOARD, ["write"], text.encode("utf-8"), 5)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Relay could not write to the Windows clipboard.") from None
+
+
+def clipboard_job(core, job, cancelled, stage):
+    from model import Stopped
+    import project_spaces
+
+    meta = job["context"]
+    actor = {"id": job["actor"]}
+    action, source = meta["clipboard"]
+    check(job["origin"] == "desktop" and job["project"] == "owner" and not core.offline
+          and job["mode"] == "chat" and action in ("copy", "summarize"), "Use the PC Personal prompt.")
+
+    def current():
+        if cancelled():
+            raise Stopped()
+        project_spaces.require_current(core, actor, "owner", meta["clipboardVersion"])
+
+    with core.lock:
+        current()
+    stage("Checking the local clipboard tool")
+    python = ensure_local_tool("pyperclip")
+    with core.lock:
+        current()
+        if action == "summarize":
+            job["_clipboardText"] = read_clipboard(python)
+            return False
+        row = core.one("""SELECT answer FROM jobs WHERE id=? AND topic=? AND actor=?
+                       AND origin='desktop' AND project='owner' AND mode='chat' AND state='done'""",
+                       source, job["topic"], job["actor"])
+        check(row and row["answer"], "That reply is unavailable. Open the chat and ask again.")
+        write_clipboard(python, row["answer"])
+        core.update(job["id"], state="done", answer="Copied the reply to your clipboard.", plan=None)
+        return True
+
+
+def document_markdown(raw, ext, cap):
+    """Convert bounded, authorized local bytes. A failed fallback yields no text."""
+    if ext not in MARKDOWN_TYPES or not 0 < len(raw) <= 2 * 1024 * 1024:
+        return ""
+    try:
+        if ext in OFFICE:
+            verify_zip(raw)
+        python = ensure_local_tool("markitdown")
+        return clean(_tool_output(python, _MARKDOWN, [ext, str(cap)], raw, 20)).strip()
+    except (BadZipFile, OSError, subprocess.SubprocessError, ValueError, NotImplementedError):
+        return ""
+
+
+def read_document(raw, ext):
+    """Use Markdown only when ordinary attachment extraction yields no text."""
+    cap = 80_000
+    if ext == ".html":
+        markdown = document_markdown(raw, ext, cap)
+        check(markdown, "Relay could not read Markdown from this local HTML file.")
+        return markdown, True
+    try:
+        native = extract(raw, ext, cap)
+    except ValueError as error:
+        if ext != ".pdf" or str(error) != "No text layer found. Use a text PDF or paste the text.":
+            raise
+        markdown = document_markdown(raw, ext, cap)
+        if not markdown:
+            raise
+        return markdown, True
+    if not native.strip() and ext in OFFICE:
+        markdown = document_markdown(raw, ext, cap)
+        if markdown:
+            return markdown, True
+    return native, False
 
 
 def migrate(db):

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Optional local tools · December 25, 2026
+
+- Personal Auto can summarize clipboard text locally or copy a finished reply. Attachments and the Library can read local HTML and try a Markdown fallback when an Office document or PDF yields no text.
+- Relay verifies approved optional Python tools in its own environment. Improve Relay asks for approval before provisioning a new dependency and tests the patch before applying it.
+
 ## GPU memory check for ACE Music · December 25, 2026
 
 - Before starting Flash on a supported NVIDIA GPU, Relay gives its video cache time to clear. A continuing shortage shows the free and required GPU memory for both songs and cinematic scores. Existing LM Studio models stay loaded. [Retry instructions](README.md#create-music)

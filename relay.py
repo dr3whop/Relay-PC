@@ -567,7 +567,7 @@ class Relay:
 
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
-               planned_reasoning=False,question="",capabilities=False,related="",image_edit=None):
+               planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -716,7 +716,7 @@ class Relay:
                       "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
-            check(model or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
+            check(model or clipboard and clipboard[0]=="copy" or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -730,6 +730,13 @@ class Relay:
             private=any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if clipboard:
+                check(origin=="desktop" and self.desktop_session(actor) and not self.offline
+                      and project==projects.OWNER and mode=="chat" and not retrying
+                      and not (files or links or targets or branch or search or d.get("due")),
+                      "Use clipboard commands directly in Personal on this PC.")
+                meta.update(clipboard=clipboard, clipboardVersion=session.get("_version",0), memoryOff=True)
+                private=True
             if setting:
                 check(origin=="desktop" and not self.offline and project==projects.OWNER and mode=="chat"
                       and not (files or links or targets or branch or search or d.get("due")),
@@ -897,7 +904,7 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
-                        if (not self.offline and not named and not setting and not ratio and not calculation and not report
+                        if (not self.offline and not named and not setting and not clipboard and not ratio and not calculation and not report
                                 and not d.get("due") and not marker and not branch and want_open is None
                                 and not source_request and not any(Path(f).suffix.lower() in IMAGE_TYPES for f in files)):
                             reason=model_handoff.reason(prompt,mode,len(files),research=bool(search or research_from))
@@ -910,7 +917,7 @@ class Relay:
                             scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
                             if scope:
                                 meta["desktopLearning"]=scope
-                        if (mode in ("chat","agent") and not marker and not retrying and not (search or research_from) and not setting and not d.get("due")
+                        if (mode in ("chat","agent") and not marker and not retrying and not (search or research_from) and not setting and not clipboard and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
@@ -1183,6 +1190,8 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if "clipboard" in job["context"] and operations.clipboard_job(self,job,cancelled,live.status):
+                return True
             if job["mode"]=="music":
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
                     with comfy_runtime.media_vram(self.studio,lease.cancelled,live.status,release=ace_music.released):
@@ -1463,6 +1472,8 @@ class Relay:
                 AND (project=? OR (?='owner' AND project='legacy'))
                 ORDER BY created DESC,rowid DESC LIMIT ?""",job["topic"],project,project,64 if compact else 8)
             hist=[(row["prompt"],row["answer"]) for row in reversed(past)] if compact else history_window(past)
+            if "_clipboardText" in job:
+                hist=[]
             if (job["mode"]=="chat" and job["origin"]=="desktop" and project==projects.OWNER
                     and job["actor"] and not meta.get("memoryOff") and not meta.get("links")
                     and not meta.get("recurrence") and not meta.get("webQuery") and not job["files"]):

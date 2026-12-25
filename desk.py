@@ -19,7 +19,7 @@ from vision_images import IMAGE_TYPES, validate_image
 
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
-TYPES = TEXT | OFFICE | {".pdf", ".wav"} | IMAGE_TYPES
+TYPES = TEXT | OFFICE | {".pdf", ".wav", ".html"} | IMAGE_TYPES
 RENDER_TYPES = TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE

@@ -81,7 +81,7 @@ function mountSourceImprovements(anchor,current,watchCount){
           body+='<h3>Review all changes</h3><p class="small">Lines starting with − are removed. Lines starting with + are added.</p>'+
             diff(v,'Proposed changes')+
             '<div class="learning-confirm"><strong>Approve this change for everyone on this PC?</strong>'+
-            '<p>The patch passed its targeted checks in a Windows sandbox. Installed code runs with your '+
+            '<p>Relay installs source only after its targeted checks pass in a Windows sandbox. Installed code runs with your '+
             'Windows account privileges. Approve only code you trust.</p>'+
             '<p>Relay saves a local Git checkpoint and restarts. A failed startup restores the prior version automatically.</p>'+
             '<div class="learning-actions">'+button('back','Back')+

@@ -32,14 +32,18 @@ PATCH_TESTS = {
 }
 
 
-def verify_patch(files, changes, cancelled):
-    from code_worker import check_patch
+def verify_patch(files, changes, cancelled, *, approved_tools=()):
+    from code_worker import check_patch, install_proposed_tools, proposed_tools
 
     if not 1 <= len(changes) <= 3 or not changes.keys() <= PATCH_TESTS.keys():
         raise ValueError("Choose one to three source modules with matching local tests.")
     modules = {PATCH_TESTS[name] for name in changes}
     if any("tests/" + module + ".py" not in files for module in modules):
         raise ValueError("The candidate is missing a matching test file.")
+    if approved_tools:
+        if approved_tools != proposed_tools(files, changes):
+            raise ValueError("The approved tool list changed. Review the patch again.")
+        install_proposed_tools(approved_tools, cancelled)
     failure = check_patch(files | changes, changes, modules, cancelled=cancelled)
     report = "Syntax and targeted unit tests passed (" + ", ".join(sorted(modules)) + ")."
     return report, failure
