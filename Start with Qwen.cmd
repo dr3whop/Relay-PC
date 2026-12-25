@@ -28,12 +28,14 @@ if errorlevel 1 (
     exit /b 1
 )
 set "LMS=%USERPROFILE%\.lmstudio\bin\lms.exe"
-set "RELAY_LM_PORT=1234"
-if not exist "%LMS%" goto unavailable
+if not exist "%LMS%" goto server_unavailable
+"%RELAY_PY%" %PY_ARG% -E -s -B -c "import desktop_stop,sys;sys.exit(not desktop_stop.lm_studio_reachable())"
+if not errorlevel 1 goto preset
 
 echo Starting the LM Studio server on this PC...
-"%LMS%" server start --bind 127.0.0.1 --port %RELAY_LM_PORT%
-if errorlevel 1 goto unavailable
+"%RELAY_PY%" %PY_ARG% -E -s -B -c "import desktop_stop,sys;sys.exit(not desktop_stop.start_lm_studio_server(sys.argv[1:]))" "%LMS%"
+if errorlevel 1 goto server_unavailable
+:preset
 rem Only the exit code is read here. Never pass a profile string to cmd.
 "%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.startup_preset())"
 if errorlevel 13 goto unavailable
@@ -87,6 +89,11 @@ if /I "%~1"=="--check-offline" (
     call "%~dp0Start.cmd" --offline
 )
 exit /b
+
+:server_unavailable
+echo Open LM Studio and start its local server on 127.0.0.1:1234, then try again or use Start.cmd for Relay alone.
+pause
+exit /b 1
 
 :unavailable
 echo Could not start Qwen. Open LM Studio and check the model and server.
