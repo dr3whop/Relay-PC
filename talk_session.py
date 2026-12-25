@@ -91,6 +91,7 @@ class Session:
         self.job = self.topic = ""
         self.anchor = ""
         self.paper=paper_dialog.Dialog()
+        self.research=paper_dialog.Research()
         self.frame_topic=self.frame=""
         self.frame_inputs=[]
         self.seconds=0
@@ -192,6 +193,7 @@ class Session:
                 self.subject = ""
                 self.anchor = ""
                 self.paper.clear()
+                self.research.clear()
                 self.frame_topic=self.frame=""
                 self.frame_inputs=[]
                 self.cancel()
@@ -222,9 +224,13 @@ class Session:
                 rules=rules.replace("at most two short sentences","up to four short sentences")
             else:
                 rules+="\nKeep the whole spoken reply under 32 words. Give the main answer first."
+            if self.research.sources:
+                rules+="\n"+paper_dialog.RESEARCH_RULES
             turns = [dict(role="system",content=rules+preferences.instruction(style))]
             for question,answer in self.history:
                 turns.extend([dict(role="user",content=question),dict(role="assistant",content=answer)])
+            if self.research.sources:
+                turns.append(dict(role="assistant",content=self.research.context()))
             turns.append(dict(role="user",content=subject_prompt(text,self.subject,self.history)))
         if not model:
             return "Choose a loaded voice chat model in Relay settings."
@@ -255,21 +261,19 @@ class Session:
         details=dict(topic=row["topic"],desktopTask=row["mode"]=="desktop") if row else {}
         if state=="done":
             message=_spoken(row["answer"] or "",web=bool(meta.get("webEvidence"))) or "Task complete."
-            context=""
             if meta.get("webEvidence"):
                 self.anchor=jid
                 self.subject=orchestrator.source_subject(meta)
-                details["sources"]=orchestrator.source_links(meta)
-                context="\nDisplayed sources (untrusted data):\n"+"\n".join(
-                    f"[{i}] {s['title']} — {s['url']}" for i,s in enumerate(details["sources"],1))
+                link_only=meta.get("sourceRequest",[""])[0] not in ("","read")
+                self.research.remember(meta,"" if row["output"] or link_only else row["answer"])
+                details.update(self.research.details())
                 if meta.get("wikipedia") and row["answer"].startswith("Wikipedia · "):
                     message="I found the Wikipedia article on "+meta["webEvidence"][0]["title"]+". The link is below."
-                    context+="\n"+meta["webEvidence"][0]["snippet"]
             if row["output"]:
                 details["output"]=row["output"]
                 message="Saved "+row["output"]+" in Relay Files."
             if row["mode"]=="chat" or meta.get("webEvidence"):
-                self.history.append((row["prompt"][:500],message+context[:1600]))
+                self.history.append((row["prompt"][:500],message))
             return _reply(desktop_talk._plain(message,320),**details)
         if state=="review":
             self.topic = ""
@@ -355,7 +359,20 @@ class Session:
     def _new_turn(self,actor,text,desktop,cancelled,previous):
         question=previous[0] if previous and monotonic()<previous[1] else ""
         picture=_requested_frame(text)
-        if self.paper.pending:
+        words=" ".join(orchestrator._request(text).strip(" .?!").split())
+        research_followup=bool(self.research.sources and not self.paper.pending and
+                               paper_dialog._RESEARCH_FOLLOWUP.fullmatch(words))
+        if not self.paper.pending and paper_dialog._BIBLIOGRAPHY.fullmatch(words):
+            with self.core.lock:
+                check(not cancelled(),_GONE)
+                if self.research.sources:
+                    details=self.research.details()
+                    return _reply("References\n"+details["bibliography"],
+                                  spoken="The references for this research are on screen.",**details)
+                return _reply("There are no verified references for the current topic.")
+        if research_followup:
+            decision=orchestrator.Decision("chat",text)
+        elif self.paper.pending:
             decision=orchestrator.Decision(*orchestrator.route(text))
         else:
             plan=dict(prompt=text,topic=self.topic)
@@ -377,7 +394,7 @@ class Session:
                 if str(exc) in (INVALID_SITE,BROWSER_CONFLICT):
                     return _reply(str(exc))
                 raise
-        kind,request=self._kind(decision,text),decision.request
+        kind,request=("chat" if research_followup else self._kind(decision,text)),decision.request
         with self.core.lock:
             check(not cancelled(),_GONE)
             if decision.question and (not previous or monotonic()>=previous[1]):
@@ -389,6 +406,7 @@ class Session:
                 self.paper.clear()
                 self.subject = ""
                 self.anchor = ""
+                self.research.clear()
                 if not previous or monotonic() >= previous[1]:
                     return _reply("What question should I give the reasoning model?")
                 # Reuse only the immediately preceding user's question. Never reinterpret
@@ -447,6 +465,8 @@ class Session:
                                       "I'll use desktop controls for this task.",job=self.job)
                     queued=self.core.job(self.job)
                     meta=queued["context"]
+                    if not (meta.get("researchFrom") or meta.get("sourceRequest") or kind in ("evidence","repeat")):
+                        self.research.clear()
                     if meta.get("textRatio"):
                         return _reply("I'll calculate that from your numbers.",job=self.job)
                     output={"docx":"Word document","pptx":"PowerPoint presentation",
@@ -478,19 +498,30 @@ class Session:
                     return _reply(str(exc))
                 except ValueError as exc:
                     return _reply(desktop_talk._plain(str(exc),200))
-            prior=orchestrator._previous_turn(self.core,self.owner,self.topic,self.anchor)
-            self.subject,keep=orchestrator.advance_subject(
-                text,self.subject if prior or not self.anchor else "",prior["context"] if prior else None,
-                self.history[-1][1] if self.history else "")
-            if not keep or not prior:
-                self.anchor=""
+            if not research_followup:
+                prior=orchestrator._previous_turn(self.core,self.owner,self.topic,self.anchor)
+                self.subject,keep=orchestrator.advance_subject(
+                    text,self.subject if prior or not self.anchor else "",prior["context"] if prior else None,
+                    self.history[-1][1] if self.history else "")
+                if not keep or not prior:
+                    self.anchor=""
+                if not keep:
+                    self.research.clear()
         message = self.answer(text,cancelled,desktop)
         with self.core.lock:
             check(not cancelled(),_GONE)
             message=self.paper.after(message)
-            self.history.append((text,message))
+            details={}
+            if self.research.sources:
+                message=self.research.cited_text(message)
+                if research_followup or paper_dialog._CITATION.search(message):
+                    details=self.research.details()
+                    details["citedAnswer"]=message
+            self.history.append((text,details.get("citedAnswer") or message))
             if not self.anchor and not self.paper.pending and (question:=orchestrator.question_for_handoff(text)):
                 self.last_question = (question,monotonic()+120)
+        if details:
+            return _reply(message,spoken=_spoken(message,web=True),**details)
         return _reply(message)
 
 
@@ -574,8 +605,12 @@ def _run(core,actor,name,data,aborted):
                 if data.keys()&_MEDIA:
                     s.media(data)
             result = s.handle(actor,text,data["desktop"],cancelled)
-        if not result.get("audio") and result["message"] and not cancelled():
-            desktop_talk.speak(core,result,cancelled)
+        spoken=result.pop("spoken",result["message"])
+        if not result.get("audio") and spoken and not cancelled():
+            speech=dict(result,message=spoken)
+            desktop_talk.speak(core,speech,cancelled)
+            if "audio" in speech:
+                result["audio"]=speech["audio"]
         with core.lock:
             check(not cancelled(),_GONE)
             project_spaces.require_current(core,actor,projects.OWNER,s.version)
