@@ -97,6 +97,11 @@
    <button id="focusView" type="button" aria-pressed="false" hidden>Focus</button>
    <button class="model" id="model" data-do="settings"></button>
    <button class="icon" id="more" data-do="settings" data-icon="SlidersHorizontal" aria-label="Settings"></button>
+   <button id="telemetry" class="telemetry" type="button" data-do="diagnose" aria-haspopup="dialog" aria-controls="dialog" aria-label="PC status" hidden>
+    <span id="telemetryVram">VRAM —</span>
+    <span id="telemetryModel" class="cut">LM Studio —</span>
+    <span id="telemetryWorker" title="Self-improvement worker active" hidden>Improving</span>
+   </button>
   </header>
   <p id="relayConnection" role="status" data-state="connected">Connected to Relay</p>
   <div id="page"></div>

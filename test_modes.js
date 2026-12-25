@@ -10,6 +10,32 @@ const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const profiles = readFileSync(join(__dirname, 'web', 'assistant-profiles.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test('PC header shows live telemetry, opens diagnostics, and clears unavailable readings',async()=>{
+  const {el,click,server,poll,calls}=await browser(new Map(),[],false,true,
+    {telemetry:true,home:{...projectHome('owner'),sourceImprovements:true}});
+  assert.equal(el('telemetry').hidden,false);
+  assert.equal(el('telemetryVram').textContent,'VRAM 6.2 / 16 GB');
+  assert.equal(el('telemetryModel').textContent,'test');
+  assert.equal(el('telemetryWorker').textContent,'Improving');
+  assert.match(el('telemetry')['aria-label'],/PC status.*Loaded in LM Studio: test.*worker active/);
+  assert.deepEqual(calls.filter(({path})=>['/api/gpu','/api/improvements'].includes(path)),[
+    {path:'/api/gpu',body:{op:'status'}},{path:'/api/improvements',body:{op:'status'}}
+  ]);
+  await click('diagnose');
+  assert.match(el('dialogbody').innerHTML,/PC status.*Memory/s);
+  await click('close');
+  server.telemetryOffline=true;
+  server.modelError='LM Studio is offline';
+  server.clock+=9000;
+  await poll().run();await settle();
+  assert.equal(el('telemetryVram').textContent,'VRAM —');
+  assert.equal(el('telemetryModel').textContent,'LM Studio offline');
+  assert.equal(el('telemetryWorker').hidden,true);
+  const paired=await browser(new Map(),[],false,false,{telemetry:true});
+  assert.equal(paired.el('telemetry').hidden,true);
+  assert.ok(paired.calls.every(({path})=>!['/api/gpu','/api/improvements'].includes(path)));
+});
+
 test('Settings tabs switch by click or keyboard and preserve inactive controls',async()=>{
   const {el,click,server}=await browser();
   await click('settings');
@@ -106,7 +132,7 @@ function fakeAudio(server) {
 async function browser(storage = new Map(), workflows = ['scene.json'], withDictation = false, pc = true, launch={}) {
   const elements = {}, events = {}, sent = [], pending = [];
   const uploads = [], targets = [], thumbs = [], voice = { cancel(){}, active:false };
-  const timers = new Map(), calls = [], server = {traffic:[],reloads:0,urls:[],revoked:[],pip:launch.pip};
+  const timers = new Map(), calls = [], server = {traffic:[],reloads:0,urls:[],revoked:[],pip:launch.pip,clock:Date.now()};
   function el(id) {
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
@@ -204,6 +230,15 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     }
     else if (path === '/api/models' && server.modelError) return {ok:false,json:async()=>({error:server.modelError})};
     else if (path === '/api/models') body = server.models||{ models: ['test'], vision_models:['local-vision'] };
+    else if (launch.telemetry&&path==='/api/pc_status') body={Memory:'Available'};
+    else if (launch.telemetry&&path==='/api/gpu'){
+      if(server.telemetryOffline)throw TypeError('fetch failed');
+      body={metrics:{'NVIDIA graphics':'Name, free VRAM, total VRAM, GPU load\nGPU, 10035 MiB, 16384 MiB, 38 %'}};
+    }
+    else if (launch.telemetry&&path==='/api/improvements'){
+      if(server.telemetryOffline)throw TypeError('fetch failed');
+      body={state:'generating',automatic:true};
+    }
     else if (path === '/api/display_name') {
       body={displayName:home.displayName=JSON.parse(options.body).value.trim()};
     }
@@ -255,6 +290,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   vm.runInNewContext(scripts.join('\n'), {
     document: server.document={
       getElementById: el, addEventListener(name, fn){ events[name] = fn },
+      querySelector(selector){return launch.telemetry&&selector==='#telemetry'?el('telemetry'):null},
       createElement: tag => tag==='section'?el('talkWidget'):tag==='template'?{
         content:{querySelector(selector){
           assert.equal(selector,'img');
@@ -279,6 +315,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       static revokeObjectURL(url){server.revoked.push(url)}
     },
     fetch, URLSearchParams, AbortController, Event, Blob, atob, crypto:require('node:crypto').webcrypto,
+    ...(launch.telemetry?{Date:class extends Date{static now(){return server.clock}}}:{}),
     confirm(message){(server.confirmations??=[]).push(message);return !!server.confirm?.()},
     setTimeout(fn, ms){ timers.set(fn,ms);return fn }, clearTimeout(fn){timers.delete(fn)},
     glyphs: { Check: '<check/>' },
