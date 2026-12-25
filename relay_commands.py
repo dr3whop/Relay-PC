@@ -1,5 +1,8 @@
 """Recognize a single direct request about Relay. No model, settings writes or actions."""
 import re
+from html import unescape
+from pathlib import Path
+from typing import NamedTuple
 
 
 _LEAD = re.compile(
@@ -70,6 +73,117 @@ def _capability(words):
 def capability(text):
     """Identify a capability question or browser feedback without consulting models or permissions."""
     return _capability(_words(text))
+
+
+class HelpSection(NamedTuple):
+    source: str
+    heading: str
+    text: str
+
+
+# Use the shipped user guides, including setup procedures and scope limits.
+# Engineering plans and test reports are not sources for current capabilities.
+_HELP_GUIDES = {
+    "START_HERE.html": None,
+    "README.md": None,
+    "FIRST_SESSION.html": None,
+    "docs/GITHUB_READER.md": ("Configure a separate online session", "Expiry and recovery"),
+    "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay"),
+    "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Search a project library",
+                          "Voice and selected media", "Project profiles and schedules"),
+    "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),
+    "docs/LIVE_DESKTOP.md": ("Start normally", "Talk during one Desktop task", "Taking control", "Try the preview"),
+    "docs/OFFLINE.md": ("Prepare a private kit", "Check and start", "Runtime limits"),
+}
+_HELP_WORDS = re.compile(r"[a-z0-9]+")
+_HELP_STOP = frozenset("a about an app are assistant be between can connect connecting could describe do does "
+                       "explain for from get here how i in is it me my of on or pc possible relay should show "
+                       "tell that the this to up use was we what when where which who will with work would you your".split())
+_HELP_ALIASES = {
+    "phone": "phone iphone ios mobile smartphone safari pairing",
+    "pair": "pair pairing paired",
+    "setup": "setup install installing start started configure configuring run",
+    "github": "github",
+    "desktop": "desktop screen keyboard mouse click clicks",
+    "handoff": "handoff handoffs hand delegate delegation delegating transfer transferring specialist specialists",
+    "media": "media comfyui image images video videos music render",
+    "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
+    "capabilities": "capability capabilities features tools skills",
+}
+_HELP_TERMS = {alias: topic for topic, aliases in _HELP_ALIASES.items() for alias in aliases.split()}
+_HTML_HELP_HEADING = re.compile(r"<h([1-3])\b[^>]*>(.*?)</h\1>", re.I | re.S)
+_MD_HELP_HEADING = re.compile(r"^#{1,3}[ \t]+(.+)$", re.M)
+
+
+def _help_terms(text):
+    text = re.sub(r"\bset up\b", "setup", text.casefold())
+    return set(_HELP_WORDS.findall(text)) - _HELP_STOP
+
+
+def _help_html(text):
+    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+    text = re.sub(r"<ol\b[^>]*>(.*?)</ol>", lambda match: "\n" + "\n".join(
+        f"{number}. {item}" for number, item in enumerate(re.findall(r"<li\b[^>]*>(.*?)</li>", match[1], re.S), 1)
+    ) + "\n", text, flags=re.I | re.S)
+    text = re.sub(r"<li\b[^>]*>", "\n- ", text, flags=re.I)
+    text = re.sub(r"</(?:p|li|label|section|div)>|<br\s*/?>", "\n", text, flags=re.I)
+    text = unescape(re.sub(r"<[^>]*>", "", text))
+    return "\n\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+
+
+def _guide_sections(root, filename, allowed):
+    try:
+        with (root / filename).open(encoding="utf-8") as guide:
+            text = guide.read(128_001)
+    except (OSError, UnicodeError):
+        return
+    if len(text) > 128_000:
+        return
+    html = filename.endswith(".html")
+    pattern = _HTML_HELP_HEADING if html else _MD_HELP_HEADING
+    headings = list(pattern.finditer(text))
+    for index, match in enumerate(headings):
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
+        heading = re.sub(r"^\d+\s+", "", _help_html(match[2])) if html else match[1].strip()
+        if allowed is not None and heading not in allowed:
+            continue
+        section = text[match.end():end]
+        if html:
+            section = _help_html(section)
+        else:
+            section = re.sub(r"\[([^\]\n]+)\]\([^)\n]+\)", r"\1", section).strip()
+        if not section:
+            continue
+        # Keep the opening instructions and avoid cutting a sentence mid-line.
+        if len(section) > 3500:
+            excerpt = section[:3500]
+            section = (excerpt.rsplit("\n", 1)[0] if "\n" in excerpt else excerpt.rsplit(" ", 1)[0]).rstrip()
+        yield HelpSection(filename, heading, section)
+
+
+def help_sections(prompt, *, root=None):
+    """Return up to three relevant source excerpts for a Relay help question."""
+    root = Path(__file__).resolve().parent if root is None else root
+    words = _help_terms(prompt)
+    query = {_HELP_TERMS.get(word, word) for word in words}
+    overview = capability(prompt) == "overview" or not query or query == {"capabilities"}
+    ranked = []
+    for filename, allowed in _HELP_GUIDES.items():
+        for section in _guide_sections(root, filename, allowed):
+            heading_words = _help_terms(section.heading)
+            heading = {_HELP_TERMS.get(word, word) for word in heading_words}
+            body_words = _help_terms(section.text)
+            body = {_HELP_TERMS.get(word, word) for word in body_words}
+            if filename == "docs/GITHUB_READER.md":
+                heading.add("github")
+            score = (4 * len(query & heading) + 3 * len(words & heading_words)
+                     + len(query & body) + len(words & body_words))
+            if overview and section.heading == "What Relay can do":
+                score += 10
+            if score:
+                ranked.append((score, section))
+    ranked.sort(key=lambda entry: entry[0], reverse=True)
+    return tuple(section for _, section in ranked[:3])
 
 
 _VOICE = r"(?:(?:your|the|relay's) (?:own )?)?(?:(?:speaking|assistant|default) )?voice"
