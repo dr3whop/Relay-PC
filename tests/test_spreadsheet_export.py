@@ -39,6 +39,19 @@ class SpreadsheetExportTests(TestCase):
         self.assertEqual(desk.table_summary(raw, ".xlsx")["columns"][1]["sum"], "1408.45")
         self.assertFalse(sheet._charts)
 
+    def test_column_width_uses_displayed_numbers_wide_text_and_longest_line(self):
+        long = "x" * 80
+        raw, sheet = self.export('ID,Amount,Description,Comments\n'
+                                 'A,1234567890.12,"' + '界' * 12 + '\nShort",'
+                                 + long + '\nB,1,Short,Brief')
+        widths = [sheet.column_dimensions[key].width for key in "ABCD"]
+        self.assertEqual(widths, [14, 19, 27, 56])
+        self.assertEqual(sheet["B2"].number_format, "#,##0.00")
+        self.assertEqual(sheet["D2"].value, long)
+        self.assertGreater(sheet.row_dimensions[2].height, sheet.row_dimensions[3].height)
+        self.assertFalse(sheet.sheet_view.showGridLines)
+        self.assertEqual(desk.table_summary(raw, ".xlsx")["columns"][1]["sum"], "1234567891.12")
+
     def test_preserve_identifiers_precision_percent_and_dates_on_read_back(self):
         data = ("Order ID,SKU,ID,Zip,Code,Date,Year,Rate,Measure,Quantity\n"
                 "123,654,777,00301,0009,2024-02-29,2024,12.50%,1234567890123456,0.0230\n"

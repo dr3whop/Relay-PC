@@ -4,7 +4,7 @@ from decimal import Decimal
 import re
 
 from desk import check, slide_sections
-from presentation_export import parse, _fits
+from presentation_export import _body_size, _cover, _fits, _picture_text, parse
 from web_research import credible_publisher
 
 
@@ -86,7 +86,7 @@ def _insert(part, exhibit):
 
 
 def _available(page):
-    return not (page.chart or page.table or page.picture or page.diagram)
+    return not (page.chart or page.table or page.picture or page.diagram or page.takeaways)
 
 
 def _add_chart(parts, pages, sources, rows, log):
@@ -134,12 +134,11 @@ def _add_chart(parts, pages, sources, rows, log):
 
 
 def _fits_picture(page, cover):
+    title, body = _picture_text(cover)
     try:
-        if cover and len(page.points)<=1:
-            _fits([page.title],5.4,3.8,52,24)
-            _fits(page.points,5.4,1.46,23)
-        else:
-            _fits(page.points,4.55,4.95,23,gap=16)
+        _fits([page.title], title[2], title[3], 52 if cover else 35, 24)
+        _body_size(page.points, body[2], body[3], 23, len(page.points) > 1,
+                   16 if len(page.points) <= 4 else 8)
     except ValueError:
         return False
     return True
@@ -156,8 +155,9 @@ def arrange(text,prompt,sources,photos,rows,log):
     if not photos or not allow(prompt,"picture"):
         return "\n---\n".join(parts),()
     used=[]
-    free=[i for i,part in enumerate(parts) if _available(parse(part)) and
-          _fits_picture(pages[i],not i and len(parts)>1)]
+    arranged = [parse(part) for part in parts]
+    free=[i for i,page in enumerate(arranged) if _available(page) and
+          _fits_picture(page,_cover(page,i+1,len(parts)))]
     for photo in sorted(photos,key=lambda p:abs(p.width/p.height-.91)):
         if not free:
             break

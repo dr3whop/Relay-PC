@@ -37,6 +37,18 @@ class PaperExportTests(TestCase):
         self.assertEqual(footer.alignment, WD_ALIGN_PARAGRAPH.CENTER)
         self.assertEqual(footer._p.xpath("w:fldSimple/@w:instr"), ["PAGE"])
 
+    def test_executive_section_styles_text_and_bullets_until_next_heading(self):
+        doc = self.reopen("# Study\n## Executive Summary\nThe main result.\n"
+                          "- Follow-up action.\n## Methods\nOrdinary text.")
+        _, heading, callout, bullet, _, ordinary = doc.paragraphs
+        self.assertEqual(str(heading.style.font.color.rgb), "006E68")
+        self.assertEqual(callout.style.name, "Executive Takeaways")
+        self.assertGreater(callout.style.paragraph_format.left_indent, 0)
+        self.assertEqual(callout.style.element.xpath("w:pPr/w:shd/@w:fill"), ["E0EFEC"])
+        self.assertEqual(bullet.style.name, "List Bullet")
+        self.assertEqual(bullet._p.xpath("w:pPr/w:shd/@w:fill"), ["E0EFEC"])
+        self.assertEqual(ordinary.style.name, "Normal")
+
     def test_notes_keep_plain_text_bullets_numbering_and_inline_emphasis(self):
         draft = ("**Decisions** for *Tuesday* and _Friday_\n- Run `check_file()`\n* 2*3*4 is 24\n"
                  "1. Keep *unfinished markup and user_id_2.\n2. Check [2]\tand [1].\x00")
