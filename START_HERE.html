@@ -47,12 +47,12 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <p class="tip">Only use locally hosted models for private work. Relay speaks to the local LM Studio API. It does not need an OpenAI key. An installed model or external workflow can have its own limitations and terms.</p>
 </section>
 <section>
-<h2>3 &nbsp; Pair an iPhone</h2>
+<h2 id="pair-an-iphone">3 &nbsp; Pair an iPhone</h2>
 <ol>
 <li>Get <a href="https://tailscale.com/download">Tailscale</a> for the Windows PC and phone. Sign in to the same private network on each device. Keep both connected. Use personal, untagged devices.</li>
 <li>Start Relay in normal mode with <b>Start.cmd</b>, then double-click <b>Phone.cmd</b>. Wait for <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve</a> to confirm the private HTTPS address. Enable HTTPS if prompted, keep Funnel off and leave the window open.</li>
-<li>Open the PC setup link from that window on your PC. It fills in the HTTPS address under <b>Pair phone</b>. You can also paste the address there yourself. Choose <b>Create pairing code</b>.</li>
-<li>Scan the QR with your iPhone camera. You can also open your private HTTPS address (for example, <code>https://your-pc.your-network.ts.net</code>) in Safari and enter the five-minute, single-use code. Bookmark the clean address. Pair each browser once.</li>
+<li>For <b>iPhone Quick-Remote</b>, open the PC setup link from that window on your PC. It fills in the Tailscale HTTPS address under <b>Pair phone</b>. You can also paste the address there yourself. Choose <b>Create pairing code</b>.</li>
+<li>Scan the QR with your iPhone camera. You can also open your private HTTPS address (for example, <code>https://your-pc.your-network.ts.net</code>) in Safari and enter the five-minute, single-use code. Bookmark the clean address. Pair each browser once. If repeated incorrect PINs trigger a cooldown, wait before trying again.</li>
 <li>Look for <b>Connected to Relay</b> in Safari and check <b>Pair phone → Refresh devices</b> on the PC. To verify access away from home, switch the iPhone to cellular with Tailscale connected and open <b>PC status</b>. Choose <b>Disconnect</b> on the PC to revoke that browser. Sessions expire after 28 days.</li>
 </ol>
 <p>The iPhone uses the <code>.ts.net</code> address on home Wi-Fi and on cellular. The LAN and Tailscale IPs are diagnostics. Relay listens on the PC’s loopback address, so keep port 8765 closed in Windows Firewall and on your router. If Safari cannot reach the page, check that Serve is still running, both devices are connected, and your tailnet policy allows the iPhone to reach the PC over HTTPS.</p>
@@ -61,6 +61,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 </section>
 <section>
 <h2>Using Relay</h2>
+<p><a href="#capability-setup">Set up optional capabilities</a> after the base launcher and local model work.</p>
 <h3>Remember your mode and link chats</h3>
 <p>Choose Chat, Agent, Desktop, Word, Excel, Slides or ComfyUI in the message box. Relay remembers your choice in this browser across messages, new chats and refreshes. Desktop is available on the PC only. A one-time Windows app launch does not change your mode. If a saved ComfyUI workflow disappears, choose another before sending.</p>
 <p>Click the <b>Link chats</b> chain icon beside the paperclip. Search and check up to three other Relay conversations, then select <b>Done</b>. Each message uses excerpts from the last four completed turns of each linked chat. Remove a chip with its ×. Sending saves that selection for subsequent messages in the same chat. To open the original, click its name beside a sent message. Links never grant file access.</p>
@@ -104,7 +105,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <p><b>Quick</b> is the default. It asks supported Qwen3.5, Qwen 4 and Gemma 4 models to skip extended reasoning. Choose <b>Model default</b> for harder questions. Long text drafts can continue automatically for up to two more passes. If the model runs out of space mid-tool call, Relay discards the incomplete call and can retry once with a smaller 2,048-token budget. For long documents, use Word, Excel or Slides mode so Relay can continue the draft as text.</p>
 <p>During a response, watch the stage, elapsed time and last action. Use <b>Steer</b> to change direction while the model is generating. Relay replaces its unfinished response and keeps completed tool results. Neither <b>Steer</b> nor <b>Stop</b> undoes an earlier save. You can steer up to six times per task.</p>
 <h3>Chat, files and memory</h3>
-<p>Attach up to four trusted documents per turn, up to 8 MB each. Relay uses text previews with a combined limit of 18,000 characters, plus table summaries. It reads the first 40 PDF pages at most. Scanned pages require text recognition elsewhere. It reads paragraphs and basic tables from Word, text boxes from slides, and the first worksheet of Excel files. It can miss charts, drawings, text boxes, hidden content, formatting and formulas.</p>
+<p>Attach up to four trusted documents per turn, up to 8 MB each. Relay uses text previews with a combined limit of 18,000 characters, plus table summaries. It reads the first 40 PDF pages at most. For scanned pages, add the document to the Library for OCR. It reads paragraphs and basic tables from Word, text boxes from slides, and the first worksheet of Excel files. It can miss charts, drawings, text boxes, hidden content, formatting and formulas.</p>
 <p>Table summaries use the first row as headers, up to 50 columns and 10,000 data rows. Numeric cells use US-style separators. For Excel, save after recalculating to update cached values. Verify important totals. For follow-ups, Relay includes up to eight completed turns, giving the most space to the latest one. Long excerpts keep the beginning and end. Reattach files for exact analysis. Explicit notes in <b>Memory</b> accompany new prompts.</p>
 <h3>Save a verified print-log copy</h3>
 <p>On the PC, start a fresh Chat, Agent or Excel conversation. Attach only <a href="docs/samples/print-log.xlsx">the sample workbook</a> or <a href="docs/samples/print-log.csv">the CSV</a>. Use <b>Calculate print log differences</b>, review the request and send it. The input needs literal values under <code>Part</code>, <code>Planned_g</code> and <code>Used_g</code>. Use the <code>Report</code> sheet for XLSX.</p>
@@ -137,6 +138,31 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <li>Export a copy in API format. Put that JSON file in <code>%LOCALAPPDATA%\RelayPC\Workflows</code>. Paste this folder path in File Explorer. Ordinary canvas JSON will not work.</li>
 <li>In Relay, choose <b>Use ComfyUI → Refresh list</b>. Choose your workflow. Ask for a scene, then review the proposed text. If the GPU is short on memory, unload Qwen in LM Studio after the preview appears, before approving the render.</li>
 <li>After approval Relay submits the workflow once. Check ComfyUI for its output. A queue ID only confirms submission. Workflow nodes can use network services, spend credits or write files. Review all nodes before use. The templates never come from the phone or model.</li></ol>
+</section>
+<section>
+<h2 id="capability-setup">Set up optional capabilities</h2>
+<h3>Planning, model selection and local help</h3>
+<p>Start with <b>Personal → Auto</b> and give Relay a goal, constraints and a result it can check. Complex requests can use multi-step planning and self-critique. In the four-tab <b>Settings</b> modal, refresh LM Studio's model list after loading a model. Automatic tuning selects an eligible model and budgets reply space. Save explicit model choices when you need a fixed role. The activity log identifies the selected model. Watch replies stream as formatted Markdown and check the header model and VRAM pill for reported status.</p>
+<p>For Grounded Self-Reasoning, ask “How do I search my Library?” in Personal Chat or Auto. Relay answers from its bundled guides and can show matching excerpts if the local model is unavailable. Ask about capability readiness before using an optional service. The Unified Capability Registry reports missing tools or services.</p>
+<h3>Memory, Library and research</h3>
+<p>Review retained cross-session details in <b>Memory</b>. Add selected documents to the Library and index them. Set up optional ChromaDB in Relay's Python environment for semantic search. PDF and OCR text can be grouped by detected headings. Select several documents and ask for a comparison that cites the passages from each file.</p>
+<p>For a public research question, use Personal Auto or Talk with internet access. Prepare Playwright and its Chromium browser in Relay's environment if research needs headless rendering of sparse pages. Use optional yt-dlp for captions from a supported public video URL and PyMuPDF for fast text PDF ingestion. Check captions, page excerpts and search previews against the source. Verified citations can carry over to related Talk questions and Office drafts.</p>
+<h3>Voice, screen callouts and recurring work</h3>
+<p>Set up the optional Faster-Whisper backend and speech model for local dictation. GPU use requires a compatible NVIDIA setup and CUDA libraries. Keep the standard local Whisper model for fallback. For playback, choose and preview a natural TTS voice in local voice settings. The sanitizer turns Markdown and links into readable speech.</p>
+<p>With a vision model loaded, select one window in <b>Live Desktop</b> and use <b>Guide me</b> to point out visible controls. With desktop permission, record and replay a verified macro or save and restore a named workspace layout. Review the window before replaying. To run work on a condition, set a file, folder or URL watch in Schedules. Keep Relay running and the PC awake, then check the quiet run history.</p>
+<h3>One-Prompt Media Studio</h3>
+<p>Install and start local ComfyUI with the supported LTX workflow and model files. Set up ACE Music Flash and a local narrator. Ask Personal Auto for a script-based movie clip with an original score and narration. Relay plans the script and shots, lowers the score during speech and can assemble a PyAV storyboard if video rendering fails. Review the result and receipt for any fallback. Free space on the output and staging volumes before retrying a low-space warning. <a href="README.md#make-a-cinematic-clip">Media setup and examples</a></p>
+<h3>Local utilities and exports</h3>
+<ul>
+<li>In Personal Auto, summarize disposable text with Smart Clipboard or copy a finished reply to the clipboard. Windows clipboard access can fall back to PowerShell. Review a refined prompt before sending it.</li>
+<li>Attach a workbook and ask for Auto-Insights. Check the source cells and review the exported Excel copy. Request Word or PowerPoint to get structured drafts, citations and slide notes.</li>
+<li>Attach a high-contrast photo to request an SVG outline or optional STL. Check the print geometry in a slicer. Ask for an architecture diagram to get Mermaid source and an SVG preview.</li>
+<li>Grant one trusted folder to Agent and request a Smart File Organizer dry run. Review proposed moves and duplicate or stale file findings before approving changes.</li>
+<li>Ask for PC health to read the System Health Watchdog report. NVIDIA readings depend on available telemetry. Use Local API Workbench with a trusted local service or structured configuration and review the target and proposed edits.</li>
+<li>Set up the read-only GitHub connection before asking Personal Auto to triage Relay-PC issues or check PR readiness. <a href="README.md#connect-github-for-issue-reading">GitHub setup</a></li>
+</ul>
+<h3>Review local improvements</h3>
+<p>Open <b>Personal → Memory → Improve Relay</b> and request a candidate improvement. Relay can test a candidate in a copy before applying it. Read the risk badge and unified diff and approve installation only after reviewing the change. Keep its <code>relay-checkpoint-*</code> reference for <a href="docs/LEARNING.md#improve-relays-source">rollback</a>.</p>
 </section>
 <section>
 <h2>Storage and troubleshooting</h2>

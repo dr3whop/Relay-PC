@@ -27,6 +27,10 @@ For every goal or fix, record **how to build it** in the [build guide](docs/BUIL
 
 Use [status](docs/STATUS.md) for the reader-facing summary and [change history](CHANGELOG.md) for dated outcomes. Separate proposed work, simulations, Windows checks and real model results. In a planning session, update plans, design examples and test materials only. Keep private data outside Git. Check the path allowlist and inspect the diff before publishing.
 
+## Ground local capability answers
+
+For Relay setup and capability questions, use the Windows quick start in [README.md](README.md), the steps in [START_HERE.html](START_HERE.html#capability-setup) and the [merged implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-137). Prefer the guide for the requested workflow and cite its section. State relevant prerequisites, including the profile, permission, model or optional service. Use the capability readiness report for machine-specific availability and the checkpoint for the evidence behind testing claims. Keep checkout paths, paired-device addresses and credentials out of public docs and examples.
+
 ## Subsystem File Router (Auto-Target)
 
 Match the requested behavior to the most specific row. Open the relevant listed source files and use their matching tests. A dash means there is no matching file under `tests/`.
@@ -39,7 +43,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | Compound desktop commands | `desktop_sequences.py` | — |
 | Desktop talk and learned actions | `desktop_talk.py`, `desktop_learning.py` | `tests/test_desktop_talk.py`, `tests/test_desktop_learning.py` |
 | Desktop stop hotkeys and smoke checks | `desktop_stop.py`, `desktop_smoke.py` | — |
-| Folder organization, duplicates, and large or stale files | `file_organizer.py` | `tests/test_file_organizer.py` |
+| Smart File Organizer dry runs, duplicates, and large or stale files | `file_organizer.py` | `tests/test_file_organizer.py` |
 | Verified form filling and readback | `form_control.py` | `tests/test_form_control.py` |
 | Live desktop guidance and input | `live_desktop.py` | `tests/test_live_desktop.py` |
 | Live overlay and physical takeover | `live_overlay.py` | `tests/test_live_overlay.py` |
@@ -59,7 +63,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | Code workers and approved execution | `code_worker.py`, `approved_code.py` | `tests/test_code_worker.py`, `tests/test_approved_code.py` |
 | Optional Python tools, clipboard, and Markdown fallback | `bootstrap.py`, `operations.py`, `orchestrator.py` | `tests/test_code_worker.py`, `tests/test_orchestrator.py` |
 | GPU queue scheduling and cancellation | `gpu_queue.py` | `tests/test_gpu_queue.py` |
-| PC hardware pressure, NVIDIA thermals, and process usage | `system_watchdog.py` | `tests/test_system_watchdog.py` |
+| System Health Watchdog, NVIDIA thermals, and process usage | `system_watchdog.py` | `tests/test_system_watchdog.py` |
 | Document jobs and Office publishing | `document_operations.py` | `tests/test_document_operations.py`, `tests/test_document_jobs.py` |
 | Research-paper prompts and follow-ups | `paper_dialog.py`, `talk_session.py` | `tests/test_talk_session.py` |
 | Research-paper DOCX exports and citations | `paper_export.py` | `tests/test_paper_export.py` |
@@ -68,7 +72,11 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | PDF rendering and verification | `pdf_copy.py` | `tests/test_pdf_copy.py` |
 | Library OCR and OCR worker | `library_ocr.py`, `ocr_worker.py` | `tests/test_library_ocr.py`, `tests/test_ocr_worker.py` |
 | Analysis exports | `analysis_exports.py` | `tests/test_analysis_exports.py` |
-| Architecture diagrams, flowcharts, and Mermaid previews | `diagram_export.py` | `tests/test_diagram_export.py` |
+| Architecture Diagram generator, Mermaid flowcharts, and SVG previews | `diagram_export.py` | `tests/test_diagram_export.py` |
+| Photo-to-3D-Print SVG outlines and optional STL extrusion | `svg_vectorizer.py` | `tests/test_svg_vectorizer.py` |
+| Standalone prompt intent refinement | `prompt_refiner.py` | `tests/test_prompt_refiner.py` |
+| Video caption and native PDF ingestion | `media_ingest.py` | `tests/test_media_ingest.py` |
+| Local API health and structured configuration workbench | `api_workbench.py` | `tests/test_api_workbench.py` |
 | Git branch access and GitHub reads | `git_connection.py`, `github_reader.py` | `tests/test_git_connection.py`, `tests/test_github_reader.py` |
 | GitHub service and saved connections | `github_service.py`, `connections.py` | `tests/test_github_service.py`, `tests/test_connections.py` |
 | GitHub issues and connections UI | `web/github-issues.js`, `web/connections.js` | — |
@@ -93,13 +101,13 @@ Apply these rules on every task. They take precedence when other project rules c
 ## Parallel & Multi-Task Safety Rules
 
 1. **Check workspace state before editing:** Run `git status --short` before modifying any file. If the working tree has uncommitted changes from another active task or session, do NOT overwrite those files on `main`.
-2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (e.g., `E:\Relay-Worktrees\<branch-slug>` on branch `feat/<task-slug>`) before making edits, or pause and ask before touching dirty files.
+2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (for example, a branch named `feat/<task-slug>` in a worktree on the Game drive) before making edits, or pause and ask before touching dirty files.
 3. **High-collision file guard:** Treat `orchestrator.py`, `conversations.py`, `checked_planning.py`, `model.py`, and `relay.py` as shared core hubs. Keep edits to these files minimal, modular (preferring new helper functions over rewriting existing blocks), and check `git diff` right before finishing to ensure no concurrent edits were clobbered.
 4. **Clean PR/commit handoff:** Leave each task on a clean, tested branch ready to merge sequentially into `main` without conflicts.
 
 ### Non-Overlapping Concurrent Batch Rule
 
-- **Use the Game drive for temporary worktrees.** Always create temporary worktrees under `E:\Relay-Worktrees\<branch-slug>`. Never create them on the Desktop, including paths such as `..\Relay-*`.
+- **Use the Game drive for temporary worktrees.** Create temporary worktrees under `Relay-Worktrees\<branch-slug>` at the root of the Game drive. Keep them off the Desktop.
 - **Remove merged worktrees immediately.** After merging a PR into `main`, run `git worktree remove --force <worktree-path>` from the primary checkout and verify the temporary folder is gone.
 - **Block concurrent edits to shared core hubs.** Never run two tasks concurrently if both modify the same shared hub file. The shared hubs are `orchestrator.py`, `conversations.py`, `operations.py`, `checked_planning.py`, `model.py`, `relay.py`, and `web/app.js`. This rule applies across branches and worktrees.
 - **Check active branches and isolate overlapping work.** Before starting any task, run `git status --short` and `git worktree list`. Check the pending edits and branch diffs in active worktrees against the new task's file scope. If an active worktree or branch is touching any file in scope, use a separate worktree. If a shared hub overlaps, warn the owner and queue the new task until the current shared-hub task finishes.
