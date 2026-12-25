@@ -1189,7 +1189,7 @@ class Relay:
                     actor={"id":job["actor"],"_version":job["context"]["relaySetting"]}
                     if job["context"].get("capabilities"):
                         project_spaces.require_current(self,actor,projects.OWNER,actor["_version"])
-                        saved={"message":task_planning.CAPABILITIES}
+                        saved={"message":orchestrator.help_answer(job["prompt"])}
                     else:
                         saved=voice_settings.command(self,actor,job["prompt"])
                     check(saved,"Check the available voice settings and try again.")

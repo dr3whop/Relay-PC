@@ -584,6 +584,16 @@ Run from the repository root with the existing environment.
 * **Windows Excel.** In a separate hidden instance, [open](https://learn.microsoft.com/en-us/office/vba/api/excel.workbooks.open) only disposable samples read-only with [macros disabled](https://learn.microsoft.com/en-us/office/vba/api/excel.application.automationsecurity), events off and link updates off. Four samples retained filters and frozen headers. The typed sample preserved dates, leading zeros and a 16-digit ID with no active formulas or links. All three rendered charts showed labeled axes and updated after changing 12 to −5 in memory. Close without saving.
 * **Rollback.** Stop Relay, preserve new copies and restore the [matching source, profile and kit manifest](RELEASES.md#back-up-and-recover). No schema migration is required.
 
+## Local Relay help
+
+In Windows Personal Auto, [`orchestrator.route`](../orchestrator.py) recognizes standalone questions about Relay's capabilities, first setup, pairing a phone, GitHub and Code with Relay before matching public lookups. It returns a capabilities decision with the original prompt. A normal chat, explicit web research request or attachment stays on its usual path.
+
+[`orchestrator.help_answer`](../orchestrator.py) reads only the fixed guide sections for the matched topic. Keep the phone sequence in [START_HERE.html](../START_HERE.html) aligned with [Phone.cmd](../Phone.cmd) and `phone_check.running_mode`. Keep [Code with Relay](../README.md#code-with-relay) aligned with `git_connection.inspect_repository`. Keep the optional [issue reader setup](GITHUB_READER.md#configure-a-separate-online-session) aligned with `GitHubService._grant` and `GitHubService._config`. The setup and capabilities summaries live in the [README](../README.md#what-relay-can-do).
+
+The existing capabilities worker in [`relay.py`](../relay.py) rechecks the signed-in Personal session and calls `orchestrator.help_answer`. Read each requested section on demand using Python's standard library. The reply names the bundled source and points to it if the section cannot be read. No provider sign-in or desktop action is needed. The reply becomes a normal chat result under the original request ID.
+
+Run `python -m unittest tests/test_orchestrator.py` to verify setup answers, ordinary routing, missing guides and request replay against a disposable Windows profile. To roll back, revert the help routing and guide changes together. No data migration is required.
+
 ## Dependency order
 
 For the implemented [Windows offline trial](DISCONNECTED.md), see the [issue log](ISSUES.md) and [current checkpoint](STATUS.md#implementation-checkpoint).

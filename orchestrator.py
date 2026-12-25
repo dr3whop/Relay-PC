@@ -4,6 +4,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, replace
+from html import unescape
 from pathlib import Path
 from desk import check
 import projects
@@ -628,8 +629,81 @@ def public_google_query(query):
             and _standalone_public(query))
 
 
+_HELP_TOPICS = {
+    "phone": r"(?:link|pair|connect|set up) (?:(?:my|a|the|your) )?(?:phone|iphone|android)(?: (?:to|with) relay(?:[- ]pc)?)?"
+             r"|(?:phone|iphone|android) (?:pairing|setup)|use relay(?:[- ]pc)? on (?:my |a |the )?phone",
+    "github_issues": r"(?:enable|connect|set up|configure|use|read|view) (?:the )?github (?:issues?|issue reader)"
+                     r"|github (?:issues?|issue reader) setup",
+    "github": r"(?:connect|link|set up|configure|use) (?:(?:my|a|the) )?(?:github(?: account| repo(?:sitory)?)?|git)"
+              r"(?: (?:to|with|in) relay(?:[- ]pc)?)?|github (?:setup|connection)",
+    "code": r"(?:(?:use|open|set up) )?code with relay(?:[- ]pc)?"
+            r"|(?:connect|grant access to|use) (?:my |a |the )?(?:local )?git (?:clone|repo(?:sitory)?|folder)",
+    "setup": r"(?:set up|start|install|configure|get started with) relay(?:[- ]pc)?"
+             r"(?: on (?:my pc|windows))?|(?:relay(?:[- ]pc)? )?(?:setup|getting started)",
+    "overview": r"what can relay[- ]pc do(?: for me)?"
+                r"|what (?:are your|are relay(?:[- ]pc)?'s) (?:features|capabilities)"
+                r"|(?:show|tell) me (?:what (?:you|relay(?:[- ]pc)?) can do|(?:your|relay(?:[- ]pc)?'s) (?:features|capabilities))"
+                r"|(?:help|(?:relay(?:[- ]pc)? )?(?:features|capabilities))",
+}
+_HELP_DOCS = {
+    "overview": (("README.md", "What Relay can do"),),
+    "phone": (("START_HERE.html", "Pair a phone from anywhere"),),
+    "github": (("README.md", "Code with Relay"), ("README.md", "Connect GitHub for issue reading")),
+    "github_issues": (("docs/GITHUB_READER.md", "Configure a separate online session"),),
+    "code": (("README.md", "Code with Relay"),),
+    "setup": (("README.md", "First run on Windows"),),
+}
+
+
+def _help_topic(prompt):
+    if relay_commands.capability(prompt) == "overview":
+        return "overview"
+    request = _request(prompt).rstrip(" .?!")
+    request = re.sub(r"^(?:how (?:do|can|should) (?:i|we) |how to |"
+                     r"(?:show me|tell me|help me with) how to |help me )", "", request, flags=re.I)
+    return next((topic for topic, pattern in _HELP_TOPICS.items() if re.fullmatch(pattern, request, re.I)), "")
+
+
+def _help_excerpt(filename, heading):
+    """Read one named section of a bundled guide, independently of the working directory."""
+    with (Path(__file__).resolve().parent / filename).open(encoding="utf-8") as guide:
+        text = guide.read(65537)
+    if len(text) > 65536:
+        return ""
+    if filename.endswith(".html"):
+        section = re.search(r"<h2>[^<]*?" + re.escape(heading) + r"</h2>(.*?)</section>", text, re.S)
+        if not section:
+            return ""
+        steps = re.findall(r"<li>(.*?)</li>", section[1], re.S)
+        return "\n".join(f"{number}. {unescape(re.sub(r'<[^>]+>', '', step))}"
+                         for number, step in enumerate(steps, 1))
+    section = re.search(r"^## " + re.escape(heading) + r"\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not section:
+        return ""
+    return re.sub(r"\[([^\]\n]+)\]\([^)\n]+\)", r"\1", section[1]).strip()
+
+
+def help_answer(prompt):
+    """Answer a validated capabilities job from the guide for its original prompt."""
+    topic = _help_topic(prompt) or "overview"
+    sections = []
+    for filename, heading in _HELP_DOCS[topic]:
+        try:
+            excerpt = _help_excerpt(filename, heading)
+        except (OSError, UnicodeError):
+            excerpt = ""
+        if excerpt:
+            sections.append(f"**{heading}**\n\n{excerpt}\n\nFrom `{filename}`.")
+        else:
+            sections.append(f"Open `{filename}` in the Relay folder and find “{heading}.” "
+                            "The bundled section could not be read.")
+    return "\n\n".join(sections)
+
+
 def route(prompt, files=()):
     """Only user words are eligible. Never route a model response or a web snippet."""
+    if not files and _help_topic(prompt):
+        return "capabilities",prompt
     if relay_commands.capability(prompt):
         return "chat",prompt
     request = _request(prompt)
@@ -1135,6 +1209,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     text=_request(prompt)
     if core.offline:
         return Decision("chat",prompt)
+    if kind=="capabilities":
+        return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
@@ -1455,7 +1531,8 @@ def _prepare(core,session,data):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
-    if not d.get("files") and voice_settings.recognize(core,prompt):
+    if (not d.get("files") and not (_help_topic(prompt) and not d.get("assistantProfile"))
+            and voice_settings.recognize(core,prompt)):
         d.pop("assistantProfile",None)
         return core.submit(d,session,routed_key=routed_key,setting=True)
     topic = d.get("topic","")
