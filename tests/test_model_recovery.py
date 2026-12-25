@@ -48,6 +48,33 @@ class GenerationRecoveryTests(Base):
             self.assertEqual(call.args[:2],("POST","/v1/chat/completions"))
         return [json.loads(call.args[2]) for call in requests]
 
+    def test_long_request_scales_reply_to_loaded_context(self):
+        messages = [{"role":"system", "content":"System instructions."},
+                    {"role":"user", "content":"abcdef " * 1100}]
+        rows = [dict(key="Qwen4-local", max_context_length=32768, loaded_instances=[
+            dict(id="resident", config=dict(context_length=4096))])]
+        catalog = response(dict(models=rows), stream=False)
+        self.assertEqual(self.generate(catalog, response(ANSWER), messages=messages)[1], "stop")
+        discovery, completion = self.http.request.call_args_list
+        self.assertEqual(discovery.args[:2], ("GET","/api/v1/models"))
+        payload = json.loads(completion.args[2])
+        self.assertGreaterEqual(payload["max_tokens"], 1024)
+        self.assertLess(payload["max_tokens"], 1536)
+        self.assertEqual(payload["messages"], messages)
+
+    def test_context_evicts_only_older_exchanges_and_rejects_an_oversized_current_turn(self):
+        old = [{"role":"user", "content":"old " * 2400}, {"role":"assistant", "content":"Earlier reply"}]
+        latest = {"role":"user", "content":"Keep this request."}
+        rows = [dict(key="other-key", loaded_instances=[
+            dict(id="Qwen4-local", config=dict(context_length=4096))])]
+        self.generate(response(ANSWER), messages=[*old, latest], catalog=rows, history_pairs=1)
+        self.assertEqual(self.payloads()[0]["messages"], [latest])
+        self.http.reset_mock()
+        with self.assertRaisesRegex(ValueError, "too little reply space"):
+            self.generate(messages=[old[0]], catalog=[dict(key="Qwen4-local", loaded_instances=[
+                dict(id="Qwen4-local", config=dict(context_length=2048))])])
+        self.http.request.assert_not_called()
+
     def test_stream_unload_retries_same_request_and_closes_both_connections(self):
         first=response(delta(role="assistant"),delta(reasoning_content="hidden"),UNLOADED)
         second=response(ANSWER)
@@ -87,7 +114,7 @@ class GenerationRecoveryTests(Base):
 
     def test_no_unload_retry_for_visual_review_or_offline(self):
         picture={"role":"user","content":[{"type":"image_url","image_url":{"url":"test"}}]}
-        for options in (dict(messages=[picture]),dict(review_only=True),{}):
+        for options in (dict(messages=[picture], catalog=[]),dict(review_only=True),{}):
             with self.subTest(options=options):
                 self.http.reset_mock()
                 self.client.offline=not options
@@ -157,7 +184,8 @@ class GenerationRecoveryTests(Base):
         with mock.patch.dict(os.environ,RELAY_HISTORY_TOKENS="2048"):
             request=self.r.submit(dict(mode="chat",prompt="Continue",files=[],
                                        requestId="f"*32,topic=topic),actor)
-            self.assertTrue(self.r.process_one())
+            with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+                self.assertTrue(self.r.process_one())
         result=self.r.job(request["id"])
         self.assertEqual(result["state"],"done",result["error"])
         payload,=self.payloads()

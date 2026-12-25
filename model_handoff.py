@@ -1,4 +1,4 @@
-"""Select and borrow a local LM Studio model for one complex Personal job."""
+"""Select a resident coding model or borrow a local reasoning model for one job."""
 from contextlib import contextmanager
 from http.client import HTTPException
 import json
@@ -233,6 +233,7 @@ def borrow(studio,job,log,stage,cancelled):
     meta=job["context"]
     current=chosen=job["model"]
     selected=meta["roleMap"]["roles"]["reasoning"]["selected"]
+    coding=job["mode"]=="code"
     owned=None
     try:
         try:
@@ -241,7 +242,12 @@ def borrow(studio,job,log,stage,cancelled):
             # Capture ownership before any load. A malformed inventory cannot prove a new instance is ours.
             check(isinstance(rows,list) and all(isinstance(r,dict) for r in rows),"Invalid LM Studio catalog.")
             existing=[name for r in rows for name in _instances(r)]
-            row=_choose(rows,current,selected,job["mode"]=="agent")
+            if coding and not selected:
+                from model_choices import pick_loaded
+                chosen=pick_loaded(rows,current,"code")
+                row=None
+            else:
+                row=_choose(rows,current,selected,job["mode"]=="agent")
             if row:
                 # LM Studio accepts both keys and instance aliases as generation targets.
                 other_keys={r.get("key") for r in rows if r is not row and _id(r.get("key"))}
@@ -270,12 +276,13 @@ def borrow(studio,job,log,stage,cancelled):
         except _ERRORS:
             if cancelled():
                 raise Stopped()
-            log("Reasoning model handoff unavailable")
+            log("Coding model handoff unavailable" if coding else "Reasoning model handoff unavailable")
             chosen=current
         if cancelled():
             raise Stopped()
         if chosen!=current:
-            stage("Using reasoning model · "+chosen)
+            role="coding" if coding and not selected else "reasoning"
+            stage("Using "+role+" model · "+chosen)
             log(meta["handoff"]+" · Handed off to "+chosen)
         else:
             log(meta["handoff"]+(" · Using the selected model " if selected==current else

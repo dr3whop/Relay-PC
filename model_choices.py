@@ -1,16 +1,72 @@
-"""One previous local selection per model role, separate for each Relay profile."""
+"""Profile model choices and routing for loaded LM Studio instances."""
 import json
 import os
+import re
 from pathlib import Path
 
 from desk import check
-from model_handoff import reasoning_models
+from model_handoff import _id, _reasoning, reasoning_models
 from vision_models import vision_models
 import role_registry
 import review
 
 
 ROLES = tuple(role_registry.ROLES.values())
+
+_CODER = re.compile(
+    r"\b(?:coder|codestral|devstral|starcoder\d*|codegemma|codellama|codegeex\d*)\b", re.I)
+
+
+def pick_loaded(rows, current, task, *, tools=False, min_context=0):
+    """Return a compatible resident alias, or keep the caller's active model."""
+    candidates = []
+    keys = {}
+    instances = {}
+    for row in rows:
+        if not isinstance(row, dict) or not _id(key := row.get("key")):
+            continue
+        keys[key] = keys.get(key, 0) + 1
+        loaded = row.get("loaded_instances")
+        if not isinstance(loaded, list):
+            continue
+        for item in loaded:
+            if not isinstance(item, dict) or not _id(alias := item.get("id")):
+                continue
+            instances[alias] = instances.get(alias, 0) + 1
+            if row.get("type") == "llm" and row.get("format") == "gguf":
+                candidates.append((row, item))
+
+    ranked = []
+    for row, item in candidates:
+        key, alias = row["key"], item["id"]
+        if keys[key] != 1 or instances[alias] != 1 or (alias != key and alias in keys):
+            continue
+        caps = row.get("capabilities")
+        if not isinstance(caps, dict) or (tools and caps.get("trained_for_tool_use") is not True):
+            continue
+        config = item.get("config")
+        context = config.get("context_length") if isinstance(config, dict) else None
+        context = context if type(context) is int and context > 0 else 0
+        if context and context < min_context and alias != current:
+            continue
+        size = row.get("size_bytes")
+        size = size if type(size) is int and size > 0 else 0
+        coding = bool(_CODER.search(key.rsplit("/", 1)[-1].replace("_", "-")))
+        active = current in (alias, key)
+        if task == "vision" and caps.get("vision") is True:
+            score = (not context or context >= min_context, active, context, size)
+        elif task == "code" and coding:
+            score = (not context or context >= min_context, size, context, active)
+        elif task == "quick chat" and size and not coding and not _reasoning(row)[1]:
+            score = (not context or context >= min_context, -size, active, context)
+        else:
+            continue
+        target = key if current == key and len(row["loaded_instances"]) == 1 and key not in instances else alias
+        ranked.append((score, target))
+
+    if not ranked:
+        return current
+    return max(ranked)[1]
 
 
 def studio_installed():

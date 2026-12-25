@@ -174,6 +174,62 @@ def visible(s,trim=True):
     return s.strip() if trim else s
 
 
+def _prompt_tokens(messages, tools=(), response_format=None):
+    """Estimate template, text, schema and image tokens without counting base64."""
+    def tokens(value):
+        size = len(json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+        return (size + 2) // 3
+
+    total = 256 + tokens(tools) + tokens(response_format)
+    for message in messages:
+        content = message.get("content")
+        total += 16
+        if not isinstance(content, list):
+            total += tokens(message)
+            continue
+        total += tokens({key: value for key, value in message.items() if key != "content"})
+        for part in content:
+            total += 2048 if isinstance(part, dict) and part.get("type") == "image_url" else tokens(part)
+    return total
+
+
+def _loaded_context(rows, model):
+    aliases, keys = [], []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("loaded_instances"), list):
+            continue
+        for instance in row["loaded_instances"]:
+            if not isinstance(instance, dict):
+                continue
+            if instance.get("id") == model:
+                aliases.append(instance)
+            if row.get("key") == model:
+                keys.append(instance)
+    matches = aliases or keys
+    if len(matches) == 1 and isinstance(config := matches[0].get("config"), dict):
+        length = config.get("context_length")
+        if type(length) is int and length > 0:
+            return length
+    return None
+
+
+def _fit_context(messages, tools, response_format, budget, context, estimate, history_pairs):
+    reserve = min(budget, max(512, budget // 4))
+    kept = list(messages)
+    start = 1 if kept and kept[0].get("role") == "system" else 0
+    # Only evict old plain exchanges. Preserve the current request, images,
+    # evidence, tool calls and their results together.
+    for _ in range(history_pairs):
+        if context - estimate >= reserve:
+            break
+        del kept[start:start + 2]
+        estimate = _prompt_tokens(kept, tools, response_format)
+    check(context - estimate >= reserve,
+          "This request leaves too little reply space in the loaded context window. "
+          "Shorten the request or increase the context length in LM Studio.")
+    return kept, min(budget, context - estimate)
+
+
 class Studio:
     def __init__(self, port=1234):
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
@@ -307,14 +363,27 @@ class Studio:
         check(data.get("status")=="loaded" and data.get("instance_id")==name,
               "LM Studio did not restore the previous model instance.")
 
-    def generate(self,model,messages,tools,progress,cancelled,*,review_only=False,response_format=None):
+    def routing_catalog(self, cancelled):
+        """Treat the native model catalog as optional for older local servers."""
+        from model_handoff import _ERRORS, _request
+        try:
+            rows = _request(self, "", timeout=2, cancelled=cancelled).get("models")
+        except _ERRORS:
+            rows = None
+        if cancelled():
+            raise Stopped()
+        return rows if isinstance(rows, list) else []
+
+    def generate(self,model,messages,tools,progress,cancelled,*,review_only=False,response_format=None,
+                 catalog=None,history_pairs=0):
         if cancelled():
             raise Stopped()
         if self.media_cleanup:
             self.media_cleanup(self.stage)
         if self.offline:
+            catalog = self.offline_catalog()
             names={row["key"]:next(i["id"] for i in row["loaded_instances"]
-                   if isinstance(i,dict) and i.get("id")) for row in self.offline_catalog()}
+                   if isinstance(i,dict) and i.get("id")) for row in catalog}
             check(model in names or model in names.values(),
                   "Load the chosen offline kit model in LM Studio and select it in Settings.")
             model=names.get(model,model)
@@ -335,6 +404,12 @@ class Studio:
         if review_only:
             check(not tools, "Reviews have no tools.")
             payload.update(temperature=0,max_tokens=1536)
+        estimate = _prompt_tokens(messages, tools, response_format)
+        if catalog is None and estimate >= (4096 if visual else 2048):
+            catalog = self.routing_catalog(cancelled)
+        if (context := _loaded_context(catalog or (), model)) is not None:
+            payload["messages"], payload["max_tokens"] = _fit_context(
+                messages, tools, response_format, payload["max_tokens"], context, estimate, history_pairs)
         try:
             return self._completion(payload,progress,cancelled,review_only)
         except _GenerationError as exc:
@@ -451,7 +526,7 @@ class Studio:
             conn.close()
 
 
-def _review_answer(studio, job, draft, history, log, stage, cancelled):
+def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
     """End of a plain turn. This path cannot re-enter the tool loop or run an action."""
     checks = job["_checks"]
     depth = job["context"]["reviewDepth"]
@@ -497,7 +572,7 @@ def _review_answer(studio, job, draft, history, log, stage, cancelled):
     stage("Correcting the requested format" if errors else "Reviewing the draft locally")
     try:
         options = {"review_only":True} if isinstance(studio, Studio) else {}
-        reply, finish = studio.generate(job["model"], messages, [], lambda *args: None, cancelled, **options)
+        reply, finish = studio.generate(model, messages, [], lambda *args: None, cancelled, **options)
         if cancelled():
             raise Stopped()
         if (finish != "stop" or reply.get("role","assistant") != "assistant"
@@ -895,6 +970,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             digest,recent=compact_history(history,active_paths)
         for p,a in recent:
             messages.extend([{"role":"user","content":p},{"role":"assistant","content":a}])
+    history_pairs = len(recent) if not transform else 0
     files={}
     snippets=[]
     images=[]
@@ -1139,6 +1215,25 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     restrict_tools=bool(images or snippets or linked or (profile and profile["references"]))
     if restrict_tools:
         tools=source_tools(tool_catalog,files,job["prompt"])
+    model = job["model"]
+    catalog = None
+    meta = job["context"]
+    queued_chat = meta.get("roleMap", {}).get("roles", {}).get("chat", {}).get("selected")
+    if (isinstance(studio, Studio) and not (studio.offline or meta.get("offline")) and job.get("origin") == "desktop"
+            and "recurrence" not in meta):
+        from model_choices import pick_loaded
+        from model_handoff import declined
+        estimate = _prompt_tokens(messages, tools)
+        # The queued vision selector already handles ordinary image requests.
+        task = ("vision" if images and estimate >= 4096 and not meta.get("vision_model") else
+                "quick chat" if fast and mode == "chat" and not images and not meta.get("handoff")
+                and model == queued_chat
+                and not declined(job["prompt"]) else None)
+        if task:
+            catalog = studio.routing_catalog(cancelled)
+            model = pick_loaded(catalog, model, task, tools=bool(tools), min_context=estimate + 1024)
+            if model != job["model"]:
+                log("Automatic " + task + " model · " + model)
     requested=_requested_outputs(job["prompt"], roots) if agent and permissions["auto"] else ()
     checklist=None
     if requested and any(t["function"]["name"]=="write_file" for t in tools):
@@ -1257,7 +1352,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             stage("Using tool results" if step else "Processing your request")
         if isinstance(studio,Studio):
             studio.stage=stage
-            studio.fast=fast or bool(recovery or continuations or final)
+            studio.fast=(fast and not meta.get("handoff")) or bool(recovery or continuations or final)
             studio.budget=8192 if mode in ("docx","xlsx","pptx","agent") else 4096
             if final:
                 studio.budget=1024
@@ -1273,7 +1368,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         try:
             if planning:
                 if plan_notes is None:
-                    plan_notes=_plan_response(studio,job["model"],messages,log,stage,interrupted)
+                    plan_notes=_plan_response(studio,model,messages,log,stage,interrupted)
                     if interrupted():
                         raise Stopped()
                     stage("Drafting the checked response")
@@ -1285,8 +1380,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             if structured:
                 pictures=len(images) if job["context"].get("document") else 0
                 try:
-                    answer,finish=studio.generate(job["model"],attempt,[],lambda *_:None,interrupted,
-                                                  response_format=schema(slide_count,pictures,slide_rows))
+                    answer,finish=studio.generate(model,attempt,[],lambda *_:None,interrupted,
+                                                  response_format=schema(slide_count,pictures,slide_rows),
+                                                  history_pairs=history_pairs)
                     check(finish=="stop" and not answer.get("tool_calls"), "Incomplete slide plan.")
                     draft=from_plan(answer["content"],slide_count,pictures,slide_rows)
                     answer={"content":draft}
@@ -1310,7 +1406,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     log("Structured slide plan unavailable. Retrying with the text layout.")
                     continue
             else:
-                answer,finish=studio.generate(job["model"],attempt,available,stream,interrupted)
+                options = {"catalog": catalog} if catalog is not None else {}
+                if history_pairs and isinstance(studio, Studio):
+                    options["history_pairs"] = history_pairs
+                catalog = None
+                answer,finish=studio.generate(model,attempt,available,stream,interrupted,**options)
         except Exception:
             if live and live.end() and not cancelled():
                 continue
@@ -1492,7 +1592,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 return text,desk.proposal("comfy",{"workflow":job["option"],"prompt":text})
             if (checks is not None and finish=="stop" and not (step or retries or continuations
                     or saved_steps or images or linked or job["files"] or (live and live.revisions))):
-                text=_review_answer(studio,job,text,recent,log,stage,cancelled)
+                text=_review_answer(studio,model,job,text,recent,log,stage,cancelled)
             return text,None
         if images and agent and not retried_pixels and not final and not prefix and len(calls)==1 and not files:
             requested_tool=calls[0].get("function",{}).get("name")
