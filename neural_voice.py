@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 import wave
 
 
@@ -28,24 +29,41 @@ _OPERATORS = {"×":"times", "x":"times", "X":"times", "*":"times", "÷":"divided
 
 _CODE_BLOCK = re.compile(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ `~\t]*$|\Z)")
 _LINK_DESTINATION = r"(?:[^\s<>()\[\]]|\([^\s()]*\))+"
-_URL = re.compile(r"(?i)<?\b(?:https?://|www\.)" + _LINK_DESTINATION + r">?")
+_URL = re.compile(r'(?i)(<)?\b(?:https?://|www\.)(?:[^\s<>()\[\]`"“”]|\([^\s()]*\))+(?(1)>)')
+_HEADING = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 _CITATION = re.compile(
-    r"\[\s*(?:\^[-\w]+|(?:\d+\s*[,;–-]\s*)*\d+|(?:source|ref(?:erence)?|citation)\s+\d+"
+    r"\[\s*(?:\^[-\w]+|(?:\d+\s*[,;–—-]\s*)*\d+|(?:source|ref(?:erence)?|citation)\s+\d+"
     r"|citation needed)\s*\]"
     r"|【[^】\n]+】|\ue200cite[^\ue201\n]*\ue201", re.IGNORECASE)
 
 
+def _spoken_url(match):
+    url = match[0]
+    if match[1]:
+        url, punctuation = url[1:-1], ""
+    else:
+        address = url.rstrip(".,;:!?*'’")
+        url, punctuation = address, url[len(address):].replace("*", "")
+    try:
+        host = urlsplit(url if "://" in url else "//" + url).hostname
+    except ValueError:
+        host = None
+    domain = (host or "").rstrip(".").removeprefix("www.")
+    return (domain or "link") + punctuation
+
+
 def prepare_text_for_speech(text):
-    """Keep readable prose and link labels while dropping markup and references."""
+    """Keep prose, link labels and bare link domains for the voice worker."""
     text = _CODE_BLOCK.sub("\n", text.replace("\r\n", "\n"))
     text = re.sub(r"(?m)^ {0,3}\[(?:\^)?[^\]\n]+\]:[^\n]*$", "", text)
     text = re.sub(r"\[([^\[\]\n]+)\]\(<?" + _LINK_DESTINATION + r'>?(?:\s+"[^"\n]*")?\)',
                   r"\1", text)
     text = _CITATION.sub("", text)
     text = re.sub(r"\[([^\[\]\n]+)\]\[[^\[\]\n]*\]", r"\1", text)
-    text = _URL.sub(lambda match: re.search(r"[.,;:!?]*$", match[0].rstrip(">")).group(), text)
+    text = _URL.sub(_spoken_url, text)
     text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
-    text = re.sub(r"(?m)^ {0,3}(?:#{1,6}|>|[-+*]|\d+[.)])[ \t]+", "", text)
+    text = _HEADING.sub(r"\1", text)
+    text = re.sub(r"(?m)^ {0,3}(?:>|[-+*]|\d+[.)])[ \t]+", "", text)
     text = re.sub(r"(?<=\d)\s*(\*)\s*(?=\$?\d)|\*|`+", r"\1", text)
     text = re.sub(r"(?<!\w)(_+)(\S(?:[^\n]*?\S)?)\1(?!\w)", r"\2", text)
     return re.sub(r" +([.,;:!?])", r"\1", " ".join(text.split()))
