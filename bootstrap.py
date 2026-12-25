@@ -144,6 +144,8 @@ def ensure_local_tool(package_name, import_name=None, post_install_cmd=None):
     if import_name is not None and import_name != module:
         raise ValueError("Use the registered import name for this tool.")
     chromium = ("-m", "playwright", "install", "chromium")
+    if package_name == "playwright" and post_install_cmd == "playwright install chromium":
+        post_install_cmd = chromium
     if post_install_cmd is not None and (package_name != "playwright" or
             type(post_install_cmd) not in (tuple, list) or tuple(post_install_cmd) != chromium):
         raise ValueError("Choose a registered tool setup command.")
