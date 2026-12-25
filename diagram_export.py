@@ -202,8 +202,9 @@ const download = document.getElementById("download");
 const preview = document.getElementById("preview");
 try {
     const { default: mermaid } = await import("{{MERMAID_URL}}");
+    // Mermaid decodes escaped labels correctly in its HTML label renderer.
     mermaid.initialize({
-        startOnLoad: false, securityLevel: "strict", htmlLabels: false,
+        startOnLoad: false, securityLevel: "strict", htmlLabels: true,
         secure: ["secure", "securityLevel", "startOnLoad", "htmlLabels", "maxTextSize", "maxEdges"]
     });
     const { svg } = await mermaid.render("diagram-svg", document.getElementById("source").textContent, preview);
