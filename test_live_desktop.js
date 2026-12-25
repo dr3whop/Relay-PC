@@ -11,12 +11,14 @@ function browser(overrides={}){
     files:[],workflows:[],model:'local',...overrides},
     job:{id:'job',topic:'one',mode:'desktop',desktopLive:true,desktopGuide:true,liveWindow:'Editor <1>',
       state:'running',events:[],prompt:'Sample',files:[],created:1}};
-  const el=id=>nodes[id]??={id,value:'',innerHTML:'',textContent:'',classList:{toggle(){},remove(){}},
+  const el=id=>nodes[id]??={id,value:'',innerHTML:'',textContent:'',dataset:{},classList:{toggle(){},remove(){}},
+    closest(selector){return selector==='.voice-picker'?el('voicePicker'):null},
     setAttribute(k,v){this[k]=v},insertAdjacentHTML(_,v){this.innerHTML+=v},
     addEventListener(k,v){this['on'+k]=v},showModal(){this.open=true},close(){this.open=false},
     focus(){this.focused=true},replaceChildren(){},appendChild(){},replaceWith(){}};
   const context=vm.createContext({
     document:{getElementById:el,addEventListener(k,v){events[k]=v},querySelectorAll:()=>[]},
+    addEventListener(k,v){events['window'+k]=v},navigator:{},
     location:{hostname:'127.0.0.1',hash:''},matchMedia:()=>({matches:true}),
     localStorage:{getItem:k=>saved[k],setItem(k,v){saved[k]=v}},
     setTimeout(){},clearTimeout(){},URLSearchParams,AbortController,glyphs:{},

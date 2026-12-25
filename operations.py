@@ -183,13 +183,16 @@ def execute(core, job, guard, log, stage, launch=None):
     log(f"Checked column totals and {len(rows)} differences")
     stage("Saving and verifying a separate workbook")
     with files._folder(core.desk.files) as folder:
+        published_here = False
+
         def save():
+            nonlocal published_here
             try:
                 with core.lock:
                     guard()
                     current = _receipt(core, jid)
                 if current["state"] == "prepared":
-                    _stage(core, current, guard, folder, report)
+                    published_here = _stage(core, current, guard, folder, report)
                     return _receipt(core, jid)
                 return current
             except OSError:
@@ -205,10 +208,12 @@ def execute(core, job, guard, log, stage, launch=None):
                     guard()
                     saved = _output(folder, current)
                 workbook.verify_copy(saved, report)
-                if current["state"] == "publishing":
+                if not published_here:
+                    # Restore the artifact and job linkage when resuming a receipt.
                     with core.lock:
+                        current = _receipt(core, jid)
                         _source(core, current, guard)
-                        _record_save(core, folder, _receipt(core, jid))
+                        _record_save(core, folder, current)
                 return True
             except OSError:
                 return False

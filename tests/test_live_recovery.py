@@ -55,12 +55,15 @@ class LiveRecoveryTests(unittest.TestCase):
         result = self.run_steps(click(0), click(1), prior.DONE)
         self.assertEqual(result["state"], "done", result)
         self.assertEqual(self.plan.call_count, 1)
-        for proposal in self.propose.call_args_list:
-            self.assertEqual(proposal.args[2], prompt)
+        commands = ["Click Reports", "click October", "read the total"]
+        self.assertEqual([call.args[2] for call in self.propose.call_args_list], commands)
+        for proposal, command in zip(self.propose.call_args_list, commands):
             nav = proposal.kwargs["navigation"]
+            self.assertEqual(nav["current_part"], command)
             self.assertEqual(nav["plan"], self.plan.return_value)
             self.assertEqual((nav["windows"], nav["apps"]), ([], []))
-        self.assertEqual(self.readback.call_args.args[2], {"user_request": prompt})
+        self.assertEqual([call.args[2]["user_request"] for call in self.readback.call_args_list],
+                         [*commands[:2], prompt])
         self.assertEqual(self.sent, [click(0), click(1)])
         self.assertTrue(any(e.startswith("Plan · ") for e in result["events"]))
 
@@ -233,7 +236,7 @@ class LiveRecoveryTests(unittest.TestCase):
 
     def test_loading_rechecks_cannot_renew_the_overall_retry_limit(self):
         wait = dict(action="wait", explanation="Loading")
-        self.submit(prompt="Click Reports then click October then read the total")
+        self.submit(prompt="Click through the reports until the total is visible")
         steps = [action for i in range(7) for action in (wait, click(i))]
         result = self.run_steps(*steps)
         self.assertEqual(result["state"], "failed")
@@ -241,8 +244,9 @@ class LiveRecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.sent), 5)
 
     def test_delayed_visual_progress_counts_once(self):
-        self.capture.side_effect = [view(0), view(0), view(1), view(1), view(2)]
-        self.readback.side_effect = [("incomplete", "Missing tab"), ("complete", "Both checked")]
+        self.capture.side_effect = [view(i) for i in (0, 0, 1, 1, 1, 2, 2)]
+        self.readback.side_effect = [("incomplete", "Missing tab"), ("complete", "Reports visible"),
+                                     ("complete", "October visible"), ("complete", "Both checked")]
         self.submit(prompt="Click Reports then click October then read the total")
         result = self.run_steps(click(0), dict(action="wait", explanation="Loading"),
                                 prior.DONE, click(1), prior.DONE)

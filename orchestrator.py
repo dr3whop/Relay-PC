@@ -647,7 +647,7 @@ _HELP_TOPICS = {
 }
 _HELP_DOCS = {
     "overview": (("README.md", "What Relay can do"),),
-    "phone": (("START_HERE.html", "Pair a phone from anywhere"),),
+    "phone": (("START_HERE.html", "Pair an iPhone"),),
     "github": (("README.md", "Code with Relay"), ("README.md", "Connect GitHub for issue reading")),
     "github_issues": (("docs/GITHUB_READER.md", "Configure a separate online session"),),
     "code": (("README.md", "Code with Relay"),),

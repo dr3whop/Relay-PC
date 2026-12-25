@@ -58,10 +58,10 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(select_vision(studio,"local","",lambda *_:None),"alias")
             self.assertEqual(editor_model(studio,"local"),"local")
             with self.assertRaisesRegex(ValueError,"offline kit"):
-                studio.generate("outside-kit",[],[],None,None)
+                studio.generate("outside-kit",[],[],None,lambda:False)
             rows[0]["loaded_instances"]=[]
             with self.assertRaisesRegex(ValueError,"offline kit"):
-                studio.generate("local",[],[],None,None)
+                studio.generate("local",[],[],None,lambda:False)
             with self.assertRaisesRegex(ValueError,"vision"):
                 select_vision(studio,"local","",lambda *_:None)
             cli.assert_not_called()

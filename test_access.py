@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
+from checked_planning import PLAN_INSTRUCTION
 from relay import Relay, key
 
 
@@ -17,6 +18,9 @@ class ScriptedStudio:
         self.requests = []
 
     def generate(self, model, messages, tools, progress, cancelled):
+        if PLAN_INSTRUCTION in messages[0]["content"]:
+            assert not tools, "Private planning must not request tools."
+            return {"content": "Check the requested deliverable against the available evidence."}, "stop"
         self.requests.append((deepcopy(messages), {item["function"]["name"] for item in tools}))
         step = self.steps.pop(0)
         if callable(step):
