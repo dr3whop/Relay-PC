@@ -4,6 +4,8 @@ import json
 import os
 import re
 from pathlib import Path
+import subprocess
+import sys
 import time
 
 import ace_music
@@ -377,9 +379,9 @@ def execute(core, job, cancelled, log, stage):
     return "\n\n".join(summary), Path(receipt["final_mp4"]).name
 
 
-def _studio_receipt(core, job, movie, root, track, mix, notes, animatic, guard):
+def _studio_receipt(core, job, movie, root, track, narration, mix, notes, animatic, guard):
     destination = core.desk.root / "MediaStudio" / job["id"]
-    staged = {"music": track, "narration": root / "narration.wav",
+    staged = {"music": track, "narration": narration,
               "mix": mix if mix == root / "mix.wav" else None}
     comfy_assets.check_media_disk_space(directory=destination)
     stems = {}
@@ -527,7 +529,7 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                 notes.append("ACE Music unavailable. The export has no generated music.")
                 use_ace = False
             guard()
-        python = comfy_runtime.interpreter(comfy_runtime.root())
+        python = Path(sys.executable) if studio else comfy_runtime.interpreter(comfy_runtime.root())
         movie_edit.preflight(python)
         if quality == "ltx" and not studio:
             comfy_runtime.ready(guard,stage)
@@ -624,7 +626,18 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                     stage("Confirming ACE Music released GPU memory")
                     ace_pending = not ace_music.released()
                     check(not ace_pending, "ACE Music GPU memory release is unverified. Close its service and retry.")
-            mix = movie_sound.create(python, root, movie, track, guard, stage, stopped) if use_voice else track
+            mix, narration = track, None
+            if use_voice:
+                try:
+                    mix = movie_sound.create(python, root, movie, track, guard, stage, stopped)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                    guard()
+                    if not studio:
+                        raise
+                    notes.append("Local narration or audio mixing failed. "
+                                 "The narration script is in the receipt.")
+                else:
+                    narration = root / "narration.wav"
             comfy_assets.check_media_disk_space()
             stage("Editing the shots, animating the title and checking playback")
             target = root / "movie.mp4"
@@ -639,7 +652,8 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             comfy_assets.check_media_disk_space(directory=core.desk.files)
             if studio:
                 stage("Saving the production receipt and audio stems")
-                movie["productionReceipt"] = _studio_receipt(core, job, movie, root, track, mix, notes, animatic, guard)
+                movie["productionReceipt"] = _studio_receipt(
+                    core, job, movie, root, track, narration, mix, notes, animatic, guard)
             name = _publish(core, job, movie, save, guard, files._read(target, SIZES, full=True)[0])
     if studio:
         return movie["productionReceipt"]

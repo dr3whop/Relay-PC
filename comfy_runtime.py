@@ -45,12 +45,16 @@ def home():
     return base/"RelayDevelopment"
 
 
-def root():
+def configured_root():
     configured = os.getenv("RELAY_COMFY_ROOT")
     location = home()/"comfy-root.txt"
     if not configured and location.is_file() and location.stat().st_size<2048:
         configured = location.read_text(encoding="utf-8-sig").strip()
-    path = Path(configured or "")
+    return Path(configured or "")
+
+
+def root():
+    path = configured_root()
     check(path.is_absolute() and path.drive and not str(path).startswith("\\\\")
           and (path/"main.py").is_file() and (path/"models").is_dir(),
           "Set the local ComfyUI installation folder in RELAY_COMFY_ROOT.")

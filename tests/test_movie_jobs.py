@@ -3,12 +3,14 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import numpy as np
 
 import comfy_receipts
+import comfy_runtime
 import movie_edit
 import movie_jobs as films
 import movie_plan
@@ -56,7 +58,9 @@ class MovieJobTests(TestCase):
         self.create_sound = films.movie_sound.create
         self.create_sound = movie_sound.create
         self.sound = self.enterContext(mock.patch("movie_sound.create", side_effect=self.narrate))
-        self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
+        self.real_comfy_root = comfy_runtime.root
+        self.real_comfy_ready = comfy_runtime.ready
+        self.comfy_root = self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
         self.enterContext(mock.patch("comfy_runtime.interpreter", return_value=self.root/"python.exe"))
         self.ready = self.enterContext(mock.patch("comfy_runtime.ready"))
         self.request = self.enterContext(mock.patch("comfy_runtime.request",return_value={"sample":"inventory"}))
@@ -64,7 +68,7 @@ class MovieJobTests(TestCase):
         self.enterContext(mock.patch("comfy_runtime.prepare", side_effect=self.prepare))
         self.post = self.enterContext(mock.patch("comfy_jobs._post", side_effect=self.send))
         self.poll = self.enterContext(mock.patch("comfy_receipts.poll", side_effect=self.receive))
-        self.enterContext(mock.patch("movie_edit.preflight"))
+        self.editor_check = self.enterContext(mock.patch("movie_edit.preflight"))
         self.check = self.enterContext(mock.patch("movie_edit.check_shot"))
         self.edit = self.enterContext(mock.patch("movie_edit.assemble", side_effect=self.assemble))
 
@@ -228,6 +232,68 @@ class MovieJobTests(TestCase):
         self.assertEqual(receipt["stems"], {})
         self.post.assert_not_called()
         self.ace.assert_not_called()
+
+    def test_studio_exports_animatic_without_a_configured_comfy_root(self):
+        self.submit(prompt="Make a full short video with music and voiceover")
+        self.comfy_root.side_effect = self.real_comfy_root
+        self.ready.side_effect = self.real_comfy_ready
+        self.ace_check.side_effect = ValueError("ACE offline")
+        self.voice_check.side_effect = ValueError("TTS unavailable")
+
+        def assemble(python, plan, target, **kwargs):
+            self.assertEqual(python, Path(sys.executable))
+            self.assertEqual(plan, PLAN)
+            self.assertIsNone(kwargs["soundtrack"])
+            target.write_bytes(b"checked animatic")
+
+        with (mock.patch.dict(os.environ),
+              mock.patch("comfy_runtime._probe", side_effect=ConnectionRefusedError),
+              mock.patch("comfy_runtime.release_render", return_value=True),
+              mock.patch("movie_edit.assemble_animatic", side_effect=assemble) as edit):
+            os.environ.pop("RELAY_COMFY_ROOT", None)
+            job = self.run_job()
+        self.editor_check.assert_called_once_with(Path(sys.executable))
+        edit.assert_called_once()
+        self.post.assert_not_called()
+        self.edit.assert_not_called()
+        receipt = job["context"]["movie"]["productionReceipt"]
+        self.assertEqual(receipt["picture"], "Storyboard animatic")
+        self.assertTrue(any("RELAY_COMFY_ROOT" in note for note in receipt["fallback_notes"]))
+        self.assertEqual(Path(receipt["final_mp4"]).read_bytes(), b"checked animatic")
+
+    def test_studio_keeps_checked_video_and_score_after_audio_timeout(self):
+        self.submit(prompt="Make a full short video with music and voiceover")
+        self.voice_check.reset_mock()
+        score = wav(data=bytes(30*48000*4))
+        self.ace.return_value = score
+
+        def time_out(python, root, movie, track, guard, stage, stopped):
+            self.voice_check.assert_called_once_with(movie["voice"])
+            self.assertEqual(self.check.call_count, 5)
+            self.assertEqual(track.read_bytes(), score)
+            (root / "narration.wav").write_bytes(b"incomplete narration")
+            (root / "mix.wav").write_bytes(b"incomplete mix")
+            raise TimeoutError("Timed out recording narration")
+
+        def assemble(*args, **kwargs):
+            self.assertEqual(kwargs["soundtrack"].read_bytes(), score)
+            self.assemble(*args, **kwargs)
+
+        self.sound.side_effect = time_out
+        self.edit.side_effect = assemble
+        with (mock.patch("comfy_runtime.release_render", return_value=True),
+              mock.patch("ace_music.released", return_value=True)):
+            job = self.run_job()
+        self.sound.assert_called_once()
+        self.edit.assert_called_once()
+        receipt = job["context"]["movie"]["productionReceipt"]
+        self.assertEqual(receipt["picture"], "Verified ComfyUI footage")
+        self.assertEqual(Path(receipt["final_mp4"]).read_bytes(), b"checked movie")
+        self.assertEqual(set(receipt["stems"]), {"music"})
+        self.assertEqual(Path(receipt["stems"]["music"]).read_bytes(), score)
+        self.assertEqual(receipt["direction"]["narration"], self.direction["narration"])
+        self.assertEqual(len(receipt["fallback_notes"]), 1)
+        self.assertIn("Local narration or audio mixing failed", receipt["fallback_notes"][0])
 
     def test_studio_stops_before_ace_when_render_memory_cannot_be_verified(self):
         self.submit(prompt="Make a full short video with music and voiceover")

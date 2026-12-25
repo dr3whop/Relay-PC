@@ -48,7 +48,13 @@ def preflight(voice):
     """Resolve only the installed local interpreter and models, never a job-supplied path."""
     import comfy_runtime
     check(voice in tuple(VOICES), _FAILED)
-    root = Path(os.getenv("RELAY_SPEECH_ROOT") or comfy_runtime.root().parent.parent/"RelaySpeech")
+    configured = os.getenv("RELAY_SPEECH_ROOT")
+    if configured:
+        root = Path(configured)
+    else:
+        comfy = comfy_runtime.configured_root()
+        check(comfy.is_absolute() and not str(comfy).startswith("\\\\"), _FAILED)
+        root = comfy.parent.parent/"RelaySpeech"
     check(root.is_absolute() and not str(root).startswith("\\\\") and root.is_dir(), _FAILED)
     python = root/"venv"/"Scripts"/"python.exe"
     check(python.is_file(), _FAILED)
