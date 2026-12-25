@@ -605,13 +605,17 @@ Run from the repository root with the existing environment.
 
 ## Local Relay help
 
-In Windows Personal Auto, [`orchestrator.route`](../orchestrator.py) recognizes standalone questions about Relay's capabilities, first setup, pairing a phone, GitHub and Code with Relay before matching public lookups. It returns a capabilities decision with the original prompt. A normal chat, explicit web research request or attachment stays on its usual path.
+### Grounded answers from the guides
 
-[`orchestrator.help_answer`](../orchestrator.py) reads only the fixed guide sections for the matched topic. Keep the phone sequence in [START_HERE.html](../START_HERE.html) aligned with [Phone.cmd](../Phone.cmd) and `phone_check.running_mode`. Keep [Code with Relay](../README.md#code-with-relay) aligned with `git_connection.inspect_repository`. Keep the optional [issue reader setup](GITHUB_READER.md#configure-a-separate-online-session) aligned with `GitHubService._grant` and `GitHubService._config`. The setup and capabilities summaries live in the [README](../README.md#what-relay-can-do).
+`orchestrator.relay_help_request` uses topic words and question cues to identify requests for information about Relay. `orchestrator.route` calls it in Windows Personal Auto, and `Relay.submit` calls it in eligible Personal text chats. The result is a capabilities job under the original request ID. Explicit actions, public searches, profile prompts, attachments and personal memory questions follow their usual routes.
 
-The existing capabilities worker in [`relay.py`](../relay.py) rechecks the signed-in Personal session and calls `orchestrator.help_answer`. Read each requested section on demand using Python's standard library. The reply names the bundled source and points to it if the section cannot be read. No provider sign-in or desktop action is needed. The reply becomes a normal chat result under the original request ID.
+`relay_commands.help_sections` accepts the original question and returns up to three excerpts with their relative source paths and headings. It reads the bundled [setup guide](../START_HERE.html), [first session checklist](../FIRST_SESSION.html), [README](../README.md) and selected user-facing sections under `docs/`. It splits Markdown and HTML by headings, ranks terms shared with the question and normalizes related words such as phone, iPhone and iOS. Missing or unreadable guides are skipped. The helper uses the Python standard library and needs no index file or download.
 
-Run `python -m unittest tests/test_orchestrator.py` to verify setup answers, ordinary routing, missing guides and request replay against a disposable Windows profile. To roll back, revert the help routing and guide changes together. No data migration is required.
+`orchestrator.help_context` formats the matched excerpts as factual system context and as a readable fallback. `Relay._answer_relay_help` revalidates the signed-in Personal session, reserves the standard chat GPU slot when a model is selected, and sends the original question as the user message. [LM Studio chat completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) receive zero tools. Relay returns the local excerpts when the model is unavailable or the result is unusable. With no excerpts, Relay points to the bundled guides. The worker checks session validity and cancellation before saving.
+
+Keep the phone sequence aligned with `Phone.cmd` and `phone_check.running_mode`, Code with Relay aligned with `git_connection.inspect_repository`, and issue-reader instructions aligned with `GitHubService._grant` and `GitHubService._config`.
+
+Run `python -m unittest tests/test_orchestrator.py tests/test_offline_launchers.py` and `Check.cmd --no-pause` on Windows. The scripted model tests verify that the right excerpts reach the system message, the original question reaches the user message and the local excerpts remain available after a refused connection. To roll back, revert the retrieval and worker changes. No data migration is needed.
 
 ## Dependency order
 
