@@ -1,5 +1,7 @@
 """Simulated takeover tests. Run this module explicitly with --probe for native checks."""
 from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -74,6 +76,31 @@ class LiveTests(unittest.TestCase):
                         {"action": "scroll", "x": -1, "y": 0}):
             with self.assertRaises(ValueError):
                 overlay._cue(invalid, True)
+
+    def test_numbered_callout_renders_and_dismisses_on_target_click_or_escape(self):
+        cue = overlay._cue({"action": "click", "x": 500, "y": 500}, True,
+                           step=1, label="Export", bounds=[400, 450, 600, 550])
+        self.assertEqual(cue[0], "1. Click Export")
+        rect = (-500, 20, 501, 301)
+        x, y, marker = overlay._sprites(rect, cue, 96)[-1]
+        self.assertEqual((x, y, marker.width, marker.height), (-300, 155, 101, 31))
+        self.assertEqual(marker.getpixel((50, 15))[3], 0)
+        display = overlay._Windows.__new__(overlay._Windows)
+        display.current, display.geometry = cue, (rect, cue, 96)
+        display.user, display.parts = Mock(), [1, 2]
+        display.user.PeekMessageW.return_value = False
+        for event in (wintypes.POINT(-250, 170), wintypes.DWORD(0x1b)):
+            display.visible, display.current, display.dismiss_requested = 2, cue, False
+            off_target = wintypes.POINT(-301, 170)
+            self.assertFalse(display.guide_input("mouse", 0x201, ctypes.addressof(off_target)))
+            key = wintypes.DWORD(0x41)
+            self.assertFalse(display.guide_input("key", 0x100, ctypes.addressof(key)))
+            kind, message = ("mouse", 0x201) if isinstance(event, wintypes.POINT) else ("key", 0x100)
+            self.assertTrue(display.guide_input(kind, message, ctypes.addressof(event)))
+            self.assertTrue(display.pump())
+            self.assertIsNone(display.current)
+            self.assertEqual(display.visible, 0)
+        self.assertEqual(display.user.ShowWindow.call_count, 4)
 
     def test_negative_origin_point_and_status_do_not_overlap(self):
         sprites = overlay._sprites((-500, 20, 501, 301), ("Guide", (500, 50)), 96)

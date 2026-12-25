@@ -21,24 +21,52 @@ _LABELS = {"click": "Clicking", "double_click": "Double-clicking", "scroll": "Sc
            "key": "Pressing a key", "type": "Typing", "point": "Guide"}
 
 
-def _cue(action=None, guide=False):
-    """Copy only a built-in label and target geometry into the listener."""
+def _cue(action=None, guide=False, *, step=None, label="", bounds=None):
+    """Copy a short visible control label and validated geometry into the listener."""
+    if step is not None and (type(step) is not int or not 1 <= step <= 999):
+        raise ValueError("Invalid Desktop step number.")
     if action is None and not guide:
         return "Reading", None
     kind = action.get("action") if action else None
     if kind in ("click", "double_click", "scroll", "point"):
         point = action.get("x"), action.get("y")
         if all(type(v) is int and 0 <= v <= 1000 for v in point):
-            return ("Guide" if guide else _LABELS[kind]), point
+            if step is None:
+                return ("Guide" if guide else _LABELS[kind]), point
+            verb = {"click": "Click", "double_click": "Double-click",
+                    "scroll": "Scroll", "point": "Look at"}[kind]
+            caption = " ".join(label.split())[:42] if isinstance(label, str) and label.isprintable() else ""
+            if (not isinstance(bounds, (tuple, list)) or len(bounds) != 4
+                    or not all(type(n) is int and 0 <= n <= 1000 for n in bounds)
+                    or not (bounds[0] <= point[0] <= bounds[2] and bounds[1] <= point[1] <= bounds[3])):
+                bounds = None
+            return f"{step}. {verb} {caption or 'here'}", point, guide, tuple(bounds) if bounds else None
     elif kind in ("key", "type") and not guide:
-        return _LABELS[kind], None
+        return (f"{step}. " if step is not None else "") + _LABELS[kind], None
     raise ValueError("No valid Desktop point was available.")
+
+
+def _highlight(rect, cue, dpi):
+    """Use identical screen geometry for rendering and click hit testing."""
+    x, y, width, height = rect
+    point = cue[1]
+    px, py = windows.point_for(dict(zip(("x", "y"), point)), width, height)
+    scale = min(3, max(1, dpi / 96))
+    if len(cue) > 2 and cue[3]:
+        left, top, right, bottom = cue[3]
+        start = windows.point_for(dict(x=left, y=top), width, height)
+        end = windows.point_for(dict(x=right, y=bottom), width, height)
+        w, h = end[0] - start[0] + 1, end[1] - start[1] + 1
+        if 12 <= w <= 640 * scale and 12 <= h <= 320 * scale:
+            return (x + start[0], y + start[1], w, h), True
+    radius = round(20 * scale)
+    return (x + px - radius, y + py - radius, 2 * radius + 1, 2 * radius + 1), False
 
 
 def _sprites(rect, cue, dpi, badge_rect=None):
     """Four slim edges, a compact badge and an optional ring. No screen-sized buffer."""
     x, y, width, height = rect
-    label, point = cue
+    label, point = cue[:2]
     scale = min(3, max(1, dpi / 96))
     edge = round(2 * scale)
     accent = "#45e0c7"
@@ -51,7 +79,9 @@ def _sprites(rect, cue, dpi, badge_rect=None):
         font = ImageFont.truetype("seguisb.ttf", font_size)
     except OSError:
         font = ImageFont.load_default(size=font_size)
-    text = f"Relay   /   {label}     ·     Esc or Ctrl+Shift+F8 to stop"
+    guide = len(cue) > 2 and cue[2]
+    hint = "Esc to dismiss" if guide else "Esc or Ctrl+Shift+F8 to stop"
+    text = f"Relay   /   {label}     ·     {hint}"
     h = round(34 * scale)
     w = round(font.getlength(text) + 46 * scale)
     pill = Image.new("RGBA", (w, h))
@@ -64,20 +94,21 @@ def _sprites(rect, cue, dpi, badge_rect=None):
     bx, by, bw, bh = badge_rect or rect
     top = by + 3 * edge
     if point is not None:
-        px, py = windows.point_for(dict(zip(("x", "y"), point)), width, height)
-        radius = round(20 * scale)
-        if y + py < by + h + radius + 6 * edge:
+        (left, target_top, w_target, h_target), box = _highlight(rect, cue, dpi)
+        if top + h + edge > target_top:
             top = by + bh - h - 3 * edge
-            if top <= y + py + radius:
+            if top <= target_top + h_target:
                 top = by + bh + edge
     images.append((bx + max(0, (bw - w) // 2), top, pill))
     if point is not None:
-        diameter = radius * 2
-        ring = Image.new("RGBA", (diameter + 1, diameter + 1))
-        pen = ImageDraw.Draw(ring)
-        pen.ellipse((0, 0, diameter, diameter), outline="#102435", width=3 * edge)
-        pen.ellipse((edge, edge, diameter - edge, diameter - edge), outline=accent, width=edge)
-        images.append((x + px - radius, y + py - radius, ring))
+        marker = Image.new("RGBA", (w_target, h_target))
+        pen = ImageDraw.Draw(marker)
+        outline = pen.rounded_rectangle if box else pen.ellipse
+        shape = {"radius": 2 * edge} if box else {}
+        outline((0, 0, w_target - 1, h_target - 1), outline="#102435", width=3 * edge, **shape)
+        outline((edge, edge, w_target - 1 - edge, h_target - 1 - edge),
+                outline=accent, width=edge, **shape)
+        images.append((left, target_top, marker))
     return images
 
 
@@ -100,8 +131,8 @@ def _bind(dll, name, result, *args):
     return fn
 
 
-def _arm(stack, user, activity):
-    """Read only the Windows injection flag. Never inspect key values or coordinates."""
+def _arm(stack, user, activity, dismiss):
+    """Read key and click positions only while a dismissible guide is visible."""
     LRESULT = C.c_ssize_t
     callback = C.WINFUNCTYPE(LRESULT, C.c_int, W.WPARAM, W.LPARAM)
     register = _bind(user, "SetWindowsHookExW", W.HANDLE, C.c_int, callback, W.HMODULE, W.DWORD)
@@ -115,7 +146,8 @@ def _arm(stack, user, activity):
             if code == 0:
                 try:
                     if not event or _physical(kind, message, W.DWORD.from_address(event + offset).value):
-                        activity.set()
+                        if not event or not dismiss(kind, message, event):
+                            activity.set()
                 except Exception:
                     activity.set()
             return forward(None, code, message, event)
@@ -151,6 +183,7 @@ class _Windows:
         self.parts = []
         self.visible = 0
         self.current = None
+        self.dismiss_requested = False
         self.next_check = 0
         # WS_EX_NOACTIVATE | LAYERED | TOOLWINDOW | TRANSPARENT | TOPMOST.
         for _ in range(6):
@@ -215,7 +248,7 @@ class _Windows:
         if cue[1] is not None:
             px, py = windows.point_for(dict(zip(("x", "y"), cue[1])), *rect[2:])
             if self.api.window_at_point(rect[0] + px, rect[1] + py)[0] != self.target.handle:
-                if cue[0] == "Guide":
+                if cue[0] == "Guide" or (len(cue) > 2 and cue[2]):
                     raise ValueError(_COVERED)
                 # The target can still be behind Relay before first activation.
                 # Never mark a proposed input over a different program.
@@ -236,12 +269,36 @@ class _Windows:
             self.user.ShowWindow(hwnd, 0)
         self.visible = len(sprites)
 
+    def guide_input(self, kind, message, event):
+        cue = self.current
+        if not cue or len(cue) < 3 or not cue[2] or not self.visible:
+            return False
+        if kind == "key":
+            dismiss = W.DWORD.from_address(event).value == 0x1b  # Escape
+        elif message == 0x201:  # WM_LBUTTONDOWN
+            point = W.POINT.from_address(event)
+            rect, cue, dpi = self.geometry[:3]
+            (left, top, width, height), _ = _highlight(rect, cue, dpi)
+            dismiss = left <= point.x < left + width and top <= point.y < top + height
+        else:
+            return False
+        if dismiss:
+            self.dismiss_requested = True
+        return dismiss
+
     def pump(self):
         msg = W.MSG()
         while self.user.PeekMessageW(C.byref(msg), None, 0, 0, 1):
             if msg.message == 0x12:  # WM_QUIT
                 raise OSError(_UNAVAILABLE)
             self.user.DispatchMessageW(C.byref(msg))
+        if self.dismiss_requested:
+            for hwnd in self.parts[:self.visible]:
+                self.user.ShowWindow(hwnd, 0)
+            self.dismiss_requested = False
+            self.current = None
+            self.visible = 0
+            return True
         if not all(self.user.IsWindowVisible(h) for h in self.parts[:self.visible]):
             raise OSError(_UNAVAILABLE)
         if self.current and time.monotonic() >= self.next_check:
@@ -258,7 +315,7 @@ class _Windows:
 def _display(target, activity):
     with ExitStack() as stack:
         display = _Windows(target, stack)
-        _arm(stack, display.user, activity)
+        _arm(stack, display.user, activity, display.guide_input)
         yield display
 
 
@@ -266,6 +323,7 @@ class _Watch:
     def __init__(self, *, entire=False):
         self.entire = entire
         self.activity = threading.Event()
+        self.guide_done = threading.Event()
         self.closing = threading.Event()
         self.failed = threading.Event()
         self.updates = SimpleQueue()
@@ -278,9 +336,14 @@ class _Watch:
         if self.failed.is_set() or self.closing.is_set() or time.monotonic() - self.beat > .75:
             raise ValueError(self.reason)
 
-    def show(self, action=None, guide=False):
+    def show(self, action=None, guide=False, *, step=None, label="", bounds=None):
         self.check()
-        self._update(_cue(action, guide))
+        cue = _cue(action, guide, step=step, label=label, bounds=bounds)
+        self.guide_done.clear()
+        self._update(cue)
+
+    def dismissed(self):
+        return self.guide_done.is_set()
 
     def game(self, direction, moves, highest, notice=""):
         self.check()
@@ -307,7 +370,8 @@ class _Watch:
         try:
             with _display(target, self.activity) as display:
                 while not self.closing.is_set():
-                    display.pump()
+                    if display.pump() is True:
+                        self.guide_done.set()
                     self.check()
                     self.beat = time.monotonic()
                     try:
