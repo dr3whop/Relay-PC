@@ -1,4 +1,7 @@
-"""Opt-in Windows smoke test. Run desktop_smoke.py --run [--mirror] [--force-recovery] on an unlocked PC.
+"""Run desktop_smoke.py --e2e for a sandboxed subsystem smoke test.
+
+For the opt-in Windows practice board, run desktop_smoke.py --run [--mirror]
+[--force-recovery] on an unlocked PC.
 
 Leave the mouse and keyboard free. Ctrl+Shift+F8 or closing the board stops
 the run. Only this temporary board is exposed to the local Desktop planner.
@@ -13,7 +16,6 @@ from unittest.mock import patch
 
 import desktop_apps
 import window_control as windows
-from test_relay import HTTPTests
 
 
 TITLE = "Relay practice board"
@@ -22,6 +24,8 @@ MODEL = "qwen4-35b-a3b-uncensored-heretic-v3"
 
 
 def run_trial(board, closing, ready):
+    from test_relay import HTTPTests
+
     def deny(*args, **kwargs):
         raise ValueError("The smoke test allows only clicks in its own practice board.")
 
@@ -104,6 +108,13 @@ def run_trial(board, closing, ready):
 
 
 def main():
+    if sys.argv[1:] == ["--e2e"]:
+        import unittest
+
+        suite = unittest.defaultTestLoader.loadTestsFromName("tests.test_smoke_e2e")
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        raise SystemExit(0 if result.wasSuccessful() else 1)
+
     if sys.platform != "win32" or sys.argv[1:2]!=["--run"] or set(sys.argv[2:])-{"--mirror","--force-recovery"}:
         raise SystemExit(__doc__)
     sys.stdout.reconfigure(encoding="utf-8")
