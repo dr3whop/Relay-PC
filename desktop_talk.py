@@ -14,6 +14,8 @@ from threading import Condition, Event, Lock, Timer
 from time import monotonic
 
 from desk import check
+from desktop_learning import desktop_macro
+from desktop_sequences import macro_command
 import local_speech
 import voice_settings
 from model import Studio, Stopped, visible
@@ -133,6 +135,15 @@ class Conversation:
             self.validate()
         if sending:
             raise window_control.PreviewChanged("Paused before input. Recheck the target.")
+
+    def macro(self, command):
+        """Use the current desktop job's identity and grant for macro commands."""
+        with self.core.lock:
+            self.checkpoint()
+            check(self.task.automatic and self.task.choice.entire and not self.task.live
+                  and not self.task.review and not self.task.approved,
+                  "Use an Entire Desktop task for macro commands.")
+            return desktop_macro(self.core, self.job, command)
 
     def _status(self, intent):
         stage = _activity(self.live.stage)
@@ -353,8 +364,12 @@ def _turn(core,session,jid,text,cancelled):
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)
-            setting=voice_settings.command(core,session,text) if not intent else None
+            macro = macro_command(text) if not intent else None
+            setting=voice_settings.command(core,session,text) if not intent and not macro else None
             message,paused,stopped=channel.control(intent)
+            if macro:
+                message = (desktop_macro(core, channel.job, macro) if macro[0] == "list"
+                           else "Send that macro command as a new Entire Desktop task.")
         if setting:
             result=dict(setting,paused=paused)
         else:
@@ -368,7 +383,7 @@ def _turn(core,session,jid,text,cancelled):
         with core.lock:
             _current(core,session,jid,channel)
             check(not ended(),_GONE)
-            if intent is None and not setting:
+            if intent is None and not setting and not macro:
                 channel.history.append((text,message))
         return result
     finally:

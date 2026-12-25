@@ -8,7 +8,8 @@ from threading import Event
 from unittest import TestCase, mock
 
 import desktop_talk
-from relay import LOCAL
+from desktop_sequences import bind_macro, macro_steps, macro_template, run_macro_steps
+from relay import LOCAL, Stopped
 from tests import test_live_desktop as fixtures
 from tests.test_speech_service import _audio
 from window_control import PreviewChanged
@@ -24,6 +25,36 @@ class CommandTests(TestCase):
                      "What is the status of Mars exploration?", "How much longer is a Mars year?"):
             self.assertIsNone(desktop_talk._command(text),text)
         self.assertTrue(desktop_talk._activity("").strip(" ."))
+
+    def test_form_macro_parameters_are_literal_and_required(self):
+        steps = macro_steps('1. Open Notepad 2. Fill "Name" with "Sample text"')
+        with self.assertRaisesRegex(ValueError, "placeholder for each form value"):
+            macro_template(steps, {})
+        _, name, parameters = desktop_talk.macro_command('save macro Daily form with {"name":"Sample text"}')
+        self.assertEqual(name, "Daily form")
+        template = macro_template(steps, parameters)
+        with self.assertRaisesRegex(ValueError, "Missing macro parameter"):
+            bind_macro(template, {})
+        with self.assertRaisesRegex(ValueError, "unique parameter"):
+            desktop_talk.macro_command('run macro Daily with {"name":"one","name":"two"}')
+        _, _, bindings = desktop_talk.macro_command('run macro Daily form with {"name":"Alice, then open Edge"}')
+        replay = bind_macro(template, bindings)
+        self.assertEqual(replay[1], {"kind":"fill", "field":"Name", "value":"Alice, then open Edge"})
+
+    def test_step_failure_or_emergency_stop_prevents_next_input(self):
+        execute, guard, stage, log = (mock.Mock() for _ in range(4))
+        execute.return_value = None
+        with self.assertRaisesRegex(ValueError, "Verified 0 of 2 steps"):
+            run_macro_steps(["app", "site"], execute, guard, stage, log)
+        execute.assert_called_once_with("app")
+        log.assert_not_called()
+
+        execute.reset_mock(return_value=True)
+        guard.side_effect = [None, Stopped()]
+        with self.assertRaises(Stopped):
+            run_macro_steps(["app", "site"], execute, guard, stage, log)
+        execute.assert_called_once_with("app")
+        log.assert_not_called()
 
 
 class DesktopTalkTests(TestCase):

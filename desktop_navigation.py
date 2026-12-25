@@ -2,15 +2,16 @@
 import ctypes
 from ctypes import wintypes
 from hashlib import sha256
+import json
 import re
 import time
 
 import desktop_apps as apps
 import desktop_model
 import desktop_plan
-from desktop_sequences import split_commands
+from desktop_sequences import MACRO_RECEIPT, macro_command, macro_steps, run_macro_steps, split_commands
 import window_control as windows
-from desktop_browser import browser_search, desktop_website, game_options, game_plan, open_game, open_website
+from desktop_browser import browser_search, desktop_website, game_options, game_plan, open_game, open_website, parse_website
 from vision_models import select_vision
 
 
@@ -386,7 +387,10 @@ class Navigator:
 def _operate(nav, studio, planner, vision, request, cancelled):
     """Plan an outcome, inspect a fresh screen per decision and check the result separately."""
     nav.guard()
-    options = game_options(nav.selected,request["current_part"])
+    fill = request.get("macro_fill")
+    form = nav.selected if fill else None
+    field_selected = False
+    options = None if fill else game_options(nav.selected,request["current_part"])
     if options:
         request = dict(request, game_options=options)
     goals = desktop_plan.plan(studio, planner, request, cancelled, nav.stage, practice=nav.practice)
@@ -428,6 +432,8 @@ def _operate(nav, studio, planner, vision, request, cancelled):
     # A successful input alone cannot reset every retry budget. Allow long
     # requests to advance while bounding cycles across changing windows.
     for _ in range(64):
+        if form and not form.matches(nav.selected):
+            raise ValueError("The original form is no longer in front.")
         other, programs, info = nav.view(request["current_part"] + " " + " ".join(goals))
         info.update(current_part=request["current_part"] if request["current_part"]!=request["user_request"]
                     else "The entire user_request", previous_results=request["previous_results"],
@@ -469,6 +475,10 @@ def _operate(nav, studio, planner, vision, request, cancelled):
                                            frame.controls if frame else (), info)
             nav.guard()
             kind = action["action"]
+            if fill and (kind not in ("blocked", "wait", "done", "click", "type")
+                         or kind == "click" and field_selected
+                         or kind == "type" and (not field_selected or action["text"] != fill)):
+                raise desktop_plan.InvalidDecision("Click only the named field once, then type the exact literal value.")
             if kind == "blocked":
                 raise ValueError("Desktop needs your help. " + action["explanation"])
             if kind == "wait":
@@ -535,6 +545,22 @@ def _operate(nav, studio, planner, vision, request, cancelled):
                     task.recent[:] = before
                     raise desktop_plan.InvalidDecision("The view changed before input. Inspect the new screen.") from None
                 progress.record(signature, frame, action, page)
+                if fill and kind == "click":
+                    field_selected = True
+                if fill and kind == "type":
+                    nav.stage("Verifying the field value before continuing")
+                    if not form.matches(nav.selected):
+                        raise ValueError("The original form is no longer in front.")
+                    observed = nav.observe()
+                    try:
+                        status, evidence = desktop_plan.check_result(
+                            studio, vision, request, task.history, desktop_plan.image_url(observed), "", cancelled)
+                    except desktop_plan.InvalidDecision:
+                        raise ValueError("Relay could not verify the field after typing.") from None
+                    nav.guard()
+                    if status != "complete":
+                        raise ValueError("Relay could not verify the field after typing.")
+                    return evidence
             else:
                 raise ValueError("Choose an app before entering desktop input.")
             retries = waits = 0
@@ -565,6 +591,54 @@ def _operate(nav, studio, planner, vision, request, cancelled):
     raise ValueError("Desktop reached the planning limit before it could verify the result. Check the last visible step.")
 
 
+def _verified_sequence(nav, steps, studio, job, cancelled, model_chosen):
+    """Resolve literal app and site targets before starting the verified sequence."""
+    targets = []
+    for step in steps:
+        value = step["value"]
+        if step["kind"] == "app":
+            matches = [app for app in nav.apps if _name(app.name) == _name(value)]
+            if not matches and _name(value).startswith("the "):
+                matches = [app for app in nav.apps if _name(app.name) == _name(value[4:])]
+            if len(matches) != 1:
+                raise ValueError("Relay couldn't identify one installed copy of a sequence app.")
+            targets.append((step, matches[0]))
+        elif step["kind"] == "site":
+            site = "Visit " + value + (" in " + step["browser"] if step["browser"] else "")
+            if not parse_website(site):
+                raise ValueError("Give the sequence a website domain.")
+            targets.append((step, site))
+        else:
+            targets.append((step, None))
+
+    vision = None
+
+    def execute(item):
+        nonlocal vision
+        step, target = item
+        if step["kind"] == "app":
+            nav.open(target)
+            return f"{target.name} is in front."
+        if step["kind"] == "site":
+            return open_website(nav, target)
+        if not nav.selected:
+            raise ValueError("Open the form's app or website before filling a field.")
+        if vision is None:
+            vision = select_vision(studio, job["model"], job["context"].get("vision_model", ""), nav.stage)
+            model_chosen(vision)
+        field, value = step["field"], step["value"]
+        instruction = (f"Fill only the field labeled {json.dumps(field)} with the exact literal text "
+                       f"{json.dumps(value)} in the current window. Click the field before typing. "
+                       "Do not submit the form.")
+        request = dict(user_request=instruction, current_part=instruction, previous_results=[],
+                       expected_result=f"The field {json.dumps(field)} visibly contains exactly {json.dumps(value)}.",
+                       macro_fill=value)
+        planner = job["context"].get("desktop_planner") or vision
+        return _operate(nav, studio, planner, vision, request, cancelled)
+
+    return run_macro_steps(targets, execute, nav.guard, nav.stage, nav.log)
+
+
 def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_chosen):
     guard()
     prompt = job["prompt"]
@@ -573,11 +647,27 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
             return _quick_paste(task, None, stage, guard, commit)
         if paste := _PASTE.match(prompt):
             return _quick_paste(task, prompt[paste.end():], stage, guard, commit)
+    channel = getattr(task, "conversation", None)
+    command = macro_command(prompt) if channel and not task.approved else None
+    sequence = None
+    if command:
+        result = channel.macro(command)
+        if command[0] != "run":
+            return result
+        sequence = result
+    elif channel and not task.approved and not channel.core.offline:
+        sequence = macro_steps(prompt)
     stage("Checking installed programs and open windows")
     nav = Navigator(task,stage,log,guard,commit)
     nav.practice = job.get("_desktopLearning")
     nav.reasoner = job["context"].get("roleMap",{}).get("roles",{}).get("reasoning",{}).get("selected")
     guard()
+    if sequence:
+        result = _verified_sequence(nav, sequence, studio, job, cancelled, model_chosen)
+        guard()
+        if not command:
+            log(MACRO_RECEIPT)
+        return result
     reviewed = task.approved
     if reviewed:
         # Never replay a reviewed step or split a request that is already in progress.

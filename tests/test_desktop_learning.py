@@ -1,9 +1,10 @@
 """Temporary profiles and fixed method outcomes only. No Windows input or model calls."""
 import json
 import sqlite3
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, mock
 
 import desktop_learning as practice
@@ -35,10 +36,10 @@ class DesktopLearningTests(TestCase):
     def login(self):
         return self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
 
-    def submit(self, topic=None, remember=False, pc=None):
+    def submit(self, topic=None, remember=False, pc=None, prompt="private command"):
         owner = pc or self.pc
         data = dict(mode="desktop", desktopScope="entire", desktopAuto=True,
-                    prompt="private command", desktopRemember=remember)
+                    prompt=prompt, desktopRemember=remember)
         if topic:
             old = self.core.desktop.grants[owner["id"], topic]
             data.update(topic=topic, desktopAuto="continue", window=old.token)
@@ -73,6 +74,55 @@ class DesktopLearningTests(TestCase):
 
     def records(self):
         return self.core.many("SELECT * FROM desktop_methods")
+
+    def test_save_verified_sequence_list_after_restart_and_replay_with_new_value(self):
+        app = SimpleNamespace(name="Notepad")
+        with mock.patch("desktop_navigation.apps.catalog", return_value=[app]), \
+                mock.patch("desktop_navigation.Navigator.open") as opening, \
+                mock.patch("desktop_navigation.open_website", return_value="Verified website") as visit, \
+                mock.patch("relay.emergency_stop", return_value=nullcontext()):
+            topic, _ = self.submit(prompt="Open Notepad, then visit example.com in Edge")
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(topic)["state"], "done", self.core.job(topic)["error"])
+            save, _ = self.submit(topic, prompt='save macro Daily with {"site":"example.com"}')
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(save)["answer"], "Saved desktop macro Daily.")
+            self.assertNotIn("example.com", self.core.one("SELECT steps FROM desktop_macros")["steps"])
+
+            self.restart()
+            self.pc = self.login()
+            listed, _ = self.submit(prompt="list macros")
+            replay, _ = self.submit(prompt='run macro daily with {"site":"example.org"}')
+            self.assertTrue(self.core.process_one())
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(listed)["answer"], "Desktop macros: Daily")
+            result = self.core.job(replay)
+            self.assertEqual(result["state"], "done", result["error"])
+            self.assertIn("Verified desktop sequence step 2 of 2", result["events"])
+            self.assertEqual(opening.call_args_list, [mock.call(app), mock.call(app)])
+            self.assertEqual([call.args[1] for call in visit.call_args_list],
+                             ["Visit example.com in edge", "Visit example.org in edge"])
+
+            @contextmanager
+            def stop_on_first_step(stop):
+                opening.side_effect = lambda _app: stop()
+                yield
+
+            visit.reset_mock()
+            with mock.patch("relay.emergency_stop", side_effect=stop_on_first_step):
+                stopped, _ = self.submit(prompt='run macro Daily with {"site":"example.org"}')
+                self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(stopped)["state"], "cancelled")
+            visit.assert_not_called()
+
+    def test_macro_save_rejects_unverified_source(self):
+        with mock.patch("relay.emergency_stop", return_value=nullcontext()):
+            topic, _ = self.submit(prompt="Open Notepad, then visit example.com")
+            self.core.update(topic, state="done", answer="Unverified")
+            save, _ = self.submit(topic, prompt="save macro Daily")
+            self.assertTrue(self.core.process_one())
+            self.assertIn("Complete a verified desktop sequence", self.core.job(save)["error"])
+            self.assertFalse(self.core.many("SELECT name FROM desktop_macros"))
 
     def test_one_verified_fallback_reused_in_chat_only_and_contrary_result_replaces_it(self):
         topic = self.learn()
