@@ -828,6 +828,63 @@ class TalkSessionTests(TestCase):
             self.assertIn("public topic",self.say("Dig deeper.")["message"])
             self.assertFalse(self.r.desktop.tasks or self.sent)
 
+    def test_research_citations_survive_history_rollover_and_filter_invented_links(self):
+        self.r.studio=ScriptedStudio()
+        self.r.studio.token=""
+        session=self.start()
+        nasa="https://science.nasa.gov/hubble/"
+        esa="https://esahubble.org/about/"
+        pages={nasa:dict(title="NASA Hubble",snippet="Hubble orbits Earth."),
+               esa:dict(title="ESA Hubble",snippet="Hubble observes in visible and ultraviolet light.")}
+        self.r.studio.steps.append(
+            "1. Hubble orbits Earth [1].\n2. Hubble observes ultraviolet light [2].")
+        with mock.patch("web_lookup.search",return_value=[dict(page,url=url) for url,page in pages.items()]) as search, \
+                mock.patch("web_pages.read",return_value=pages) as read:
+            result=self.spoken_task("Do deep research on the Hubble telescope.")
+            self.assertEqual(result["bibliography"],f"[1] NASA Hubble — {nasa}\n[2] ESA Hubble — {esa}")
+            searches,reads=search.call_count,read.call_count
+            self.ask.return_value="It's a space telescope."
+            for _ in range(session.history.maxlen+1):
+                self.say("Tell me more about it.")
+            self.assertFalse(any("deep research" in question for question,_ in session.history))
+
+            self.ask.return_value="ESA describes its ultraviolet observations [2, 8]. [Read more](https://invented.example/)."
+            followup=self.say("Expand on point 2.")
+            self.assertEqual(followup["citedAnswer"],"ESA describes its ultraviolet observations [2]. Read more.")
+            self.assertEqual(followup["sources"],result["sources"])
+            self.assertEqual(followup["message"],followup["citedAnswer"])
+            self.assertNotIn("[2]",str(self.voice.call_args))
+            turns=self.ask.call_args.args[2]
+            self.assertIn("2. Hubble observes ultraviolet light [2].",str(turns))
+            self.assertIn(f"[2] ESA Hubble — {esa}",str(turns))
+
+            self.ask.return_value="NASA covers the orbit [1]. ESA covers the instruments [2]."
+            comparison=self.say("Compare those sources.")
+            self.assertEqual(comparison["citedAnswer"],self.ask.return_value)
+            self.assertNotIn("invented.example",str(self.ask.call_args.args[2]))
+            calls=self.ask.call_count
+            bibliography=self.say("Show me the bibliography.")
+            self.assertEqual(bibliography["bibliography"],result["bibliography"])
+            self.assertIn(result["bibliography"],bibliography["message"])
+            self.assertNotIn(nasa,str(self.voice.call_args))
+            self.assertEqual(self.ask.call_count,calls)
+            self.assertEqual(search.call_count,searches)
+            self.assertEqual(read.call_count,reads)
+
+            self.say("Let's change the subject.")
+            cleared=self.say("Show me the bibliography.")
+            self.assertNotIn("sources",cleared)
+            self.assertIn("no verified references",cleared["message"])
+
+    def test_research_reference_numbers_preserve_worker_positions(self):
+        research=talk_session.paper_dialog.Research()
+        valid="https://esa.int/hubble"
+        research.remember(dict(webEvidence=[dict(title="Invalid",url="file:///private"),
+                                            dict(title="ESA",url=valid,snippet="Hubble observations.")]),
+                          "Unsupported [1]. Supported [2](https://invented.example/).")
+        self.assertEqual(research.answer,"Unsupported. Supported [2].")
+        self.assertEqual(research.bibliography(),f"[2] ESA — {valid}")
+
     def test_planned_research_reuses_sources_for_spoken_paper_then_slides(self):
         self.r.studio=ScriptedStudio()
         self.r.studio.token=""
