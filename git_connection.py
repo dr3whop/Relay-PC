@@ -4,6 +4,7 @@ The granted-folder preview reads refs directly. Source-update checkpoints use
 local Git only on Relay's own checkout, outside the granted-folder API.
 """
 from contextlib import contextmanager
+from html import escape
 import os
 from pathlib import Path
 import re
@@ -39,6 +40,74 @@ _SECRET_CONTENT = re.compile(
     rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
     rb"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)"
 )
+
+
+_CHANGELOG_TOPICS = (
+    ("Voice & Media", re.compile(
+        r"\b(?:voice|audio|talk|speech|spoken|dictation|whisper|narration|music|comfyui|ltx|"
+        r"video|movie|cinematic|image|photo|tts|stt)\b", re.IGNORECASE)),
+    ("Desktop & Mobile", re.compile(
+        r"\b(?:desktop|mobile|iphone|android|clipboard|macros?|screen|overlay|telemetry|"
+        r"pairing|ergonomics|ui)\b", re.IGNORECASE)),
+    ("AI & Reasoning", re.compile(
+        r"\b(?:ai|reasoning|models?|qwen|ora|planning|memory|chromadb|retrieval|research|"
+        r"handoffs?|inference|prompts?)\b", re.IGNORECASE)),
+)
+_CHANGELOG_PRIVATE = re.compile(
+    rb"[/\\@]|[\x00-\x1f\x7f]|"
+    rb"(?<!\w)\.(?:env|git-credentials|token)(?!\w)|"
+    rb"(?<!\w)(?:local-reports|id_rsa|id_ed25519|localhost)(?!\w)|"
+    rb"\b[\w.-]+\.(?:local|lan|internal)\b|"
+    rb"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?!\w)|"
+    rb"\b(?:desktop|laptop)-[a-z0-9]{5,}\b|"
+    rb"\b(?:bearer\s+\S+|(?:token|secret|password|api[-_ ]?key|authorization)\s*[:=])|"
+    rb"\b(?:sk[-_]|xox[baprs]-|glpat-|AIza|eyJ)[a-z0-9_.-]{12,}\b|"
+    rb"(?<![\w-])(?=[\w-]*\d)[a-z0-9_-]{24,}(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def generate_changelog_summary(limit=30):
+    """Return grouped Markdown for up to limit non-merge subjects in Relay's checkout.
+
+    Subjects with path or credential indicators are omitted. Repeated subjects
+    appear once. Git failures raise ValueError without including command output.
+    """
+    if type(limit) is not int or limit < 0:
+        raise ValueError("Changelog limit must be a nonnegative integer.")
+    if limit == 0:
+        return ""
+
+    try:
+        history = _git(Path(__file__).resolve().parent, "log", "--no-merges",
+                       "--format=%s", "--max-count=" + str(limit), "HEAD", "--")
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Could not read Relay's Git history.") from None
+
+    groups = {
+        "AI & Reasoning": [],
+        "Voice & Media": [],
+        "Desktop & Mobile": [],
+        "Developer & Infrastructure": [],
+    }
+    seen = set()
+    for raw in history.split(b"\n"):
+        if _CHANGELOG_PRIVATE.search(raw) or _SECRET_CONTENT.search(raw):
+            continue
+        subject = raw.decode("utf-8", errors="replace").strip()
+        if not subject or subject.casefold() in seen:
+            continue
+        seen.add(subject.casefold())
+        category = next((heading for heading, pattern in _CHANGELOG_TOPICS if pattern.search(subject)),
+                        "Developer & Infrastructure")
+        safe_subject = re.sub(r"([*_~\[\]\x60])", r"\\\1", escape(subject, quote=False))
+        groups[category].append("- " + safe_subject)
+
+    sections = [
+        "### " + heading + "\n\n" + "\n".join(subjects) + "\n"
+        for heading, subjects in groups.items() if subjects
+    ]
+    return "\n".join(sections)
 
 
 def check_pr_readiness(root, base="origin/main", *, require_clean=False):

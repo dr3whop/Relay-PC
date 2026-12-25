@@ -1,5 +1,45 @@
 # Relay change history
 
+## Recent merged PRs · December 25, 2026
+
+### AI & Reasoning
+
+- Add optional ChromaDB retrieval to Library search. [#97](https://github.com/dr3whop/Relay-PC/pull/97)
+
+### Voice & Media
+
+- Enrich ComfyUI video prompts and diagnose stalled receipts. [#109](https://github.com/dr3whop/Relay-PC/pull/109)
+- Clean spoken reply text and level movie narration. [#107](https://github.com/dr3whop/Relay-PC/pull/107)
+- Accelerate local dictation with optional faster-whisper. [#98](https://github.com/dr3whop/Relay-PC/pull/98)
+
+### Desktop & Mobile
+
+- Prefill iPhone pairing and surface mobile PC status. [#108](https://github.com/dr3whop/Relay-PC/pull/108)
+- Extract live screen context and label overlay targets. [#105](https://github.com/dr3whop/Relay-PC/pull/105)
+- Save and replay verified Desktop macros. [#104](https://github.com/dr3whop/Relay-PC/pull/104)
+- Add bounded Windows clipboard access and verified quick paste. [#103](https://github.com/dr3whop/Relay-PC/pull/103)
+- Show live PC telemetry in the Relay header. [#100](https://github.com/dr3whop/Relay-PC/pull/100)
+- Improve Relay chat formatting and workspace ergonomics. [#95](https://github.com/dr3whop/Relay-PC/pull/95)
+- Refresh Relay welcome screen as a desktop AI studio. [#93](https://github.com/dr3whop/Relay-PC/pull/93)
+
+### Developer & Infrastructure
+
+- Report local capability and service readiness. [#110](https://github.com/dr3whop/Relay-PC/pull/110)
+- Add conditional schedules and quiet run history. [#106](https://github.com/dr3whop/Relay-PC/pull/106)
+- Triage Relay GitHub issues and check PR readiness. [#102](https://github.com/dr3whop/Relay-PC/pull/102)
+- Provision approved local tools and add clipboard and Markdown readers. [#101](https://github.com/dr3whop/Relay-PC/pull/101)
+- Polish Relay Office exports. [#99](https://github.com/dr3whop/Relay-PC/pull/99)
+- Require non-overlapping concurrent task batches. [#96](https://github.com/dr3whop/Relay-PC/pull/96)
+- Verify local Relay improvements in a sandbox before applying. [#94](https://github.com/dr3whop/Relay-PC/pull/94)
+- Fix Windows integrated check regressions. [#92](https://github.com/dr3whop/Relay-PC/pull/92)
+- Document safe hands-free execution. [#91](https://github.com/dr3whop/Relay-PC/pull/91)
+
+To draft a future summary, run the following from an up-to-date checkout of `main`. The helper reads recent commit subjects and omits entries with privacy indicators. Review the draft before publishing and add links to the merged PRs.
+
+```powershell
+python -c "from git_connection import generate_changelog_summary; print(generate_changelog_summary(), end='')"
+```
+
 ## Optional local tools · December 25, 2026
 
 - Personal Auto can summarize clipboard text locally or copy a finished reply. Attachments and the Library can read local HTML and try a Markdown fallback when an Office document or PDF yields no text.
