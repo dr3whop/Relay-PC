@@ -1,11 +1,99 @@
 """Synthetic first drafts and real versioned modules in an isolated profile."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import approved_code
+from code_worker import preview_patch
+from git_connection import _git
 from gpu_queue import GPUQueue
 import learning
+import repository_coding
 from source_improvements import Controller
 from tests import test_review_learning as jobs
+
+
+class PatchPreviewTests(TestCase):
+    def test_preview_counts_only_changed_lines_and_labels_new_files(self):
+        files = {"z.py": b"keep\r\n--old", "same.py": b"same\n"}
+        changes = {"z.py": b"keep\r\n++new\r\n", "new.py": b"value = 1\n",
+                   "same.py": files["same.py"]}
+        preview = preview_patch(files, changes)
+        self.assertEqual(preview["files"], [
+            {"path": "new.py", "added": 1, "removed": 0},
+            {"path": "z.py", "added": 1, "removed": 1},
+        ])
+        self.assertEqual((preview["fileCount"], preview["added"], preview["removed"], preview["risk"]),
+                         (2, 2, 1, "medium"))
+        self.assertEqual(preview["diff"],
+                         "--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+value = 1\n"
+                         "--- a/z.py\n+++ b/z.py\n@@ -1,2 +1,2 @@\n keep\r\n"
+                         "---old\n\\ No newline at end of file\n+++new\r\n")
+
+    def test_risk_uses_count_churn_and_core_hubs(self):
+        cases = [
+            ({"a.py": b"x\n" * 40}, "low", []),
+            ({"a.py": b"x\n" * 41}, "medium", []),
+            ({"a.py": b"x\n" * 201}, "high", []),
+            (dict.fromkeys(("a.py", "b.py", "c.py"), b"x\n"), "high", []),
+            ({"Relay.py": b"x\n"}, "high", ["Relay.py"]),
+            ({"web/app.js": b"x\n"}, "high", ["web/app.js"]),
+        ]
+        for changes, risk, hubs in cases:
+            with self.subTest(paths=list(changes), risk=risk):
+                preview = preview_patch({}, changes)
+                self.assertEqual((preview["risk"], preview["coreHubs"]), (risk, hubs))
+
+    def test_repository_checkpoint_pins_reviewed_head_without_resetting_edits(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return _git(root, *args).decode().strip()
+
+            git("init", "-q")
+            git("-c", "user.name=Relay", "-c", "user.email=relay@localhost", "-c", "commit.gpgSign=false",
+                "commit", "-q", "--allow-empty", "-m", "Base")
+            commit = git("rev-parse", "HEAD")
+            (root / "draft.py").write_bytes(b"x = 1\n")
+            git("add", "draft.py")
+            before = git("status", "--porcelain")
+            checkpoint = approved_code.repository_checkpoint(root, commit)
+            self.assertRegex(checkpoint["tag"], r"^relay-checkpoint-\d{8}T\d{6}Z-[0-9a-f]{8}$")
+            self.assertEqual(checkpoint["commit"], commit)
+            self.assertEqual(git("rev-parse", "refs/tags/" + checkpoint["tag"]), commit)
+            self.assertEqual(git("rev-parse", "HEAD"), commit)
+            self.assertEqual(git("status", "--porcelain"), before)
+            self.assertEqual((root / "draft.py").read_bytes(), b"x = 1\n")
+            with self.assertRaises(ValueError):
+                approved_code.repository_checkpoint(root, "0" * len(commit))
+            self.assertEqual(git("tag", "--list"), checkpoint["tag"])
+
+    def test_repository_save_records_checkpoint_and_exact_file_backup(self):
+        root = Path("repo")
+        core = mock.Mock()
+        core.desk.root = Path("profile")
+        path = "module.py"
+        commit = "a" * 40
+        job = dict(id="job", context={"repository": dict(path=path, commit=commit, test="")})
+        preview = preview_patch({path: b"old\n"}, {path: b"new\n"})
+        plan = dict(kind="repository", path=path, test="", content="new\n",
+                    diff=preview.pop("diff"), patchSummary=preview)
+        checkpoint = dict(tag="relay-checkpoint-20261225T120000Z-12345678", commit=commit)
+        with (mock.patch.object(repository_coding, "_authorize", return_value=root),
+              mock.patch.object(repository_coding, "_snapshot",
+                                return_value=({"hashes": {path: "old-hash"}}, {path: b"old\n"})),
+              mock.patch.object(repository_coding, "repository_checkpoint", return_value=checkpoint) as tag,
+              mock.patch.object(repository_coding.fs, "commit", return_value="backup.py") as save,
+              mock.patch.object(repository_coding.fs, "read", return_value=b"new\n")):
+            repository_coding._save(core, job, plan, "Reviewed")
+        tag.assert_called_once_with(root, commit)
+        save.assert_called_once_with(root, path, b"new\n", "old-hash", core.desk.root / "Backups")
+        finished = core.update.call_args.kwargs
+        record = json.loads(finished["context"])
+        self.assertEqual(finished["state"], "done")
+        self.assertEqual(record["codePatchSummary"], preview)
+        self.assertEqual(record["codeRestore"], dict(checkpoint, path=path, backup="backup.py", created=False))
 
 
 class SourceImprovementTests(TestCase):
@@ -59,6 +147,8 @@ class SourceImprovementTests(TestCase):
         self.assertEqual(propose.call_args.args[2], {"orchestrator.py": "x = 1\n"})
         self.assertIn("traceback", propose.call_args.kwargs["repair"])
         self.assertEqual(controller.state, "proposed")
+        self.assertEqual(controller.proposal["explanation"]["risk"], "high")
+        self.assertIn("-x = 1\n+x = 2\n", controller.proposal["diff"])
         controller._install.assert_not_called()
 
     def test_dependency_diff_requires_explicit_approval_even_with_auto_apply(self):
@@ -109,6 +199,8 @@ class ApprovedCode(TestCase):
         proposal, = self.call()["codeChanges"]
         self.assertEqual(proposal["state"], "proposed")
         self.assertIn("def improve(", proposal["source"])
+        self.assertIn("+++ b/ApprovedCode/", proposal["diff"])
+        self.assertEqual(proposal["patchSummary"]["fileCount"], 1)
         self.assertFalse(self.modules.exists())
         return proposal
 

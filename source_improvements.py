@@ -1,5 +1,4 @@
 """One PC-wide source improvement at a time, with isolated patch checks."""
-from difflib import unified_diff
 import json
 from pathlib import Path
 import re
@@ -8,7 +7,7 @@ import threading
 import time
 
 import approved_code
-from code_worker import proposed_tools
+from code_worker import preview_patch, proposed_tools
 from desk import check
 import learning
 import project_spaces
@@ -26,7 +25,7 @@ def review(files, summary, replacements):
     check(type(summary) is str and 0 < len(summary.strip()) <= 3000 and
           type(replacements) is dict and 1 <= len(replacements) <= 3 and
           replacements.keys() <= available.keys(), _STALE)
-    changes, diff = {}, []
+    changes = {}
     for name, text in sorted(replacements.items()):
         before = available[name]
         check(type(text) is str and text.strip() and before != text and
@@ -39,10 +38,7 @@ def review(files, summary, replacements):
         check(("\r\n" in before)==("\r\n" in text) and
               not ("\r\n" in text and "\n" in text.replace("\r\n","")), _STALE)
         changes[name] = text.encode()
-        for line in unified_diff(before.splitlines(True), text.splitlines(True),
-                                 "a/"+name, "b/"+name, n=4):
-            diff.append(line if line.endswith("\n") else line+"\n\\ No newline at end of file\n")
-    patch = "".join(diff)
+    patch = preview_patch(files, changes, context=4)["diff"]
     check(patch and len(patch.encode()) <= 65536, _STALE)
     return changes, patch
 
@@ -57,14 +53,9 @@ def describe(files, changes, text):
     check(type(text) is dict and text.keys()=={"action","change","purpose"} and
           all(type(v) is str and v.strip() and len(v)<=400 for v in text.values()) and
           len({v.strip().casefold() for v in text.values()})==3, _STALE)
-    touched = []
-    for name, after in sorted(changes.items()):
-        lines = unified_diff(files[name].decode().splitlines(True),after.decode().splitlines(True))
-        next(lines)  # skip file headers, including for names beginning with a sign
-        next(lines)
-        prefixes = [line[0] for line in lines]
-        touched.append(dict(path=name,added=prefixes.count("+"),removed=prefixes.count("-")))
-    return dict(text, files=touched)
+    preview = preview_patch(files, changes)
+    del preview["diff"]
+    return dict(text, **preview)
 
 
 def _foreground(core):
@@ -120,7 +111,7 @@ class Controller:
         state = self.state or saved["state"]
         message = self.message if self.state else saved["message"]
         summary = diff = ""
-        explanation = None
+        explanation = checkpoint = None
         if self.proposal:
             summary, diff = self.proposal["summary"], self.proposal["diff"]
             explanation = self.proposal["explanation"]
@@ -129,13 +120,15 @@ class Controller:
             summary = "Installed change · "+plan["summary"][:2950]
             diff = plan["diff"]
             explanation = plan.get("explanation")
+            if plan.get("gitCheckpoint"):
+                checkpoint = dict(tag=plan["gitCheckpoint"], commit=plan.get("gitCheckpointCommit"))
         if self.pending.exists():
             state, message = "restarting", "Checking the new server. Reload Relay after restart."
         binding = [self.core.desktop_epoch, session["id"], session.get("_version",0), self.boot,
-                   state, self.key, active, summary, diff, explanation]
+                   state, self.key, active, summary, diff, explanation, checkpoint]
         token = update.digest(json.dumps(binding).encode())
         return dict(id=token,state=state,message=message,summary=summary,diff=diff,explanation=explanation,
-                    automatic=self._automatic(),autoApply=self._auto_apply(),canRollback=bool(active))
+                    gitCheckpoint=checkpoint,automatic=self._automatic(),autoApply=self._auto_apply(),canRollback=bool(active))
 
     def _begin(self, actor, goal, automatic=False):
         check(self._idle_locked() and not self.proposal, _BUSY)
@@ -232,7 +225,7 @@ class Controller:
                 check(_quiet(self.core), _BUSY)
             else:
                 self.proposal = proposal
-                self.state, self.message = "proposed", report + (
+                self.state, self.message = "proposed", report + f" Risk: {explanation['risk']}." + (
                     " Review the diff and tools before approving." if tools else " Review the verified patch before installing.")
                 return
         self._install(actor, proposal)

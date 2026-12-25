@@ -1,7 +1,6 @@
 """One owner-selected Python edit. Git, scope, tests and publication stay outside the model."""
 import ast
 from contextlib import nullcontext
-from difflib import unified_diff
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,6 +8,8 @@ import re
 import sys
 from textwrap import dedent, indent
 
+from approved_code import repository_checkpoint
+from code_worker import preview_patch
 from desk import check
 import git_connection
 from model import Studio, Stopped
@@ -225,12 +226,6 @@ def _candidate(original, focus, replacement):
     return before + indent(replacement, whitespace).replace("\n", newline) + ending + after
 
 
-def _diff(path, original, candidate, created):
-    parts = unified_diff(_lines(original), _lines(candidate),
-                         fromfile="/dev/null" if created else "a/" + path, tofile="b/" + path)
-    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in parts)
-
-
 def _save(core, job, plan, answer):
     """The same locked, single-publication path handles approval and explicit test-and-save."""
     spec = job["context"]["repository"]
@@ -242,13 +237,17 @@ def _save(core, job, plan, answer):
     raw = plan["content"].encode("utf-8")
     if (files[path] or b"").startswith(b"\xef\xbb\xbf"):
         raw = b"\xef\xbb\xbf" + raw
+    checkpoint = repository_checkpoint(root, spec["commit"])
     core.update(job["id"], state="applying", plan=None)
     backup = fs.commit(root, path, raw, expected, core.desk.root / "Backups")
     check(fs.read(root, path) == raw, "Save could not be verified. Check the working file and Backups.")
     answer += "\n\nSaved and reopened " + path + "."
     if backup:
         answer += "\nOriginal saved in Relay Backups as " + backup
-    meta = dict(job["context"], codeDiff=plan["diff"])
+    answer += "\nGit checkpoint " + checkpoint["tag"] + "."
+    restore = dict(checkpoint, path=path, backup=backup, created=files[path] is None)
+    meta = dict(job["context"], codeDiff=plan["diff"],
+                codePatchSummary=plan.get("patchSummary"), codeRestore=restore)
     core.update(job["id"], state="done", answer=answer, context=json.dumps(meta), plan=None)
 
 
@@ -334,9 +333,12 @@ def execute(core, job, stage, log, cancelled):
             detail = (f"{result['count']} tests passed in {test}." if test
                       else "Python syntax passed. No behavior tests ran.")
             log(label + " · " + detail)
+            before = {} if created else {path: original.encode("utf-8")}
+            preview = preview_patch(before, {path: candidate.encode("utf-8")})
             plan = dict(kind="repository", operation="Create" if created else "Edit", path=path, test=test,
-                        content=candidate, diff=_diff(path, original, candidate, created))
-            answer = f"{path} · {spec['branch']} at {spec['commit'][:12]}\n\n{detail} {label}."
+                        content=candidate, diff=preview.pop("diff"), patchSummary=preview)
+            answer = (f"{path} · {spec['branch']} at {spec['commit'][:12]}\n\n"
+                      f"{detail} {label}. Risk: {preview['risk']}.")
             with core.lock:
                 root = guard()
                 if spec["save"] and test and result["count"] > 0:
