@@ -136,6 +136,33 @@ class AnalysisExportTests(TestCase):
         self.assertEqual(self.recheck(), result)
         self.assertEqual((self.folder / name).read_bytes(), content)
 
+    def test_findings_describe_selected_rows_and_recheck_the_same_workbook(self):
+        raw = (b"Item,Target_g,Actual_g,Notes\nOne,10,11,A\nTwo,20,21,\n"
+               b"Three,30,31,A\nFour,40,41,B\nFive,500,51,\nTotal,600,155,\n")
+        self.source.write_bytes(raw)
+        self.request.update(sha256=sha256(raw).hexdigest(),
+                            selections=[dict(sheet="CSV", range="A1:D7", totals=True,
+                                             label="A", planned="B", used="C")])
+        result = self.call()
+        profile = result["report"]["ranges"][0]["insights"]
+        self.assertEqual(profile["rowCount"], 5)
+        self.assertEqual(profile["missingCount"], 2)
+        self.assertEqual(profile["columns"][1]["outliers"], [{"row": 6, "value": "500"}])
+        self.assertEqual(profile["columns"][1]["trend"], "Rising")
+        self.assertEqual(profile["columns"][2]["median"], "31")
+        summary = load_workbook(self.folder / result["output"])["Summary"]
+        self.assertIn(("Automatic findings", "'CSV'!A1:D7"), [row[:2] for row in summary.values])
+        self.assertTrue(any(row[:3] == ("Notes", "Text", "2 of 5 blank") for row in summary.values))
+        self.assertEqual(self.recheck(), result)
+
+    def test_existing_receipt_still_rechecks_with_original_workbook_format(self):
+        export = table_analysis.export
+        with mock.patch.object(table_analysis, "export",
+                               side_effect=lambda *args, **options: export(*args, **dict(options, insights=False))):
+            result = self.call()
+        self.assertEqual(result["receipt"]["version"], 1)
+        self.assertEqual(self.recheck(), result)
+
     def test_signin_project_and_identity_are_checked_for_reads_and_writes(self):
         source = dict(op="catalog", name=self.source.name)
         for data in (source, self.analysis, self.request):

@@ -18,14 +18,16 @@ from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.chart.data_source import AxDataSource, StrRef
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter as letter, column_index_from_string as column
 
 from desk import SIZES, safe_name, verify_zip
 from workbook import _xlsx_bytes
+from workbook_analysis import IDENTIFIER, findings_rows, profile_columns
 
 
 VERSION = 1
+INSIGHTS_VERSION = 2
 LIMITS = dict(bytes=SIZES, sheets=24, sourceCells=80_000, ranges=8, width=32, rows=2000, chartRows=24)
 _X = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _ROLES = {"planned": {"planned", "plan", "target", "budget", "estimated"},
@@ -274,7 +276,7 @@ def _totals(rows):
     return {key: _number(value) for key, value in sums.items()}
 
 
-def _analyze_range(table, spec, bounds, requested):
+def _analyze_range(table, spec, bounds, requested, insights):
     left, top, right, bottom = bounds
     end = bottom - int(spec["totals"])
     def location(ref):
@@ -303,13 +305,14 @@ def _analyze_range(table, spec, bounds, requested):
             return raw.strip()
         return _quantity(raw, location(ref), total)
 
-    headers, units = set(), []
+    headers, names, units = set(), [], []
     for i in range(left, right + 1):
         key = letter(i)
         ref = key + str(top)
         header = value(ref, text=True)
         _check(header.casefold() not in headers, f"Duplicate header at {location(ref)}.")
         headers.add(header.casefold())
+        names.append(header)
         role, unit = _header(header)
         wanted = next((k for k in ("planned", "used") if spec[k] == key), None)
         _check(role == wanted, f"Conflicting column at {location(ref)}. Choose a label, Planned or Target, and Used or Actual.")
@@ -350,10 +353,27 @@ def _analyze_range(table, spec, bounds, requested):
                 _check(value(ref, total=True) == target, f"The literal total at {location(ref)} disagrees with the selected rows.")
                 checks[role] = dict(cell=ref, method="literal")
     summary = dict(sheet=table.name, range=spec["range"], rowCount=len(rows), totals=totals, checks=checks)
+    if insights:
+        identifier = [IDENTIFIER.search(" ".join(name.casefold().replace("_", " ").split())) is not None
+                      for name in names]
+
+        def profile_value(j, i):
+            ref = letter(j) + str(i)
+            kind, raw, _ = values.get(ref, (None, None, None))
+            if kind == "unsupported":
+                return str(table.sheet[ref].value)
+            if not identifier[j - left] and (kind == "number" or
+                    kind == "csv" and re.fullmatch(r"-?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,15})?", raw.strip())):
+                return Decimal(raw.strip())
+            return raw
+
+        inputs = [tuple(profile_value(j, i) for j in range(left, right + 1))
+                  for i in range(top + 1, end + 1)]
+        summary["insights"] = profile_columns(names, inputs, first_row=top + 1)
     return unit, rows, summary
 
 
-def analyze(name, raw, selections, *, expected_sha256, unit=None):
+def analyze(name, raw, selections, *, expected_sha256, unit=None, insights=False):
     """Compute Used minus Planned with precise input addresses and an independent sum."""
     _check(isinstance(expected_sha256, str), _STALE)
     _check(type(selections) is list and 1 <= len(selections) <= LIMITS["ranges"], "Select 1 to 8 ranges.")
@@ -371,7 +391,7 @@ def analyze(name, raw, selections, *, expected_sha256, unit=None):
             _check(len(rows) + bounds[3] - bounds[1] - int(spec["totals"]) <= LIMITS["rows"],
                    "Select up to 2,000 data rows across all ranges.")
             seen.append((sheet, bounds))
-            measured, data, summary = _analyze_range(tables[sheet], spec, bounds, requested)
+            measured, data, summary = _analyze_range(tables[sheet], spec, bounds, requested, insights)
             _check(result_unit is None or measured == result_unit, "The selected sheets use different units.")
             result_unit = measured
             specs.append(spec)
@@ -386,7 +406,8 @@ def analyze(name, raw, selections, *, expected_sha256, unit=None):
             return start if points == 1 else start + ":$%s$%s" % (col, points + 1)
         chart = dict(scope="rows" if detailed else "ranges", points=points,
                      categories=ref(category), values=ref("D"))
-        return dict(version=VERSION, name=name, sha256=digest, unit=result_unit, selections=specs,
+        return dict(version=INSIGHTS_VERSION if insights else VERSION, name=name, sha256=digest,
+                    unit=result_unit, selections=specs,
                     rows=rows, ranges=summaries, totals=totals, chart=chart)
 
 
@@ -417,6 +438,10 @@ def _matrices(report):
     summary.extend([("Total", *amounts(report["totals"]), len(report["rows"])),
                     ("Original", report["name"]), ("Source SHA-256", report["sha256"]),
                     ("Calculation", "Used minus planned. Values are a snapshot of the selected source cells.")])
+    if report["version"] == INSIGHTS_VERSION:
+        for row in report["ranges"]:
+            source = "'" + row["sheet"].replace("'", "''") + "'!" + row["range"]
+            summary.extend(findings_rows(row["insights"], source))
     return {"Report": report_rows, "Summary": summary}
 
 
@@ -432,17 +457,23 @@ def _render(report):
         widths = (33, 21, 21, 21, 21, 15, 15, 15, 52) if title == "Report" else (46, 21, 21, 21, 12, 39, 39)
         for i, width in enumerate(widths, 1):
             sheet.column_dimensions[letter(i)].width = width
+        findings_start = last + 4 if title == "Summary" and report["version"] == INSIGHTS_VERSION else len(matrix) + 1
         for r, row in enumerate(matrix, 1):
-            sheet.row_dimensions[r].height = 26 if r in (1, last) else 20
+            finding = r >= findings_start
+            heading = r == 1 or finding and (len(row) == 2 or row[:2] == ("Column", "Type"))
+            sheet.row_dimensions[r].height = (26 if heading or r == last else
+                                              82 if finding and len(row) == 7 else 20)
             for c, value in enumerate(row, 1):
                 cell = sheet.cell(r, c, value)
                 if isinstance(value, str):
                     cell.data_type = "s"  # Even a formula-shaped CSV label is inert.
                 if isinstance(value, Decimal):
                     cell.number_format = '#,##0.000;[Red](#,##0.000);0.000'
-                if r in (1, last) or (r <= last and c == 4):
-                    cell.font = Font(name="Calibri", bold=True, color="FFFFFF" if r == 1 else "13483F")
-                    cell.fill = PatternFill("solid", fgColor="135247" if r == 1 else "DEF0E6" if r == last else "F2F7F3")
+                if finding:
+                    cell.alignment = Alignment(vertical="center", wrap_text=True)
+                if heading or r == last or (r <= last and c == 4):
+                    cell.font = Font(name="Calibri", bold=True, color="FFFFFF" if heading else "13483F")
+                    cell.fill = PatternFill("solid", fgColor="135247" if heading else "DEF0E6" if r == last else "F2F7F3")
     summary = book["Summary"]
     spec = report["chart"]
     details = spec["scope"] == "rows"
@@ -457,7 +488,8 @@ def _render(report):
     series.cat = AxDataSource(strRef=StrRef(f=spec["categories"]))
     series.graphicalProperties.solidFill = "16705A"
     series.graphicalProperties.line.noFill = True
-    summary.add_chart(chart, f"A{len(report['ranges']) + 7}")
+    anchor = "I" if report["version"] == INSIGHTS_VERSION else "A"
+    summary.add_chart(chart, f"{anchor}{len(report['ranges']) + 7}")
     output = _xlsx_bytes(book)
     _check(0 < len(output) <= SIZES, "The generated workbook is too large.")
     return output
@@ -502,15 +534,15 @@ def _canonical(value):
 
 
 def _receipt(report, output):
-    return dict(version=VERSION, name=report["name"], sourceSha256=report["sha256"],
+    return dict(version=report["version"], name=report["name"], sourceSha256=report["sha256"],
                 outputSha256=sha256(output).hexdigest(), reportSha256=sha256(_canonical(report)).hexdigest(),
                 unit=report["unit"], selections=report["selections"], rowCount=len(report["rows"]),
                 totals=report["totals"], ranges=report["ranges"], chart=report["chart"])
 
 
-def export(name, raw, selections, *, expected_sha256, unit=None):
+def export(name, raw, selections, *, expected_sha256, unit=None, insights=False):
     """Return new XLSX bytes and a JSON-safe receipt only after reopening the staged output."""
-    report = analyze(name, raw, selections, expected_sha256=expected_sha256, unit=unit)
+    report = analyze(name, raw, selections, expected_sha256=expected_sha256, unit=unit, insights=insights)
     output = _render(report)
     _reopen(output, report)
     return output, _receipt(report, output)
@@ -519,10 +551,10 @@ def export(name, raw, selections, *, expected_sha256, unit=None):
 def verify(name, raw, output, receipt):
     """Use the stored server receipt and fresh authorized source and output bytes."""
     _check(type(receipt) is dict and receipt.get("name") == name and type(receipt.get("version")) is int
-           and receipt["version"] == VERSION and isinstance(output, bytes) and 0 < len(output) <= SIZES
+           and receipt["version"] in (VERSION, INSIGHTS_VERSION) and isinstance(output, bytes) and 0 < len(output) <= SIZES
            and sha256(output).hexdigest() == receipt.get("outputSha256"), _FAILED)
     report = analyze(name, raw, receipt.get("selections"), expected_sha256=receipt.get("sourceSha256"),
-                     unit=receipt.get("unit"))
+                     unit=receipt.get("unit"), insights=receipt["version"] == INSIGHTS_VERSION)
     _check(_canonical(_receipt(report, output)) == _canonical(receipt) and _render(report) == output, _FAILED)
     _reopen(output, report)
     return report

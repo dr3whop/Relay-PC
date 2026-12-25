@@ -17,6 +17,7 @@
 !/desk.py
 !/paper_export.py
 !/spreadsheet_export.py
+!/workbook_analysis.py
 !/tests/test_spreadsheet_export.py
 !/output_names.py
 !/tests/test_output_names.py

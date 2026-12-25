@@ -1,4 +1,4 @@
-"""Create a single editable Report sheet from untrusted CSV, without executing formulas."""
+"""Create an editable Report and automatic findings from untrusted CSV."""
 import csv
 from datetime import date
 from decimal import Decimal
@@ -16,11 +16,10 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from desk import check
+from workbook_analysis import IDENTIFIER, findings_rows, profile_columns
 
 
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?")
-_IDENTIFIER = re.compile(r"(?:^| )(?:id|identifier|sku|barcode|code|zip|postcode|isbn|upc|"
-                         r"(?:invoice|account|serial|part|order|phone)(?: number| no| #)?)$")
 _DATE = re.compile(r"(?:^| )(?:date|due|deadline)$")
 _ACCENT = "006E68"
 _INK = "152D3B"
@@ -28,8 +27,17 @@ _MIN_WIDTH, _MAX_WIDTH = 14, 56
 
 
 def _read(body):
+    data, kind, _ = _read_with_insights(body)
+    return data, kind
+
+
+def _read_with_insights(body):
     body = re.sub(r"^```(?:csv)?\s*", "", body.removeprefix("\ufeff"), flags=re.I)
     body = body.removesuffix("```").rstrip()
+    first, _, rest = body.partition("\n")
+    insights = first.strip() == "# relay-insights"
+    if insights:
+        body = rest
     kind = ""
     if body.startswith("# relay-chart:"):
         directive, _, body = body.partition("\n")
@@ -45,12 +53,12 @@ def _read(body):
     # openpyxl truncates oversized strings on assignment. Refuse silent data loss.
     check(all(len(v.encode("utf-16-le")) <= 65534 and v.count("\n") <= 253 for row in data for v in row),
           "Use at most 32,767 characters and 253 line breaks per cell.")
-    return data, kind
+    return data, kind, insights
 
 
 def _value(cell, text, header):
     """Use native types only when the original value survives Excel and Relay read-back."""
-    if header is not None and not _IDENTIFIER.search(header):
+    if header is not None and not IDENTIFIER.search(header):
         if len(text) < 16 and _NUMBER.fullmatch(text):
             value = float(text) if "." in text else int(text)
             if Decimal(format(value, ".16g")) == Decimal(text):
@@ -154,7 +162,7 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
-    data, kind = _read(body)
+    data, kind, insights = _read_with_insights(body)
     table = _can_table(data)
     check(not kind or table, "Use distinct headers and a complete rectangular table for a chart.")
     book = Workbook(iso_dates=True)
@@ -205,4 +213,25 @@ def write_xlsx(stream, body):
         sheet.auto_filter.ref = sheet.dimensions
     if kind:
         _chart(sheet, data, kind)
+    if insights:
+        headers = [data[0][i] if i < len(data[0]) and data[0][i] else f"Column {get_column_letter(i + 1)}"
+                   for i in range(sheet.max_column)]
+        rows = list(sheet.iter_rows(min_row=2, max_row=len(data), values_only=True))
+        summary = book.create_sheet("Summary")
+        summary.freeze_panes = "B4"
+        summary.sheet_view.showGridLines = False
+        for i, width in enumerate((42, 14, 22, 12, 42, 23, 30), 1):
+            summary.column_dimensions[get_column_letter(i)].width = width
+        for i, row in enumerate(findings_rows(profile_columns(headers, rows)), 1):
+            summary.row_dimensions[i].height = 82 if i > 3 else 24
+            for j, value in enumerate(row, 1):
+                if value is None:
+                    continue
+                cell = summary.cell(i, j, value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
+                cell.font = head_font if i in (1, 3) else body_font
+                cell.alignment = left
+                if i in (1, 3):
+                    cell.fill = head_fill
     book.save(stream)
