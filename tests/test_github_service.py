@@ -38,13 +38,14 @@ def _fixture():
             return dict(login="fixture",id=42)
         if path == reader._INSTALL:
             return dict(total_count=1,installations=[dict(id=11,app_id=3,suspended_at=None,
-                account={"login":"demo"},repository_selection="selected",
+                account={"login":"dr3whop"},repository_selection="selected",
                 permissions={"issues":"read","metadata":"read"})])
         if path == "/user/installations/11/repositories?per_page=2":
-            return dict(total_count=1,repositories=[dict(id=21,full_name="demo/example",has_issues=True)])
-        if path == "/repos/demo/example/issues"+reader._QUERY+"1":
+            return dict(total_count=1,repositories=[dict(id=21,full_name="dr3whop/Relay-PC",has_issues=True)])
+        if path == "/repos/dr3whop/Relay-PC/issues"+reader._QUERY+"1":
             return [dict(number=5,title="Read only",state="open",updated_at="2026-01-02T00:00:00Z",
-                         repository_url="https://api.github.com/repos/demo/example", body="private body")]
+                         repository_url="https://api.github.com/repos/dr3whop/Relay-PC",
+                         body="private body about github_reader.py")]
         raise AssertionError("Test endpoint missing")
 
     # The reader suite tests real interval arithmetic. Avoid wall-clock sleeps
@@ -73,7 +74,7 @@ from test_access import ScriptedStudio
 import project_spaces
 
 
-BEGIN = dict(op="begin", repository="demo/example", repositoryId=21, requestId="a"*32)
+BEGIN = dict(op="begin", repository="dr3whop/Relay-PC", repositoryId=21, requestId="a"*32)
 
 
 class HostTests(TestCase):
@@ -137,7 +138,8 @@ class HostTests(TestCase):
             self.assertEqual(ready["account"],"fixture")
             issues = self.call("issues",id=cid)
             self.assertEqual(issues["issues"],[dict(number=5,title="Read only",state="open",
-                                                    updated="2026-01-02T00:00:00Z")])
+                updated="2026-01-02T00:00:00Z",
+                triage=dict(priority="quick-win", subsystems=["github"], files=["github_reader.py"]))])
             self.assertIsNotNone(issues["lastRead"])
             cleared = self.call("clear",id=cid)
             self.assertIsNone(cleared["lastRead"])

@@ -272,6 +272,32 @@ class ReaderTests(TestCase):
         self.assertFalse(self.vault.entries)
         self.assertIsNone(self.service._session)
 
+    def test_relay_issues_rank_quick_wins_first_without_exposing_bodies(self):
+        self.connected()
+        self.pages = [[issue(1, title="Needs investigation"),
+                       issue(2, title="Improve GitHub", body="Private note about github_reader.py and git_connection.py"),
+                       issue(3, title="Fix field readback", body=None),
+                       issue(4, title="Fix gpu_queue.py"),
+                       issue(5, title="Fix model.py", state="closed")]]
+        with mock.patch.object(gh, "_RELAY_REPO", "fixture/sample"):
+            result = self.call("issues")
+        rows = result["issues"]
+        self.assertEqual([row["number"] for row in rows], [3, 4, 2, 1, 5])
+        self.assertEqual(rows[0]["triage"],
+                         dict(priority="quick-win", subsystems=["form filling"], files=["form_control.py"]))
+        self.assertEqual(rows[2]["triage"],
+                         dict(priority="multi-file", subsystems=["github"], files=["git_connection.py", "github_reader.py"]))
+        self.assertEqual(rows[3]["triage"], dict(priority="needs-review", subsystems=[], files=[]))
+        self.assertNotIn("triage", rows[4])
+        self.assertNotIn("Private note", json.dumps(result))
+
+    def test_triage_handles_explicit_paths_tests_and_shared_hubs(self):
+        result = gh.triage_issue("Fix GPU QUEUE", "See tests/test_gpu_queue.py and web/app.js")
+        self.assertEqual(result, dict(priority="multi-file", subsystems=["gpu queue", "web shell"],
+                                      files=["gpu_queue.py", "web/app.js"]))
+        self.assertEqual(gh.triage_issue("Fix model.py")["priority"], "needs-review")
+        self.assertEqual(gh.triage_issue("Fix arcade queue", "x" * 16384 + " git_connection.py")["files"], [])
+
     def test_reject_issues_from_another_repository_or_overlong_page(self):
         for rows in ([issue(1,repository_url="https://example.invalid/repo")],
                      [issue(10)]*9,[issue(1,state="unknown")],[issue(False)]):

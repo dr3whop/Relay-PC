@@ -29,6 +29,23 @@ def _require(ok, message=_STALE):
         raise ValueError(message)
 
 
+def _public_issue(issue):
+    fields = {"number", "title", "state", "updated"}
+    if type(issue) is not dict:
+        return False
+    if set(issue) == fields:
+        return True
+    triage = issue.get("triage")
+    return (set(issue) == fields | {"triage"} and issue["state"] == "open"
+            and type(triage) is dict and set(triage) == {"priority", "subsystems", "files"}
+            and triage["priority"] in ("quick-win", "multi-file", "needs-review")
+            and all(type(triage[key]) is list and len(triage[key]) <= 100
+                    and all(isinstance(value, str) and re.fullmatch(pattern, value)
+                            for value in triage[key])
+                    for key, pattern in (("subsystems", r"[a-z ]{1,32}"),
+                                         ("files", r"(?:web/)?[a-zA-Z0-9_-]+\.(?:py|js|html|css|cmd)"))))
+
+
 def _read(stream):
     raw = stream.readline(65537)
     if not raw:
@@ -202,7 +219,7 @@ class GitHubService:
         if op=="issues":
             fields.update(("issues","truncated"))
             _require(type(result["issues"]) is list and len(result["issues"])<=12
-                     and all(set(r)=={"number","title","state","updated"} for r in result["issues"]))
+                     and all(_public_issue(r) for r in result["issues"]))
         _require(set(result)==fields and result["state"] in ("pending","connected")
                  and result["readOnly"] is True and re.fullmatch("[0-9a-f]{24}",result["id"])
                  and child.identifier in (None,result["id"])

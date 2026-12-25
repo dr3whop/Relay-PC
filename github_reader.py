@@ -37,6 +37,63 @@ _SIGN_IN = "Finish GitHub sign-in first."
 _PROTECT = "Windows user credential protection is required."
 _SAFE = (_SCOPE, _DENIED, _OFF, _INVALID, _FAILED, _WAIT, _OTHER, _SIGN_IN, _PROTECT)
 
+_RELAY_REPO = "dr3whop/relay-pc"
+# Primary implementation files from Relay's subsystem router. The words are
+# used when the issue does not name a recognized implementation or test file.
+_SUBSYSTEMS = {
+    "desktop": ("desktop.py desktop_plan.py desktop_navigation.py desktop_apps.py desktop_browser.py desktop_model.py desktop_sequences.py desktop_stop.py desktop_smoke.py", r"desktop automation|desktop plan|desktop click|app launch"),
+    "desktop talk": ("desktop_talk.py desktop_learning.py", r"desktop talk|learned actions?"),
+    "live desktop": ("live_desktop.py live_overlay.py", r"live desktop|physical takeover|live overlay"),
+    "form filling": ("form_control.py", r"form fill(?:ing)?|field readback"),
+    "live game": ("live_game.py live_game_control.py", r"live game(?:play)?|game capture"),
+    "image and video": ("comfy_jobs.py comfy_receipts.py comfy_runtime.py comfy_assets.py comfy_auto.py ltx_auto.py", r"comfyui|ltx video|workflow graph"),
+    "movies": ("movie_jobs.py movie_plan.py movie_edit.py movie_sound.py movie_voice.py", r"movie jobs?|movie edit(?:ing)?|movie narration"),
+    "music": ("music_jobs.py ace_music.py", r"ace music|music jobs?"),
+    "speech": ("local_speech.py neural_voice.py", r"local speech|dictation|faster.whisper|neural voices?"),
+    "routing": ("orchestrator.py conversations.py operations.py checked_planning.py model_handoff.py model_choices.py", r"request routing|checked planning|model handoffs?"),
+    "model": ("model.py model_results.py", r"model recovery|model generation"),
+    "code execution": ("bootstrap.py code_worker.py approved_code.py repository_coding.py", r"code workers?|approved code|optional python tools"),
+    "gpu queue": ("gpu_queue.py", r"gpu queue|gpu schedul(?:e|ing)"),
+    "documents": ("document_operations.py", r"document jobs?|office publishing|docx exports?"),
+    "research papers": ("paper_dialog.py talk_session.py paper_export.py", r"research papers?|paper exports?"),
+    "spreadsheets": ("spreadsheet_export.py", r"spreadsheets?|xlsx exports?"),
+    "presentations": ("presentation_design.py presentation_export.py presentation_media.py", r"slide layouts?|pptx|presentations?"),
+    "pdf": ("pdf_copy.py", r"pdf render(?:ing)?|pdf cop(?:y|ies)"),
+    "library": ("library_ocr.py ocr_worker.py", r"library ocr|ocr workers?"),
+    "analysis": ("analysis_exports.py", r"analysis exports?"),
+    "github": ("git_connection.py github_reader.py github_service.py connections.py web/github-issues.js web/connections.js", r"github|pull requests?|branch preview"),
+    "web shell": ("web/index.html web/app.js web/style.css", r"web shell|accessibility|chat layout"),
+    "startup": ("relay.py Start.cmd", r"startup|offline launch(?:er)?"),
+}
+_SHARED_HUBS = {"orchestrator.py", "conversations.py", "operations.py", "checked_planning.py",
+                "model.py", "relay.py", "web/app.js"}
+_FILE_REFERENCE = re.compile(r"(?<![\w.-])(?:test_)?[\w-]+\.(?:py|js|html|css|cmd)(?![\w.-])")
+_TRIAGE_ORDER = {"quick-win": 0, "multi-file": 1, "needs-review": 2}
+
+
+def triage_issue(title, body=None):
+    """Estimate Relay file impact from bounded issue text using the local router."""
+    body = body[:16384] if isinstance(body, str) else ""
+    issue_text = f"{title[:256]}\n{body}".casefold()
+    references = {match.removeprefix("test_") for match in _FILE_REFERENCE.findall(issue_text)}
+    explicit, inferred = {}, {}
+    for subsystem, (file_list, keywords) in _SUBSYSTEMS.items():
+        files = file_list.split()
+        matches = [path for path in files if path.rsplit("/", 1)[-1].casefold() in references]
+        if matches:
+            explicit[subsystem] = matches
+        if re.search(r"\b(?:" + keywords + r")\b", issue_text):
+            inferred[subsystem] = files
+    impact = explicit or inferred
+    files = sorted({path for paths in impact.values() for path in paths})
+    if len(files) > 1:
+        priority = "multi-file"
+    elif len(files) == 1 and files[0] not in _SHARED_HUBS:
+        priority = "quick-win"
+    else:
+        priority = "needs-review"
+    return dict(priority=priority, subsystems=sorted(impact), files=files)
+
 
 class ReaderError(ValueError):
     """Only locally authored errors cross the service boundary."""
@@ -308,13 +365,18 @@ class GitHubReader:
                 # No author data, bodies, links, HTML, labels or raw provider errors.
                 title = "".join(ch if ch.isprintable() else " " for ch in title[:256])
                 title = re.sub(r"(?:gh[psuor]_|github_pat_)[\w-]+", "[redacted]", title)
-                items.append(dict(number=n, title=title, state=row["state"], updated=row["updated_at"]))
+                issue = dict(number=n, title=title, state=row["state"], updated=row["updated_at"])
+                if issue["state"] == "open" and s.repository.casefold() == _RELAY_REPO:
+                    issue["triage"] = triage_issue(title, row.get("body"))
+                items.append(issue)
             truncated = len(rows) == 8
             if not truncated or len(items) >= 12:
                 break
         # An installation or repository can change between pages. Never
         # release a partial list if the final identity or permission changed.
         self._verify(s)
+        if s.repository.casefold() == _RELAY_REPO:
+            items.sort(key=lambda issue: _TRIAGE_ORDER.get(issue.get("triage", {}).get("priority"), 3))
         return dict(issues=items[:12], truncated=truncated or len(items)>12)
 
     def dispatch(self, data):

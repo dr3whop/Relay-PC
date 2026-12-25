@@ -29,6 +29,67 @@ def _git(root, *args, index=None):
     ).stdout.rstrip(b"\r\n")
 
 
+_PRIVATE_PATH = re.compile(
+    rb"(?:^|/)(?:local-reports(?:/|$)|(?:\.env(?:\.[^/]*)?|\.?tokens?(?:\.[^/]*)?|"
+    rb"\.git-credentials|(?:credentials|secrets)\.(?:json|ya?ml|toml)|id_(?:rsa|ed25519))(?:/|$))",
+    re.IGNORECASE,
+)
+_SECRET_CONTENT = re.compile(
+    rb"(?:\b(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{20,}\b|"
+    rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
+    rb"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)"
+)
+
+
+def check_pr_readiness(root, base="origin/main", *, require_clean=False):
+    """Check local branch history and the index. Return the checked HEAD or raise ValueError.
+
+    Use require_clean just before publishing to ensure tracked changes are
+    committed and the branch has a diff. Untracked files stay outside the check.
+    """
+    root = Path(root).resolve()
+    try:
+        if Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))).resolve() != root:
+            raise ValueError("Run PR readiness from the root of the checkout.")
+        _git(root, "symbolic-ref", "--quiet", "HEAD")
+        head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").decode("ascii")
+        base_commit = _git(root, "rev-parse", "--verify", "--end-of-options",
+                           base + "^{commit}").decode("ascii")
+        fork = _git(root, "merge-base", base_commit, head).decode("ascii")
+        if _git(root, "ls-files", "--unmerged", "-z"):
+            raise ValueError("Resolve merge conflicts before publishing.")
+
+        staged = ("diff", "--cached", head)
+        published = ("log", "--format=", "--diff-merges=first-parent", base_commit + ".." + head)
+        options = ("--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+        for command in (staged, published):
+            paths = _git(root, *command, *options, "--name-only", "-z", "--diff-filter=ACMT", "--")
+            if any(_PRIVATE_PATH.search(path) or _SECRET_CONTENT.search(path)
+                   for path in paths.split(b"\0")):
+                raise ValueError("Remove private paths from the index and branch history before publishing.")
+            patch = _git(root, *command, *options, "--text", "--unified=0", "--diff-filter=ACMT", "--")
+            if any(_SECRET_CONTENT.search(line[1:]) for line in patch.split(b"\n")
+                   if line.startswith(b"+")):
+                raise ValueError("Remove credential material from the index and branch history before publishing.")
+
+        try:
+            _git(root, *staged, "--check", "--")
+            _git(root, "diff", "--check", fork, head, "--")
+        except subprocess.CalledProcessError:
+            raise ValueError("Fix whitespace errors or conflict markers in the staged or branch diff.") from None
+
+        if require_clean:
+            if _git(root, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none"):
+                raise ValueError("Commit all tracked changes before publishing.")
+            if not _git(root, "diff", "--name-only", "-z", fork, head, "--"):
+                raise ValueError("The branch has no changes to publish.")
+        if _git(root, "rev-parse", "--verify", "HEAD^{commit}").decode("ascii") != head:
+            raise ValueError("HEAD changed during validation. Run the PR check again.")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise ValueError("Could not verify the current Git branch, base or index.") from None
+    return head
+
+
 def source_checkpoint(root, *, allow_verified_edits=False):
     """Tag the tracked source without moving HEAD or modifying the working index."""
     if Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))).resolve() != root.resolve():

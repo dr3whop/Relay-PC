@@ -15,6 +15,73 @@ from test_access import ScriptedStudio
 A, B = "a" * 40, "b" * 40
 
 
+@skipUnless(shutil.which("git"), "Git is required for local PR readiness")
+class PrReadinessTests(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        git._git(self.root, "init", "-b", "main")
+        self.stage("example.py", b"value = 1\n")
+        self.commit()
+        git._git(self.root, "switch", "-c", "feature")
+
+    def stage(self, path, content):
+        file = self.root / path
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(content)
+        git._git(self.root, "add", "-f", "--", path)
+
+    def commit(self):
+        git._git(self.root, "-c", "user.name=Relay Test", "-c", "user.email=test@localhost",
+                 "-c", "commit.gpgSign=false", "commit", "-m", "Test change")
+
+    def check(self, **options):
+        return git.check_pr_readiness(self.root, "main", **options)
+
+    def test_clean_staged_diff_and_committed_branch_ignore_untracked_files(self):
+        (self.root / ".env").write_bytes(b"LOCAL_ONLY=1\n")
+        self.stage("example.py", b"value = 2\n")
+        self.check()
+        with self.assertRaisesRegex(ValueError, "Commit all tracked"):
+            self.check(require_clean=True)
+        self.commit()
+        self.assertEqual(self.check(require_clean=True), git._git(self.root, "rev-parse", "HEAD").decode())
+
+    def test_staged_private_paths_and_token_content_are_rejected(self):
+        for path in (".ENV", "nested/.env.local", "local-reports/check.txt", "nested/tokens.json"):
+            with self.subTest(path=path):
+                self.stage(path, b"private\n")
+                with self.assertRaisesRegex(ValueError, "private paths"):
+                    self.check()
+                git._git(self.root, "rm", "-f", "--", path)
+        token = "ghp_" + "Example42" * 4
+        self.stage("example.py", f"++ {token}\n".encode())
+        with self.assertRaisesRegex(ValueError, "credential material") as error:
+            self.check()
+        self.assertNotIn(token, str(error.exception))
+
+    def test_branch_history_catches_removed_private_material(self):
+        for path, contents, reason in (
+            ("local-reports/result.txt", b"private\n", "private paths"),
+            ("example.py", ("ghp_" + "Example42" * 4 + "\n").encode(), "credential material"),
+        ):
+            with self.subTest(path=path):
+                git._git(self.root, "switch", "-C", "feature", "main")
+                self.stage(path, contents)
+                self.commit()
+                git._git(self.root, "rm", "--", path)
+                self.commit()
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.check(require_clean=True)
+
+    def test_staged_and_committed_formatting_is_checked(self):
+        self.stage("example.py", b"value = 2 \n")
+        with self.assertRaisesRegex(ValueError, "whitespace"):
+            self.check()
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "whitespace"):
+            self.check(require_clean=True)
+
+
 @skipUnless(shutil.which("git"), "Git is required for local checkpoints")
 class SourceCheckpointTests(TestCase):
     def test_checkpoint_preserves_head_index_and_verified_local_source(self):
