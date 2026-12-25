@@ -316,6 +316,22 @@ class VoiceSettingsTests(TestCase):
 
 
 class VoiceWorkerTests(TestCase):
+    def test_prepare_text_keeps_prose_and_removes_markdown_urls_and_citations(self):
+        examples = [
+            ("## **Results**\n* Read the [full report](https://example.org/a_(b)) [1, 3–5].",
+             "Results Read the full report."),
+            ("Try `Relay`.\n```python\nprint('skip')\n```\nThen continue [^note].\n[^note]: Source",
+             "Try Relay. Then continue."),
+            ("Start at <https://example.org>. Next, see (www.example.org/path) 【source】.",
+             "Start at. Next, see."),
+            ("**7 * 8** equals 56. [Report][ref]\n[ref]: https://example.org",
+             "7*8 equals 56. Report"),
+            ("https://example.org\n~~~text\nno speech", ""),
+        ]
+        for raw, spoken in examples:
+            with self.subTest(raw=raw):
+                self.assertEqual(neural_voice.prepare_text_for_speech(raw), spoken)
+
     def test_regional_voice_models_keep_their_own_accent(self):
         import sys
         engine=mock.Mock(__version__="2.0.4")
@@ -355,7 +371,8 @@ class VoiceWorkerTests(TestCase):
         import io, json
         reader=mock.Mock()
         reader.generate.return_value.sample_rate=24000
-        stdin=mock.Mock(buffer=io.BytesIO(json.dumps(dict(voice="heart",speed=1,text="7 times 8 is 56.")).encode()))
+        stdin=mock.Mock(buffer=io.BytesIO(json.dumps(dict(
+            voice="heart",speed=1,text="**7 times 8** is 56 [1].\n```text\nSkipped\n```")).encode()))
         with mock.patch.object(neural_voice,"available",return_value=True), \
              mock.patch.dict(neural_voice.sys.modules,{"sherpa_onnx":mock.Mock()}), \
              mock.patch.object(neural_voice,"_load",return_value=reader) as load, \

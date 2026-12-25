@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import wave
 
 from desk import check
 import movie_voice
@@ -114,10 +115,15 @@ def record(target, script, stopped, voice, *, mood="suspense"):
                     proc.kill()
                     proc.wait()
             check(proc.returncode != 2, movie_voice.LONG)
-            check(proc.returncode == 0 and target.stat().st_size == 1440044, _FAILED)
+            frames = movie_voice.DURATION*movie_voice.RATE
+            check(proc.returncode == 0 and target.stat().st_size == 44+2*frames, _FAILED)
         check(not stopped(), _STOP)
+        with wave.open(str(target), "rb") as narration:
+            check((narration.getnchannels(), narration.getsampwidth(), narration.getframerate(),
+                   narration.getnframes()) == (1, 2, movie_voice.RATE, frames),
+                  _FAILED)
         movie_edit.validate_wav(target.read_bytes())
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, EOFError, wave.Error, subprocess.SubprocessError):
         raise ValueError(_FAILED) from None
 
 
@@ -132,7 +138,7 @@ def create(python, root, movie, track, guard, stage, stopped):
     guard()
     if track is None:
         return voice
-    stage("Balancing local narration with the movie score")
+    stage("Ducking the movie score under local narration")
     mixed = root / "mix.wav"
     movie_edit.mix(python, voice, track, mixed, generated="aceSeed" in movie, stopped=stopped)
     guard()
