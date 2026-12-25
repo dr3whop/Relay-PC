@@ -1005,6 +1005,39 @@ class Relay:
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
 
+    def free_idle_vram(self, session):
+        check(not self.offline, "The offline profile keeps its configured models loaded.")
+        try:
+            with self.gpu.reserve("manual-vram-release", "maintenance",
+                                  blocking=False, cancelled=self.stopping.is_set) as lease:
+                with self.lock:
+                    check(self.desktop_session(session["id"]), "Use Free VRAM from your signed-in PC.")
+                    check(not self.gpu.status()["waiting"] and not self.one(
+                        "SELECT 1 FROM jobs WHERE state IN ('running','applying') "
+                        "OR (state='queued' AND due<=?) LIMIT 1", time.time()),
+                        "Wait for Relay's current work to finish before freeing VRAM.")
+                check(self.studio.active is None, "Wait for the LM Studio request to finish.")
+                unloaded = 0
+                model_error = False
+
+                def waiting():
+                    return lease.cancelled() or self.gpu.status()["waiting"] > 0
+
+                try:
+                    for name in self.studio.loaded_instances():
+                        if waiting() or self.studio.active is not None:
+                            break
+                        self.studio.unload_instance(name)
+                        unloaded += 1
+                except (OSError, HTTPException, ValueError):
+                    model_error = True
+                interrupted = waiting() or self.studio.active is not None
+                worker = not interrupted and comfy_runtime.release_idle()
+                return {"modelsUnloaded": unloaded, "workerReleaseRequested": worker,
+                        "interrupted": interrupted, "modelError": model_error}
+        except GPUCancelled as exc:
+            raise ValueError("Relay stopped before freeing VRAM.") from exc
+
     def desktop_session(self, owner):
         return self.one("SELECT id FROM sessions WHERE id=? AND scope='desktop' AND expires>?",owner,time.time())
 
@@ -2336,6 +2369,10 @@ def make_app(core):
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="free_vram":
+                check(scope=="desktop" and core.desktop_session(session["id"]),
+                      "Use Free VRAM from your signed-in PC.")
+                return JSONResponse(await run_in_threadpool(core.free_idle_vram,session))
             if name=="analysis":
                 check(scope=="desktop","Use table analysis on the PC.")
                 return JSONResponse(await table_service.respond(core,session,r,d))

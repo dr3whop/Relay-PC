@@ -252,6 +252,8 @@ function clearWorkspace(){
   pendingApi.clear();
   for(const url of downloadURLs.keys())URL.revokeObjectURL(url);
   downloadURLs.clear();
+  artifactPreviews.clear();
+  $('toolDrawer').open=false;
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
@@ -367,22 +369,24 @@ function shortModel(){
 }
 const telemetryPill=document.querySelector?.('#telemetry');
 let telemetryRequest=null,telemetryCheckedAt=null,telemetryModels=null;
-let telemetryMemory='',telemetryImprovement='';
+let telemetryMemory=null,telemetryImprovement='';
 function telemetryVram(raw){
-  if(typeof raw!=='string'||raw.length>900)return '';
+  if(typeof raw!=='string'||raw.length>900)return null;
   const [header,...rows]=raw.trim().split(/\r?\n/);
-  if(header!=='Name, free VRAM, total VRAM, GPU load')return '';
+  if(header!=='Name, free VRAM, total VRAM, GPU load')return null;
   let used=0,total=0;
   for(const row of rows){
     const fields=/^[^,]+,\s*(\d{1,8}) MiB,\s*(\d{1,8}) MiB,\s*(\d{1,3})\s*%$/.exec(row);
-    if(!fields)return '';
+    if(!fields)return null;
     const [,free,capacity,load]=fields.map(Number);
-    if(!capacity||free>capacity||load>100)return '';
+    if(!capacity||free>capacity||load>100)return null;
     used+=capacity-free;total+=capacity;
   }
-  if(!total)return '';
+  if(!total)return null;
   const gb=mib=>(mib/1024).toFixed(1).replace(/\.0$/,'');
-  return 'VRAM '+gb(used)+' / '+gb(total)+' GB';
+  const ratio=used/total;
+  const level=ratio<.75?'healthy':ratio<=.90?'elevated':'high';
+  return {label:'VRAM '+gb(used)+' / '+gb(total)+' GB',level};
 }
 function telemetryModel(){
   if(telemetryModels===false)return ['LM Studio offline','LM Studio offline'];
@@ -402,19 +406,60 @@ function renderTelemetry(){
   const vram=$('telemetryVram'),model=$('telemetryModel'),worker=$('telemetryWorker');
   const [modelText,modelLabel]=telemetryModel();
   const working=telemetryImprovement==='Improving';
-  vram.textContent=telemetryMemory||'VRAM —';
+  vram.textContent=telemetryMemory?.label||'VRAM —';
+  if(telemetryMemory){
+    vram.dataset.level=telemetryMemory.level;
+    vram.title=telemetryMemory.level+' VRAM usage';
+  }else{
+    delete vram.dataset.level;
+    vram.title='';
+  }
   model.textContent=modelText;model.title=modelLabel;
   worker.hidden=!telemetryImprovement;
   worker.textContent=telemetryImprovement;
   worker.title=working?'Self-improvement worker active':'Idle self-improvement enabled';
-  const label=['PC status',telemetryMemory||'VRAM unavailable',modelLabel];
+  const label=['PC status',telemetryMemory?vram.textContent+' ('+telemetryMemory.level+')':'VRAM unavailable',modelLabel];
   if(telemetryImprovement)label.push(worker.title);
   telemetryPill.setAttribute('aria-label',label.join(', '));
+}
+function freeVramControl(){
+  const available=personalPC();
+  const hint=available?'Unloads idle LM Studio models and requests cache cleanup from Relay’s idle media worker. Wait for any work in other LM Studio clients to finish first.':
+    data?.offline?'The offline profile keeps its configured models loaded.':'Free VRAM is available in the browser on the Relay PC.';
+  return '<div><button type="button" class="secondary" data-do="freeVram" aria-describedby="freeVramHint"'+
+    (available?'':' disabled')+'>Free VRAM</button><p id="freeVramHint" class="small">'+esc(hint)+
+    '</p><p id="freeVramStatus" class="small" role="status"></p></div>';
+}
+async function freeVram(button){
+  if(!personalPC())return;
+  const status=$('freeVramStatus');
+  button.disabled=true;
+  status.textContent='Freeing idle GPU memory…';
+  try{
+    const result=await api('free_vram');
+    const count=result.modelsUnloaded;
+    const messages=[count?count+' LM Studio '+(count===1?'model unloaded.':'models unloaded.'):
+      'No LM Studio models unloaded.'];
+    if(result.modelError)messages.push('LM Studio could not confirm cleanup for all models.');
+    if(result.workerReleaseRequested)messages.push('Idle media worker cleanup requested.');
+    if(result.interrupted)messages.push('Cleanup stopped for waiting work.');
+    status.textContent=messages.join(' ');
+  }catch(error){
+    status.textContent=error.message;
+  }finally{
+    button.disabled=false;
+    if(personalPC()){
+      clearTelemetry();
+      void refreshTelemetry();
+      void probe();
+    }
+  }
 }
 function clearTelemetry(){
   telemetryRequest?.abort();
   telemetryRequest=telemetryCheckedAt=telemetryModels=null;
-  telemetryMemory=telemetryImprovement='';
+  telemetryMemory=null;
+  telemetryImprovement='';
   renderTelemetry();
 }
 async function refreshTelemetry(){
@@ -804,7 +849,7 @@ async function pickDesktop(){
   }
 }
 const isImage=name=>/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(name);
-const previews=new Map();
+const previews=new Map(),artifactPreviews=new Map();
 let observer;
 function imagePreview(name){
   const stamp=data?.files?.find(f=>f.name===name)?.ts;
@@ -868,13 +913,18 @@ async function preview(node){
 function showPreviews(){
   if(typeof IntersectionObserver!=='undefined'){
     observer??=new IntersectionObserver(entries=>{
-      for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);preview(e.target)}
+      for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);showPreview(e.target)}
     });
     observer.disconnect();
   }
-  for(const node of document.querySelectorAll('[data-preview]')){
-    if(observer)observer.observe(node);else preview(node);
+  const nodes=[...document.querySelectorAll('[data-preview]'),...document.querySelectorAll('[data-artifact]')];
+  for(const node of nodes){
+    if(observer)observer.observe(node);else showPreview(node);
   }
+}
+function showPreview(node){
+  if(node.dataset.artifact)void previewArtifact(node);
+  else void preview(node);
 }
 // Reply volume belongs to this browser's audio output. Moving the slider
 // should never cancel a preview, send a settings request or restart speech.
@@ -1697,9 +1747,42 @@ function renderOptions(){
     saveDraft();renderComposer();focusPrompt();
   };
 }
+const quickToolPrompts=new Map([
+  ['maker','Inspect this 3D print (.3mf or .gcode): [file path]. Report the material, estimated print time and cost.'],
+  ['svg','Convert the attached photo to SVG for 3D printing.'],
+  ['stl','Convert the attached photo to STL for 3D printing.'],
+  ['diagram','Make an architecture diagram: [Client -> Relay -> Local service]'],
+  ['organize','Preview a cleanup of this folder: "[folder path]"'],
+  ['health','Check system health.'],
+  ['refine','Refine this prompt: [request]'],
+  ['pdf','Extract the attached PDF as Markdown.'],
+  ['video','Extract the video transcript from [video URL]'],
+  ['api','Check the local API for LM Studio.']
+]);
+function fillQuickTool(id){
+  const template=quickToolPrompts.get(id),drawer=$('toolDrawer');
+  if(!template||drawer.hidden||busy||isUploading||voice.active)return;
+  const field=$('prompt'),draft=field.value;
+  const value=template+(draft?'\n\n'+draft:'');
+  if(value.length>field.maxLength)return notify('Shorten your draft before adding a template.');
+  if(mode!=='chat')chooseMode('chat');
+  field.value=value;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  drawer.open=false;
+  field.focus();
+  const placeholder=/\[[^\]]+\]/.exec(template);
+  field.setSelectionRange(placeholder?.index??template.length,
+    placeholder?placeholder.index+placeholder[0].length:template.length);
+  if(id==='maker')notify('3D Print Inspector is a prompt template. The standalone inspector is not connected to chat.');
+  if(id==='svg'||id==='stl'||id==='pdf')notify('Attach the source file before sending.');
+}
 function renderComposer(){
   const desktop=desktopMode(),live=mode==='live';
   const named=namedProject();
+  const drawer=$('toolDrawer');
+  drawer.hidden=!personalPC()||desktop||live||!canUsePersonalTools();
+  if(drawer.hidden)drawer.open=false;
+  $('quickTools').disabled=busy||isUploading;
   $('mode').hidden=$('clock').hidden=named;
   if(named)$('pcAccess').hidden=$('chatAccess').hidden=true;
   $('shell').classList.toggle('desktop-mode',desktop);
@@ -1894,6 +1977,7 @@ function filePage(){
 }
 function forgetFile(name){
   previews.delete(name);
+  artifactPreviews.delete(name);
   if(renderName===name)closePop();
   for(const [url,file] of downloadURLs){
     if(file===name){downloadURLs.delete(url);URL.revokeObjectURL(url)}
@@ -2327,8 +2411,146 @@ function retryButton(job,last){
   const label=job.imageEdit?'Retry image edit':job.workbook||job.documentCopy?'Resume verified copy':'Retry in new chat';
   return btn('retry',label,'RefreshCw','secondary mini',job.id);
 }
+const artifactKind=name=>/^Relay-outline(?: \(\d+\))?\.svg$/i.test(name)?'outline':
+  /^Relay-diagram(?: \(\d+\))?\.html$/i.test(name)?'diagram':'';
+const svgNamespace='http://www.w3.org/2000/svg';
+function safeOutline(raw){
+  if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Invalid SVG');
+  const root=new DOMParser().parseFromString(raw,'image/svg+xml').documentElement;
+  if(root.localName!=='svg'||root.namespaceURI!==svgNamespace)throw Error('Invalid SVG');
+  const number='(?:\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
+  const size=new RegExp('^'+number+'mm$','i');
+  const box=new RegExp('^0 0 '+number+' '+number+'$','i');
+  const [width,height,viewBox]=['width','height','viewBox'].map(key=>root.getAttribute(key)||'');
+  if(!size.test(width)||!size.test(height)||!box.test(viewBox)||!root.children.length||root.children.length>256)
+    throw Error('Unsupported SVG geometry');
+  const paths=Array.from(root.children,path=>{
+    const d=path.getAttribute('d')||'',fill=path.getAttribute('fill')||'';
+    if(path.localName!=='path'||path.namespaceURI!==svgNamespace||
+       !/^#[0-9a-f]{6}$/i.test(fill)||!/^M[MLZ0-9eE+.,\s-]+$/.test(d))throw Error('Unsupported SVG path');
+    return '<path fill="'+fill+'" fill-rule="nonzero" d="'+d+'"/>';
+  });
+  return '<svg xmlns="'+svgNamespace+'" width="'+width+'" height="'+height+'" viewBox="'+viewBox+'">'+paths.join('')+'</svg>';
+}
+function diagramSvg(html){
+  // Read the generated source as text. Never mount the downloaded HTML or execute its scripts.
+  const source=/<pre><code id="source">([\s\S]*?)<\/code><\/pre>/.exec(html)?.[1];
+  const lines=source?.split(/\r?\n/).map(line=>line.trim())||[];
+  const direction=/^flowchart (LR|RL|TD|TB|BT)$/.exec(lines[3])?.[1];
+  if(lines[0]!=='---'||lines[2]!=='---'||!direction)throw Error('Unsupported diagram');
+  const entities={'&amp;':'&','&lt;':'<','&gt;':'>'};
+  const label=text=>text.replace(/&(?:amp|lt|gt);/g,value=>entities[value])
+    .replace(/#([0-9]{1,3});/g,(_,code)=>String.fromCharCode(Number(code)));
+  const nodes=new Map(),edges=[];
+  let group='';
+  for(const line of lines.slice(4)){
+    const declaration=/^(node\d+)\["([^"]*)"\]$/.exec(line);
+    const edge=/^(node\d+) -->(?:\|"([^"]*)"\|)? (node\d+)$/.exec(line);
+    const section=/^subgraph group\d+\["([^"]*)"\]$/.exec(line);
+    if(declaration){
+      const [,id,caption]=declaration;
+      nodes.set(id,{label:label(caption),group});
+    }else if(edge){
+      const [,from,caption,to]=edge;
+      edges.push({from,to,label:label(caption||'')});
+    }else if(section)group=label(section[1]);
+    else if(line==='end')group='';
+    else throw Error('Unsupported diagram instruction');
+  }
+  if(!nodes.size||nodes.size>60||edges.length>120||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to)))
+    throw Error('Diagram is too large or incomplete');
+  const remaining=new Set(nodes.keys()),layers=[];
+  while(remaining.size){
+    const ready=[...remaining].filter(id=>!edges.some(e=>e.to===id&&e.from!==id&&remaining.has(e.from)));
+    const layer=ready.length?ready:[[...remaining][0]];
+    layers.push(layer);
+    for(const id of layer)remaining.delete(id);
+  }
+  if(direction==='RL'||direction==='BT')layers.reverse();
+  const horizontal=/^[LR]/.test(direction),boxW=192,boxH=66,stepX=252,stepY=115,pad=36;
+  const across=Math.max(...layers.map(layer=>layer.length));
+  const cols=horizontal?layers.length:across,rows=horizontal?across:layers.length;
+  layers.forEach((layer,i)=>layer.forEach((id,j)=>{
+    const offset=j+(across-layer.length)/2;
+    Object.assign(nodes.get(id),{x:pad+(horizontal?i:offset)*stepX,y:pad+(horizontal?offset:i)*stepY});
+  }));
+  const width=(cols-1)*stepX+boxW+pad*2,height=(rows-1)*stepY+boxH+pad*2;
+  const short=text=>{
+    const chars=Array.from(text);
+    return chars.length>26?chars.slice(0,25).join('')+'…':text;
+  };
+  const wires=edges.map(e=>{
+    const a=nodes.get(e.from),b=nodes.get(e.to),h=a.y===b.y||(horizontal&&a.x!==b.x);
+    if(a===b){
+      const x=a.x+boxW,y=a.y+boxH/2;
+      return '<path d="M '+x+' '+(y-10)+' q 38 -26 24 17 q -5 12 -24 4" marker-end="url(#tip)"><title>'+
+        esc(e.label||a.label)+'</title></path>';
+    }
+    const right=a.x<b.x,down=a.y<b.y;
+    const x1=a.x+(h?(right?boxW:0):boxW/2),x2=b.x+(h?(right?0:boxW):boxW/2);
+    const y1=a.y+(h?boxH/2:(down?boxH:0)),y2=b.y+(h?boxH/2:(down?0:boxH));
+    const mx=(x1+x2)/2,my=(y1+y2)/2;
+    const curve=h?[mx,y1,mx,y2]:[x1,my,x2,my];
+    return '<path d="M '+x1+' '+y1+' C '+curve.join(' ')+' '+x2+' '+y2+'" marker-end="url(#tip)"/>'+
+      (e.label?'<text x="'+mx+'" y="'+(my-6)+'" text-anchor="middle" fill="#294c42" stroke="white" stroke-width="3" paint-order="stroke"><title>'+
+        esc(e.label)+'</title>'+esc(short(e.label))+'</text>':'');
+  });
+  const boxes=[...nodes.values()].map(({x,y,label,group})=>'<g transform="translate('+x+' '+y+')">'+
+    '<title>'+esc(group?group+' / '+label:label)+'</title><rect width="'+boxW+'" height="'+boxH+'" rx="10" fill="#eaf3ec" stroke="#729386"/>'+
+    '<text x="'+boxW/2+'" y="'+(group?30:38)+'" text-anchor="middle" fill="#183b32" font-size="14">'+esc(short(label))+'</text>'+
+    (group?'<text x="'+boxW/2+'" y="48" text-anchor="middle" fill="#395c50">'+esc(short(group))+'</text>':'')+'</g>');
+  return '<svg xmlns="'+svgNamespace+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+
+    '" font-family="system-ui,sans-serif" font-size="11"><title>Architecture diagram</title>'+
+    '<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'+
+    '<path d="M 0 0 L 10 5 L 0 10 Z" fill="#4b7063"/></marker></defs>'+
+    '<rect width="100%" height="100%" fill="white"/><g fill="none" stroke="#4b7063" stroke-width="1.5">'+wires.join('')+
+    '</g>'+boxes.join('')+'</svg>';
+}
+function artifactCard(job){
+  const kind=job.state==='done'&&artifactKind(job.output);
+  if(!kind)return '';
+  const label=kind==='diagram'?'Architecture diagram':'SVG outline';
+  return '<section class="artifact-card" aria-label="'+label+'"><div class="artifact-title">'+label+'</div>'+
+    '<div class="artifact-preview" tabindex="0" role="region" aria-label="'+label+' preview" data-artifact="'+
+    esc(job.output)+'"><p class="small">Loading preview…</p></div>'+
+    '<footer><a hidden>Download SVG</a>'+
+    (kind==='diagram'?btn('download','Download HTML','Download','secondary mini',job.output):'')+
+    '</footer></section>';
+}
+async function previewArtifact(node){
+  if(node.dataset.loading)return;
+  node.dataset.loading='1';
+  const name=node.dataset.artifact,kind=artifactKind(name);
+  let pending=artifactPreviews.get(name);
+  if(!pending){
+    pending=(async()=>{
+      const file=await api('download',{name});
+      if(file.size>8*1024*1024)throw Error('Preview is too large');
+      const raw=await file.text();
+      return kind==='diagram'?diagramSvg(raw):safeOutline(raw);
+    })();
+    artifactPreviews.set(name,pending);
+    if(artifactPreviews.size>24)artifactPreviews.delete(artifactPreviews.keys().next().value);
+  }
+  try{
+    const svg=await pending;
+    if(!node.isConnected)return;
+    const img=document.createElement('img');
+    img.alt=kind==='diagram'?'Architecture diagram':'3D print outline';
+    if(kind==='diagram')img.className='artifact-diagram';
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+    const download=node.parentElement.querySelector('a');
+    download.href=img.src;
+    download.download=name.replace(/\.html$/i,'.svg');
+    download.hidden=false;
+    node.replaceChildren(img);
+  }catch{
+    if(artifactPreviews.get(name)===pending)artifactPreviews.delete(name);
+    node.textContent='Preview unavailable.';
+  }
+}
 function outputButton(job){
-  if(!job.output||job.comfyReceipt||job.imageEdit)return '';
+  if(!job.output||job.comfyReceipt||job.imageEdit||job.state==='done'&&artifactKind(job.output))return '';
   if(job.mode==='music'){
     if(!personalPC()||!finishedMusic(job))return '';
     return btn('playMusic','Play music','Play','secondary',job.output)+
@@ -2368,6 +2590,7 @@ function renderChat(){
      <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
      ${imageEditResult(j)}
+     ${artifactCard(j)}
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
@@ -3294,6 +3517,8 @@ async function handleActionClick(ev){
   if(el.dataset.busy)return;
   el.dataset.busy='1';
   try{
+    if(a==='quickTool')return fillQuickTool(id);
+    if(a==='freeVram')return await freeVram(el);
     if(a==='talk')return await startTalk();
     if(a==='endTalk'&&talkPanel)return releaseTalk();
     if(a.startsWith('space')&&await projectSpaces?.execute(a,id))return;
@@ -3350,7 +3575,9 @@ async function handleActionClick(ev){
     if(a==='diagnose'){
       popup('PC status','<p class="small">Checking memory and storage…</p>','diagnose');
       const pc=await api('pc_status');
-      if(liveDialog==='diagnose')popup('PC status',Object.entries(pc).map(([k,v])=>'<div class="card"><b>'+esc(k)+'</b><p class="prose">'+esc(v)+'</p></div>').join('')+btn('diagnose','Refresh','RefreshCw'),'diagnose');
+      if(liveDialog==='diagnose')popup('PC status',freeVramControl()+Object.entries(pc).map(([k,v])=>
+        '<div class="card"><b>'+esc(k)+'</b><p class="prose">'+esc(v)+'</p></div>').join('')+
+        btn('diagnose','Refresh','RefreshCw'),'diagnose');
     }
     if(a==='close')closePop();
     if(a==='phone'&&!data.offline)phones();

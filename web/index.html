@@ -121,6 +121,21 @@
 <section id="compose" hidden>
  <div id="box">
   <div id="uploadStatus" role="status" hidden></div>
+  <details id="toolDrawer" class="tool-drawer" hidden>
+   <summary>Quick tools</summary>
+   <fieldset id="quickTools" class="quick-tools" aria-label="Quick tool templates">
+    <button type="button" data-do="quickTool" data-id="maker">3D Print Inspector</button>
+    <button type="button" data-do="quickTool" data-id="svg">Photo to SVG</button>
+    <button type="button" data-do="quickTool" data-id="stl">Photo to STL</button>
+    <button type="button" data-do="quickTool" data-id="diagram">Architecture Diagram</button>
+    <button type="button" data-do="quickTool" data-id="organize">Smart File Organizer</button>
+    <button type="button" data-do="quickTool" data-id="health">System Watchdog</button>
+    <button type="button" data-do="quickTool" data-id="refine">Prompt Refiner</button>
+    <button type="button" data-do="quickTool" data-id="pdf">Media Ingest · PDF</button>
+    <button type="button" data-do="quickTool" data-id="video">Media Ingest · Video</button>
+    <button type="button" data-do="quickTool" data-id="api">Local API Workbench</button>
+   </fieldset>
+  </details>
   <div id="chips"></div>
   <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
   <p id="micFallback" class="small" hidden>Relay dictation is unavailable here. You can type or use the keyboard’s dictation.</p>

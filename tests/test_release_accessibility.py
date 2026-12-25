@@ -9,7 +9,9 @@ import json
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import shutil
 import sqlite3
+import subprocess
 import threading
 import unittest
 from unittest import mock
@@ -246,6 +248,168 @@ class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(start["status"], 400)
                 self.assertEqual(json.loads(response["body"]), {"error": "Request body is not valid JSON."})
         core.dispatch.assert_not_called()
+
+
+    async def test_free_vram_requires_signed_in_local_origin(self):
+        from relay import LOCAL, make_app
+
+        core = mock.Mock(offline=False, improvements=None)
+        core.auth.return_value = {"id": "desktop-session"}
+        core.free_idle_vram.return_value = {"modelsUnloaded": 1}
+        app = make_app(core)
+        remote = "https://relay.example.ts.net"
+        for origin, proxy, authorized, expected in (
+            (LOCAL, [], True, 200),
+            (LOCAL, [], False, 401),
+            (remote, [(b"tailscale-user-login", b"relay@example.com")], True, 400),
+            (LOCAL, [(b"x-forwarded-for", b"100.64.1.1")], True, 400),
+        ):
+            with self.subTest(origin=origin, proxy=proxy, authorized=authorized):
+                headers = [(b"host", LOCAL.removeprefix("http://").encode()),
+                           (b"origin", origin.encode()), (b"x-relay", b"1"),
+                           (b"content-type", b"application/json"), *proxy]
+                if authorized:
+                    headers.append((b"authorization", b"Bearer test"))
+                scope = {"type": "http", "method": "POST", "scheme": "http",
+                         "path": "/api/free_vram", "headers": headers}
+                receive = mock.AsyncMock(return_value={"type": "http.request", "body": b"{}"})
+                send = mock.AsyncMock()
+                with mock.patch("relay.project_spaces.begin_request", return_value=None):
+                    await app(scope, receive, send)
+                self.assertEqual(send.await_args_list[0].args[0]["status"], expected)
+        core.free_idle_vram.assert_called_once_with({"id": "desktop-session"})
+
+
+class ToolDrawerClient(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is unavailable')
+    def test_tool_drawer_telemetry_and_preview_safety(self):
+        script = r"""
+"use strict";
+const {readFileSync}=require('node:fs');
+const {runInNewContext}=require('node:vm');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+
+const app=readFileSync('web/app.js','utf8');
+const range=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end));
+const FakeDOMParser=class {
+  parseFromString(){
+    return {documentElement:this.constructor.svg};
+  }
+};
+const {telemetryVram,artifactKind,safeOutline,diagramSvg,quickToolPrompts}=runInNewContext(
+  range('const esc=','const I=')+range('function telemetryVram','function telemetryModel')+
+  range('const artifactKind','function artifactCard')+range('const quickToolPrompts','function fillQuickTool')+
+  '({telemetryVram,artifactKind,safeOutline,diagramSvg,quickToolPrompts})',
+  {DOMParser:FakeDOMParser}
+);
+
+test('VRAM thresholds use unrounded memory totals rather than GPU load',()=>{
+  const vram=free=>telemetryVram('Name, free VRAM, total VRAM, GPU load\nGPU, '+free+' MiB, 10000 MiB, 100%');
+  assert.deepEqual([2501,2500,1000,999].map(n=>vram(n).level),['healthy','elevated','elevated','high']);
+  const reading=telemetryVram('Name, free VRAM, total VRAM, GPU load\nGPU, 11571 MiB, 16282 MiB, 99%');
+  assert.equal(reading.label,'VRAM 4.6 / 15.9 GB');
+  assert.equal(reading.level,'healthy');
+  assert.equal(vram(10001),null);
+});
+
+test('quick tools have matching composer buttons and editable prompts',()=>{
+  const html=readFileSync('web/index.html','utf8');
+  const ids=[...html.matchAll(/data-do="quickTool" data-id="([^"]+)"/g)].map(match=>match[1]);
+  assert.deepEqual(ids,[...quickToolPrompts.keys()]);
+  assert.equal(ids.length,10);
+  assert.match(quickToolPrompts.get('maker'),/\.3mf.*\.gcode/);
+});
+
+test('outline preview copies only SVG geometry and blocks non-path content',()=>{
+  const ns='http://www.w3.org/2000/svg';
+  const element=(localName,attrs,children=[])=>({
+    localName,namespaceURI:ns,children,getAttribute:name=>attrs[name]??null
+  });
+  const geometry={width:'80mm',height:'40mm',viewBox:'0 0 4 2',onload:'alert(1)'};
+  const path=element('path',{d:'M0,0 L4,2 Z',fill:'#030303',style:'fill:url(https://example.com)'});
+  FakeDOMParser.svg=element('svg',geometry,[path]);
+  const svg=safeOutline('<svg/>');
+  assert.match(svg,/<path fill="#030303"/);
+  assert.doesNotMatch(svg,/onload|https|style/);
+  FakeDOMParser.svg=element('svg',geometry,[path,element('foreignObject',{})]);
+  assert.throws(()=>safeOutline('<svg/>'),/Unsupported SVG path/);
+  assert.throws(()=>safeOutline('<!DOCTYPE svg>'),/Invalid SVG/);
+  assert.equal(artifactKind('Relay-outline (2).svg'),'outline');
+  assert.equal(artifactKind('upload.svg'),'');
+});
+
+test('diagram export reads only bounded generated Mermaid source and escapes labels',()=>{
+  const html='<script>disallowed()</script><pre><code id="source">'+
+    '---\ntitle: "Architecture diagram"\n---\nflowchart LR\n'+
+    'node1["#60;img src=x#62;"]\nsubgraph group1["APIs"]\nnode2["LM Studio"]\nend\n'+
+    'node1 -->|"request"| node2</code></pre>';
+  const svg=diagramSvg(html);
+  assert.match(svg,/&lt;img src=x&gt;/);
+  assert.match(svg,/APIs/);
+  assert.match(svg,/marker-end="url\(#tip\)"/);
+  assert.doesNotMatch(svg,/<script|<img|disallowed/);
+  assert.throws(()=>diagramSvg(html.replace('node1 -->','click node1 -->')),/Unsupported/);
+  assert.equal(artifactKind('Relay-diagram (1).html'),'diagram');
+});
+"""
+        result = subprocess.run(['node', '-'], input=script, cwd=ROOT, text=True,
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class FreeIdleVram(unittest.TestCase):
+    def setUp(self):
+        from gpu_queue import GPUQueue
+        from relay import Relay
+
+        self.gpu = GPUQueue()
+        self.core = mock.Mock(offline=False, gpu=self.gpu, lock=threading.RLock())
+        self.core.stopping = threading.Event()
+        self.core.one.return_value = None
+        self.core.studio.active = None
+        self.core.studio.loaded_instances.return_value = {"local-a": {}, "local-b": {}}
+        self.free = lambda: Relay.free_idle_vram(self.core, {"id": "local"})
+
+    @mock.patch("relay.comfy_runtime.release_idle", return_value=True)
+    def test_unloads_under_a_gpu_reservation_and_releases_the_idle_worker(self, release):
+        def verify_reservation(_):
+            self.assertEqual(self.gpu.status()["kind"], "maintenance")
+
+        self.core.studio.unload_instance.side_effect = verify_reservation
+        self.assertEqual(self.free(), {"modelsUnloaded": 2, "workerReleaseRequested": True,
+                                       "interrupted": False, "modelError": False})
+        self.assertEqual(self.core.studio.unload_instance.call_args_list,
+                         [mock.call("local-a"), mock.call("local-b")])
+        release.assert_called_once_with()
+        self.assertFalse(self.gpu.status()["busy"])
+
+    @mock.patch("relay.comfy_runtime.release_idle")
+    def test_busy_queued_and_offline_work_are_preserved(self, release):
+        with self.gpu.reserve("chat", "chat") as active:
+            with self.assertRaisesRegex(ValueError, "GPU is in use"):
+                self.free()
+            self.assertFalse(active.cancelled())
+        self.core.one.return_value = {"job": 1}
+        with self.assertRaisesRegex(ValueError, "current work"):
+            self.free()
+        self.core.one.return_value = None
+        self.core.studio.active = object()
+        with self.assertRaisesRegex(ValueError, "LM Studio request"):
+            self.free()
+        self.core.offline = True
+        with self.assertRaisesRegex(ValueError, "offline profile"):
+            self.free()
+        self.core.studio.loaded_instances.assert_not_called()
+        release.assert_not_called()
+
+    @mock.patch("relay.comfy_runtime.release_idle", return_value=True)
+    def test_reports_partial_cleanup_and_still_requests_idle_worker_release(self, release):
+        self.core.studio.unload_instance.side_effect = [None, ValueError("unconfirmed")]
+        result = self.free()
+        self.assertEqual(result["modelsUnloaded"], 1)
+        self.assertTrue(result["modelError"])
+        release.assert_called_once_with()
 
 
 class PairingSecurity(unittest.TestCase):
