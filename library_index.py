@@ -92,6 +92,7 @@ def _remove(core, project, source_id):
     table = _table(project)
     core.sql(f"DELETE FROM {table} WHERE source=?", source_id)
     core.sql("DELETE FROM library_sources WHERE project=? AND id=?", project, source_id)
+    library_ocr.forget_semantic(core, project, source_id)
     if not core.one("SELECT 1 FROM library_sources WHERE project=?", project):
         core.sql(f"DROP TABLE {table}")
 
@@ -200,12 +201,23 @@ def search(core, session, project, version, q, limit=6):
         project_spaces.require_current(core, session, project, version)
         check(type(limit) is int and 1 <= limit <= MAX_RESULTS, "Choose one to eight results.")
         query, table = _query(q), _table(project)
-        if not core.one("SELECT 1 FROM library_sources WHERE project=?", project):
+        has_sources = bool(core.one("SELECT 1 FROM library_sources WHERE project=?", project))
+        semantic = library_ocr.semantic_hits(core, project, table, q, has_sources=has_sources)
+        if not has_sources:
             return dict(hits=[], truncated=False)
-        candidates = core.many(f"""SELECT f.source,f.passage,f.body FROM {table} f
+        keywords = core.many(f"""SELECT f.source,f.passage,f.body FROM {table} f
             JOIN library_sources s ON s.project=? AND s.id=f.source AND s.name=f.name
             WHERE {table} MATCH ? ORDER BY f.rank,f.source,f.passage LIMIT ?""",
             project, query, MAX_PASSAGES)
+        candidates, seen = [], set()
+        for rank in range(max(len(keywords), len(semantic))):
+            for matches in (keywords, semantic):
+                if rank < len(matches):
+                    match = matches[rank]
+                    key = (match["source"], match["passage"])
+                    if key not in seen:
+                        seen.add(key)
+                        candidates.append(match)
     hits, parsed = [], {}
     for match in candidates:
         sid = match["source"]
