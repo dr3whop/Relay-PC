@@ -1,10 +1,11 @@
-"""Resolve literal requests into Relay capabilities without granting new access."""
+"""Route requests into Relay capabilities without granting new access."""
 import json
 import os
 import re
 import secrets
 import time
 from dataclasses import dataclass, replace
+from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
@@ -15,6 +16,8 @@ import project_spaces
 import relay_commands
 import model_handoff
 import task_planning
+from capability_registry import attachment_context
+from checked_planning import select_tools
 import document_operations
 import evidence as calculations
 import voice_settings
@@ -813,33 +816,16 @@ def help_context(prompt):
     return system, excerpts
 
 
-_UTILITY_PATTERNS = {
-    "vectorize": (r"^(?:convert|turn|trace|vectori[sz]e|export|(?:make|create)(?=.*\bfrom\b))\b"
-                  r"(?=.*\b(?:photo|image|picture|png|jpe?g|webp|attachment)\b)"
-                  r"(?=.*\b(?:svg|stl|3d[ -]print(?:ing|able)?)\b)"),
-    "folder_scan": (r"^(?:scan|check|find|list|identify|look for|show)\b"
-                    r"(?=.*\b(?:duplicates?|duplicate files|large files|stale files|folder health)\b)"),
-    "folder_plan": (r"^(?:organi[sz]e|tidy|clean up|preview (?:a )?(?:cleanup|organi[sz]ation)|"
-                    r"plan (?:a )?(?:cleanup|organi[sz]ation))\b"
-                    r"(?=.*(?:\b(?:folder|directory|downloads|files)\b|[a-z]:[\\/]))"),
-    "pc_health": (r"^(?:check|show|report|diagnose|monitor|what(?:'s| is| are)|how(?:'s| is))\b"
-                  r"(?=.*\b(?:system health|pc health|hardware (?:health|status)|gpu (?:thermals?|temperatures?|health)|"
-                  r"runaway processes?|cpu (?:usage|load)|(?:my|the) pc doing)\b)"),
-    "diagram": (r"^(?:make|create|draw|generate|design|build|export|render|sketch)\s+"
-                r"(?:(?:me|an?|the|simple|basic|mermaid)\s+)*"
-                r"(?:architecture (?:diagram|map)|flow[ -]?chart)\b"),
-    "video_transcript": (r"^(?=(?:extract|fetch|get|show|transcribe|pull|download)\b)"
-                         r"(?=.*\b(?:transcript|captions?|transcribe|subtitles?)\b)"
-                         r"(?=.*(?:https?://|\b(?:video|youtube|vimeo)\b))"),
-    "pdf_markdown": (r"^(?:extract|convert|export|turn|save|get)\b"
-                     r"(?=.*\bpdf\b)(?=.*\b(?:markdown|md)\b)"),
-    "validate_config": (r"^(?:validate|format|lint|check(?= (?:my |this |the |attached )?(?:json|ya?ml)\b)|pretty[ -]print)\b"
-                        r"(?=.*\b(?:json|ya?ml)\b)"),
-    "service_probe": (r"^(?:check|probe|ping|test|is(?=.*\b(?:running|up|reachable|responding|healthy|online)\b))\b"
-                      r"(?=.*\b(?:lm studio|comfyui|local (?:api|service|endpoint))\b)"
-                      r"(?!.*\b(?:issues|pull requests?|documentation|docs|versions?|latest|better)\b)"),
-}
-_UTILITY_PATTERNS = {kind: re.compile(pattern, re.I) for kind, pattern in _UTILITY_PATTERNS.items()}
+# Only tools supported by the existing single-job worker are advertised here.
+_CHAT_UTILITIES = (
+    "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
+    "video_transcript", "pdf_markdown", "validate_config", "service_probe", "refine_prompt",
+)
+_NO_ATTACHMENT_UTILITIES = frozenset({
+    "folder_scan", "folder_plan", "pc_health", "diagram", "video_transcript", "service_probe", "refine_prompt",
+})
+
+
 _UTILITY_URL = re.compile(r"""https?://[^\s<>"`]+""", re.I)
 _SERVICE_URLS = {
     "lm studio": "http://127.0.0.1:1234/v1/models",
@@ -847,72 +833,101 @@ _SERVICE_URLS = {
 }
 
 
-_MAKER_INSPECTION = re.compile(
-    r"^(?:inspect|analy[sz]e|summari[sz]e|estimate|show|report|check|what (?!is\b)|how (?:long|much))\b"
-    r".*?(?:\b(?:3d print|slicer|filament|ams|bambu studio|orcaslicer|gcode)\b|\.(?:3mf|gcode)\b)",
-    re.I,
-)
-_MAKER_QUOTED = re.compile(
-    r"""(["'`])([^\r\n]+?\.(?:3mf|gcode))\1""", re.I,
-)
-_MAKER_BARE = re.compile(
-    r"^(?:inspect|analy[sz]e|summari[sz]e|estimate(?: the cost of)?|check)"
-    r"(?: (?:the|this) (?:3d print|slicer|filament|ams)(?: (?:file|settings|assignments))?(?: for)?\s*:?\s*|\s+)"
-    r"([^\r\n]+?\.(?:3mf|gcode))(?=\s*[.?!]?(?:\s|$))", re.I,
-)
+class _UtilitySubmission(dict):
+    """Carry a validated internal decision through the unchanged submit hook."""
 
-
-def _maker_file(prompt):
-    request = _request(prompt)
-    matches = [match[2] for match in _MAKER_QUOTED.finditer(request)]
-    if matches:
-        check(len(matches) == 1, "Choose one .3mf or .gcode file.")
-        return matches[0]
-    match = _MAKER_BARE.match(request)
-    return match[1].strip() if match else ""
-
-
-def utility_intent(prompt, files=()):
-    request = _request(prompt)
-    if (_NO_ACTION.search(request) or _CHAT_ONLY.search(request) or _ADVICE.match(request)
-            or relay_commands.capability(prompt) or relay_help_request(prompt) or movie_request(prompt)):
-        return ""
-    extensions = {Path(name).suffix.lower() for name in files if isinstance(name, str)}
-    if extensions & maker_assistant.PRINT_TYPES or _MAKER_INSPECTION.match(request):
-        return "maker"
-    for kind, pattern in _UTILITY_PATTERNS.items():
-        candidate = request
-        if ((kind == "pdf_markdown" and ".pdf" in extensions)
-                or (kind == "vectorize" and extensions.intersection(IMAGE_TYPES))
-                or (kind == "validate_config" and extensions.intersection({".json", ".yaml", ".yml"}))):
-            candidate += " " + " ".join(sorted(extensions)) + (" image" if kind == "vectorize" else "")
-        if kind in {"folder_scan", "folder_plan", "service_probe", "pc_health", "video_transcript"} and files:
-            continue
-        if kind == "folder_scan" and re.search(r"\b(?:spreadsheet|workbook|csv|xlsx|rows?|cells?)\b", request, re.I):
-            continue
-        if pattern.match(candidate):
-            return kind
-    if (not files and re.match(r"^(?:refine|clarify|break down) (?:this|my|the) (?:prompt|request|task)\b",
-                               request, re.I)):
-        return "refine_prompt"
-    if (not files and _THEN.search(request) and re.search(
-            r"\b(?:something|stuff|whatever|everything|the thing)\b", request, re.I)):
-        from prompt_refiner import analyze_prompt_intent
-        intent = analyze_prompt_intent(prompt)
-        if len(intent["tasks"]) > 1 and intent["needs_clarification"]:
-            return "refine_prompt"
-    return ""
+    def __init__(self, data, step):
+        super().__init__(data)
+        self.step = step
 
 
 def chat_utility(data):
-    prompt = data.get("prompt")
-    files = data.get("files", [])
-    if (data.get("mode", "chat") != "chat" or not isinstance(prompt, str) or not isinstance(files, list)
+    # Request JSON is a plain dict and cannot supply this server-side marker.
+    return data.step if isinstance(data, _UtilitySubmission) else ""
+
+
+def _classify_utility(client, model, prompt, context, names, cancelled, deadline):
+    rows = client.routing_catalog(cancelled)
+    return select_tools(
+        prompt, context,
+        lambda rules, inputs, fmt: client.classify_tool_intent(
+            model, rows, rules, inputs, fmt, cancelled, deadline),
+        embed=lambda texts: client.embed_tool_intent(rows, texts, cancelled),
+        names=names, max_steps=1,
+    )
+
+
+def _utility_steps(core, model, prompt, context, names, stopped):
+    from gpu_queue import Busy, Cancelled
+    from model import Studio, Stopped
+
+    if not isinstance(core.studio, Studio):
+        return ()
+    client = Studio(core.studio.port)
+    client.token = core.studio.token
+    deadline = time.monotonic() + task_planning.PLAN_SECONDS
+    try:
+        with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
+            return _classify_utility(client, model, prompt, context, names, lease.cancelled, deadline)
+    except (Cancelled, Stopped):
+        if stopped():
+            raise task_planning.PlannerUnavailable("The request stopped.") from None
+        return ()
+    except (Busy, HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return ()
+
+
+def _semantic_utility(core, actor, data, cancelled):
+    if (core.offline or data.get("mode", "chat") != "chat"
             or any(data.get(key) for key in ("assistantProfile", "draft", "links", "targets", "due",
                                              "option", "branch", "saveCopy"))
-            or github_triage_request(data) or (not files and learning.memory_message(prompt))):
-        return ""
-    return utility_intent(prompt, files)
+            or github_triage_request(data)):
+        return None
+    prompt = data["prompt"]
+    files = data.get("files", [])
+    if not isinstance(files, list) or len(files) > 4 or not all(isinstance(name, str) for name in files):
+        return None
+    with core.lock:
+        project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
+        model = core.pref("model")
+        if not model:
+            return None
+        inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
+    context = attachment_context(prompt, inputs)
+    names = tuple(name for name in _CHAT_UTILITIES if not files or name not in _NO_ATTACHMENT_UTILITIES)
+    steps = _utility_steps(core, model, prompt, context, names, cancelled or (lambda: False))
+    if len(steps) == 1:
+        return steps[0]
+    return None
+
+
+def run_paired_utility(studio, desk, job, cancelled, stage):
+    """Dispatch within the paired Chat worker's existing model reservation."""
+    from model import Studio, Stopped
+
+    meta = job["context"]
+    if (job.get("origin") != "paired" or job["mode"] != "chat" or not isinstance(desk, projects.ProjectDesk)
+            or not isinstance(studio, Studio) or desk.offline
+            or any(meta.get(key) for key in ("links", "targets", "draftOnly", "recurrence", "webQuery"))):
+        return None
+    files, prompt = job["files"], job["prompt"]
+    if any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
+        return None
+    names = tuple(name for name in _CHAT_UTILITIES if name not in ("folder_scan", "folder_plan")
+                  and (not files or name not in _NO_ATTACHMENT_UTILITIES))
+    context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
+    try:
+        steps = _classify_utility(studio, job["model"], prompt, context, names, cancelled, time.monotonic() + 15)
+    except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return None
+    if cancelled():
+        raise Stopped()
+    if len(steps) != 1:
+        return None
+    utility_job = dict(job, context=dict(meta, chatUtility=steps[0]))
+    # Use the established expiry checks, project artifact registration and save path.
+    desk.core._run_chat_utility(utility_job, cancelled, stage)
+    return desk.core.job(job["id"])["answer"]
 
 
 def _utility_input(core, job, extensions, message):
@@ -979,13 +994,19 @@ def _video_url(prompt, paired):
 
 def execute_utility(core, job):
     """Return a direct chat reply and, when applicable, a generated file (name, bytes)."""
-    kind = job["context"]["chatUtility"]
+    selected = job["context"]["chatUtility"]
+    if isinstance(selected, str):
+        kind, arguments = selected, {}
+    else:
+        kind, arguments = selected["tool"], selected["arguments"]
+    check(kind in _CHAT_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
     if kind == "maker":
         files = job["files"]
         check(len(files) <= 1, "Attach one .3mf or .gcode file at a time.")
-        name = files[0] if files else _maker_file(prompt)
+        name = files[0] if files else arguments.get("file", "")
+        check(not name or files or name in prompt, "Choose a print file from this workspace.")
         if not name:
             return "Attach a .3mf or .gcode file, or quote its filename from this workspace’s Files.", None
         safe_name(name, maker_assistant.PRINT_TYPES)
@@ -1002,6 +1023,9 @@ def execute_utility(core, job):
         quoted = re.search(r"""["'`]([a-z]:[\\/][^"'`\r\n]+)["'`]""", prompt, re.I)
         bare = re.search(r"\b([a-z]:[\\/][^\r\n]+)$", prompt, re.I)
         target = quoted[1] if quoted else bare[1].rstrip(".!?") if bare else ""
+        proposed = arguments.get("folder")
+        if proposed and proposed in prompt and Path(proposed).is_absolute():
+            target = proposed
         if not target and re.search(r"\b(?:my|the) downloads(?: folder)?[.!?]*$", _request(prompt), re.I):
             target = str(Path.home() / "Downloads")
         check(target, 'Include a local folder path in quotes, for example "C:\\Users\\You\\Downloads".')
@@ -1046,7 +1070,7 @@ def execute_utility(core, job):
             _, raw_bytes = _utility_input(core, job, {".json", ".yaml", ".yml"}, "Attach one JSON or YAML file.")
             raw = raw_bytes.decode("utf-8-sig")
         else:
-            raw = _utility_payload(prompt)
+            raw = arguments.get("text") or _utility_payload(prompt)
         check(raw, "Paste JSON or YAML after a colon or in a code block, or attach a config file.")
         result = validate_and_format_structured_text(raw)
         if not result["ok"]:
@@ -1059,8 +1083,7 @@ def execute_utility(core, job):
         return label, (f"Relay-formatted.{suffix}", result["formatted_text"].encode("utf-8"))
     if kind == "refine_prompt":
         from prompt_refiner import expand_structured_prompt
-        request = _utility_payload(prompt) or re.sub(
-            r"^(?:refine|clarify|break down) (?:this|my|the) (?:prompt|request|task)\s*", "", _request(prompt), flags=re.I)
+        request = arguments.get("text") or _utility_payload(prompt) or prompt
         check(request.strip(" .!?"), "Paste the request you want to refine.")
         return expand_structured_prompt(request), None
     if kind == "video_transcript":
@@ -1080,7 +1103,7 @@ def execute_utility(core, job):
             name, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one photo or image to convert.")
             image = folder / ("photo" + Path(name).suffix)
             image.write_bytes(raw)
-            stl = bool(re.search(r"\bstl\b", prompt, re.I))
+            stl = arguments.get("format", "").casefold() == "stl" if arguments else bool(re.search(r"\bstl\b", prompt, re.I))
             output = folder / ("Relay-print.stl" if stl else "Relay-outline.svg")
             convert = photo_to_3d_stl if stl else photo_to_3d_svg
             try:
@@ -1091,7 +1114,7 @@ def execute_utility(core, job):
         elif kind == "diagram":
             from diagram_export import export_diagram_html
             output = folder / "Relay-diagram.html"
-            export_diagram_html(_utility_diagram(prompt), output)
+            export_diagram_html(_utility_diagram(arguments.get("source") or prompt), output)
             answer = "Download the HTML diagram and open it in a browser. The preview loads Mermaid and can export SVG."
         else:
             check(kind == "pdf_markdown", "Unknown chat utility.")
@@ -1133,8 +1156,6 @@ def route(prompt, files=()):
     if (_CREATE.match(request) and _MOVIE_WORDS.search(request)
             and _MOVIE_WRITING.search(request) and not _OUTPUT.search(request)):
         return "chat",prompt
-    if utility := utility_intent(prompt, files):
-        return utility,prompt
     explicit = re.match(r"^(?:on (?:my |the )?(?:pc|desktop|computer)|desktop(?: task)?|use my (?:pc|desktop|computer) to)[,: ]+(.+)",request,re.I)
     command = _LEAD.sub("",explicit[1],count=1).strip() if explicit else request
     # Treat Google as a verb only in a direct request. "Google Drive is slow" is a statement.
@@ -1456,6 +1477,7 @@ class Decision:
     question: str=""
     prior: str=""
     grant_revision: int|None=None
+    utility: dict|None=None
 
 
 def eligible_question(prompt):
@@ -1635,8 +1657,6 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     kind,request=route(prompt,files)
     direct=Decision(kind,request)
     text=_request(prompt)
-    if kind in _UTILITY_PATTERNS or kind == "refine_prompt":
-        return direct if chat_utility(data) else Decision("chat",prompt)
     if core.offline:
         return Decision("chat",prompt)
     if kind=="clipboard":
@@ -1647,6 +1667,14 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
+    if (data.get("autoRoute") is True and not research
+            and kind in ("chat", "file", "agent", "image", "image-question", "web")):
+        if utility := _semantic_utility(core, actor, data, cancelled):
+            return Decision("utility", prompt, utility=utility)
+    if not research and files and kind in ("chat", "file", "image", "image-question"):
+        with core.lock:
+            if image_edits.resolve(core, actor, data):
+                return direct
     # An explicit request for an existing study is never a request to write one.
     if _STUDY.match(text):
         return direct
@@ -1925,12 +1953,12 @@ def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
     if decision is None:
         with core.lock:
             # Check actor, mode and ledger before asking even the local model.
-            prepared=_prepare(core,session,data,anchor=anchor)
+            prepared=_prepare(core,session,data,anchor=anchor,defer_image_edit=True)
             if isinstance(prepared,dict):
                 return prepared
         decision=plan_turn(core,session,data)
     with core.lock:
-        prepared=_prepare(core,session,data,anchor=anchor)
+        prepared=_prepare(core,session,data,anchor=anchor,defer_image_edit=decision.kind=="utility")
         if isinstance(prepared,dict):
             return prepared
         return _submit(core,session,*prepared,anchor,spoken_subject,decision)
@@ -1944,11 +1972,10 @@ def _clipboard_command(request):
     return ""
 
 
-def _prepare(core,session,data,*,anchor=None):
+def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     triage = github_triage_request(data)
-    utility = chat_utility(data)
-    check(session and (triage or utility or not core.offline) and data.get("mode","chat")=="chat"
+    check(session and (triage or not core.offline) and data.get("mode","chat")=="chat"
           and data.get("autoRoute") is True and type(data.get("allowDesktopOnce",False)) is bool
           and projects.workspace(True,session)==projects.OWNER,"Use the PC Personal prompt.")
     project_spaces.require_current(core,session,projects.OWNER,session.get("_version",0))
@@ -1973,7 +2000,7 @@ def _prepare(core,session,data,*,anchor=None):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
-    if triage or utility:
+    if triage:
         return core.submit(d,session,routed_key=routed_key)
     action = _clipboard_command(_request(prompt))
     if action and not any(d.get(key) for key in ("files", "assistantProfile", "draft")):
@@ -1995,15 +2022,18 @@ def _prepare(core,session,data,*,anchor=None):
     topic = d.get("topic","")
     check(isinstance(topic,str),"Invalid chat.")
     check(isinstance(d.get("files",[]),list),"Choose attached files.")
-    edit=image_edits.resolve(core,session,d)
-    if edit:
-        return core.submit(d,session,routed_key=routed_key,image_edit=edit)
+    if not defer_image_edit:
+        edit=image_edits.resolve(core,session,d)
+        if edit:
+            return core.submit(d,session,routed_key=routed_key,image_edit=edit)
     return d,consent,routed_key
 
 
 def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     prompt,topic=d["prompt"],d.get("topic","")
     kind,request=decision.kind,decision.request
+    if kind == "utility" and decision.utility:
+        return core.submit(_UtilitySubmission(d, decision.utility), session, routed_key=routed_key)
     follow=kind=="chat" and research_followup(_request(prompt)) and not d.get("assistantProfile")
     needs_previous=(kind in ("web","repeat","source","file","docx","pptx","xlsx","revisit")
                     or follow or decision.evidence or decision.prior) and not d.get("files")

@@ -164,7 +164,10 @@ class ReviewTests(TestCase):
         for row, size in zip(self.rows, (9, 35)):
             row.update(size_bytes=size, capabilities={"reasoning":True})
         prompt = "Compare and contrast two common database designs."
-        job = r.dispatch("submit", dict(prompt=prompt, mode="chat", autoRoute=True), "desktop", self.session)
+        abstain = json.dumps(dict(intent="none", confidence=1, steps=[]))
+        with mock.patch.object(Studio, "classify_tool_intent", return_value=abstain) as classify:
+            job = r.dispatch("submit", dict(prompt=prompt, mode="chat", autoRoute=True), "desktop", self.session)
+        classify.assert_called_once()
         with mock.patch.object(Studio, "generate", return_value=({"content":"Two designs."}, "stop")):
             self.assertTrue(r.process_one())
 
