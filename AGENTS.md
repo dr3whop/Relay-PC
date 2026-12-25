@@ -85,3 +85,10 @@ Apply these rules on every task. They take precedence when other project rules c
 - **Single-file tests.** Run only the matching unittest file for each modified module, for example `python -m unittest tests/test_xyz.py`. Run the full suite only when the owner asks for it.
 - **Model escalation notice.** If a task spans four or more modules and warrants a model switch, end the reply by suggesting `/model gpt-6.3-astra`.
 - **Concise summaries.** Keep final responses under five bullet points and omit filler.
+
+## Parallel & Multi-Task Safety Rules
+
+1. **Check workspace state before editing:** Run `git status --short` before modifying any file. If the working tree has uncommitted changes from another active task or session, do NOT overwrite those files on `main`.
+2. **Isolate concurrent tasks:** If other changes are already in progress in the root checkout, create or switch to a dedicated feature branch or `git worktree` (e.g., `../Relay-<task-slug>` on branch `feat/<task-slug>`) before making edits, or pause and ask before touching dirty files.
+3. **High-collision file guard:** Treat `orchestrator.py`, `conversations.py`, `checked_planning.py`, `model.py`, and `relay.py` as shared core hubs. Keep edits to these files minimal, modular (preferring new helper functions over rewriting existing blocks), and check `git diff` right before finishing to ensure no concurrent edits were clobbered.
+4. **Clean PR/commit handoff:** Leave each task on a clean, tested branch ready to merge sequentially into `main` without conflicts.
