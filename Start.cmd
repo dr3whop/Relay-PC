@@ -7,24 +7,33 @@ if /I "%~1"=="--check-offline" set "RELAY_OFFLINE=1"
 if not "%~1"=="" if /I not "%~1"=="--offline" if /I not "%~1"=="--check-offline" goto usage
 if "%RELAY_OFFLINE%"=="1" goto offline
 if defined RELAY_OFFLINE if not "%RELAY_OFFLINE%"=="0" goto usage
-if exist ".venv\Scripts\python.exe" (
-    ".venv\Scripts\python.exe" -E -s bootstrap.py
-    goto end
-)
+set "RELAY_PY=.venv\Scripts\python.exe"
+set "PY_ARG="
+if exist "%RELAY_PY%" goto launch
 where py >nul 2>&1
 if not errorlevel 1 (
-    py -3 -E -s bootstrap.py
-    goto end
+    set "RELAY_PY=py"
+    set "PY_ARG=-3"
+    goto launch
 )
 where python >nul 2>&1
 if not errorlevel 1 (
-    python -E -s bootstrap.py
-    goto end
+    set "RELAY_PY=python"
+    goto launch
 )
 echo Install Python 3.11 or newer from https://www.python.org/downloads/windows/
 echo Then double-click Start.cmd again.
 pause
 exit /b 1
+:launch
+"%RELAY_PY%" %PY_ARG% -E -s -B -c "import desktop_stop,sys;sys.exit(not desktop_stop.relay_port_available())"
+if errorlevel 1 (
+    echo Relay could not use port 8765. If Relay is already open, visit http://127.0.0.1:8765/ or close its window before restarting.
+    pause
+    exit /b 1
+)
+"%RELAY_PY%" %PY_ARG% -E -s bootstrap.py
+goto end
 :offline
 if not defined RELAY_PYTHON set "RELAY_PYTHON=%~dp0.venv\Scripts\python.exe"
 if not exist "%RELAY_PYTHON%" (
@@ -43,6 +52,6 @@ echo Use Start.cmd, Start.cmd --offline or Start.cmd --check-offline.
 exit /b 2
 :end
 set "RELAY_RESULT=%errorlevel%"
-if errorlevel 1 echo Relay stopped. If Python was not found, install it from python.org and retry.
+if not "%RELAY_RESULT%"=="0" echo Relay stopped with exit code %RELAY_RESULT%. See the message above for details.
 pause
 exit /b %RELAY_RESULT%

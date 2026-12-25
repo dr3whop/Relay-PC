@@ -1,9 +1,13 @@
-"""Observe physical Escape for a session or job. Keep Ctrl+Shift+F8 for jobs."""
+"""Manage local launcher readiness and desktop stop listeners."""
 from contextlib import contextmanager, ExitStack
 import ctypes
 from ctypes import wintypes
+import errno
+import socket
+import subprocess
 import sys
 import threading
+import time
 
 
 _ID = 1
@@ -14,6 +18,51 @@ _VK_ESCAPE = 0x1b
 _ESC_UNAVAILABLE = "Could not listen for Escape. Check the Windows desktop and try again."
 _UNAVAILABLE = ("Could not reserve Ctrl+Shift+F8 to stop Desktop. "
                 "Free that shortcut or use individual step reviews.")
+
+
+def lm_studio_reachable():
+    """Check the local TCP port without loading a model or reading HTTP."""
+    try:
+        with socket.create_connection(("127.0.0.1", 1234), timeout=0.25):
+            return True
+    except OSError:
+        return False
+
+
+def start_lm_studio_server(command):
+    """Bound the CLI startup and confirm the server actually opened its port."""
+    try:
+        subprocess.run([*command, "server", "start", "--bind", "127.0.0.1", "--port", "1234"],
+                       check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        # The GUI or another launcher might have opened the port in the meantime.
+        return lm_studio_reachable()
+    for attempt in range(4):
+        if lm_studio_reachable():
+            return True
+        if attempt < 3:
+            time.sleep(0.15)
+    return False
+
+
+def relay_port_available(port=8765):
+    """Give a closing Relay listener a brief chance to release its socket."""
+    for attempt in range(4):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                if sys.platform == "win32":
+                    listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                listener.bind(("127.0.0.1", port))
+                return True
+        except OSError as error:
+            # Windows can report access denied for another exclusive socket.
+            if getattr(error, "winerror", error.errno) not in (
+                10013, 10048, errno.EACCES, errno.EADDRINUSE
+            ):
+                return False
+            if attempt < 3:
+                time.sleep(0.2)
+    return False
 
 
 def _user32():
@@ -80,6 +129,7 @@ def _watch(callback, *, shortcut):
         raise ValueError("The Desktop emergency stop shortcut requires Windows.")
     ready = threading.Event()
     closing = threading.Event()
+    released = threading.Event()
     trigger = threading.Event()
     armed = False
     error = _UNAVAILABLE if shortcut else _ESC_UNAVAILABLE
@@ -111,6 +161,9 @@ def _watch(callback, *, shortcut):
             # Fail closed if setup fails or a running listener breaks.
             pass
         finally:
+            # ExitStack has removed the hook and hotkey on their owning thread.
+            # A stop callback can still be waiting for the caller's Relay lock.
+            released.set()
             ready.set()
             if armed and not closing.is_set():
                 callback()
@@ -127,7 +180,7 @@ def _watch(callback, *, shortcut):
     finally:
         closing.set()
         if threading.current_thread() is not thread:
-            thread.join(timeout=1)
+            released.wait(timeout=1)
 
 
 def emergency_stop(callback):
