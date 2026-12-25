@@ -261,6 +261,7 @@ function clearWorkspace(){
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
+  clearLiveAnswer();
   for(const id of ['nav','recent','foot','chips','dialogbody','title','model','snack'])$(id).replaceChildren();
   $('snack').hidden=true;
   desktopWindow=desktopReview=desktopAccess=null;
@@ -2192,6 +2193,103 @@ function streamingAnswer(answer){
   }else if(/\s\*$/.test(visible))lines[end]=tail.slice(0,-1).trimEnd();
   return lines.length?rich(lines.join('\n')):'';
 }
+// Keep unchanged Markdown nodes mounted, including code scroll positions and controls.
+function patchAnswerNodes(parent,preview){
+  let node=parent.firstChild;
+  for(const next of Array.from(preview.childNodes)){
+    if(!node){parent.append(next);continue}
+    const following=node.nextSibling;
+    if(!node.isEqualNode(next)){
+      if(node.nodeType===Node.TEXT_NODE&&next.nodeType===Node.TEXT_NODE){
+        if(next.data.startsWith(node.data))node.appendData(next.data.slice(node.length));
+        else node.data=next.data;
+      }else if(node.nodeType===Node.ELEMENT_NODE&&node.nodeName===next.nodeName){
+        for(const name of node.getAttributeNames()){
+          if(!next.hasAttribute(name))node.removeAttribute(name);
+        }
+        for(const {name,value} of next.attributes){
+          if(node.getAttribute(name)!==value)node.setAttribute(name,value);
+        }
+        patchAnswerNodes(node,next);
+      }else node.replaceWith(next);
+    }
+    node=following;
+  }
+  while(node){
+    const following=node.nextSibling;
+    node.remove();
+    node=following;
+  }
+}
+let liveAnswerStream=null;
+const canSmoothAnswer=()=>typeof requestAnimationFrame==='function'&&typeof HTMLTemplateElement==='function';
+function clearLiveAnswer(){
+  if(liveAnswerStream?.frame!=null)cancelAnimationFrame(liveAnswerStream.frame);
+  liveAnswerStream=null;
+}
+function paintLiveAnswer(stream,format=streamingAnswer){
+  const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
+  const preview=document.createElement('template');
+  preview.innerHTML=format(stream.answer);
+  patchAnswerNodes(stream.element,preview.content);
+  if(bottom)page.scrollTop=page.scrollHeight;
+}
+function scheduleLiveAnswer(stream){
+  if(stream.frame!=null||stream.answer===stream.target)return;
+  stream.frame=requestAnimationFrame(time=>{
+    stream.frame=null;
+    if(stream.element!==$('liveAnswer')){clearLiveAnswer();return}
+    const remaining=stream.target.length-stream.answer.length;
+    // Aim for a few characters per frame, increasing the rate when updates arrive in bursts.
+    const elapsed=Math.min(34,time-(stream.time??time-1000/60));
+    stream.time=time;
+    stream.credit+=elapsed*(72+Math.max(0,remaining-18)*5)/1000;
+    const count=Math.min(remaining,Math.floor(stream.credit));
+    if(count){
+      let end=stream.answer.length+count;
+      const next=stream.target.charCodeAt(end);
+      if(next>=0xDC00&&next<=0xDFFF)end++; // Keep a UTF-16 surrogate pair together.
+      stream.credit=Math.max(0,stream.credit-(end-stream.answer.length));
+      stream.answer=stream.target.slice(0,end);
+      paintLiveAnswer(stream);
+    }
+    if(stream.answer===stream.target){stream.time=null;stream.credit=0}
+    else scheduleLiveAnswer(stream);
+  });
+}
+function syncLiveAnswer(job){
+  if(!canSmoothAnswer())return;
+  const element=$('liveAnswer');
+  if(!element||!streaming(job)){clearLiveAnswer();return}
+  const target=job.answer||'';
+  if(liveAnswerStream?.id!==job.id){
+    clearLiveAnswer();
+    // A just-submitted job can already have text in its first thread snapshot.
+    const answer=pendingTurn?.id===job.id?'':target;
+    liveAnswerStream={id:job.id,element,answer,target,frame:null,time:null,credit:0};
+    paintLiveAnswer(liveAnswerStream);
+    scheduleLiveAnswer(liveAnswerStream);
+    return;
+  }
+  const stream=liveAnswerStream,remounted=stream.element!==element;
+  stream.element=element;
+  stream.target=target;
+  // Steering may replace the snapshot. Drop the previous response before resuming.
+  if(!target.startsWith(stream.answer)){
+    stream.answer='';
+    paintLiveAnswer(stream);
+  }else if(remounted)paintLiveAnswer(stream);
+  scheduleLiveAnswer(stream);
+}
+function flushLiveAnswer(id,answer){
+  const stream=liveAnswerStream;
+  if(!stream||stream.id!==id||stream.element!==$('liveAnswer'))return;
+  if(stream.frame!=null)cancelAnimationFrame(stream.frame);
+  stream.frame=stream.time=null;
+  stream.credit=0;
+  stream.answer=stream.target=typeof answer==='string'?answer:stream.target;
+  paintLiveAnswer(stream,rich);
+}
 function desktopStep(job){
   const p=job.plan;
   if(!data.pc||!p?.reviewId||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p.preview||'')){
@@ -2388,7 +2486,7 @@ async function dictateNextLive(id){
 function runningResponse(job){
   const desktop=job.mode==='desktop';
   const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
-  return `<div id="liveAnswer" class="prose reply-prose">${streamingAnswer(job.answer)}</div>
+  return `<div id="liveAnswer" class="prose reply-prose">${canSmoothAnswer()?'':streamingAnswer(job.answer)}</div>
     <section class="run-info${job.mode==='chat'?' response-progress':''}" aria-label="Task progress">
       ${liveJob(job)?liveStatus(job):job.mode==='desktop'&&desktopAccess?`<div class="desktop-live"><strong>${entireDesktop(desktopAccess)?'Full access':'Window access'}</strong>
         <bdi class="cut">${esc(desktopAccess.name)}</bdi>
@@ -2422,7 +2520,10 @@ function showProgress(job,update){
   const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value};
   const previousAnswer=job.answer;
   Object.assign(job,update);
-  if(job.answer!==previousAnswer)$('liveAnswer').innerHTML=streamingAnswer(job.answer);
+  if(job.answer!==previousAnswer){
+    if(canSmoothAnswer())syncLiveAnswer(job);
+    else $('liveAnswer').innerHTML=streamingAnswer(job.answer);
+  }
   text('runStage',stage(job));
   text('runTime',elapsed(job.elapsed));
   $('runTime').hidden=job.state!=='running';
@@ -2752,6 +2853,7 @@ function renderChat(){
   ${chatActions?actionDisclosure('Chat actions',chatActions):''}`;
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
+  syncLiveAnswer(last);
   paintPendingTurn();
   opinions?.sync();
   readAloud?.sync();
@@ -2798,6 +2900,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
     if(gameTalk?.id&&gameTalk.id===currentWork()?.id){
       event.preventDefault();
       const id=gameTalk.id;
+      flushLiveAnswer(id);
       gameTalk.stop();
       api('action',{action:'cancel',id}).catch(()=>{}).finally(()=>tick(0));
       return;
@@ -2845,6 +2948,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(!preserve)resetDraft();
   if(autoRoute()&&!preserve&&(v==='new'||(v==='chat'&&topic!==current&&!gameId)))restoreOverride(v==='chat'?topic:'');
   if(view==='chat'||view==='new')$('page').replaceChildren();
+  clearLiveAnswer();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
   if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
@@ -2981,11 +3085,17 @@ function currentWork(){
   if(view==='chat'&&streaming(job)&&(job.state==='running'||job.due<=Date.now()/1000+1))return job;
 }
 async function pollProgress(job){
-  const update=await api('progress',{id:job.id});
+  let update;
+  try{update=await api('progress',{id:job.id})}
+  catch(error){
+    if(view==='chat'&&job===topicData.at(-1))flushLiveAnswer(job.id);
+    throw error;
+  }
   if(!ticket||busy||view!=='chat'||job!==topicData.at(-1)||update.topic!==current||update.id!==job.id)return;
   lastGood=Date.now();
   relayConnection(true);
   if(!streaming(update)){
+    flushLiveAnswer(job.id,update.answer);
     if(!talkPanel)gameTalk?.stop();
     await refresh(true);
     if(liveDialog==='steer'&&topicData.at(-1)?.id===job.id){
@@ -3891,6 +4001,7 @@ async function handleActionClick(ev){
       due=Math.floor(val/1000);closePop();renderComposer()
     }
     if(['approve','allowChat','decline','cancel','retry'].includes(a)){
+      if(a==='cancel')flushLiveAnswer(id);
       if(a==='cancel'&&id&&id===gameTalk?.id)gameTalk.stop();
       el.disabled=true;
       let result=await api('action',{action:a==='allowChat'?'approve':a,allowChat:a==='allowChat',id});
