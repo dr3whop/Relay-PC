@@ -4,9 +4,9 @@
 
 **Relay is a Windows assistant that runs AI models on your PC through LM Studio.** Type or speak in a browser. Ask Relay to check a spreadsheet, turn research into a Word draft or show you where to click in a Windows app.
 
-[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Research and writing](#from-research-to-a-finished-file) · [Voice](#talk-with-relay) · [Coding](#code-with-relay) · [Change history](CHANGELOG.md)
+[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Research and writing](#from-research-to-a-finished-file) · [Voice](#talk-with-relay) · [Coding](#code-with-relay) · [Capability setup](#set-up-more-capabilities) · [Change history](CHANGELOG.md)
 
-**Windows source · December 24, 2026**
+**Windows source · December 25, 2026 · through PR #137**
 
 Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
@@ -17,7 +17,7 @@ Start with a question and keep working in the same conversation. For example, as
 - **Work with your PC.** Use Agent to work in a folder you grant, Desktop to point out controls or review actions, and **Personal → Auto → Code with Relay** to check and propose edits in a local Git clone.
 - **Use the clipboard and read local files.** In Personal Auto, ask “summarize my clipboard” or, in a chat with a finished reply, “copy that to clipboard.” Attach or index a local HTML file, or let Relay try Markdown when its usual Office or PDF reader finds no text. Relay installs the required tool in its own Python environment on first use. [Optional tool setup](docs/BUILD.md#optional-local-tools)
 - **Create media.** With local ComfyUI and the matching models, generate images or videos. With the optional ACE Music setup, make music locally.
-- **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files.
+- **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files. [iPhone Quick-Remote setup](START_HERE.html#pair-an-iphone)
 
 Ask about Relay in Personal Chat or Auto, for example “Can I use Relay from my iPhone?” Relay looks up the relevant sections of its bundled guides and answers using your selected LM Studio model. If the model is unavailable, Relay shows the matching guide excerpts.
 
@@ -33,6 +33,39 @@ Ask about Relay in Personal Chat or Auto, for example “Can I use Relay from my
 For later starts, `Start with Qwen.cmd` can preload your saved Qwen4 35B Ora, Qwen3.5 9B or Qwen4 35B Heretic v3 preset. With Ora selected, the shortcut can use 9B if Ora is unavailable or 9B is already loaded by itself. Your saved choice stays on Ora. A new profile defaults to Heretic with this shortcut. Load custom models in LM Studio. [Startup and model selection](docs/WINDOWS_BUILD.md#implementation-and-failure-handling)
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
+
+## Set up more capabilities
+
+Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-137) tracks the PRs and verification.
+
+### Reasoning, memory and Library
+
+- **Multi-step planning and self-critique.** Load a reasoning-capable model in LM Studio, then choose it in Settings or use automatic selection. In Personal Auto, give Relay a goal with constraints and ask for a checked plan. Relay can plan, critique and revise complex replies. Automation checks the result of each step and can retry a safe correction. Review assumptions and completed actions before sending another request.
+- **Smart LM Studio auto-tuner.** Refresh the model list after loading a model. Use automatic model selection to let Relay weigh the available model capabilities, context and reply headroom. Choose and save a model explicitly when you need a fixed role. Long conversations can compact older context. Inspect the activity log for the model that actually ran.
+- **Grounded Self-Reasoning.** Ask “How do I hand a question to the local writer?” in Personal Chat or Auto. Relay retrieves relevant bundled guide sections and asks the local model to answer from them. It can show the excerpts directly if the model cannot supply a usable answer. Ask separately when you want Relay to perform the task.
+- **Cross-session memory and semantic Library search.** Use Memory to review what Relay has retained across chats in the same workspace. Use **Link chats** when you want excerpts from specific conversations. Add trusted documents to the Library and index them. With optional ChromaDB ready, search by meaning as well as by words. Heading-aware chunks keep PDF text and OCR results grouped by section where headings can be detected. Select multiple documents and ask for a cited comparison or synthesis. Reopen the passages to check what each source supports.
+
+### Voice, desktop and schedules
+
+- **Faster-Whisper and natural speech.** Set up the optional Faster-Whisper backend and its speech model in Relay's environment. Compatible NVIDIA CUDA libraries are needed for GPU acceleration. Keep the standard local Whisper model ready as a fallback. In Talk, preview a natural voice, then try a reply with a link or Markdown. The TTS speech sanitizer cleans the spoken copy and keeps useful link domains readable.
+- **Live screen vision, macros and workspace layouts.** Load a vision-capable model, then open **Personal → Live Desktop** and select a window. Try a visual callout in **Guide me**. Grant desktop actions before recording or replaying a verified macro, and review the target before replay. Save a workspace layout once the apps and windows are arranged, then restore it by name. Use Stop if the active window changes unexpectedly.
+- **Conditional schedules.** In Personal, create a schedule or watch a local file, folder or HTTP response. Choose a condition and whether to run a job or quietly record the change. Leave Relay running and Windows awake. Check **Schedules** for the baseline, checks and run history. [Scheduling guide](docs/WORKSPACE.md#project-profiles-and-schedules)
+
+### Research, documents and local utilities
+
+| Capability | Setup and first task |
+| --- | --- |
+| Playwright web research | Use public research in Personal Auto or Talk. For sparse pages, optional Playwright with Chromium can render content in an isolated headless browser. After approving or installing Playwright in Relay's environment, run `.\.venv\Scripts\python.exe -m playwright install chromium` from the checkout. Expand source excerpts to see what Relay actually read. |
+| Video transcripts and fast PDF ingest | Enable the optional yt-dlp and PyMuPDF readers in Relay's environment. Give Relay a supported public video URL with captions or attach a text PDF. Caption availability depends on the source. Use Library OCR for scanned pages and check the page references. |
+| Smart Clipboard and prompt refinement | In Personal Auto, try “Summarize my clipboard” with disposable text or “Copy that to clipboard” after a reply. The bounded Windows clipboard path can fall back to PowerShell. Use the standalone prompt refiner to turn rough instructions into a prompt, then check that the rewrite preserves names, numbers and constraints before sending. |
+| Office exports and Workbook Auto-Insights | Attach a trusted workbook and ask for key findings and an Excel copy. Check the insights against the source sheet and review the exported charts, filters and headings. Use Word or Slides for structured drafts with citations or presenter notes. |
+| Photo-to-3D-Print and Architecture Diagrams | Attach a high-contrast image and request a vector outline as SVG or an optional extruded STL. Check the outline and dimensions in a slicer before printing. Ask for a flowchart or architecture diagram from a short system description to review the Mermaid source and SVG preview. |
+| Smart File Organizer | Grant access to one folder in Agent and ask for duplicates, large or stale files, or an organization plan. Inspect the dry run before authorizing any changes. |
+| System Health Watchdog and Local API Workbench | Ask for a local hardware status report. NVIDIA metrics depend on available driver telemetry. Use the workbench with a trusted local service for a health check or to inspect structured configuration. Verify the target and review proposed changes. |
+
+### Interface and capability readiness
+
+Use the four-tab **Settings** modal to find model, voice and connection controls. Chat renders Markdown as replies stream. The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
 
 ## Check a spreadsheet
 
@@ -118,6 +151,8 @@ On the PC, open **Personal → Comfy → Cinematic clip (30s)**. Paste a synopsi
 - **Revisions** start with **Copy storyboard**. Paste it into Cinematic clip in the same chat. Keep the video quality and supplied references, select **Reuse matching shots** and edit only the shots that need replacing. A numbered storyboard can use its short premise as narration. An optional sixth shot splits the last five seconds of action into two shots. The original stays in Files.
 - **Review.** Watch the cut. Relay checks for missing frames, blank or frozen footage and soundtrack timing. It cannot judge whether a shot tells the right story. Use **Resume movie** after an interruption while the original ComfyUI history and outputs are still available.
 
+**One-Prompt Media Studio.** In Personal Auto, ask for a movie with a short script, narration and an original score. Start the local ComfyUI server with its supported LTX workflow and model files, set up ACE Music Flash and make a local narrator available. Relay plans the script and shots, renders video, then mixes narration and music with the score lowered under speech. If video rendering is unavailable or fails, PyAV can assemble a storyboard MP4. Check the receipt to see which stages ran and what audio or video was available. Free enough space on the output and staging volumes before retrying a disk-space warning. Relay checks capacity before rendering and staging. [Media setup](docs/BUILD.md#cinematic-clips)
+
 For a single silent shot, **Text to video** and **Image to video** default to five seconds. Choose ten seconds for a longer shot or select the one-second preview for a quick test.
 
 ## More to try
@@ -143,13 +178,13 @@ Choose **Check & review** to inspect the diff. With a selected unittest file, Re
 
 On your signed-in Windows PC, use a separate online session. Create a dedicated GitHub App with device sign-in, expiring tokens and read-only Issues and Metadata access. Install it for one repository. Set `RELAY_ENABLE_GITHUB=1`, `RELAY_GITHUB_APP_ID` and `RELAY_GITHUB_CLIENT_ID` before launching Relay. In Personal, open **Settings → GitHub issues**, confirm the repository and its numeric ID, then complete device sign-in and select **Read recent issues**.
 
-The reader is off by default and reads recent issues from one repository. Use a local clone for coding. [Setup and recovery](docs/GITHUB_READER.md)
+The reader is off by default and reads recent issues from one repository. After connecting, ask Personal Auto to triage recent Relay-PC issues or check PR readiness. Use a local clone for coding. [Setup and recovery](docs/GITHUB_READER.md)
 
 ## Review improvements
 
 Ask “How can you improve yourself?” or open **Memory → What improved** to see first attempts, corrections and repeated errors. The number beside **Memory** counts suggestions waiting for review.
 
-In **Personal → Memory → Improve Relay**, choose **Find an improvement** or give Relay a focus. Review the explanation and every changed line. **Approve, test & install** runs the approved code with your Windows account’s access. Read the [testing and rollback guide](docs/LEARNING.md#improve-relays-source) before authorizing a change.
+In **Personal → Memory → Improve Relay**, choose **Find an improvement** or give Relay a focus. Relay can find and test candidate improvements locally in a disposable sandbox. Review the explanation, risk badge and unified diff before applying anything. **Approve, test & install** runs the approved code with your Windows account’s access. Before authorizing a change, read the [testing and rollback guide](docs/LEARNING.md#improve-relays-source). Keep the recorded `relay-checkpoint-*` Git reference so you can restore the previous revision.
 
 ## Offline use and verification
 

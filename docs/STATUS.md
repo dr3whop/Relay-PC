@@ -1,4 +1,4 @@
-# Relay on Windows · December 24, 2026
+# Relay on Windows · December 25, 2026
 
 [Start here](../README.md) · [Windows implementation](WINDOWS_BUILD.md) · [Roadmap](PLAN.md) · [Change history](../CHANGELOG.md)
 
@@ -16,6 +16,24 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 | Pair another browser | It starts with its own workspace. Previous chats, files and notes remain accessible on the PC. |
 
 ## Implementation checkpoint
+
+### Merged capabilities through PR #137
+
+This table records the merged implementation. The [Windows setup](../START_HERE.html#capability-setup) and [capability guide](../README.md#set-up-more-capabilities) explain prerequisites and first tasks. The exact Windows and model checks recorded below apply to the revisions and profiles named there. Live checks with your own models, optional services, hardware and phone are separate.
+
+| Area | Merged changes and first verification |
+| --- | --- |
+| Planning and models | #84 adds planning and self-critique for complex replies. #88 verifies automation steps and retries safe corrections. #90 compacts conversation context and manages VRAM around media jobs. #119 adds LM Studio model tuning and reply headroom. Load a local model and check the activity log for the selected role and the completed steps. |
+| Grounded help and prompt writing | #121 answers Relay questions from bundled guides, with excerpts when local generation is unavailable. #128 adds standalone prompt refinement. Ask a setup question and verify the referenced guide. Review a rewritten prompt's constraints before sending. |
+| Memory and evidence | #89 retains relevant chat facts across sessions. #97 adds optional ChromaDB semantic retrieval. #114 carries verified citations through Talk follow-ups. #117 groups scanned Library text by detectable headings. #124 adds multi-document synthesis and comparison briefs. Index two trusted documents, search by meaning and check each cited passage. |
+| Improvement workflow | #94 tests local self-improvement candidates in a sandbox before applying them. #129 adds unified diffs, risk badges and `relay-checkpoint-*` Git references. Review the exact patch and confirm the rollback reference before installing. |
+| Voice, screen and desktop | #98 adds optional GPU Faster-Whisper dictation. #104 adds verified desktop macros. #105 adds screen context and overlay callouts. #107 cleans spoken replies and levels movie narration. #118 preserves readable link domains in speech. #125 saves and restores named workspace layouts. Test dictation, a visual callout and a replay in a disposable window. |
+| Schedules, web and ingestion | #106 adds conditional schedules and quiet run history. #126 adds yt-dlp caption and PyMuPDF text extraction. #134 renders sparse web pages with isolated headless Chromium via Playwright. Verify a watch after a controlled change, and verify excerpts against a public page or supplied document. |
+| Media Studio | #109 enriches ComfyUI/LTX prompts and diagnoses stalled receipts. #115 guards disk space and staging. #135 connects script, ComfyUI/LTX, ACE Music, narration and a ducked mix. #136 preserves exports across service failures, including the PyAV storyboard fallback. Run a short synthetic clip and inspect the receipt for stages and fallback. |
+| Documents and PC tools | #99 polishes Office exports. #101 provisions approved optional tools and adds clipboard and Markdown readers. #103 adds bounded Smart Clipboard operations and verified paste. #120 adds Workbook Auto-Insights. #122 adds the System Health Watchdog. #123 adds Mermaid and SVG diagram previews. #127 adds Local API Workbench. #131 adds dry-run folder health and organization. #132 adds photo-to-SVG and optional STL output. #137 fixes clipboard fallback, mobile help routing and invalid JSON request handling. Verify generated copies on representative inputs and review the organizer's dry run. |
+| Interface and phone | #85 streamlines private iPhone pairing and its workspace. #93 updates the Studio welcome screen. #95 improves workspace ergonomics, including four-tab Settings and live Markdown. #100 adds the VRAM and model telemetry pill. #108 adds Quick-Remote HTTPS auto-prefill and PC status. #116 rate-limits PIN attempts and audits sessions. Use private Tailscale Serve, then test pairing and revocation in Safari. |
+| GitHub and readiness | #102 adds issue triage and PR readiness. #110 adds the Unified Capability Registry. #130 routes Relay-PC issue triage through chat. After configuring the read-only connection, ask Personal Auto for triage and review the returned issue links. |
+| Development and Windows checks | #86, #91, #96 and #133 define isolated worktrees, non-overlapping tasks and scoped execution. #92 fixes Windows integrated checks. #111 adds grouped changelog drafting. #112 bounds launcher readiness checks and releases stop listeners. #113 adds sandboxed subsystem smoke coverage. On Windows, run `.\Check.cmd --no-pause` and `python desktop_smoke.py --e2e` from the checkout. |
 
 ### Optional local tools · December 25
 
