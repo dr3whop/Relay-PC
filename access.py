@@ -19,6 +19,56 @@ def phone_pairing_urls(lan_ipv4, tailscale_dns, port):
     }
 
 
+def prepare_pairing_audit(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS pairing_audit (
+        event_id INTEGER PRIMARY KEY,
+        device_label TEXT NOT NULL CHECK(device_label IN ('iPhone','iPad','Android','Phone browser')),
+        connection_type TEXT NOT NULL CHECK(connection_type IN ('LAN','Tailscale')),
+        timestamp REAL NOT NULL)""")
+
+
+def pairing_device_label(user_agent):
+    """Map an untrusted browser hint to a fixed set of display labels."""
+    user_agent = user_agent.lower()
+    for label in ("iPhone", "iPad", "Android"):
+        if label.lower() in user_agent:
+            return label
+    return "Phone browser"
+
+
+def save_paired_session(db, *, session_id, token_hash, scope, created, expires,
+                        device_label, connection_type):
+    """Store a phone session and its credential-free audit event atomically."""
+    if scope == "desktop":
+        raise ValueError("Pairing requires a phone session.")
+    db.execute("SAVEPOINT save_paired_session")
+    try:
+        db.execute("INSERT INTO sessions VALUES(?,?,?,?,?)",
+                   (session_id, token_hash, scope, created, expires))
+        db.execute("""INSERT INTO pairing_audit(device_label,connection_type,timestamp)
+                      VALUES(?,?,?)""", (device_label, connection_type, created))
+    except BaseException:
+        db.execute("ROLLBACK TO save_paired_session")
+        raise
+    finally:
+        db.execute("RELEASE save_paired_session")
+
+
+def recent_pairing_events(db):
+    return [
+        dict(device_label=label, connection_type=connection, timestamp=timestamp)
+        for label, connection, timestamp in db.execute(
+            """SELECT device_label,connection_type,timestamp FROM pairing_audit
+               ORDER BY event_id DESC LIMIT 100""")
+    ]
+
+
+def revoke_paired_session(db, session_id):
+    """Invalidate only the remote bearer token identified by this session ID."""
+    return db.execute("DELETE FROM sessions WHERE id=? AND scope!='desktop'",
+                      (session_id,)).rowcount == 1
+
+
 def pick_folder():
     # tkinter's native dialog owns its event loop on a separate main thread.
     script = """

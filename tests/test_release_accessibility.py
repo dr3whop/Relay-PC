@@ -8,7 +8,13 @@ import ast
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import sqlite3
+import threading
 import unittest
+
+from access import (pairing_device_label, prepare_pairing_audit, recent_pairing_events,
+                    revoke_paired_session, save_paired_session)
+from security import PairingCooldown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,6 +220,130 @@ class ReleaseAccessibility(unittest.TestCase):
                         palette.update(rule(appearance, "html" + theme + accent))
                     for fg, bg in (("--ink", "--bg"), ("--muted", "--side"), ("--green", "--soft")):
                         self.assertGreaterEqual(contrast(palette[fg], palette[bg]), 4.5)
+
+
+class PairingSecurity(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000
+        self.cooldown = PairingCooldown(lambda: self.now)
+        self.db = sqlite3.connect(":memory:", isolation_level=None)
+        self.addCleanup(self.db.close)
+        self.db.execute("""CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, hash TEXT UNIQUE, scope TEXT, created INTEGER, expires INTEGER)""")
+        prepare_pairing_audit(self.db)
+
+    def test_repeated_invalid_pins_raise_a_bounded_cooldown(self):
+        for _ in range(4):
+            self.cooldown.require_ready()
+            self.cooldown.failed()
+        for delay in (30, 60, 120, 240, 300, 300):
+            self.cooldown.require_ready()
+            self.cooldown.failed()
+            with self.assertRaisesRegex(ValueError, f"{delay} seconds"):
+                self.cooldown.require_ready()
+            self.now += delay
+
+    def test_ticket_lockout_applies_across_identities_and_new_tickets(self):
+        origin = "https://relay.example.ts.net"
+        ticket = dict(origin=origin, code="1234567890", end=self.now + 300)
+        for bad_code in ("0000000000", None, 123, "", "x" * 65):
+            with self.assertRaisesRegex(ValueError, "Incorrect"):
+                self.cooldown.verify_pin(ticket, origin + "|first", bad_code, self.now)
+        new_ticket = dict(ticket, code="0123456789")
+        with self.assertRaisesRegex(ValueError, "30 seconds"):
+            self.cooldown.verify_pin(new_ticket, origin + "|second", "01234-56789", self.now)
+        self.now += 30
+        self.cooldown.verify_pin(new_ticket, origin + "|second", "01234-56789", self.now)
+
+    def test_attempts_without_a_matching_active_ticket_leave_cooldown_clear(self):
+        origin = "https://relay.example.ts.net"
+        expired = dict(origin=origin, code="1234567890", end=self.now)
+        valid = dict(expired, end=self.now + 300)
+        for _ in range(6):
+            with self.assertRaisesRegex(ValueError, "Incorrect"):
+                self.cooldown.verify_pin(expired, origin + "|phone", "1234567890", self.now)
+            with self.assertRaisesRegex(ValueError, "Incorrect"):
+                self.cooldown.verify_pin(valid, "https://other.example.ts.net|phone", "1234567890", self.now)
+        self.cooldown.verify_pin(valid, origin + "|phone", "1234567890", self.now)
+
+    def test_idle_timeout_and_success_reset_failures(self):
+        for reset in (False, True):
+            for _ in range(5):
+                self.cooldown.failed()
+            if reset:
+                self.now += 30
+                self.cooldown.reset()
+            else:
+                self.now += 900
+            self.cooldown.failed()
+            self.cooldown.require_ready()
+
+    def save_device(self, session_id, connection_type="Tailscale", device_label="iPhone"):
+        save_paired_session(self.db, session_id=session_id, token_hash=f"hash-{session_id}",
+                            scope="remote-origin|identity-hash", created=self.now,
+                            expires=self.now + 3600, device_label=device_label,
+                            connection_type=connection_type)
+
+    def test_audit_only_stores_fixed_label_transport_and_timestamp(self):
+        self.save_device("first")
+        self.now += 1
+        self.save_device("second", "LAN", pairing_device_label("Android\nprivate-data"))
+        prepare_pairing_audit(self.db)
+        self.assertEqual(recent_pairing_events(self.db), [
+            {"device_label": "Android", "connection_type": "LAN", "timestamp": 1001},
+            {"device_label": "iPhone", "connection_type": "Tailscale", "timestamp": 1000},
+        ])
+        self.assertEqual(pairing_device_label("unknown-private-data"), "Phone browser")
+
+    def test_audit_failure_rolls_back_session(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.save_device("invalid", device_label="arbitrary-private-data")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM sessions").fetchone(), (0,))
+        self.assertEqual(recent_pairing_events(self.db), [])
+
+    def test_revocation_invalidates_only_the_selected_remote_token(self):
+        self.save_device("first")
+        self.save_device("second")
+        self.db.execute("INSERT INTO sessions VALUES (?,?,?,?,?)",
+                        ("pc", "hash-pc", "desktop", self.now, self.now + 3600))
+        self.assertTrue(revoke_paired_session(self.db, "first"))
+        self.assertFalse(revoke_paired_session(self.db, "first"))
+        self.assertFalse(revoke_paired_session(self.db, "pc"))
+        self.assertEqual(self.db.execute("SELECT hash FROM sessions ORDER BY hash").fetchall(),
+                         [("hash-pc",), ("hash-second",)])
+        self.assertEqual(len(recent_pairing_events(self.db)), 2)
+
+    def test_live_login_and_disconnect_use_the_security_helpers(self):
+        from relay import Relay
+
+        core = Relay.__new__(Relay)
+        core.db = self.db
+        self.db.row_factory = sqlite3.Row
+        core.lock = threading.RLock()
+        core.offline = False
+        core.pairing_cooldown = self.cooldown
+        origin = "https://relay.example.ts.net"
+        scope = origin + "|phone"
+        core.ticket = dict(origin=origin, code="1234567890", end=float("inf"))
+        for _ in range(5):
+            with self.assertRaisesRegex(ValueError, "Incorrect"):
+                core.login(scope, "0000000000")
+        with self.assertRaisesRegex(ValueError, "30 seconds"):
+            core.login(scope, "1234567890")
+        self.now += 30
+        token = core.login(scope, "1234567890", "Mobile iPhone")["token"]
+        self.assertIsNone(core.ticket)
+        with self.assertRaisesRegex(ValueError, "Incorrect"):
+            core.login(scope, "1234567890")
+        event, = recent_pairing_events(self.db)
+        self.assertEqual(event["device_label"], "iPhone")
+        self.assertEqual(event["connection_type"], "Tailscale")
+        device_id = core.auth(scope, token)["id"]
+        with self.assertRaisesRegex(ValueError, "require the PC"):
+            core.dispatch("revoke", {"id": device_id}, scope, {"id": device_id})
+        core.dispatch("revoke", {"id": device_id}, "desktop", {"id": "pc"})
+        self.assertEqual(core.auth(scope, token), {})
+        self.assertEqual(recent_pairing_events(self.db), [event])
 
 
 if __name__ == "__main__":

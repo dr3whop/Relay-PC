@@ -84,7 +84,9 @@ import learning
 import approved_code
 import projects
 import profile_preflight
-from access import ChatAccess, Work
+from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audit,
+                    recent_pairing_events, revoke_paired_session, save_paired_session)
+from security import PairingCooldown
 from model import Studio, Stopped, run_job, visible
 from vision_images import IMAGE_TYPES, image_url
 from vision_models import select_vision, vision_models, model_guide
@@ -233,7 +235,8 @@ class Relay:
             raise
         self.pin=str(secrets.randbelow(10**10)).zfill(10)
         self.ticket=None
-        self.fails={}
+        self.fails=deque()
+        self.pairing_cooldown=PairingCooldown()
         self.running=None
         self.live=None
         self.thread=None
@@ -257,6 +260,7 @@ class Relay:
             topic TEXT NOT NULL REFERENCES pc_topics(topic) ON DELETE CASCADE,
             PRIMARY KEY(owner,topic));
         """)
+        prepare_pairing_audit(self.db)
         if "context" not in {r["name"] for r in self.many("PRAGMA table_info(jobs)")}:
             self.sql("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
         projects.migrate(self.db,self.desk)
@@ -304,28 +308,29 @@ class Relay:
             return {}
         return self.one("SELECT id,expires FROM sessions WHERE hash=? AND scope=? AND expires>?",digest(token),scope,time.time())
 
-    def login(self,scope,code):
+    def login(self,scope,code,user_agent=""):
         check(not self.offline or scope=="desktop",OFFLINE_LIMIT)
         with self.lock:
             now=time.time()
-            bucket=self.fails.setdefault("pc" if scope=="desktop" else "mobile",deque())
-            while bucket and bucket[0]<now-60:
-                bucket.popleft()
-            check(len(bucket)<6, "Too many attempts. Try again in one minute.")
-            ok=False
+            if scope!="desktop":
+                self.pairing_cooldown.verify_pin(self.ticket,scope,code,now)
+                token=secrets.token_urlsafe(32)
+                # secure_scope only permits remote browsers through Tailscale Serve.
+                save_paired_session(self.db,session_id=key(),token_hash=digest(token),scope=scope,
+                                    created=now,expires=now+4*WEEK,
+                                    device_label=pairing_device_label(user_agent),connection_type="Tailscale")
+                self.ticket=None
+                self.pairing_cooldown.reset()
+                return {"token":token}
+            while self.fails and self.fails[0]<now-60:
+                self.fails.popleft()
+            check(len(self.fails)<6, "Too many attempts. Try again in one minute.")
             code=text(code,64).replace(" ","").replace("-","")
-            if scope=="desktop":
-                ok=secrets.compare_digest(code.encode(),self.pin.encode())
-            elif self.ticket and self.ticket["end"]>now and scope.split("|")[0]==self.ticket["origin"]:
-                ok=secrets.compare_digest(code.encode(),self.ticket["code"].encode())
-                if ok:
-                    self.ticket=None
-            if not ok:
-                bucket.append(now)
+            if not secrets.compare_digest(code.encode(),self.pin.encode()):
+                self.fails.append(now)
                 raise ValueError("Incorrect or expired code. Check the code on your PC.")
             token=secrets.token_urlsafe(32)
-            if scope=="desktop":
-                self.sql("DELETE FROM sessions WHERE scope='desktop' AND id NOT IN (SELECT id FROM sessions WHERE scope='desktop' ORDER BY created DESC LIMIT 5)")
+            self.sql("DELETE FROM sessions WHERE scope='desktop' AND id NOT IN (SELECT id FROM sessions WHERE scope='desktop' ORDER BY created DESC LIMIT 5)")
             self.sql("INSERT INTO sessions VALUES(?,?,?,?,?)",key(),digest(token),scope,now,now+4*WEEK)
             return {"token":token}
 
@@ -515,6 +520,8 @@ class Relay:
         project=workspace["project"] if workspace else projects.workspace(is_pc,session or {"id":"anonymous"})
         named=space_files.is_named(project)
         personal=is_pc and not named
+        with self.lock:
+            pairing_audit=recent_pairing_events(self.db) if personal else []
         visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
         if not is_pc:
             visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
@@ -558,7 +565,8 @@ class Relay:
                     reviewDepth=self.pref("review_depth") or "standard",
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
-                    devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [])
+                    devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [],
+                    pairingAudit=pairing_audit)
 
     @staticmethod
     def checked_answer(prompt):
@@ -1929,8 +1937,7 @@ class Relay:
             return {}
         if name=="revoke":
             with self.lock:
-                self.ticket=None
-                self.sql("DELETE FROM sessions WHERE id=? AND scope!='desktop'",text(d.get("id"),64))
+                revoke_paired_session(self.db,text(d.get("id"),64))
             return {}
         if name=="submit":
             if "autoRoute" in d or "allowDesktopOnce" in d:
@@ -2213,7 +2220,7 @@ def make_app(core):
             d=json.loads(await bounded(r,320000 if name=="edited_export" else 96000))
             check(isinstance(d,dict),"Expected a JSON object.")
             if name=="login":
-                return JSONResponse(core.login(scope,d.get("code")))
+                return JSONResponse(core.login(scope,d.get("code"),r.headers.get("user-agent","")))
             if expired():
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if scope=="desktop":
