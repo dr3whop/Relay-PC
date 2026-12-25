@@ -93,6 +93,12 @@ Apply these rules on every task. They take precedence when other project rules c
 3. **High-collision file guard:** Treat `orchestrator.py`, `conversations.py`, `checked_planning.py`, `model.py`, and `relay.py` as shared core hubs. Keep edits to these files minimal, modular (preferring new helper functions over rewriting existing blocks), and check `git diff` right before finishing to ensure no concurrent edits were clobbered.
 4. **Clean PR/commit handoff:** Leave each task on a clean, tested branch ready to merge sequentially into `main` without conflicts.
 
+### Non-Overlapping Concurrent Batch Rule
+
+- **Block concurrent edits to shared core hubs.** Never run two tasks concurrently if both modify the same shared hub file. The shared hubs are `orchestrator.py`, `conversations.py`, `operations.py`, `checked_planning.py`, `model.py`, `relay.py`, and `web/app.js`. This rule applies across branches and worktrees.
+- **Check active branches and isolate overlapping work.** Before starting any task, run `git status --short` and `git worktree list`. Check the pending edits and branch diffs in active worktrees against the new task's file scope. If an active worktree or branch is touching any file in scope, use a separate worktree. If a shared hub overlaps, warn the owner and queue the new task until the current shared-hub task finishes.
+- **Keep PRs modular and shared-hub changes sequential.** Run independent subsystems in parallel only when their file scopes are disjoint. Examples include voice/audio, memory/library, UI, and desktop tools. Queue shared-hub changes and their PRs one at a time.
+
 ## Hands-Free Execution
 
 - **Follow direct dependencies.** Within the authorized task, you may inspect and edit direct imports, callers, and dispatch hooks needed to complete the requested behavior without pausing for additional permission. Follow only those direct connections and keep searches targeted. Repo-wide scans are prohibited.
