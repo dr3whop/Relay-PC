@@ -227,7 +227,7 @@ class ModelHandoffTests(TestCase):
         self.assertEqual(self.calls[-1][1]["model"], alias)
         self.assertEqual(self.core.pref("model"), ORA)
 
-    def test_denied_automatic_load_falls_back_and_next_turn_reuses_ora(self):
+    def test_resident_fallback_skips_automatic_upgrade_and_next_turn_returns_to_ora(self):
         self.fallback()
         job=self.finish(self.queue())
         self.assertIn("handoff",job["context"])
