@@ -21,6 +21,36 @@ def model(key, **extra):
     return dict(modelKey=key, type="llm", format="gguf", deviceIdentifier=None, **extra)
 
 
+class WhisperWheelRepairTests(TestCase):
+    def test_healthy_wheel_does_not_trigger_pip(self):
+        with (mock.patch.object(bootstrap, "_missing_whisper_files", return_value=[]),
+              mock.patch.object(bootstrap.subprocess, "run") as run):
+            bootstrap._repair_windows_whisper(Path("python.exe"))
+        run.assert_not_called()
+
+    def test_manifest_detects_dll_that_is_gone(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            site_packages = root / "Lib" / "site-packages"
+            metadata = site_packages / "pywhispercpp-1.5.1.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "METADATA").write_text("Name: pywhispercpp\nVersion: 1.5.1\n")
+            (metadata / "RECORD").write_text("ggml-cpu.dll,,\nwhisper.dll,,\n")
+            (site_packages / "whisper.dll").touch()
+            self.assertEqual(bootstrap._missing_whisper_files(root / "Scripts" / "python.exe"),
+                             ["ggml-cpu.dll"])
+
+    def test_missing_native_library_repairs_only_whisper_and_verifies_import(self):
+        with (mock.patch.object(bootstrap, "_missing_whisper_files", return_value=["ggml-cpu.dll"]),
+              mock.patch.object(bootstrap.subprocess, "run") as run):
+            bootstrap._repair_windows_whisper(Path("python.exe"))
+        repair, verify = [entry.args[0] for entry in run.call_args_list]
+        self.assertIn("--force-reinstall", repair)
+        self.assertIn("--no-deps", repair)
+        self.assertTrue(repair[-1].startswith("pywhispercpp"))
+        self.assertEqual(verify[-1], "from pywhispercpp.model import Model")
+
+
 class LauncherHealthTests(TestCase):
     def test_lm_studio_probe_has_a_short_timeout_and_closes_its_connection(self):
         with mock.patch.object(socket, "create_connection") as connect:

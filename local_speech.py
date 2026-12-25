@@ -8,6 +8,7 @@ from contextlib import ExitStack
 import ctypes as C
 from functools import lru_cache
 from importlib import import_module, invalidate_caches
+import logging
 import os
 from pathlib import Path
 import re
@@ -36,20 +37,23 @@ _UNAVAILABLE = "Isolated Windows speech is unavailable. Check the local English 
 _FAILED = "Windows could not generate this audio. Try a shorter passage."
 _MODEL_DIR = Path(__file__).resolve().parent / "AI Model"
 _WHISPER_MODEL = "base.en"
+_log = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
 def _faster_whisper():
     """Import on the first recording, with one offline install attempt per process."""
     try:
-        return import_module("faster_whisper")
+        return import_module("faster_whisper"), ""
     except ModuleNotFoundError as exc:
         if exc.name != "faster_whisper":
-            return None
+            return None, str(exc)
+    except Exception as exc:
+        return None, str(exc) or type(exc).__name__
 
     wheels = _MODEL_DIR / "wheels"
     if not wheels.is_dir():
-        return None
+        return None, "Python package is not installed and no offline wheel folder is available"
     try:
         subprocess.run(
             [sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
@@ -60,9 +64,9 @@ def _faster_whisper():
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         invalidate_caches()
-        return import_module("faster_whisper")
-    except (ImportError, OSError, subprocess.SubprocessError):
-        return None
+        return import_module("faster_whisper"), ""
+    except Exception as exc:
+        return None, f"offline package setup failed ({str(exc) or type(exc).__name__})"
 
 
 def _decode_whisper(whisper, directory, samples, device, compute_type):
@@ -73,33 +77,54 @@ def _decode_whisper(whisper, directory, samples, device, compute_type):
         return " ".join(text for segment in segments if (text := segment.text.strip()))
     finally:
         if device == "cuda":
-            model.model.unload_model()
+            try:
+                model.model.unload_model()
+            except Exception as exc:
+                _log.warning("faster-whisper CUDA unload failed: %s", exc)
 
 
 def transcribe_faster(samples):
-    """Decode validated 16 kHz float32 samples, or return None for legacy STT."""
-    try:
-        whisper = _faster_whisper()
-        if whisper is None:
-            return None
-        directory = _MODEL_DIR / f"faster-whisper-{_WHISPER_MODEL}"
-        if not directory.is_dir():
+    """Decode validated 16 kHz float32 samples or raise ValueError for fallback."""
+    whisper, issue = _faster_whisper()
+    if whisper is None:
+        raise ValueError(f"faster-whisper: {issue}")
+    directory = _MODEL_DIR / f"faster-whisper-{_WHISPER_MODEL}"
+    if not directory.is_dir():
+        try:
             directory = Path(whisper.utils.download_model(_WHISPER_MODEL, local_files_only=True))
-        # Without a tokenizer file, WhisperModel tries to fetch one independently.
-        if not (directory / "tokenizer.json").is_file():
-            return None
+        except Exception as exc:
+            raise ValueError(
+                f"faster-whisper: local model {_WHISPER_MODEL} unavailable in AI Model or the cache "
+                f"({str(exc) or type(exc).__name__})"
+            ) from exc
+    # Without a tokenizer file, WhisperModel tries to fetch one independently.
+    for name in ("model.bin", "tokenizer.json"):
+        if not (directory / name).is_file():
+            raise ValueError(f"faster-whisper: {directory.name} is missing {name}")
+
+    cuda_issue = ""
+    try:
         if import_module("ctranslate2").get_cuda_device_count():
             with dictation_gpu() as acquired:
                 if acquired:
                     try:
                         return _decode_whisper(whisper, directory, samples, "cuda", "float16")
-                    except Exception:
-                        # Drop the failed model and its traceback before releasing the queue.
-                        return None
+                    except Exception as exc:
+                        # Drop failed model references before releasing the GPU slot.
+                        cuda_issue = f"CUDA: {str(exc) or type(exc).__name__}"
+    except Exception as exc:
+        cuda_issue = f"CUDA: {str(exc) or type(exc).__name__}"
+    if cuda_issue:
+        _log.warning("faster-whisper %s. Retrying on CPU with int8.", cuda_issue)
+
+    try:
         return _decode_whisper(whisper, directory, samples, "cpu", "int8")
-    except Exception:
-        # Optional native libraries, weights and decoding must leave legacy STT usable.
-        return None
+    except Exception as exc:
+        reason = f"CPU int8: {str(exc) or type(exc).__name__}"
+        _log.warning("faster-whisper %s. Trying whisper.cpp.", reason)
+        if cuda_issue:
+            reason = f"{reason}; {cuda_issue}"
+        raise ValueError(f"faster-whisper {reason}") from exc
 
 
 # The compiler sees only this fixed source. The restricted synthesizer

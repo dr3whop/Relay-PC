@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 import wave
 
 import local_speech as speech
@@ -114,6 +114,7 @@ class DictationTests(unittest.TestCase):
         self.directory = self.root / "faster-whisper-base.en"
         self.directory.mkdir()
         (self.directory / "tokenizer.json").touch()
+        (self.directory / "model.bin").touch()
         self.enterContext(patch.object(speech, "_MODEL_DIR", self.root))
         self.whisper = Mock()
         self.cuda = Mock(return_value=1)
@@ -125,6 +126,7 @@ class DictationTests(unittest.TestCase):
                                                    side_effect=self.modules.__getitem__))
         self.model = self.whisper.WhisperModel.return_value
         self.model.transcribe.return_value = (iter([SimpleNamespace(text=" Hello ")]), None)
+        self.legacy_original = dictation._recognizer.__wrapped__
         self.legacy = self.enterContext(patch.object(dictation, "_recognizer"))
         self.legacy.return_value.transcribe.return_value = [SimpleNamespace(text=" Legacy ")]
         self.pcm = b"\xff\x03" * 4000
@@ -172,25 +174,76 @@ class DictationTests(unittest.TestCase):
         self.model.model.unload_model.assert_not_called()
         self.legacy.assert_not_called()
 
-    def test_cuda_failure_during_lazy_decode_releases_slot_and_uses_legacy(self):
+    def test_cuda_initialization_failure_retries_on_cpu_after_releasing_gpu(self):
+        queue = GPUQueue()
+
+        def model_for_device(*args, device, **kwargs):
+            if device == "cuda":
+                self.assertEqual(queue.status()["kind"], "dictation")
+                raise RuntimeError("cublas DLL is missing")
+            with queue.reserve("chat", "chat", blocking=False):
+                return self.model
+
+        self.whisper.WhisperModel.side_effect = model_for_device
+        with self.assertLogs(speech.__name__, level="WARNING") as logs:
+            self.assertEqual(dictation.transcribe(self.pcm), "Hello")
+        self.assertIn("cublas DLL is missing", logs.output[0])
+        self.assertEqual(self.whisper.WhisperModel.call_args_list, [
+            call(str(self.directory), device="cuda", compute_type="float16", local_files_only=True),
+            call(str(self.directory), device="cpu", compute_type="int8", local_files_only=True),
+        ])
+        self.legacy.assert_not_called()
+
+    def test_cuda_probe_failure_still_uses_cpu(self):
+        self.cuda.side_effect = OSError("CUDA driver could not load")
+        with self.assertLogs(speech.__name__, level="WARNING"):
+            self.assertEqual(dictation.transcribe(self.pcm), "Hello")
+        self.whisper.WhisperModel.assert_called_once_with(
+            str(self.directory), device="cpu", compute_type="int8", local_files_only=True,
+        )
+        self.legacy.assert_not_called()
+
+    def test_lazy_cuda_and_cpu_failures_use_whisper_cpp(self):
         def failing_segments():
             yield SimpleNamespace(text="Partial")
-            raise RuntimeError("CUDA library not found")
+            raise RuntimeError("cuDNN DLL is missing")
 
+        cpu = Mock()
+        cpu.transcribe.side_effect = RuntimeError("CPU decoder failed")
         self.model.transcribe.return_value = (failing_segments(), None)
-        self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        self.whisper.WhisperModel.side_effect = [self.model, cpu]
+        with self.assertLogs(speech.__name__, level="WARNING"):
+            self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
         self.model.model.unload_model.assert_called_once_with()
-        queue = GPUQueue()
-        with queue.reserve("chat", "chat", blocking=False):
-            self.legacy.return_value.transcribe.assert_called_once()
+        cpu.transcribe.assert_called_once()
+        self.legacy.return_value.transcribe.assert_called_once()
 
     def test_missing_local_weights_use_legacy_without_downloading(self):
         (self.directory / "tokenizer.json").unlink()
+        (self.directory / "model.bin").unlink()
         self.directory.rmdir()
-        self.whisper.utils.download_model.side_effect = FileNotFoundError
-        self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        self.whisper.utils.download_model.side_effect = FileNotFoundError("cache is empty")
+        with self.assertLogs(dictation.__name__, level="DEBUG") as logs:
+            self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        self.assertIn("local model base.en unavailable", logs.output[0])
         self.whisper.utils.download_model.assert_called_once_with("base.en", local_files_only=True)
         self.whisper.WhisperModel.assert_not_called()
+
+    def test_missing_files_and_native_errors_are_reported(self):
+        (self.directory / "model.bin").unlink()
+        self.legacy.side_effect = ImportError("DLL load failed while importing _pywhispercpp")
+        with self.assertLogs(dictation.__name__, level="WARNING") as logs:
+            with self.assertRaises(ValueError) as error:
+                dictation.transcribe(self.pcm)
+        for detail in ("DLL load failed while importing _pywhispercpp", "missing model.bin"):
+            self.assertIn(detail, str(error.exception))
+            self.assertIn(detail, logs.output[0])
+        self.whisper.WhisperModel.assert_not_called()
+
+    def test_missing_whisper_cpp_model_is_reported_without_importing_backend(self):
+        with patch.object(dictation, "MODEL", self.root / dictation.MODEL.name):
+            with self.assertRaisesRegex(ValueError, "ggml-small.en-q5_1.bin in Relay's AI Model"):
+                self.legacy_original()
 
     def test_missing_package_tries_offline_install_once_and_imports_again(self):
         (self.root / "wheels").mkdir()
@@ -198,7 +251,7 @@ class DictationTests(unittest.TestCase):
         self.load.side_effect = [missing, self.whisper, self.modules["ctranslate2"]]
         with patch.object(speech.subprocess, "run") as install:
             self.assertEqual(dictation.transcribe(self.pcm), "Hello")
-            self.assertIs(speech._faster_whisper(), self.whisper)
+            self.assertEqual(speech._faster_whisper(), (self.whisper, ""))
         install.assert_called_once()
         args = install.call_args.args[0]
         self.assertIn("--no-index", args)
