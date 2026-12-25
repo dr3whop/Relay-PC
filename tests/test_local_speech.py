@@ -1,12 +1,21 @@
 """Synthetic PCM and simulated failures only. Use tools.speech_probe for Windows."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from io import BytesIO
+from pathlib import Path
 import struct
+from subprocess import TimeoutExpired
+from tempfile import TemporaryDirectory
+from threading import Event
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import wave
 
 import local_speech as speech
+import speech as dictation
+from gpu_queue import GPUQueue
 from tools import speech_probe
 
 
@@ -95,6 +104,115 @@ class SpeechTests(unittest.TestCase):
         self.assertTrue(speech_probe._matches("Use 0.9 kilograms at $20 a kilo."))
         self.assertFalse(speech_probe._matches("Use 9 kilograms at $20 a kilo."))
         self.assertFalse(speech_probe._matches("Use 0.9 kilograms at $12 a kilo."))
+
+
+class DictationTests(unittest.TestCase):
+    def setUp(self):
+        speech._faster_whisper.cache_clear()
+        self.addCleanup(speech._faster_whisper.cache_clear)
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.directory = self.root / "faster-whisper-base.en"
+        self.directory.mkdir()
+        (self.directory / "tokenizer.json").touch()
+        self.enterContext(patch.object(speech, "_MODEL_DIR", self.root))
+        self.whisper = Mock()
+        self.cuda = Mock(return_value=1)
+        self.modules = {
+            "faster_whisper": self.whisper,
+            "ctranslate2": SimpleNamespace(get_cuda_device_count=self.cuda),
+        }
+        self.load = self.enterContext(patch.object(speech, "import_module",
+                                                   side_effect=self.modules.__getitem__))
+        self.model = self.whisper.WhisperModel.return_value
+        self.model.transcribe.return_value = (iter([SimpleNamespace(text=" Hello ")]), None)
+        self.legacy = self.enterContext(patch.object(dictation, "_recognizer"))
+        self.legacy.return_value.transcribe.return_value = [SimpleNamespace(text=" Legacy ")]
+        self.pcm = b"\xff\x03" * 4000
+
+    def test_cuda_holds_queue_through_decode_and_unload(self):
+        queue = GPUQueue()
+        waiting = Event()
+        order = []
+        self.model.model.unload_model.side_effect = lambda: order.append("unload")
+
+        def heavy_job():
+            with queue.reserve("render", "comfy", stage=lambda _: waiting.set(), timeout=2):
+                order.append("render")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            def segments():
+                self.assertEqual(queue.status()["kind"], "dictation")
+                pool.submit(heavy_job)
+                if not waiting.wait(2):
+                    raise RuntimeError("Render did not wait for GPU dictation")
+                yield SimpleNamespace(text=" Hello ")
+
+            self.model.transcribe.return_value = (segments(), None)
+            self.assertEqual(dictation.transcribe(self.pcm), "Hello")
+        self.assertEqual(order, ["unload", "render"])
+        self.whisper.WhisperModel.assert_called_once_with(
+            str(self.directory), device="cuda", compute_type="float16", local_files_only=True,
+        )
+        self.legacy.assert_not_called()
+
+    def test_uses_cpu_without_cuda_or_while_gpu_is_busy_or_paused(self):
+        queue = GPUQueue()
+        self.addCleanup(queue.close)
+        for state, devices, slot in (("no CUDA", 0, nullcontext()),
+                                     ("chat", 1, queue.reserve("chat", "chat")),
+                                     ("paused", 1, nullcontext())):
+            with self.subTest(state=state), slot:
+                queue.set_paused(state == "paused")
+                self.cuda.return_value = devices
+                self.model.transcribe.return_value = ([SimpleNamespace(text=" Hello ")], None)
+                self.assertEqual(dictation.transcribe(self.pcm), "Hello")
+                self.whisper.WhisperModel.assert_called_with(
+                    str(self.directory), device="cpu", compute_type="int8", local_files_only=True,
+                )
+        self.model.model.unload_model.assert_not_called()
+        self.legacy.assert_not_called()
+
+    def test_cuda_failure_during_lazy_decode_releases_slot_and_uses_legacy(self):
+        def failing_segments():
+            yield SimpleNamespace(text="Partial")
+            raise RuntimeError("CUDA library not found")
+
+        self.model.transcribe.return_value = (failing_segments(), None)
+        self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        self.model.model.unload_model.assert_called_once_with()
+        queue = GPUQueue()
+        with queue.reserve("chat", "chat", blocking=False):
+            self.legacy.return_value.transcribe.assert_called_once()
+
+    def test_missing_local_weights_use_legacy_without_downloading(self):
+        (self.directory / "tokenizer.json").unlink()
+        self.directory.rmdir()
+        self.whisper.utils.download_model.side_effect = FileNotFoundError
+        self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        self.whisper.utils.download_model.assert_called_once_with("base.en", local_files_only=True)
+        self.whisper.WhisperModel.assert_not_called()
+
+    def test_missing_package_tries_offline_install_once_and_imports_again(self):
+        (self.root / "wheels").mkdir()
+        missing = ModuleNotFoundError(name="faster_whisper")
+        self.load.side_effect = [missing, self.whisper, self.modules["ctranslate2"]]
+        with patch.object(speech.subprocess, "run") as install:
+            self.assertEqual(dictation.transcribe(self.pcm), "Hello")
+            self.assertIs(speech._faster_whisper(), self.whisper)
+        install.assert_called_once()
+        args = install.call_args.args[0]
+        self.assertIn("--no-index", args)
+        self.assertIn(str(self.root / "wheels"), args)
+        self.assertEqual([call.args[0] for call in self.load.call_args_list],
+                         ["faster_whisper", "faster_whisper", "ctranslate2"])
+
+    def test_install_timeout_uses_legacy_and_does_not_reinstall_next_request(self):
+        (self.root / "wheels").mkdir()
+        self.load.side_effect = ModuleNotFoundError(name="faster_whisper")
+        with patch.object(speech.subprocess, "run", side_effect=TimeoutExpired("pip", 30)) as install:
+            self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+            self.assertEqual(dictation.transcribe(self.pcm), "Legacy")
+        install.assert_called_once()
 
 
 if __name__ == "__main__":
