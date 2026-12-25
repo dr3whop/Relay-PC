@@ -2,6 +2,8 @@
 import io
 import json
 import tempfile
+import subprocess
+from types import SimpleNamespace
 from unittest import TestCase, mock
 
 from model import Studio, Stopped
@@ -16,6 +18,67 @@ def entry(name,size,loaded=False,tools=True):
     return dict(key=name,type="llm",format="gguf",size_bytes=size,max_context_length=32768,
                 capabilities=dict(reasoning={"allowed_options":["off","on"]},trained_for_tool_use=tools),
                 loaded_instances=[dict(id=name+"-loaded")] if loaded else [])
+
+
+class DualModelLoadingTests(TestCase):
+    def setUp(self):
+        self.studio = Studio()
+        self.studio.port = 1234
+        self.enterContext(mock.patch("model.os", SimpleNamespace(name="nt")))
+        self.cli = self.enterContext(mock.patch("model._lms"))
+        self.headroom = self.enterContext(mock.patch("gpu_queue.model_load_headroom", return_value=True))
+        self.server = json.dumps(dict(running=True, port=1234))
+        self.estimate = (f"Model: {ORA}\nEstimated GPU Memory:   6.44 GiB\n"
+                         "Estimated Total Memory: 23.99 GiB\n")
+        self.stage = mock.Mock()
+        self.rows = [entry(ORA, 24), entry(NINE, 6, loaded=True)]
+
+    def test_secondary_uses_estimated_placement_and_native_idle_expiry(self):
+        self.cli.side_effect = [self.server, self.estimate, ""]
+        result = self.studio.dual_model(self.rows, NINE, True, lambda: False, self.stage)
+        alias = "relay-auto-" + ORA
+        self.assertEqual(result[:2], (alias, ORA))
+        estimate, load = (call.args[0] for call in self.cli.call_args_list[1:])
+        self.assertEqual(estimate[:-2], load[:-4])
+        self.assertEqual(load[-4:], ["--identifier", alias, "--ttl", "180"])
+        gpu, host = self.headroom.call_args.args
+        self.assertAlmostEqual(gpu, 6.44 * 1024)
+        self.assertAlmostEqual(host, (23.99 - 6.44) * 1024)
+
+    def test_low_or_unknown_headroom_falls_back_without_loading(self):
+        self.cli.side_effect = [self.server, self.estimate, self.server, "Estimate unavailable"]
+        self.headroom.return_value = False
+        for _ in range(2):
+            result = self.studio.dual_model(self.rows, NINE, True, lambda: False, self.stage)
+            self.assertEqual(result[:2], (NINE + "-loaded", NINE))
+        self.assertEqual(self.cli.call_count, 4)
+        self.headroom.assert_called_once()
+
+    def test_loaded_alias_is_reused_for_both_slots_when_only_one_model_exists(self):
+        rows = [entry(ORA, 24, loaded=True)]
+        for heavy in (True, False):
+            result = self.studio.dual_model(rows, ORA + "-loaded", heavy, lambda: False, self.stage)
+            self.assertEqual(result[:2], (ORA + "-loaded", ORA))
+        self.cli.assert_not_called()
+
+    def test_media_handoff_leaves_an_evicted_auto_instance_cold(self):
+        with mock.patch.object(self.studio, "_model_management") as management:
+            self.studio.restore_instance("relay-auto-" + ORA, {"model": ORA})
+        management.assert_not_called()
+
+    def test_cancelled_admission_stops_before_loading(self):
+        self.cli.side_effect = [self.server, self.estimate]
+        with self.assertRaises(Stopped):
+            self.studio.dual_model(self.rows, NINE, True, lambda: self.cli.call_count == 2, self.stage)
+        self.assertEqual(self.cli.call_count, 2)
+        self.headroom.assert_not_called()
+
+    def test_timed_out_load_falls_back_and_does_not_immediately_start_another(self):
+        self.cli.side_effect = [self.server, self.estimate, subprocess.TimeoutExpired("lms", 30)]
+        for _ in range(2):
+            result = self.studio.dual_model(self.rows, NINE, True, lambda: False, self.stage)
+            self.assertEqual(result[:2], (NINE + "-loaded", NINE))
+        self.assertEqual(self.cli.call_count, 3)
 
 
 class RoutingTests(TestCase):
@@ -99,6 +162,7 @@ class ModelHandoffTests(TestCase):
         self.calls=[]
         self.plans=[]
         self.fail_load=False
+        self.cold=self.enterContext(mock.patch.object(self.core.studio, "_load_optional_qwen", return_value=None))
 
     def request(self,route,payload=None,**kwargs):
         private=route=="/v1/chat/completions" and PLAN_INSTRUCTION in payload["messages"][0]["content"]
@@ -153,14 +217,25 @@ class ModelHandoffTests(TestCase):
         self.assertIn("Automatic quick chat model", str(row["events"]))
         self.assertEqual(self.core.pref("model"), "chat")
 
-    def test_resident_fallback_skips_automatic_upgrade_and_next_turn_returns_to_ora(self):
+    def test_automatic_reasoning_uses_the_admitted_ora_instance(self):
+        self.fallback()
+        alias = "relay-auto-" + ORA
+        self.cold.return_value = alias
+        self.finish(self.queue())
+        self.cold.assert_called_once()
+        self.assertEqual(self.cold.call_args.args[0], ORA)
+        self.assertEqual(self.calls[-1][1]["model"], alias)
+        self.assertEqual(self.core.pref("model"), ORA)
+
+    def test_denied_automatic_load_falls_back_and_next_turn_reuses_ora(self):
         self.fallback()
         job=self.finish(self.queue())
         self.assertIn("handoff",job["context"])
         self.assertEqual(job["context"]["roleMap"]["roles"]["chat"]["selected"],ORA)
         self.assertEqual((job["model"],self.calls[-1][1]["model"],self.core.pref("model")),(NINE,NINE,ORA))
         self.assertIn(NINE,str(job["events"]))
-        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+        self.cold.assert_called_once()
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models"]*2+["/v1/chat/completions"])
         self.catalog[1]["loaded_instances"]=[]
         self.catalog[0]["loaded_instances"]=[dict(id=ORA)]
         self.calls.clear()
@@ -194,7 +269,8 @@ class ModelHandoffTests(TestCase):
         task=agent()
         self.core.persist("agent_model","")
         self.assertEqual(self.finish(task)["model"],ORA)
-        self.assertEqual([r for r,_ in self.calls],["/v1/chat/completions"])
+        self.assertEqual(self.calls[-1][1]["model"],NINE)
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
         self.catalog[1]["capabilities"]["trained_for_tool_use"]=False
         task=agent()
         self.calls.clear()
@@ -225,7 +301,7 @@ class ModelHandoffTests(TestCase):
         self.core.process_one()
         job=self.core.job(task)
         self.assertEqual((job["state"],job["answer"],job["model"]),("failed","Partial answer",NINE))
-        self.assertEqual([r for r,_ in self.calls],["/api/v1/models","/v1/chat/completions"])
+        self.assertEqual([r for r,_ in self.calls],["/api/v1/models"]*2+["/v1/chat/completions"])
 
     def test_unavailable_or_cancelled_catalog_never_starts_generation(self):
         self.fallback()
