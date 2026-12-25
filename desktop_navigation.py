@@ -1,15 +1,20 @@
 """Whole-desktop jobs. Choices are resolved from local snapshots, never model-supplied paths."""
+from collections import Counter
 import ctypes
 from ctypes import wintypes
 from hashlib import sha256
 import json
+import os
+from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 import time
 
 import desktop_apps as apps
 import desktop_model
 import desktop_plan
 from desktop_sequences import MACRO_RECEIPT, macro_command, macro_steps, run_macro_steps, split_commands
+from desktop_sequences import workspace_preset_command, workspace_preset_name
 import window_control as windows
 from desktop_browser import browser_search, desktop_website, game_options, game_plan, open_game, open_website, parse_website
 from vision_models import select_vision
@@ -49,6 +54,157 @@ def _rank(items, query, label, limit):
 
 def _identity(target):
     return target.handle, target.pid, target.generation
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("size", wintypes.DWORD), ("monitor", wintypes.RECT),
+        ("work", wintypes.RECT), ("flags", wintypes.DWORD),
+    ]
+
+
+def _preset_path(name):
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        raise ValueError("Windows local app data is unavailable.")
+    key = sha256(workspace_preset_name(name).casefold().encode()).hexdigest()
+    return Path(local) / "Relay" / "WorkspacePresets" / (key + ".json")
+
+
+def _window_keys(target):
+    # Keep document titles and executable names out of the preset file.
+    return (sha256(repr(_identity(target)).encode()).hexdigest(),
+            sha256(repr((target.app.casefold(), target.name)).encode()).hexdigest())
+
+
+def _visible_handle(api, target):
+    handle = wintypes.HWND(target.handle)
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    if pid.value == target.pid and api.IsWindowVisible(handle):
+        return handle
+    return None
+
+
+def _window_bounds(target):
+    api = ctypes.windll.user32
+    handle = _visible_handle(api, target)
+    rect = wintypes.RECT()
+    if handle and not api.IsIconic(handle) and api.GetWindowRect(handle, ctypes.byref(rect)):
+        if rect.right > rect.left and rect.bottom > rect.top:
+            return rect.left, rect.top, rect.right, rect.bottom
+    return None
+
+
+def _monitor_work_area(bounds):
+    api = ctypes.windll.user32
+    monitor_from_rect = api.MonitorFromRect
+    monitor_from_rect.restype = wintypes.HMONITOR
+    rect = wintypes.RECT(*bounds)
+    # Use the display with the largest intersection, or the nearest remaining display.
+    monitor = monitor_from_rect(ctypes.byref(rect), 2)  # MONITOR_DEFAULTTONEAREST
+    info = _MonitorInfo()
+    info.size = ctypes.sizeof(info)
+    if not monitor or not api.GetMonitorInfoW(wintypes.HMONITOR(monitor), ctypes.byref(info)):
+        raise ValueError("Windows could not read the monitor work area.")
+    return info.work.left, info.work.top, info.work.right, info.work.bottom
+
+
+def _clamp_window(bounds, work):
+    left, top, right, bottom = work
+    width = min(bounds[2] - bounds[0], right - left)
+    height = min(bounds[3] - bounds[1], bottom - top)
+    x = min(max(bounds[0], left), right - width)
+    y = min(max(bounds[1], top), bottom - height)
+    return x, y, x + width, y + height
+
+
+def _place_window(target, bounds):
+    api = ctypes.windll.user32
+    handle = _visible_handle(api, target)
+    if not handle:
+        return False
+    if api.IsIconic(handle) or api.IsZoomed(handle):
+        api.ShowWindow(handle, 4)  # SW_SHOWNOACTIVATE
+    left, top, right, bottom = bounds
+    # SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+    return (bool(api.SetWindowPos(handle, None, left, top, right - left, bottom - top, 0x214))
+            and not api.IsZoomed(handle) and _window_bounds(target) == bounds)
+
+
+def save_workspace_preset(name, *, guard=lambda: None, commit=None):
+    """Save visible, non-minimized windows under a case-insensitive local name."""
+    path = _preset_path(name)
+    layout = []
+    guard()
+    for target in windows.desktop_windows():
+        guard()
+        if bounds := _window_bounds(target):
+            layout.append((*_window_keys(target), bounds))
+    if not layout:
+        raise ValueError("There are no visible window positions to save.")
+
+    def write():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+            pending = Path(file.name)
+        try:
+            pending.write_text(json.dumps(layout), encoding="utf-8")
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+    guard()
+    try:
+        commit(write) if commit else write()
+    except OSError as exc:
+        raise ValueError("Relay could not save the workspace preset.") from exc
+    return f"Saved workspace preset {name.strip()} with {len(layout)} window(s)."
+
+
+def apply_workspace_preset(name, *, guard=lambda: None, commit=None):
+    """Place matching open windows within the current monitor work areas."""
+    path = _preset_path(name)
+    guard()
+    try:
+        layout = json.loads(path.read_text(encoding="utf-8"))
+        for identity, label, bounds in layout:
+            if (not isinstance(identity, str) or not isinstance(label, str) or len(bounds) != 4
+                    or any(type(edge) is not int or not -(2**31) <= edge < 2**31 for edge in bounds)
+                    or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]):
+                raise ValueError
+        if not isinstance(layout, list) or not layout:
+            raise ValueError
+    except FileNotFoundError:
+        raise ValueError(f"No workspace preset named {name.strip()} was found.") from None
+    except (OSError, ValueError, TypeError):
+        raise ValueError("Relay could not read the workspace preset.") from None
+
+    current = {_window_keys(target): target for target in windows.desktop_windows()}
+    by_identity = {identity: target for (identity, _), target in current.items()}
+    by_label = {label: target for (_, label), target in current.items()}
+    saved_labels = Counter(label for _, label, _ in layout)
+    open_labels = Counter(label for _, label in current)
+    reserved = {identity for identity, _, _ in layout if identity in by_identity}
+    moved = 0
+    for identity, label, bounds in layout:
+        guard()
+        target = by_identity.pop(identity, None)
+        if target is None and saved_labels[label] == open_labels[label] == 1:
+            candidate = by_label[label]
+            if _window_keys(candidate)[0] not in reserved:
+                target = candidate
+        if target is None:
+            continue
+        try:
+            rect = _clamp_window(bounds, _monitor_work_area(bounds))
+        except ValueError:
+            continue
+        place = lambda: _place_window(target, rect)
+        moved += bool(commit(place) if commit else place())
+    if not moved:
+        raise ValueError("Relay could not restore any matching windows for this workspace preset.")
+    return f"Applied workspace preset {name.strip()} to {moved} of {len(layout)} saved window(s)."
 
 
 def _capture_class(app):
@@ -643,6 +799,13 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
     guard()
     prompt = job["prompt"]
     if not task.approved:
+        if preset := workspace_preset_command(prompt):
+            action, name = preset
+            if action == "save":
+                stage("Saving visible window positions")
+                return save_workspace_preset(name, guard=guard, commit=commit)
+            stage("Restoring saved window positions")
+            return apply_workspace_preset(name, guard=guard, commit=commit)
         if prompt.casefold() == "paste clipboard":
             return _quick_paste(task, None, stage, guard, commit)
         if paste := _PASTE.match(prompt):

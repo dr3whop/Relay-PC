@@ -132,6 +132,22 @@ def _literal(value, limit):
     return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable() and bool(value.strip())
 
 
+def workspace_preset_name(name):
+    name = name.strip()
+    if not re.fullmatch(_NAME, name):
+        raise ValueError("Use a preset name of 1–48 letters, numbers, spaces, underscores or hyphens.")
+    return name
+
+
+def workspace_preset_command(prompt):
+    """Recognize a standalone, literal workspace command."""
+    match = re.fullmatch(r"(?:please\s+)?(save|apply|restore)\s+workspace\s+preset(?:\s+(.*))?",
+                         prompt.strip(), re.I)
+    if match:
+        return match[1].lower(), workspace_preset_name(match[2] or "")
+    return None
+
+
 def macro_command(prompt):
     """Parse explicit management commands before sending desktop requests to a model."""
     if re.fullmatch(r"list (?:desktop )?macros[.!]?", prompt, re.I):

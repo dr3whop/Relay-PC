@@ -8,11 +8,71 @@ from types import SimpleNamespace
 from unittest import TestCase, mock
 
 import desktop_learning as practice
+import desktop_navigation as navigation
 import learning
 import project_spaces
 import role_registry
 from relay import Relay
 from test_access import ScriptedStudio
+
+
+class WorkspacePresetTests(TestCase):
+    def setUp(self):
+        local = self.enterContext(TemporaryDirectory())
+        self.enterContext(mock.patch.dict("os.environ", LOCALAPPDATA=local))
+        self.editor = SimpleNamespace(handle=1, pid=11, generation=111, app="edit.exe", name="Notes")
+        self.browser = SimpleNamespace(handle=2, pid=22, generation=222, app="browser.exe", name="Web")
+        self.hidden = SimpleNamespace(handle=3, pid=33, generation=333, app="hidden.exe", name="Hidden")
+        self.editor_bounds = (-1950, -25, -900, 1020)
+        self.browser_bounds = (100, 50, 1200, 750)
+        self.windows = self.enterContext(mock.patch.object(
+            navigation.windows, "desktop_windows", return_value=[self.editor, self.browser, self.hidden]))
+        geometry = {1: self.editor_bounds, 2: self.browser_bounds}
+        self.enterContext(mock.patch.object(
+            navigation, "_window_bounds", side_effect=lambda target: geometry.get(target.handle)))
+        self.work = self.enterContext(mock.patch.object(navigation, "_monitor_work_area"))
+        self.place = self.enterContext(mock.patch.object(navigation, "_place_window", return_value=True))
+
+    def test_save_and_restore_two_monitors_through_desktop_job(self):
+        self.work.side_effect = [(-1920, 0, 0, 1000), (0, 0, 1920, 1040)]
+        task = SimpleNamespace(approved=False)
+        commit = mock.Mock(side_effect=lambda action: action())
+
+        def run(prompt):
+            return navigation.run_desktop(task, None, {"prompt": prompt}, mock.Mock(), mock.Mock(),
+                                          mock.Mock(), mock.Mock(), commit, mock.Mock())
+
+        self.assertIn("2 window(s)", run("save workspace preset Work Day"))
+        self.assertIn("2 of 2", run("restore workspace preset work day"))
+        self.place.assert_has_calls([
+            mock.call(self.editor, (-1920, 0, -870, 1000)),
+            mock.call(self.browser, self.browser_bounds),
+        ], any_order=False)
+        self.assertEqual(self.place.call_count, 2)
+        self.assertEqual(commit.call_count, 3)
+
+    def test_disconnected_monitor_and_reopened_window(self):
+        navigation.save_workspace_preset("Travel")
+        reopened = SimpleNamespace(handle=5, pid=55, generation=555, app=self.editor.app, name=self.editor.name)
+        self.windows.return_value = [reopened]
+        self.work.return_value = (0, 30, 1000, 740)
+
+        self.assertIn("1 of 2", navigation.apply_workspace_preset("Travel"))
+        self.place.assert_called_once_with(reopened, (0, 30, 1000, 740))
+
+    def test_ambiguous_and_missing_windows_are_skipped(self):
+        navigation.save_workspace_preset("Work")
+        self.windows.return_value = [
+            SimpleNamespace(handle=number, pid=44, generation=444, app=self.editor.app, name=self.editor.name)
+            for number in (4, 5)
+        ]
+        with self.assertRaisesRegex(ValueError, "could not restore any matching windows"):
+            navigation.apply_workspace_preset("Work")
+        self.place.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "was found"):
+            navigation.apply_workspace_preset("Missing")
+        with self.assertRaisesRegex(ValueError, "preset name"):
+            navigation.save_workspace_preset("../Outside")
 
 
 class DesktopLearningTests(TestCase):
