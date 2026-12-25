@@ -2,7 +2,7 @@
 
 // Windows owns the clock and the occurrence ledger. This screen only previews
 // server times, submits explicit changes and refreshes the current sign-in.
-function setupRecurrences(){
+function setupRecurrences(cache){
   let mounted=null;
   const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   const states={done:'Completed',queued:'Queued',running:'Running',review:'Awaiting review',applying:'Saving',
@@ -189,6 +189,7 @@ function setupRecurrences(){
       s.request.abort();
     }
     const op=body.op,controller=s.request=new AbortController();
+    if(op!=='list')cache?.delete('recurrences');
     s.quiet=quiet;
     clearTimeout(s.timer);
     if(!quiet){
@@ -210,6 +211,7 @@ function setupRecurrences(){
       s.rows=result.schedules;
       s.zone=result.timezone;
       s.available=s.zone!=='Unavailable';
+      cache?.set('recurrences',{rows:s.rows,zone:s.zone,delayed:result.delayed===true});
       if(changed||!quiet)render(s);
       if(first&&s.available&&!s.rows.length)showForm(s,true,false);
       if(op==='create'){
@@ -356,7 +358,14 @@ function setupRecurrences(){
       const button=event.target.closest('button[data-recurrence]');
       if(button&&current(s)&&(!s.request||s.quiet))return manage(s,button);
     };
-    await request(s,{op:'list'});
+    const prior=cache?.get('recurrences');
+    if(prior){
+      Object.assign(s,prior,{available:prior.zone!=='Unavailable',refreshError:prior.delayed});
+      render(s);
+      if(s.available&&!s.rows.length)showForm(s,true,false);
+      if(prior.delayed)status('','One or more scheduled runs are delayed. Check storage and time settings. Relay will retry.');
+      await request(s,{op:'list'},true);
+    }else await request(s,{op:'list'});
   }
   return {mount,cleanup,sync};
 }

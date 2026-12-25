@@ -12,7 +12,7 @@ const row={
     limits:{passages:4096,chars:480000}}
 };
 const hit={id:row.id,name:row.name,sha256:row.sha256,passage:4,locator:{label:'Page 41'},quote:'A verified passage'};
-function fixture(){
+function fixture(cache){
   const calls=[],nodes={},replies=[],signals=[];
   const document={body:{}};
   document.activeElement=document.body;
@@ -28,6 +28,7 @@ function fixture(){
     }
   }
   const env={
+    cache,
     ticket:'private-ticket',view:'library',liveDialog:'',AbortController,document,esc,
     data:{pc:true,workspace:{project:'owner',version:0,spaces:[{id:'owner',name:'Personal'}]},
       files:[{name:'Guide.pdf'},{name:'data.csv'},{name:'image.png'},{name:'tool.exe'}]},
@@ -45,7 +46,7 @@ function fixture(){
       return reply;
     }
   };
-  const ui=vm.runInNewContext(source+'\nsetupLibrary()',env);
+  const ui=vm.runInNewContext(source+'\nsetupLibrary(cache)',env);
   const mount=(sources=[row])=>{replies.push({sources});return ui.mount()};
   const click=(library,item=0)=>nodes.libraryPanel.onclick({target:{closest:()=>({dataset:{library,item:String(item)}})}});
   const submit=id=>nodes[id].onsubmit({preventDefault(){}});
@@ -278,4 +279,25 @@ test('sync refreshes changed inventories only and dismisses an old quote on remo
   assert.deepEqual(calls.at(-1),{op:'list'});
   assert.match(env.screenHTML,/No compatible files/);
   assert.equal(nodes.libraryMatches.innerHTML,'');
+});
+
+test('a warm Library renders immediately and stays available if its background refresh fails',async()=>{
+  const {mount,nodes,replies,ui,env}=fixture(new Map());
+  await mount();
+  let resolve;
+  replies.push(new Promise(done=>{resolve=done}));
+  const pending=ui.mount();
+  assert.match(nodes.librarySources.innerHTML,/Guide.pdf/);
+  assert.equal(nodes.libraryControls.disabled,false);
+  resolve({sources:[{...row,name:'Updated.pdf'}]});
+  await pending;
+  assert.match(nodes.librarySources.innerHTML,/Updated.pdf/);
+  replies.push(new Error('Offline'));
+  await ui.mount();
+  assert.match(nodes.librarySources.innerHTML,/Updated.pdf/);
+  assert.match(nodes.libraryStatus.textContent,/Showing saved sources/);
+  env.cache.clear();
+  const fresh=mount();
+  assert.doesNotMatch(nodes.librarySources.innerHTML,/Updated.pdf/);
+  await fresh;
 });

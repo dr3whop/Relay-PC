@@ -18,7 +18,11 @@ function safeMarkup(html){
       assert.equal(tag,'</'+stack.pop()+'>');
       continue;
     }
-    const match=/^<(div|p|h[2-6]|ul|ol|li|strong|code|pre|blockquote|span|table|thead|tbody|tr|th|td)((?: (?:class="(?:formatted(?: fm-plain)?|fm-(?:math|label|block|table|right|center))"|role="region"|aria-label="(?:Code|Math notation|Table)"|tabindex="0"|scope="col"|value="[0-9]{1,9}"))*)>$/.exec(tag);
+    if(tag==='<hr>')continue;
+    if(tag==='<button type="button" data-do="copyCode" aria-label="Copy code">'){
+      stack.push('button');continue;
+    }
+    const match=/^<(div|p|h[2-6]|ul|ol|li|strong|code|pre|blockquote|span|table|thead|tbody|tr|th|td)((?: (?:class="(?:formatted(?: fm-plain)?|fm-(?:math|label|block|table|right|center|toolbar|callout))"|role="region"|aria-label="(?:Code|Math notation|Table)"|tabindex="0"|scope="col"|value="[0-9]{1,9}"))*)>$/.exec(tag);
     assert.ok(match,tag);
     stack.push(match[1]);
   }
@@ -123,4 +127,13 @@ test('hostile unmatched notation and long delimiter runs do not stall the render
     assert.ok(output.includes('formatted'));
     safeMarkup(output);
   }
+});
+
+test('thematic breaks, callouts and copy controls stay outside literal code',()=>{
+  const html=format('Before\n---\n> [!WARNING]\n> Keep <tags> literal.\n\x60\x60\x60js\n  ---\n\x60\x60\x60');
+  assert.match(html,/<p>Before<\/p><hr><blockquote class="fm-callout"><strong>WARNING<\/strong>/);
+  assert.ok(html.includes('Keep &lt;tags&gt; literal.'));
+  assert.ok(html.includes('<button type="button" data-do="copyCode" aria-label="Copy code">Copy</button>'));
+  assert.ok(html.includes('<code>  ---</code>'));
+  safeMarkup(html);
 });

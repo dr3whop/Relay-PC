@@ -2,7 +2,7 @@
 
 // The server indexes the selected project only. File contents and quotations
 // stay plain text. Neither a query nor its results are saved by this screen.
-function setupLibrary(){
+function setupLibrary(cache){
   let mounted=null;
   const supported=/\.(?:pdf|docx|pptx|xlsx|html|csv|tsv|txt|md|json|log)$/i;
   const inventory=()=>data.files.filter(f=>supported.test(f.name));
@@ -20,6 +20,7 @@ function setupLibrary(){
     const s=mounted;
     mounted=null;
     s.cancel?.abort();
+    s.refresh?.abort();
     if(liveDialog==='libraryCitation'||liveDialog==='libraryForget')closePop();
     s.root.replaceChildren();
   }
@@ -133,9 +134,30 @@ function setupLibrary(){
       return request(s,{op:'forget',id:row.id});
     };
   }
+  function cacheSources(s){
+    cache?.set('library',{signature:s.signature,sources:s.sources});
+  }
+  async function revalidate(s){
+    const controller=s.refresh=new AbortController();
+    try{
+      const result=await api('library',{op:'list'},null,controller.signal);
+      if(!active(s)||controller.signal.aborted||s.busy)return;
+      if(JSON.stringify(result.sources)===JSON.stringify(s.sources))return;
+      // Hits and coverage must refer to the same source revision.
+      clearHits(s);
+      s.sources=result.sources;
+      cacheSources(s);
+      renderSources(s);
+      status(s.sources.some(row=>!row.current)?'Some sources changed. Review the list below.':'');
+    }catch{
+      if(active(s)&&!controller.signal.aborted)status('Showing saved sources. Refresh to check for changes.');
+    }
+  }
   async function request(s,body,prior=null){
     if(!active(s)||s.busy)return;
     const op=body.op;
+    s.refresh?.abort();
+    if(['index','ocr','forget','reopen'].includes(op))cache?.delete('library');
     const focus=s.root.contains(document.activeElement)?document.activeElement:null;
     let citation=null;
     s.busy=true;
@@ -154,12 +176,14 @@ function setupLibrary(){
       if(op==='list'){
         s.sources=result.sources;
         renderSources(s);
+        cacheSources(s);
         status(s.sources.some(row=>!row.current)?'Some sources changed. Review the list below.':'');
       }else if(op==='index'||op==='ocr'){
         if(!result?.current||(op==='ocr'?result.id!==body.id:result.name!==body.name))
           throw Error('Check the selected source and refresh the library.');
         s.sources=[result,...s.sources.filter(row=>row.name!==result.name&&row.id!==result.id)];
         renderSources(s);
+        cacheSources(s);
         status(op==='ocr'?'Page '+body.page+' indexed as an OCR estimate. Check numbers against the original.':
           result.name+' · '+count(result.count,'passage')+' indexed.'+
           (result.coverage?.complete?'':' Review the coverage below.'));
@@ -167,6 +191,7 @@ function setupLibrary(){
         if(!result?.removed)throw Error('Refresh to check whether the source was removed.');
         s.sources=s.sources.filter(row=>row.id!==body.id);
         renderSources(s);
+        cacheSources(s);
         status('Source forgotten. The original remains in Files.');
       }else if(op==='search'){
         if(!Array.isArray(result.hits)||!result.hits.every(hit=>verified(s,hit)))
@@ -185,6 +210,7 @@ function setupLibrary(){
       if(!active(s))return;
       clearHits(s);
       if(op==='list'){
+        cache?.delete('library');
         s.sources=[];
         updateControls(s);
         $('libraryCount').textContent='';
@@ -272,7 +298,13 @@ function setupLibrary(){
       if(action==='reindex'&&row&&s.names.includes(row.name))return request(s,{op:'index',name:row.name});
       if(action==='forget'&&row)confirmForget(s,row);
     };
-    await request(s,{op:'list'});
+    const prior=cache?.get('library');
+    if(prior?.signature===s.signature){
+      s.sources=prior.sources;
+      renderSources(s);
+      status(s.sources.some(row=>!row.current)?'Some sources changed. Review the list below.':'');
+      await revalidate(s);
+    }else await request(s,{op:'list'});
   }
   return {mount,cleanup,sync};
 }

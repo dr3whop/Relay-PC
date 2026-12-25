@@ -117,10 +117,15 @@ function formatMessage(value){
       const complete=i<lines.length;
       const label=complete&&fence?line.slice(fence[0].length).trim():'';
       const body=math||!complete?lines.slice(start,i+1).join('\n'):lines.slice(start+1,i).join('\n');
-      blocks.push('<div class="fm-block">'+(label?'<div class="fm-label">'+escape(label)+'</div>':'')+
+      const toolbar=complete&&fence?'<div class="fm-toolbar"><span class="fm-label">'+escape(label||'Code')+
+        '</span><button type="button" data-do="copyCode" aria-label="Copy code">Copy</button></div>':'';
+      blocks.push('<div class="fm-block">'+toolbar+
         '<pre tabindex="0" aria-label="'+(math?'Math notation':'Code')+'">'+
         (math?'<span class="fm-math">'+escape(body)+'</span>':'<code>'+escape(body)+'</code>')+'</pre></div>');
       i++;continue;
+    }
+    if(/^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line)){
+      flush();blocks.push('<hr>');i++;continue;
     }
     const title=/^ {0,3}(#{1,6})[ \t]+(\S.*)$/.exec(line);
     if(title){
@@ -133,7 +138,9 @@ function formatMessage(value){
       flush();
       const parts=[];
       while(i<lines.length&&quote.test(lines[i]))parts.push(inline(lines[i++].replace(quote,'$1')));
-      blocks.push('<blockquote>'+parts.join('\n')+'</blockquote>');
+      const callout=/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$/.exec(parts[0]);
+      blocks.push(callout?'<blockquote class="fm-callout"><strong>'+callout[1]+'</strong>'+
+        '<p>'+parts.slice(1).join('\n')+'</p></blockquote>':'<blockquote>'+parts.join('\n')+'</blockquote>');
       continue;
     }
     // An incomplete table divider such as "- | -" stays readable as text.
