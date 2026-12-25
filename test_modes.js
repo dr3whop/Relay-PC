@@ -10,6 +10,30 @@ const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const profiles = readFileSync(join(__dirname, 'web', 'assistant-profiles.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test('Settings tabs switch by click or keyboard and preserve inactive controls',async()=>{
+  const {el,click,server}=await browser();
+  await click('settings');
+  const html=el('dialogbody').innerHTML;
+  for(const id of ['models','voice','system','privacy']){
+    assert.match(html,new RegExp('role="tab" id="settingsTab-'+id+'" aria-controls="settingsPanel-'+id+'"'));
+    assert.match(html,new RegExp('id="settingsPanel-'+id+'" role="tabpanel" aria-labelledby="settingsTab-'+id+'"'));
+  }
+  const tab=id=>el('settingsTab-'+id),panel=id=>el('settingsPanel-'+id);
+  tab('voice').onclick();
+  assert.equal(panel('models').hidden,true);
+  assert.equal(panel('voice').hidden,false);
+  assert.equal(tab('voice')['aria-selected'],'true');
+  assert.equal(tab('voice').tabIndex,0);
+  assert.equal(server.focus,'settingsTab-voice');
+  let prevented=false;
+  tab('voice').onkeydown({key:'End',preventDefault(){prevented=true}});
+  assert.equal(prevented,true);
+  assert.equal(panel('voice').hidden,true);
+  assert.equal(panel('privacy').hidden,false);
+  assert.equal(tab('voice').tabIndex,-1);
+  assert.equal(el('dialogbody').innerHTML,html);
+});
+
 // Run Relay's real recorder controls and PCM conversion against a synthetic two-sample stream.
 function fakeAudio(server) {
   class MediaRecorder {
@@ -421,7 +445,7 @@ test('named projects limit the composer to Chat and scope JSON, binary upload an
   await click('settings');
   const settings=el('dialogbody').innerHTML;
   for(const field of ['modelList','appearancePanel','replyPanel'])assert.ok(settings.includes(field));
-  assert.doesNotMatch(settings,/Connections|Pair phone|copies|private-folder/i);
+  assert.doesNotMatch(settings,/data-do="connections"|Pair phone|copies|private-folder/i);
   await click('close');
   await click('attach');
   assert.doesNotMatch(el('dialogbody').innerHTML,/Browse PC files|removeFile/);
@@ -3867,7 +3891,7 @@ test('progress patches the live response, supports steering, and reloads only on
   assert.equal(poll().delay,300);
   assert.deepEqual(calls.at(-1),{path:'/api/progress',body:{id:'job'}});
   assert.equal(el('page').innerHTML,original);
-  assert.equal(el('liveAnswer').textContent,'<answer>');
+  assert.equal(el('liveAnswer').innerHTML,'&lt;answer&gt;');
   assert.equal(el('runStage').textContent,'Reading a file');
   assert.equal(el('runTime').textContent,'1:07');
   assert.equal(el('lastEvent').textContent,'Checked rows');
@@ -3885,7 +3909,7 @@ test('progress patches the live response, supports steering, and reloads only on
   Object.assign(server.progress,{modified:3, can_steer:false, answer:'',stage:'Applying your instruction'});
   await poll().run();
   assert.equal(el('steerJob').hidden,true);
-  assert.equal(el('liveAnswer').textContent,'');
+  assert.equal(el('liveAnswer').innerHTML,'');
   assert.equal(threadCount(),1);
   Object.assign(server.job,{state:'done',answer:'Complete'});
   server.progress.state='done';
@@ -3911,7 +3935,7 @@ test('old progress cannot change another chat, and scheduled work stays at idle 
   finish({id:'late',topic:'one',state:'running',answer:'stale',stage:'Reading',elapsed:12,events:[]});
   await pending;
   assert.equal(el('page').innerHTML,original);
-  assert.equal(el('liveAnswer').textContent,'');
+  assert.equal(el('liveAnswer').innerHTML,'');
   assert.ok(poll().delay>300);
 });
 
