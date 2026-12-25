@@ -2280,7 +2280,11 @@ def make_app(core):
                     saved=await run_in_threadpool(core.upload,filename,content,project)
                 return JSONResponse({"name":saved})
             check(r.headers.get("content-type","").split(";")[0]=="application/json","Expected JSON.")
-            d=json.loads(await bounded(r,320000 if name=="edited_export" else 96000))
+            body=await bounded(r,320000 if name=="edited_export" else 96000)
+            try:
+                d=json.loads(body)
+            except (json.JSONDecodeError,UnicodeDecodeError):
+                return JSONResponse({"error":"Request body is not valid JSON."},400)
             check(isinstance(d,dict),"Expected a JSON object.")
             if name=="login":
                 return JSONResponse(core.login(scope,d.get("code"),r.headers.get("user-agent","")))

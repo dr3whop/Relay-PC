@@ -1,16 +1,18 @@
-"""Static release checks. No browser, native APIs, network or app imports.
+"""Release checks for accessibility, pairing, and the in-process API boundary.
 
 These catch specific source regressions. They do not measure rendered layout,
 the accessibility tree, speech output or keyboard behavior. Run the Access
 drill in docs/EVALUATION.md as a separate manual release check.
 """
 import ast
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 import re
 import sqlite3
 import threading
 import unittest
+from unittest import mock
 
 from access import (pairing_device_label, prepare_pairing_audit, recent_pairing_events,
                     revoke_paired_session, save_paired_session)
@@ -220,6 +222,30 @@ class ReleaseAccessibility(unittest.TestCase):
                         palette.update(rule(appearance, "html" + theme + accent))
                     for fg, bg in (("--ink", "--bg"), ("--muted", "--side"), ("--green", "--soft")):
                         self.assertGreaterEqual(contrast(palette[fg], palette[bg]), 4.5)
+
+
+class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_request_json_returns_http_400_before_dispatch(self):
+        from relay import LOCAL, make_app
+
+        core = mock.Mock(offline=False, improvements=None)
+        core.auth.return_value = {"id": "desktop-session"}
+        app = make_app(core)
+        scope = {
+            "type": "http", "method": "POST", "scheme": "http", "path": "/api/submit",
+            "headers": [(b"host", LOCAL.removeprefix("http://").encode()),
+                        (b"origin", LOCAL.encode()), (b"x-relay", b"1"),
+                        (b"authorization", b"Bearer test"), (b"content-type", b"application/json")],
+        }
+        for body in (b'{"prompt":', b'{"prompt":"\xff"}'):
+            with self.subTest(body=body):
+                receive = mock.AsyncMock(return_value={"type": "http.request", "body": body})
+                send = mock.AsyncMock()
+                await app(scope.copy(), receive, send)
+                start, response = (call.args[0] for call in send.await_args_list)
+                self.assertEqual(start["status"], 400)
+                self.assertEqual(json.loads(response["body"]), {"error": "Request body is not valid JSON."})
+        core.dispatch.assert_not_called()
 
 
 class PairingSecurity(unittest.TestCase):

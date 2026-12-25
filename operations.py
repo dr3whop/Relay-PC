@@ -10,6 +10,7 @@ from zipfile import BadZipFile
 from bootstrap import ensure_local_tool
 from checked_planning import execute_verified
 from desk import OFFICE, SIZES, check, clean, extract, safe_name, verify_zip
+import pdf_copy
 import workbook
 import workspace_files as files
 
@@ -41,7 +42,10 @@ def _tool_output(python, script, args, data, timeout):
 
 def read_clipboard(python):
     try:
-        text = _tool_output(python, _CLIPBOARD, ["read", str(_CLIPBOARD_LIMIT + 1)], b"", 5)
+        if python is None:
+            text = pdf_copy.read_clipboard_text(powershell_only=True)
+        else:
+            text = _tool_output(python, _CLIPBOARD, ["read", str(_CLIPBOARD_LIMIT + 1)], b"", 5)
     except (OSError, subprocess.SubprocessError):
         raise ValueError("Relay could not read the Windows clipboard.") from None
     check(text.strip(), "The clipboard has no text to summarize.")
@@ -52,7 +56,10 @@ def read_clipboard(python):
 def write_clipboard(python, text):
     check(text.strip() and "\0" not in text, "There is no plain-text reply to copy.")
     try:
-        _tool_output(python, _CLIPBOARD, ["write"], text.encode("utf-8"), 5)
+        if python is None:
+            pdf_copy.write_clipboard_text(text, powershell_only=True)
+        else:
+            _tool_output(python, _CLIPBOARD, ["write"], text.encode("utf-8"), 5)
     except (OSError, subprocess.SubprocessError):
         raise ValueError("Relay could not write to the Windows clipboard.") from None
 
@@ -75,7 +82,10 @@ def clipboard_job(core, job, cancelled, stage):
     with core.lock:
         current()
     stage("Checking the local clipboard tool")
-    python = ensure_local_tool("pyperclip")
+    try:
+        python = ensure_local_tool("pyperclip")
+    except (ImportError, ValueError):
+        python = None
     with core.lock:
         current()
         if action == "summarize":

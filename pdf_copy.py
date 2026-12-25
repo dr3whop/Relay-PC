@@ -69,9 +69,9 @@ def _clipboard_powershell(script, data=b""):
         raise ValueError(_CLIPBOARD_ERROR) from None
 
 
-def read_clipboard_text():
+def read_clipboard_text(*, powershell_only=False):
     """Read Unicode text, returning an empty string for a non-text or empty clipboard."""
-    if pyperclip is not None:
+    if not powershell_only and pyperclip is not None:
         try:
             value = pyperclip.paste()
         except (OSError, pyperclip.PyperclipException):
@@ -93,10 +93,10 @@ def read_clipboard_text():
     return value
 
 
-def write_clipboard_text(text):
+def write_clipboard_text(text, *, powershell_only=False):
     """Replace clipboard contents with text. An empty string clears the clipboard."""
     data = _clipboard_bytes(text)
-    if pyperclip is not None:
+    if not powershell_only and pyperclip is not None:
         try:
             pyperclip.copy(text)
         except (OSError, pyperclip.PyperclipException):
