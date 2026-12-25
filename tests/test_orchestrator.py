@@ -12,8 +12,41 @@ import web_lookup
 from desk import extract
 from orchestrator import conversation_subject, movie_request, route, screenplay, wiki_topic
 from relay import Relay
+from relay_commands import help_sections
 from test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
+
+
+class HelpRetrieval(TestCase):
+    def test_natural_help_questions_find_the_bundled_procedures(self):
+        for prompt, heading, fact in (
+            ("how do i connect you to my phone", "Pair an iPhone", "Phone.cmd"),
+            ("can I use Relay from my iPhone?", "Pair an iPhone", "Tailscale"),
+            ("how do you connect to GitHub?", "Connect GitHub for issue reading", "RELAY_ENABLE_GITHUB"),
+            ("Can you set up ComfyUI?", "Optional ComfyUI connection", "ComfyUI"),
+            ("Is transferring work between specialists possible here?", "What Relay can do", "local writer"),
+        ):
+            with self.subTest(prompt=prompt):
+                sections = help_sections(prompt)
+                self.assertLessEqual(len(sections), 3)
+                self.assertEqual(sections[0].heading, heading)
+                self.assertIn(fact, sections[0].text)
+                self.assertNotIn("<li>", sections[0].text)
+
+    def test_search_uses_only_bundled_guides_that_can_be_read(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "README.md").write_bytes(b"\xff")
+            (root / "FIRST_SESSION.html").write_text(
+                "<h2>Install Relay</h2><p>Start the local server.</p><script>do_not_include()</script>",
+                encoding="utf-8",
+            )
+            sections = help_sections("Where do I install Relay?", root=root)
+            self.assertEqual(len(sections), 1)
+            self.assertEqual(sections[0].source, "FIRST_SESSION.html")
+            self.assertEqual(sections[0].text, "Start the local server.")
+            (root / "FIRST_SESSION.html").unlink()
+            self.assertEqual(help_sections("Where do I install Relay?", root=root), ())
 
 
 class Routes(TestCase):
@@ -55,6 +88,9 @@ class Routes(TestCase):
             "What can you do?",
             "What tools do you have?",
             "What can Relay-PC do?",
+            "Can I use Relay from my iPhone?",
+            "How do you connect to GitHub?",
+            "Can you control my mouse?",
         ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(route(prompt),("capabilities",prompt))
@@ -63,6 +99,9 @@ class Routes(TestCase):
             "How do I connect my phone to my car?",
             "Explain how to set up GitHub Actions.",
             "Write a scene where somebody asks 'What can you do?'",
+            "Can you explain how GitHub works?",
+            "What are my Relay repo and output directory?",
+            "Use the reasoning model to answer the question: Can you explain why black holes are dark?",
         ):
             with self.subTest(prompt=prompt):
                 self.assertNotEqual(route(prompt)[0],"capabilities")
@@ -413,8 +452,7 @@ class Jobs(TestCase):
         examples = {
             "How do I link my phone?": ("START_HERE.html", "Tailscale", "Start.cmd", "Phone.cmd",
                                        ".ts.net", "Create pairing code", "Scan the QR"),
-            "How do I connect GitHub?": ("README.md", "Personal → Auto → Code with Relay", "Inspect Git",
-                                         "Settings → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
+            "How do I connect GitHub?": ("README.md", "Settings → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
             "How do I set up GitHub issues?": ("docs/GITHUB_READER.md", "RELAY_GITHUB_CLIENT_ID",
                                                "Read recent issues"),
             "What can you do?": ("What Relay can do", "Chat and Talk", "Library", "Code with Relay", "ComfyUI"),
@@ -430,7 +468,7 @@ class Jobs(TestCase):
                 self.assertEqual((row["state"],row["mode"],row["prompt"]),("done","chat",prompt))
                 for excerpt in expected:
                     self.assertIn(excerpt,row["answer"])
-                with mock.patch("orchestrator._help_excerpt") as read:
+                with mock.patch("relay_commands.help_sections") as read:
                     self.assertEqual(self.submit(prompt,requestId=request_id),ticket)
                     read.assert_not_called()
         self.assertFalse(self.core.process_one())
@@ -440,7 +478,7 @@ class Jobs(TestCase):
         self.assertFalse(self.studio.requests)
 
     def test_relay_help_is_lazy_and_missing_docs_return_local_guidance(self):
-        with mock.patch("orchestrator._help_excerpt",side_effect=FileNotFoundError) as read:
+        with mock.patch("relay_commands.help_sections",return_value=()) as read:
             self.finish(self.submit("Tell me a joke."),"A joke.")
             read.assert_not_called()
             ticket = self.submit("How do I link my phone?")
@@ -448,6 +486,38 @@ class Jobs(TestCase):
         row = self.core.job(ticket["id"])
         self.assertEqual(row["state"],"done")
         self.assertIn("Open `START_HERE.html`",row["answer"])
+        self.web.assert_not_called()
+
+    def test_relay_help_sends_original_question_and_local_guides_to_active_model(self):
+        self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the task planner"))
+        for prompt, fact, source in (
+            ("how do i connect you to my phone", "Create pairing code", "START_HERE.html"),
+            ("can I use Relay from my iPhone?", "Tailscale", "START_HERE.html"),
+            ("how do you connect to GitHub?", "RELAY_ENABLE_GITHUB=1", "docs/GITHUB_READER.md"),
+        ):
+            with self.subTest(prompt=prompt), mock.patch.object(self.studio,"generate",wraps=self.studio.generate) as generate:
+                row = self.finish(self.submit(prompt), "Here is the relevant setup step.")
+                self.assertEqual(row["answer"],"Here is the relevant setup step.")
+                messages, tools = self.studio.requests[-1]
+                self.assertFalse(tools)
+                self.assertEqual(messages[-1],{"role":"user","content":prompt})
+                self.assertEqual(messages[0]["role"],"system")
+                self.assertIn(fact,messages[0]["content"])
+                self.assertIn(source,messages[0]["content"])
+                generate.assert_called_once()
+                self.assertEqual(generate.call_args.args[0],self.core.pref("model"))
+        self.core.planner.assert_not_called()
+        self.web.assert_not_called()
+
+    def test_relay_help_uses_same_guide_if_local_model_is_unreachable_in_chat(self):
+        with mock.patch.object(self.studio,"generate",side_effect=ConnectionRefusedError) as generate:
+            ticket = self.core.submit({"prompt":"Can I use Relay from my iPhone?"},self.owner)
+            self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"],"done")
+        self.assertIn("Pair an iPhone",row["answer"])
+        self.assertIn("Phone.cmd",row["answer"])
+        generate.assert_called_once()
         self.web.assert_not_called()
 
     def finish(self,ticket,text):
