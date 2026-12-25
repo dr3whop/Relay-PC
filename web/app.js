@@ -264,6 +264,7 @@ function clearWorkspace(){
   appearance?.sync(null);
   ticket='';$('shell').hidden=true;
   data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
+  clearTelemetry();
 }
 function lock(dropToken=true){
   const previous=data;
@@ -339,6 +340,7 @@ async function unlock(code,fromLauncher=false){
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
+    refreshTelemetry();
     if(data?.pc&&!data.offline&&!namedProject()&&tailnetHost.test(phoneHost||'')){
       phones('https://'+phoneHost);phoneHost=null;
     }
@@ -356,11 +358,88 @@ function relayConnection(connected){
   if(status.dataset.state===state)return;
   status.dataset.state=state;
   status.textContent=connected?'Connected to Relay':'Reconnecting to Relay…';
+  if(!connected)clearTelemetry();
 }
 function shortModel(){
   if(desktopMode())return data.vision_model||'Automatic vision';
   let id=(mode==='agent'&&data.agent_model)||data.model||'';
   return id.replace(/^.*\//,'').replace(/-uncensored-heretic-v3(-gguf)?/i,' · Heretic').replace(/\.gguf$/,'')||'Choose model'
+}
+const telemetryPill=document.querySelector?.('#telemetry');
+let telemetryRequest=null,telemetryCheckedAt=null,telemetryModels=null;
+let telemetryMemory='',telemetryImprovement='';
+function telemetryVram(raw){
+  if(typeof raw!=='string'||raw.length>900)return '';
+  const [header,...rows]=raw.trim().split(/\r?\n/);
+  if(header!=='Name, free VRAM, total VRAM, GPU load')return '';
+  let used=0,total=0;
+  for(const row of rows){
+    const fields=/^[^,]+,\s*(\d{1,8}) MiB,\s*(\d{1,8}) MiB,\s*(\d{1,3})\s*%$/.exec(row);
+    if(!fields)return '';
+    const [,free,capacity,load]=fields.map(Number);
+    if(!capacity||free>capacity||load>100)return '';
+    used+=capacity-free;total+=capacity;
+  }
+  if(!total)return '';
+  const gb=mib=>(mib/1024).toFixed(1).replace(/\.0$/,'');
+  return 'VRAM '+gb(used)+' / '+gb(total)+' GB';
+}
+function telemetryModel(){
+  if(telemetryModels===false)return ['LM Studio offline','LM Studio offline'];
+  const list=desktopMode()?telemetryModels?.vision_models:telemetryModels?.models;
+  if(!Array.isArray(list))return ['LM Studio —','LM Studio status unavailable'];
+  const models=list.filter(id=>typeof id==='string'&&id.trim());
+  const selected=desktopMode()?data.vision_model:(mode==='agent'&&data.agent_model)||data.model;
+  const model=models.includes(selected)?selected:models.length===1?models[0]:'';
+  if(model)return [model.replace(/^.*\//,''),'Loaded in LM Studio: '+model];
+  if(models.length>1)return [models.length+' models loaded',models.length+' models loaded in LM Studio'];
+  return ['No model loaded','No model loaded in LM Studio'];
+}
+function renderTelemetry(){
+  if(!telemetryPill)return;
+  telemetryPill.hidden=!data?.pc||namedProject();
+  if(telemetryPill.hidden)return;
+  const vram=$('telemetryVram'),model=$('telemetryModel'),worker=$('telemetryWorker');
+  const [modelText,modelLabel]=telemetryModel();
+  const working=telemetryImprovement==='Improving';
+  vram.textContent=telemetryMemory||'VRAM —';
+  model.textContent=modelText;model.title=modelLabel;
+  worker.hidden=!telemetryImprovement;
+  worker.textContent=telemetryImprovement;
+  worker.title=working?'Self-improvement worker active':'Idle self-improvement enabled';
+  const label=['PC status',telemetryMemory||'VRAM unavailable',modelLabel];
+  if(telemetryImprovement)label.push(worker.title);
+  telemetryPill.setAttribute('aria-label',label.join(', '));
+}
+function clearTelemetry(){
+  telemetryRequest?.abort();
+  telemetryRequest=telemetryCheckedAt=telemetryModels=null;
+  telemetryMemory=telemetryImprovement='';
+  renderTelemetry();
+}
+async function refreshTelemetry(){
+  if(!telemetryPill||!ticket||!data?.pc||namedProject()||document.hidden||
+    telemetryRequest||Date.now()-telemetryCheckedAt<8000)return;
+  const request=telemetryRequest=new AbortController();
+  const improvements=data.sourceImprovements===true&&!data.offline;
+  const timeout=setTimeout(()=>request.abort(),5000);
+  const read=async route=>{
+    try{return await api(route,{op:'status'},null,request.signal)}catch{return null}
+  };
+  try{
+    const [gpu,worker]=await Promise.all([read('gpu'),improvements?read('improvements'):null]);
+    if(telemetryRequest!==request)return;
+    telemetryMemory=telemetryVram(gpu?.metrics?.['NVIDIA graphics']);
+    const working=['generating','testing','restarting'].includes(worker?.state);
+    telemetryImprovement=working?'Improving':worker?.automatic===true||worker?.autoApply===true?'Auto-improve':'';
+    renderTelemetry();
+  }finally{
+    clearTimeout(timeout);
+    if(telemetryRequest===request){
+      telemetryRequest=null;
+      telemetryCheckedAt=Date.now();
+    }
+  }
 }
 let countSequence=0,lastCount=0;
 const validCount=n=>Number.isSafeInteger(n)&&n>=0&&n<=11;
@@ -399,6 +478,7 @@ function renderSidebar(){
   $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||desktopMode())&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=desktopMode()?shortModel():data.model||'Connect to LM Studio';
+  renderTelemetry();
 }
 function resetDraft(){
   branchDraft=null;
@@ -2506,9 +2586,18 @@ async function refresh(force=false,skipThread=false){
 }
 async function probe(){
   if(!data?.pc||liveDialog==='settings')return;
+  const session=ticket;
   lastCheck=Date.now();
-  try{let r=await api('models');online=!data?.model||r.models.includes(data?.model)}catch{online=false}
-  renderSidebar();if(data)renderSetup();
+  try{
+    const r=await api('models');
+    if(ticket!==session||!data)return;
+    online=!data.model||Array.isArray(r?.models)&&r.models.includes(data.model);
+    telemetryModels=r;
+  }catch{
+    if(ticket!==session||!data)return;
+    online=false;telemetryModels=false;
+  }
+  renderSidebar();renderSetup();
 }
 function currentWork(){
   const job=topicData.at(-1);
@@ -2548,9 +2637,12 @@ async function pulse(){
       if(!changingProject)await pollProgress(job);
     }
     else await refresh();
+    refreshTelemetry();
     if(liveDialog==='settings'){
       if(retryModels&&!$('lmkey').value)await loadModels(true);
-    }else if(Date.now()-lastCheck>(online===false?6500:60000)&&data?.pc&&!data.items.some(j=>j.state==='running'))probe();
+    }else if(data?.pc&&(telemetryPill&&!namedProject()
+      ?Date.now()-lastCheck>8000
+      :Date.now()-lastCheck>(online===false?6500:60000)&&!data.items.some(j=>j.state==='running')))probe();
   }catch(e){
     gameTalk?.stop('Microphone off. Lost connection to Relay.');
     if(ticket&&Date.now()-lastGood>7000)relayConnection(false);
@@ -2659,6 +2751,7 @@ async function loadModels(reconnecting=false){
   try{
     const result=await api('models',token?{token,details:true}:{details:true});
     if(!relevant())return;
+    if(!token)telemetryModels=result;
     if(!reconnecting)$('lmkey').value='';
     online=true;$('msg').textContent='';
     if(result.models.length)modelPicker(panel,result);
@@ -2668,6 +2761,7 @@ async function loadModels(reconnecting=false){
   }catch(e){
     if(!relevant())return;
     online=false;
+    if(!token)telemetryModels=false;
     retryModels=e.message.startsWith('Could not reach LM Studio.');
     if(!retryModels)panel.innerHTML=`<p class="hint">${esc(e.message)}</p>`;
     else panel.innerHTML=data.offline
