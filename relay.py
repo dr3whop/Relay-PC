@@ -658,6 +658,8 @@ class Relay:
                 and orchestrator.github_triage_request(d))
         if triage:
             setting=True
+        utility = (orchestrator.chat_utility(d) if (paired or session and project==projects.OWNER)
+                   and not (retrying or setting or clipboard or search or research_from or image_edit) else "")
         if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files
                 and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
                 and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
@@ -723,7 +725,7 @@ class Relay:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
                 if (not routed_key and not retrying and origin=="desktop" and project==projects.OWNER
-                        and not (setting or search or research_from or coding)):
+                        and not (setting or utility or search or research_from or coding)):
                     image_edit=image_edits.resolve(self,session,d)
                 if image_edit:
                     files=image_edit["names"]
@@ -747,7 +749,7 @@ class Relay:
                       "Attach one CSV or XLSX print log in Personal without other sources or a schedule.")
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
-            check(model or memory_command or (clipboard and clipboard[0]=="copy")
+            check(model or utility or memory_command or (clipboard and clipboard[0]=="copy")
                   or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
@@ -762,6 +764,10 @@ class Relay:
             private=memory_command or any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if utility:
+                meta.update(chatUtility=utility, memoryOff=True)
+                private = private or origin=="desktop"
+                model = ""
             if clipboard:
                 check(origin=="desktop" and self.desktop_session(actor) and not self.offline
                       and project==projects.OWNER and mode=="chat" and not retrying
@@ -944,7 +950,7 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
-                        if (not self.offline and not named and not setting and not clipboard and not ratio and not calculation and not report
+                        if (not self.offline and not named and not setting and not utility and not clipboard and not ratio and not calculation and not report
                                 and not d.get("due") and not marker and not branch and want_open is None
                                 and not source_request and not any(Path(f).suffix.lower() in IMAGE_TYPES for f in files)):
                             reason=model_handoff.reason(prompt,mode,len(files),research=bool(search or research_from))
@@ -957,7 +963,7 @@ class Relay:
                             scope=desktop_learning.prepare(self,session,project,session.get("_version",0),jid)
                             if scope:
                                 meta["desktopLearning"]=scope
-                        if (mode in ("chat","agent") and not marker and not retrying and not (search or research_from) and not setting and not clipboard and not d.get("due")
+                        if (mode in ("chat","agent") and not marker and not retrying and not (search or research_from) and not setting and not utility and not clipboard and not d.get("due")
                                 and not (files or targets or links or branch or document or ratio or "revision" in meta)
                                 and self.desktop_session(actor)):
                             meta["reviewDepth"]=self.pref("review_depth") or "standard"
@@ -1209,6 +1215,32 @@ class Relay:
             guard()
             self.update(job["id"],state="done",answer=answer,plan=None)
 
+    def _run_chat_utility(self, job, cancelled, stage):
+        def guard():
+            if cancelled():
+                raise Stopped()
+            actor = job["actor"]
+            if job["origin"] == "paired":
+                check(job["project"] == projects.workspace(False, {"id": actor}) and self.one(
+                    "SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+                    actor, time.time()), "The paired connection expired.")
+            else:
+                check(job["origin"] == "desktop" and job["project"] == projects.OWNER
+                      and self.desktop_session(actor), DESKTOP_EXPIRED)
+
+        with self.lock:
+            guard()
+        stage("Running chat utility")
+        answer, artifact = orchestrator.execute_utility(self, job)
+        with self.lock:
+            guard()
+            output = None
+            if artifact:
+                name, content = artifact
+                output = self.desk.store(name, content, utility=True)
+                self.register_artifact(output, job["project"], hashlib.sha256(content).hexdigest())
+            self.update(job["id"], state="done", answer=answer, output=output, plan=None)
+
     def process_one(self):
         self.expire_desktop()
         try:
@@ -1263,6 +1295,9 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if "chatUtility" in job["context"]:
+                self._run_chat_utility(job, cancelled, live.status)
+                return True
             if "clipboard" in job["context"] and operations.clipboard_job(self,job,cancelled,live.status):
                 return True
             if job["mode"]=="music":
@@ -2067,6 +2102,15 @@ class Relay:
                     if comfy_jobs.has_receipt(self,jid):
                         check(pc,"Only the PC can recheck the original render.")
                         return comfy_jobs.recheck(self,jid,session["id"])
+                    if "chatUtility" in job["context"]:
+                        check(session["id"]==job["actor"] and self.running!=jid,
+                              "Use the original session after the previous task stops.")
+                        last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",
+                                      job["topic"])
+                        check(last.get("id")==jid,"This chat has newer work. Send a new request.")
+                        self.update(jid,state="queued",due=time.time(),error="",plan=None)
+                        self.wake.set()
+                        return {"id":jid,"topic":job["topic"]}
                     if any(k in job["context"] for k in ("workbook","document","imageEdit")):
                         check(pc and session["id"]==job["actor"],"Use the original PC session.")
                         last=self.one("SELECT id FROM jobs WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 1",

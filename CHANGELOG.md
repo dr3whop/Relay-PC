@@ -2,6 +2,10 @@
 
 ## Recent merged PRs · December 25, 2026
 
+### Chat utilities
+
+- Route photo SVG/STL, diagrams, captions, PDF text, config validation, PC health, service checks and prompt refinement from Chat. Personal Chat on Windows also supports folder scans and cleanup previews.
+
 ### AI & Reasoning
 
 - Add optional ChromaDB retrieval to Library search. [#97](https://github.com/dr3whop/Relay-PC/pull/97)

@@ -4,6 +4,14 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Standalone utilities in Chat
+
+1. `orchestrator.utility_intent` resolves explicit requests from user text and attachment types. `chat_utility` restricts this to standalone Chat requests. `orchestrator._prepare` forwards eligible Personal Auto requests before planning. `Relay.submit` queues the same utility from regular Personal Chat and the paired browser.
+2. `Relay._run_chat_utility` rechecks the original session before execution and publication. `orchestrator.execute_utility` uses the existing image, file organizer, watchdog, diagram, caption and PDF, workbench, and prompt-refinement APIs. Pass attachments through `projects.read` and stage native inputs in a temporary directory. Return answer text and an optional filename and byte payload. `Desk.store` and the artifact ledger publish the download in the job's workspace.
+3. Keep directory operations on the PC and pass `apply=False` for an organization preview. Use `probe_local_endpoint` with `allow_remote=False`. Paired Chat uses fixed health endpoints and canonical YouTube or Vimeo links. Offline mode blocks service probes and URL caption reads. Tool errors fail the chat job.
+4. Reuse the existing optional providers. STL uses [Shapely](https://shapely.readthedocs.io/), captions use [yt-dlp](https://github.com/yt-dlp/yt-dlp), native PDF text uses [PyMuPDF](https://pymupdf.readthedocs.io/) or [pypdf](https://pypdf.readthedocs.io/), and YAML uses [PyYAML](https://pyyaml.org/). The downloaded HTML loads the [Mermaid](https://mermaid.js.org/) renderer in the browser. No schema migration is required.
+5. Run `python -m unittest tests/test_orchestrator.py` and `.\Check.cmd --no-pause`. Tests submit PC and paired jobs with isolated workspaces and check artifact access, request replay, dry runs and blocked endpoints. For rollback, revert the wiring PR. Completed downloads remain in the workspace. Live iPhone, service and GPU behavior require separate device checks.
+
 ## Optional local tools
 
 1. Keep the distribution pins, import names and optional Playwright Chromium setup in `bootstrap.LOCAL_TOOLS` and `bootstrap.ensure_local_tool`. The helper accepts a registered name and returns the verified `.venv` interpreter. It clears pip configuration, uses the official PyPI index and wheel-only installs, and preserves versions already installed in the environment. Startup and the restricted offline launcher skip provisioning. An unavailable package or failed import yields a short error.

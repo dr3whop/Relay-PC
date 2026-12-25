@@ -6,6 +6,8 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
 from desk import check
 import projects
 import project_spaces
@@ -810,6 +812,260 @@ def help_context(prompt):
     return system, excerpts
 
 
+_UTILITY_PATTERNS = {
+    "vectorize": (r"^(?:convert|turn|trace|vectori[sz]e|export|(?:make|create)(?=.*\bfrom\b))\b"
+                  r"(?=.*\b(?:photo|image|picture|png|jpe?g|webp|attachment)\b)"
+                  r"(?=.*\b(?:svg|stl|3d[ -]print(?:ing|able)?)\b)"),
+    "folder_scan": (r"^(?:scan|check|find|list|identify|look for|show)\b"
+                    r"(?=.*\b(?:duplicates?|duplicate files|large files|stale files|folder health)\b)"),
+    "folder_plan": (r"^(?:organi[sz]e|tidy|clean up|preview (?:a )?(?:cleanup|organi[sz]ation)|"
+                    r"plan (?:a )?(?:cleanup|organi[sz]ation))\b"
+                    r"(?=.*(?:\b(?:folder|directory|downloads|files)\b|[a-z]:[\\/]))"),
+    "pc_health": (r"^(?:check|show|report|diagnose|monitor|what(?:'s| is| are)|how(?:'s| is))\b"
+                  r"(?=.*\b(?:system health|pc health|hardware (?:health|status)|gpu (?:thermals?|temperatures?|health)|"
+                  r"runaway processes?|cpu (?:usage|load)|(?:my|the) pc doing)\b)"),
+    "diagram": (r"^(?:make|create|draw|generate|design|build|export|render|sketch)\s+"
+                r"(?:(?:me|an?|the|simple|basic|mermaid)\s+)*"
+                r"(?:architecture (?:diagram|map)|flow[ -]?chart)\b"),
+    "video_transcript": (r"^(?=(?:extract|fetch|get|show|transcribe|pull|download)\b)"
+                         r"(?=.*\b(?:transcript|captions?|transcribe|subtitles?)\b)"
+                         r"(?=.*(?:https?://|\b(?:video|youtube|vimeo)\b))"),
+    "pdf_markdown": (r"^(?:extract|convert|export|turn|save|get)\b"
+                     r"(?=.*\bpdf\b)(?=.*\b(?:markdown|md)\b)"),
+    "validate_config": (r"^(?:validate|format|lint|check(?= (?:my |this |the |attached )?(?:json|ya?ml)\b)|pretty[ -]print)\b"
+                        r"(?=.*\b(?:json|ya?ml)\b)"),
+    "service_probe": (r"^(?:check|probe|ping|test|is(?=.*\b(?:running|up|reachable|responding|healthy|online)\b))\b"
+                      r"(?=.*\b(?:lm studio|comfyui|local (?:api|service|endpoint))\b)"
+                      r"(?!.*\b(?:issues|pull requests?|documentation|docs|versions?|latest|better)\b)"),
+}
+_UTILITY_PATTERNS = {kind: re.compile(pattern, re.I) for kind, pattern in _UTILITY_PATTERNS.items()}
+_UTILITY_URL = re.compile(r"""https?://[^\s<>"`]+""", re.I)
+_SERVICE_URLS = {
+    "lm studio": "http://127.0.0.1:1234/v1/models",
+    "comfyui": "http://127.0.0.1:8188/system_stats",
+}
+
+
+def utility_intent(prompt, files=()):
+    request = _request(prompt)
+    if (_NO_ACTION.search(request) or _CHAT_ONLY.search(request) or _ADVICE.match(request)
+            or relay_commands.capability(prompt) or relay_help_request(prompt) or movie_request(prompt)):
+        return ""
+    extensions = {Path(name).suffix.lower() for name in files if isinstance(name, str)}
+    for kind, pattern in _UTILITY_PATTERNS.items():
+        candidate = request
+        if ((kind == "pdf_markdown" and ".pdf" in extensions)
+                or (kind == "vectorize" and extensions.intersection(IMAGE_TYPES))
+                or (kind == "validate_config" and extensions.intersection({".json", ".yaml", ".yml"}))):
+            candidate += " " + " ".join(sorted(extensions)) + (" image" if kind == "vectorize" else "")
+        if kind in {"folder_scan", "folder_plan", "service_probe", "pc_health", "video_transcript"} and files:
+            continue
+        if kind == "folder_scan" and re.search(r"\b(?:spreadsheet|workbook|csv|xlsx|rows?|cells?)\b", request, re.I):
+            continue
+        if pattern.match(candidate):
+            return kind
+    if (not files and re.match(r"^(?:refine|clarify|break down) (?:this|my|the) (?:prompt|request|task)\b",
+                               request, re.I)):
+        return "refine_prompt"
+    if (not files and _THEN.search(request) and re.search(
+            r"\b(?:something|stuff|whatever|everything|the thing)\b", request, re.I)):
+        from prompt_refiner import analyze_prompt_intent
+        intent = analyze_prompt_intent(prompt)
+        if len(intent["tasks"]) > 1 and intent["needs_clarification"]:
+            return "refine_prompt"
+    return ""
+
+
+def chat_utility(data):
+    prompt = data.get("prompt")
+    files = data.get("files", [])
+    if (data.get("mode", "chat") != "chat" or not isinstance(prompt, str) or not isinstance(files, list)
+            or any(data.get(key) for key in ("assistantProfile", "draft", "links", "targets", "due",
+                                             "option", "branch", "saveCopy"))
+            or github_triage_request(data) or (not files and learning.memory_message(prompt))):
+        return ""
+    return utility_intent(prompt, files)
+
+
+def _utility_input(core, job, extensions, message):
+    files = job["files"]
+    check(len(files) == 1 and Path(files[0]).suffix.lower() in extensions, message)
+    return files[0], projects.read(core, files[0], job["project"])
+
+
+def _utility_json(value):
+    return "```json\n" + json.dumps(value, indent=2, ensure_ascii=False).replace("`", "\\u0060") + "\n```"
+
+
+def _utility_payload(prompt):
+    fenced = re.search(r"```(?:json|yaml|yml)?[ \t]*\r?\n(.*?)```", prompt, re.I | re.S)
+    if fenced:
+        return fenced[1]
+    return re.split(r"[:\n]", prompt, maxsplit=1)[-1].strip() if re.search(r"[:\n]", prompt) else ""
+
+
+def _utility_diagram(prompt):
+    from diagram_export import build_mermaid_diagram
+    request = _request(prompt)
+    kind = "architecture" if re.search(r"\barchitecture (?:diagram|map)\b", request, re.I) else "flowchart"
+    title = "Architecture diagram" if kind == "architecture" else "Flowchart"
+    payload = _utility_payload(prompt)
+    if payload.lstrip().startswith("{"):
+        try:
+            spec = json.loads(payload)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Diagram JSON is invalid at line {error.lineno}, column {error.colno}.") from error
+        return build_mermaid_diagram(title, kind, spec)
+    chain = re.split(r"\s*(?:--?>|→)\s*|\s+(?:flows? to|connects? to|then)\s+",
+                     payload or re.sub(r"^.*?\b(?:flow[ -]?chart|architecture (?:diagram|map))\b"
+                                       r"(?:\s+(?:of|for|showing|from))?\s*", "", request, count=1, flags=re.I),
+                     flags=re.I)
+    labels = [label.strip(" ,.!?") for label in chain]
+    check(2 <= len(labels) <= 40 and all(labels),
+          "Describe the connections, for example: Make a flowchart: iPhone -> Relay -> LM Studio.")
+    nodes = [{"id": label} for label in dict.fromkeys(labels)]
+    edges = [{"from": source, "to": target} for source, target in zip(labels, labels[1:])]
+    return build_mermaid_diagram(title, kind, {"nodes": nodes, "edges": edges})
+
+
+def _video_url(prompt, paired):
+    url = _UTILITY_URL.search(prompt)
+    check(url, "Paste the URL of one video with captions.")
+    url = url[0].rstrip(".,!)")
+    if not paired:
+        return url
+    # Use canonical public video URLs for the paired chat, without passing user query options.
+    target = urlsplit(url)
+    if target.netloc.lower() in {"www.youtube.com", "youtube.com", "m.youtube.com"} and target.path == "/watch":
+        video = parse_qs(target.query).get("v", [""])[0]
+    elif target.netloc.lower() == "youtu.be":
+        video = target.path.removeprefix("/")
+    elif target.netloc.lower() in {"vimeo.com", "www.vimeo.com"} and re.fullmatch(r"/[0-9]+", target.path):
+        return "https://vimeo.com" + target.path
+    else:
+        video = ""
+    check(re.fullmatch(r"[\w-]{11}", video, re.ASCII),
+          "Paired chat accepts public YouTube watch links and Vimeo video links. Use PC chat for other video sites.")
+    return "https://www.youtube.com/watch?v=" + video
+
+
+def execute_utility(core, job):
+    """Return a direct chat reply and, when applicable, a generated file (name, bytes)."""
+    kind = job["context"]["chatUtility"]
+    prompt = job["prompt"]
+    paired = job["origin"] == "paired"
+    if kind in ("folder_scan", "folder_plan"):
+        from file_organizer import plan_folder_organization, scan_directory_health
+        check(not paired, "Run folder scans and cleanup previews in Personal on the PC.")
+        quoted = re.search(r"""["'`]([a-z]:[\\/][^"'`\r\n]+)["'`]""", prompt, re.I)
+        bare = re.search(r"\b([a-z]:[\\/][^\r\n]+)$", prompt, re.I)
+        target = quoted[1] if quoted else bare[1].rstrip(".!?") if bare else ""
+        if not target and re.search(r"\b(?:my|the) downloads(?: folder)?[.!?]*$", _request(prompt), re.I):
+            target = str(Path.home() / "Downloads")
+        check(target, 'Include a local folder path in quotes, for example "C:\\Users\\You\\Downloads".')
+        try:
+            if kind == "folder_scan":
+                result = scan_directory_health(target)
+                counts = (f"{len(result['duplicate_groups'])} duplicate groups, {len(result['large_files'])} large "
+                          f"files, {len(result['stale_files'])} stale files")
+                heading = f"Folder scan results: {counts}. Errors: {len(result['errors'])}."
+            else:
+                result = plan_folder_organization(target, apply=False)
+                heading = f"Dry run proposed {len(result['moves'])} moves. No files were moved."
+        except OSError as error:
+            raise ValueError("Relay could not read that local folder.") from error
+        return heading, ("Relay-folder-report.json", json.dumps(result, indent=2).encode("utf-8"))
+    if kind == "pc_health":
+        from system_watchdog import collect_system_health_snapshot
+        return "PC health snapshot\n\n" + _utility_json(collect_system_health_snapshot()), None
+    if kind == "service_probe":
+        from api_workbench import probe_local_endpoint
+        check(not core.offline and not core.desk.offline and os.getenv("RELAY_OFFLINE", "0") == "0",
+              "Service probes are unavailable in offline mode.")
+        url = _UTILITY_URL.search(prompt)
+        services = [endpoint for name, endpoint in _SERVICE_URLS.items() if name in _request(prompt).lower()]
+        if url:
+            endpoint = url[0].rstrip(".,!)")
+            check(not paired or endpoint in _SERVICE_URLS.values(),
+                  "Paired chat can check the default LM Studio and ComfyUI health endpoints.")
+            services = [endpoint]
+        check(services, "Name LM Studio or ComfyUI, or give a trusted local service URL in PC chat.")
+        lines = []
+        for endpoint in services:
+            result = probe_local_endpoint(endpoint, allow_remote=False)
+            status = f"HTTP {result['status']}" if result["status"] is not None else "No HTTP response"
+            name = next((name for name, default in _SERVICE_URLS.items() if default == endpoint), "Local endpoint")
+            detail = result["error"] or ("Service responded." if result["ok"] else "Service reported an error.")
+            lines.append(f"{name}: {status}. {detail}")
+        return "\n".join(lines), None
+    if kind == "validate_config":
+        from api_workbench import validate_and_format_structured_text
+        if job["files"]:
+            _, raw_bytes = _utility_input(core, job, {".json", ".yaml", ".yml"}, "Attach one JSON or YAML file.")
+            raw = raw_bytes.decode("utf-8-sig")
+        else:
+            raw = _utility_payload(prompt)
+        check(raw, "Paste JSON or YAML after a colon or in a code block, or attach a config file.")
+        result = validate_and_format_structured_text(raw)
+        if not result["ok"]:
+            location = f" (line {result['line']}, column {result['column']})" if result["line"] else ""
+            return result["error"] + location, None
+        label = f"Valid {result['format'].upper()}."
+        if result["repaired"]:
+            label = "JSON can be parsed after removing trailing commas. The original input was left intact."
+        suffix = result["format"]
+        return label, (f"Relay-formatted.{suffix}", result["formatted_text"].encode("utf-8"))
+    if kind == "refine_prompt":
+        from prompt_refiner import expand_structured_prompt
+        request = _utility_payload(prompt) or re.sub(
+            r"^(?:refine|clarify|break down) (?:this|my|the) (?:prompt|request|task)\s*", "", _request(prompt), flags=re.I)
+        check(request.strip(" .!?"), "Paste the request you want to refine.")
+        return expand_structured_prompt(request), None
+    if kind == "video_transcript":
+        from media_ingest import extract_video_transcript
+        check(not core.offline and not core.desk.offline and os.getenv("RELAY_OFFLINE", "0") == "0"
+              and not _NO_WEB.search(_request(prompt)), "A video URL transcript needs an online caption source.")
+        try:
+            markdown = extract_video_transcript(_video_url(prompt, paired))
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        return "Extracted the available video captions.", ("Relay-transcript.md", markdown.encode("utf-8"))
+
+    with TemporaryDirectory(prefix="relay-chat-") as folder:
+        folder = Path(folder)
+        if kind == "vectorize":
+            from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg
+            name, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one photo or image to convert.")
+            image = folder / ("photo" + Path(name).suffix)
+            image.write_bytes(raw)
+            stl = bool(re.search(r"\bstl\b", prompt, re.I))
+            output = folder / ("Relay-print.stl" if stl else "Relay-outline.svg")
+            convert = photo_to_3d_stl if stl else photo_to_3d_svg
+            try:
+                convert(image, output)
+            except ImportError as error:
+                raise ValueError(str(error)) from error
+            answer = f"Created a 3D-print {output.suffix[1:].upper()} from the attached image."
+        elif kind == "diagram":
+            from diagram_export import export_diagram_html
+            output = folder / "Relay-diagram.html"
+            export_diagram_html(_utility_diagram(prompt), output)
+            answer = "Download the HTML diagram and open it in a browser. The preview loads Mermaid and can export SVG."
+        else:
+            check(kind == "pdf_markdown", "Unknown chat utility.")
+            from media_ingest import extract_fast_pdf_markdown
+            _, raw = _utility_input(core, job, {".pdf"}, "Attach one PDF to extract its text.")
+            source = folder / "Document.pdf"
+            source.write_bytes(raw)
+            try:
+                markdown = extract_fast_pdf_markdown(source)
+            except RuntimeError as error:
+                raise ValueError(str(error)) from error
+            return ("Extracted the PDF text. Pages without a text layer are marked in the Markdown.",
+                    ("Relay-document.md", markdown.encode("utf-8")))
+        return answer, (output.name, output.read_bytes())
+
+
 def route(prompt, files=()):
     """Only user words are eligible. Never route a model response or a web snippet."""
     if not files and relay_help_request(prompt):
@@ -835,6 +1091,8 @@ def route(prompt, files=()):
     if (_CREATE.match(request) and _MOVIE_WORDS.search(request)
             and _MOVIE_WRITING.search(request) and not _OUTPUT.search(request)):
         return "chat",prompt
+    if utility := utility_intent(prompt, files):
+        return utility,prompt
     explicit = re.match(r"^(?:on (?:my |the )?(?:pc|desktop|computer)|desktop(?: task)?|use my (?:pc|desktop|computer) to)[,: ]+(.+)",request,re.I)
     command = _LEAD.sub("",explicit[1],count=1).strip() if explicit else request
     # Treat Google as a verb only in a direct request. "Google Drive is slow" is a statement.
@@ -1335,6 +1593,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     kind,request=route(prompt,files)
     direct=Decision(kind,request)
     text=_request(prompt)
+    if kind in _UTILITY_PATTERNS or kind == "refine_prompt":
+        return direct if chat_utility(data) else Decision("chat",prompt)
     if core.offline:
         return Decision("chat",prompt)
     if kind=="clipboard":
@@ -1645,7 +1905,8 @@ def _clipboard_command(request):
 def _prepare(core,session,data,*,anchor=None):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     triage = github_triage_request(data)
-    check(session and (triage or not core.offline) and data.get("mode","chat")=="chat"
+    utility = chat_utility(data)
+    check(session and (triage or utility or not core.offline) and data.get("mode","chat")=="chat"
           and data.get("autoRoute") is True and type(data.get("allowDesktopOnce",False)) is bool
           and projects.workspace(True,session)==projects.OWNER,"Use the PC Personal prompt.")
     project_spaces.require_current(core,session,projects.OWNER,session.get("_version",0))
@@ -1670,7 +1931,7 @@ def _prepare(core,session,data,*,anchor=None):
             check(previous.pop("project")==projects.OWNER and previous.pop("request_hash")==routed_key[1],
                   "This request ID belongs to a different task.")
             return previous
-    if triage:
+    if triage or utility:
         return core.submit(d,session,routed_key=routed_key)
     action = _clipboard_command(_request(prompt))
     if action and not any(d.get(key) for key in ("files", "assistantProfile", "draft")):
