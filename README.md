@@ -19,7 +19,7 @@ Start with a question and keep working in the same conversation. For example, as
 - **Create media.** With local ComfyUI and the matching models, generate images or videos. With the optional ACE Music setup, make music locally.
 - **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files.
 
-Ask “What can you do?” in Personal Auto for this guide, or ask about a specific setup.
+Ask about Relay in Personal Chat or Auto, for example “Can I use Relay from my iPhone?” Relay looks up the relevant sections of its bundled guides and answers using your selected LM Studio model. If the model is unavailable, Relay shows the matching guide excerpts.
 
 ## First run on Windows
 

@@ -860,10 +860,17 @@ class PlanningTests(TestCase):
 
     def test_capability_explanation_and_verified_calculation_are_action_free(self):
         self.plan.return_value=planning.Plan("capabilities","current","",False,False)
-        ticket=self.submit("Is transferring work between specialists possible here?")
+        question="Is transferring work between specialists possible here?"
+        self.studio.steps.append("Relay can hand research to its local writer for a Word draft.")
+        ticket=self.submit(question)
         self.assertTrue(self.core.process_one())
         self.assertIn("Word",self.core.job(ticket["id"])["answer"])
         self.assertIn("local writer",self.core.job(ticket["id"])["answer"])
+        self.assertEqual(len(self.studio.requests),1)
+        messages,tools=self.studio.requests[0]
+        self.assertEqual(messages[-1],{"role":"user","content":question})
+        self.assertIn("local writer",messages[0]["content"])
+        self.assertFalse(tools)
         self.plan.return_value=planning.Plan("paper","missing","",False,False)
         with self.assertRaisesRegex(orchestrator.MissingPaperTopic,"writer.*[?]"):
             self.submit("Could you give this to whoever does the writing?")
@@ -872,7 +879,8 @@ class PlanningTests(TestCase):
         self.core.dispatch("submit",dict(mode="chat",prompt="Answer in text."),"desktop",self.actor)
         self.submit("What is 20% of 200?")
         self.plan.assert_not_called()
-        self.assertFalse(self.studio.requests or self.core.desktop.tasks)
+        self.assertEqual(len(self.studio.requests),1)
+        self.assertFalse(self.core.desktop.tasks)
 
     def test_chat_explains_handoffs_even_if_the_planner_is_unavailable(self):
         self.core.planner=None

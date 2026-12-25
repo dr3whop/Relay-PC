@@ -4,7 +4,6 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, replace
-from html import unescape
 from pathlib import Path
 from desk import check
 import projects
@@ -630,80 +629,83 @@ def public_google_query(query):
             and _standalone_public(query))
 
 
-_HELP_TOPICS = {
-    "phone": r"(?:link|pair|connect|set up) (?:(?:my|a|the|your) )?(?:phone|iphone|android)(?: (?:to|with) relay(?:[- ]pc)?)?"
-             r"|(?:phone|iphone|android) (?:pairing|setup)|use relay(?:[- ]pc)? on (?:my |a |the )?phone",
-    "github_issues": r"(?:enable|connect|set up|configure|use|read|view) (?:the )?github (?:issues?|issue reader)"
-                     r"|github (?:issues?|issue reader) setup",
-    "github": r"(?:connect|link|set up|configure|use) (?:(?:my|a|the) )?(?:github(?: account| repo(?:sitory)?)?|git)"
-              r"(?: (?:to|with|in) relay(?:[- ]pc)?)?|github (?:setup|connection)",
-    "code": r"(?:(?:use|open|set up) )?code with relay(?:[- ]pc)?"
-            r"|(?:connect|grant access to|use) (?:my |a |the )?(?:local )?git (?:clone|repo(?:sitory)?|folder)",
-    "setup": r"(?:set up|start|install|configure|get started with) relay(?:[- ]pc)?"
-             r"(?: on (?:my pc|windows))?|(?:relay(?:[- ]pc)? )?(?:setup|getting started)",
-    "overview": r"what can relay[- ]pc do(?: for me)?"
-                r"|what (?:are your|are relay(?:[- ]pc)?'s) (?:features|capabilities)"
-                r"|(?:show|tell) me (?:what (?:you|relay(?:[- ]pc)?) can do|(?:your|relay(?:[- ]pc)?'s) (?:features|capabilities))"
-                r"|(?:help|(?:relay(?:[- ]pc)? )?(?:features|capabilities))",
-}
-_HELP_DOCS = {
-    "overview": (("README.md", "What Relay can do"),),
-    "phone": (("START_HERE.html", "Pair an iPhone"),),
-    "github": (("README.md", "Code with Relay"), ("README.md", "Connect GitHub for issue reading")),
-    "github_issues": (("docs/GITHUB_READER.md", "Configure a separate online session"),),
-    "code": (("README.md", "Code with Relay"),),
-    "setup": (("README.md", "First run on Windows"),),
-}
+_HELP_REFERENCE = re.compile(r"\b(?:relay(?:[- ]pc)?|this (?:app|assistant))\b", re.I)
+_HELP_PRONOUN = re.compile(r"\b(?:you|your)\b", re.I)
+_HELP_SUBJECT = re.compile(
+    r"\b(?:phones?|iphones?|ios|mobile|pair(?:ing|ed)?|github|git|comfyui|lm studio|qwen|"
+    r"desktop|screen|computer|keyboard|mouse|memory|learn\w*|improv\w*|workflows?|tools|features|"
+    r"repositories|browser|screenshots?|videos?|music|documents|"
+    r"capabilities|voice|models?|offline|library|schedules?|setup|install\w*|"
+    r"connect\w*|get(?:ting)? started)\b", re.I)
+_HELP_SPECIFIC = re.compile(
+    r"\b(?:phones?|iphones?|ios|mobile|github|comfyui|pair(?:ing|ed)?|features|capabilities)\b", re.I)
+_HELP_QUESTION = re.compile(
+    r"\b(?:how|what|where|which|whether|why|can i|could i|does|do you|can you|could you|"
+    r"are you|is there|is it|should i|would i|will it)\b", re.I)
+_HELP_SETUP = re.compile(
+    r"\b(?:setup|set up|install\w*|start\w*|configur\w*|enabl\w*|connect\w*|"
+    r"link\w*|pair\w*|use|access|(?:get|getting) started)\b", re.I)
+_HELP_ACTION = re.compile(
+    r"^(?:i (?:need|want|have) to )?(?:search|look up|look into|find|browse|research|open|visit|go to|launch|"
+    r"pull up|bring up|write|draft|prepare|build|create|"
+    r"make|generate|render|export|save|copy|summari[sz]e|read|run|push|pull|clone|"
+    r"delete|change|switch|append|click|remind|send|show me issue)\b", re.I)
+_HELP_EXTERNAL = re.compile(r"\b(?:github (?:actions|pages|copilot)|(?:my|the) car|bluetooth)\b", re.I)
+_HELP_EXPLANATION = re.compile(r"^(?:tell me|describe|explain|help me understand|walk me through)\b", re.I)
+_HELP_PERSONAL_STATE = re.compile(r"\bmy\b.{0,60}\b(?:repo(?:sitory)?|output directory|preferences)\b", re.I)
 
 
-def _help_topic(prompt):
-    if relay_commands.capability(prompt) == "overview":
-        return "overview"
-    request = _request(prompt).rstrip(" .?!")
-    request = re.sub(r"^(?:how (?:do|can|should) (?:i|we) |how to |"
-                     r"(?:show me|tell me|help me with) how to |help me )", "", request, flags=re.I)
-    return next((topic for topic, pattern in _HELP_TOPICS.items() if re.fullmatch(pattern, request, re.I)), "")
+def relay_help_request(prompt):
+    """Recognize a request for Relay guidance using intent cues and topic words."""
+    request = _request(prompt)
+    if (not request or _HELP_EXTERNAL.search(request)
+            or (_HELP_PERSONAL_STATE.search(request) and not _HELP_SETUP.search(request))):
+        return False
+    command = relay_commands.parse(prompt, ())
+    if command:
+        return command == ("capability", "overview")
+    if (_HELP_ACTION.match(request) or model_handoff.SWITCH.match(request)
+            or model_handoff.reason(prompt) == "Requested reasoning model"):
+        return False
+    if request.strip(" .?!").casefold() == "help":
+        return True
+    subject = _HELP_SUBJECT.search(request)
+    relay = _HELP_REFERENCE.search(prompt)
+    self_reference = relay or (subject and _HELP_PRONOUN.search(
+        request if _HELP_EXPLANATION.match(request) else prompt))
+    specific = _HELP_SPECIFIC.search(request)
+    if not (self_reference or specific):
+        return False
+    if (_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request)
+            or (prompt.rstrip().endswith("?") and subject)):
+        return bool(self_reference or (specific and _HELP_SETUP.search(request)))
+    return bool(_HELP_SETUP.search(request) or re.search(
+        r"\b(?:features|capabilities|workflows?|code with relay)\b", request, re.I))
 
 
-def _help_excerpt(filename, heading):
-    """Read one named section of a bundled guide, independently of the working directory."""
-    with (Path(__file__).resolve().parent / filename).open(encoding="utf-8") as guide:
-        text = guide.read(65537)
-    if len(text) > 65536:
-        return ""
-    if filename.endswith(".html"):
-        section = re.search(r"<h2>[^<]*?" + re.escape(heading) + r"</h2>(.*?)</section>", text, re.S)
-        if not section:
-            return ""
-        steps = re.findall(r"<li>(.*?)</li>", section[1], re.S)
-        return "\n".join(f"{number}. {unescape(re.sub(r'<[^>]+>', '', step))}"
-                         for number, step in enumerate(steps, 1))
-    section = re.search(r"^## " + re.escape(heading) + r"\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if not section:
-        return ""
-    return re.sub(r"\[([^\]\n]+)\]\([^)\n]+\)", r"\1", section[1]).strip()
-
-
-def help_answer(prompt):
-    """Answer a validated capabilities job from the guide for its original prompt."""
-    topic = _help_topic(prompt) or "overview"
-    sections = []
-    for filename, heading in _HELP_DOCS[topic]:
-        try:
-            excerpt = _help_excerpt(filename, heading)
-        except (OSError, UnicodeError):
-            excerpt = ""
-        if excerpt:
-            sections.append(f"**{heading}**\n\n{excerpt}\n\nFrom `{filename}`.")
-        else:
-            sections.append(f"Open `{filename}` in the Relay folder and find “{heading}.” "
-                            "The bundled section could not be read.")
-    return "\n\n".join(sections)
+def help_context(prompt):
+    """Return a system message and a local fallback from the same source excerpts."""
+    sections = relay_commands.help_sections(prompt)
+    if not sections:
+        return "", ("Open `START_HERE.html`, `README.md` or `FIRST_SESSION.html` in the Relay folder. "
+                    "I couldn't find a matching section in the bundled guides.")
+    excerpts = "\n\n".join(
+        f"**{section.heading}** · `{section.source}`\n\n{section.text}" for section in sections)
+    system = (
+        "You are Relay, the local Windows assistant. Answer the user's exact question naturally and directly. "
+        "Use the bundled Relay guide excerpts below as the authoritative source for Relay features, setup, "
+        "and supported workflows. Reason from the relevant details and preserve documented requirements, "
+        "permissions and limitations. If a feature is documented, acknowledge it and explain any conditions "
+        "that apply. If the guides do not cover a detail, say what is uncertain. Do not invent steps or claim "
+        "to have checked or changed this PC. Name the relevant guide.\n\nBundled Relay guides\n\n"
+        + excerpts
+    )
+    return system, excerpts
 
 
 def route(prompt, files=()):
     """Only user words are eligible. Never route a model response or a web snippet."""
-    if not files and _help_topic(prompt):
+    if not files and relay_help_request(prompt):
         return "capabilities",prompt
     if relay_commands.capability(prompt):
         return "chat",prompt
@@ -1573,7 +1575,7 @@ def _prepare(core,session,data,*,anchor=None):
         return core.submit(d,session,routed_key=routed_key,clipboard=(action,source))
     if not d.get("files") and learning.memory_message(prompt):
         return core.submit(d,session,routed_key=routed_key)
-    if (not d.get("files") and not (_help_topic(prompt) and not d.get("assistantProfile"))
+    if (not d.get("files") and not (relay_help_request(prompt) and not d.get("assistantProfile"))
             and voice_settings.recognize(core,prompt)):
         d.pop("assistantProfile",None)
         return core.submit(d,session,routed_key=routed_key,setting=True)

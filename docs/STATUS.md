@@ -25,9 +25,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Built-in Relay help · December 25
 
-- **Implemented.** In Personal Auto, ask how to pair a phone, connect GitHub, use Code with Relay or start Relay. “What can you do?” returns the capabilities guide. Replies use the installed guides and name their source. [Build and rollback](BUILD.md#local-relay-help)
-- **Windows simulations.** All 78 orchestrator tests passed. A disposable profile answered with no model selected and no public lookup. Tests also exercised missing guide files, normal chat and request replay.
-- **Live checks pending.** The tests did not pair a phone or authorize a GitHub account. The running Relay process was left in service. The next verification is to ask the help questions in the signed-in UI after the next planned restart.
+- **Implemented.** Personal Chat and Auto retrieve up to three bundled guide sections for questions about Relay. The selected local model answers from those excerpts. When no model is selected or a usable result is unavailable, Relay shows the excerpts with their guide names. [Build and rollback](BUILD.md#grounded-answers-from-the-guides)
+- **Windows verification.** All 146 focused tests passed. `Check.cmd --no-pause` passed all 2,097 Python tests, 487 Node tests and dependency verification. The planning regression checks that a specialist-handoff question retrieves the local writer instructions and sends a grounded request with zero tools. Live model answer quality and device pairing remain pending.
 
 ### Conditional schedules · December 25
 

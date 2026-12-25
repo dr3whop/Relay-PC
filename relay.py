@@ -13,6 +13,7 @@ import time
 import webbrowser
 from contextlib import ExitStack, nullcontext
 from collections import deque
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote
 from zipfile import BadZipFile
@@ -650,6 +651,11 @@ class Relay:
         check(isinstance(files,list) and len(files)<=limit and all(isinstance(f,str) for f in files),
               "Choose up to six starting images and one WAV." if movie else "Use up to four attached files.")
         prompt=text(d.get("prompt"),12000)
+        if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files
+                and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
+                and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
+                and not learning.memory_message(prompt) and orchestrator.relay_help_request(prompt)):
+            setting=capabilities=True
         memory_chat=(origin=="desktop" and mode=="chat" and not retrying and not files
                      and not (clipboard or setting or search or research_from or image_edit)
                      and not any(d.get(k) for k in ("due","option","targets","links","branch"))
@@ -752,7 +758,7 @@ class Relay:
                 meta.update(clipboard=clipboard, clipboardVersion=session.get("_version",0), memoryOff=True)
                 private=True
             if setting:
-                check(origin=="desktop" and not self.offline and project==projects.OWNER and mode=="chat"
+                check(origin=="desktop" and (capabilities or not self.offline) and project==projects.OWNER and mode=="chat"
                       and not (files or links or targets or branch or search or d.get("due")),
                       "Change Relay settings directly in Personal.")
                 meta["relaySetting"]=session.get("_version",0)
@@ -1154,6 +1160,35 @@ class Relay:
                     self.improvements.idle()
                 self.wake.wait(1.5)
 
+    def _answer_relay_help(self,job,actor,cancelled,stage):
+        def guard():
+            if cancelled():
+                raise Stopped()
+            project_spaces.require_current(self,actor,projects.OWNER,actor["_version"])
+
+        with self.lock:
+            guard()
+        grounding,answer=orchestrator.help_context(job["prompt"])
+        if grounding and job["model"]:
+            with self.gpu.reserve(job["id"],"chat",cancelled=cancelled,stage=stage):
+                with self.lock:
+                    guard()
+                stage("Answering from the bundled Relay guides")
+                messages=[{"role":"system","content":grounding},{"role":"user","content":job["prompt"]}]
+                studio=self.studio
+                if isinstance(studio,Studio):
+                    studio.stage,studio.fast,studio.budget=stage,False,2048
+                try:
+                    reply,reason=studio.generate(job["model"],messages,[],lambda *_: None,cancelled)
+                    content=reply.get("content") if isinstance(reply,dict) else None
+                    if reason=="stop" and isinstance(content,str) and (response:=visible(content)):
+                        answer=response
+                except (OSError,HTTPException,ValueError,KeyError,IndexError,TypeError):
+                    stage("Using the bundled guides directly")
+        with self.lock:
+            guard()
+            self.update(job["id"],state="done",answer=answer,plan=None)
+
     def process_one(self):
         self.expire_desktop()
         try:
@@ -1225,13 +1260,13 @@ class Relay:
                     check(job["origin"]=="desktop" and job["project"]==projects.OWNER and job["mode"]=="chat",
                           "Change settings from Personal on the PC.")
                     actor={"id":job["actor"],"_version":job["context"]["relaySetting"]}
-                    if job["context"].get("capabilities"):
-                        project_spaces.require_current(self,actor,projects.OWNER,actor["_version"])
-                        saved={"message":orchestrator.help_answer(job["prompt"])}
-                    else:
+                    capabilities=job["context"].get("capabilities")
+                    if not capabilities:
                         saved=voice_settings.command(self,actor,job["prompt"])
-                    check(saved,"Check the available voice settings and try again.")
-                    self.update(jid,state="done",answer=saved["message"],plan=None)
+                        check(saved,"Check the available voice settings and try again.")
+                        self.update(jid,state="done",answer=saved["message"],plan=None)
+                if capabilities:
+                    self._answer_relay_help(job,actor,cancelled,live.status)
                 return True
             if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
                     or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):
