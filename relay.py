@@ -7,6 +7,7 @@ import re
 import secrets
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -20,6 +21,7 @@ from zipfile import BadZipFile
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import Response, JSONResponse
 from starlette.routing import Route
@@ -1213,7 +1215,7 @@ class Relay:
     def worker(self):
         while not self.stopping.is_set():
             self.wake.clear()
-            if not self.process_one():
+            if not self.process_one() and not self.stopping.is_set():
                 learning.idle(self)
                 if self.improvements:
                     self.improvements.idle()
@@ -1283,6 +1285,8 @@ class Relay:
             # A failed recurrence claim rolls back. Keep manual work available.
             self.schedule_issue=True
         with self.lock:
+            if self.stopping.is_set():
+                return False
             # Keep pending work in its original profile. A missing flag denotes
             # a normal installation, including all jobs that predate this flag.
             row=self.one("""SELECT id FROM jobs WHERE state='queued' AND due<=?
@@ -2227,7 +2231,7 @@ class Relay:
             return {}
         raise ValueError("Unknown request.")
 
-    def close(self):
+    def close(self, worker_timeout=1):
         self.stopping.set()
         talk_session.shutdown(self)
         if self.github:
@@ -2236,7 +2240,7 @@ class Relay:
         self.interrupt()
         self.wake.set()
         if self.thread:
-            self.thread.join(1)
+            self.thread.join(worker_timeout)
         if not self.thread or not self.thread.is_alive():
             self.db.close()
 
@@ -2283,7 +2287,35 @@ async def bounded(request,limit):
         data.append(block)
     return b"".join(data)
 
-def make_app(core):
+def local_system_request(r):
+    return (r.client is not None and r.client.host == "127.0.0.1"
+            and r.headers.get("host", "").lower() == f"127.0.0.1:{PORT}"
+            and r.headers.get("origin", "").lower() in ("", LOCAL)
+            and not any(header in r.headers for header in (
+                "forwarded", "x-forwarded-for", "x-forwarded-host",
+                "x-forwarded-proto", "tailscale-user-login")))
+
+
+def system_restart(core, force, request_restart):
+    with core.lock:
+        if core.stopping.is_set():
+            return JSONResponse({"error": "Relay is already restarting."}, 503)
+        if not force:
+            jobs = core.many("SELECT id,mode,state FROM jobs "
+                             "WHERE state IN ('running','applying') ORDER BY created")
+            gpu = core.gpu.status()
+            if gpu["busy"] and not jobs:
+                jobs.append({"mode": gpu["kind"], "state": "running"})
+            elif not jobs and core.studio.active is not None:
+                jobs.append({"mode": "model", "state": "running"})
+            if jobs:
+                return JSONResponse({"error": "Relay has active work.", "activeJobs": jobs}, 409)
+        core.stopping.set()
+    return JSONResponse({"instance": core.desktop_epoch}, 202,
+                        headers={"Connection": "close"}, background=BackgroundTask(request_restart))
+
+
+def make_app(core, request_restart=None):
     # Bind the served HTML and scripts to this server version for its lifetime.
     # A working PC can keep using its current client during a source upgrade.
     assets={url:(TYPES[Path(name).suffix],(ROOT/"web"/name).read_bytes()) for url,name in STATIC.items()}
@@ -2291,6 +2323,14 @@ def make_app(core):
         bound=None
         try:
             path=r.url.path
+            if path in ("/api/health", "/api/system/restart") and not local_system_request(r):
+                return JSONResponse({"error": "Use Relay on your PC."}, 403)
+            if path=="/api/health" and r.method=="GET":
+                if core.stopping.is_set():
+                    return JSONResponse({"error": "Relay is restarting."}, 503)
+                return JSONResponse({"instance": core.desktop_epoch})
+            if request_restart and core.stopping.is_set():
+                return JSONResponse({"error": "Relay is restarting. Reload in a moment."}, 503)
             if core.offline:
                 check(secure_scope(r)=="desktop",OFFLINE_LIMIT)
             if path in assets and r.method=="GET":
@@ -2367,6 +2407,12 @@ def make_app(core):
                 return JSONResponse(core.login(scope,d.get("code"),r.headers.get("user-agent","")))
             if expired():
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if name=="system/restart":
+                if request_restart is None:
+                    return JSONResponse({"error": "Restart is unavailable in this server."}, 503)
+                force=d.get("force",False)
+                check(type(force) is bool,"Expected a boolean force flag.")
+                return await run_in_threadpool(system_restart,core,force,request_restart)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
             if name=="free_vram":
@@ -2449,14 +2495,43 @@ def startup_home(arguments):
     return root/"RelayDevelopment"/"LivePreview"/"RelayPC"
 
 
-if __name__=="__main__":
-    home=startup_home(sys.argv[1:])
-    srv=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
-    if os.name=="nt":
-        srv.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+def restart_process():
+    argv = [sys.executable, *sys.orig_argv[1:]]
+    env = dict(os.environ, RELAY_BROWSER_RESTART="1")
+    if os.name == "nt":
+        subprocess.Popen(argv, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    else:
+        os.execve(sys.executable, argv, env)
+
+
+def listen_for_relay(restarting):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        srv.bind(("127.0.0.1",PORT))
+        if os.name == "nt":
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        deadline = time.monotonic() + (15 if restarting else 0)
+        while True:
+            try:
+                srv.bind(("127.0.0.1", PORT))
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
         srv.listen(64)
+        return srv
+    except BaseException:
+        srv.close()
+        raise
+
+
+def serve():
+    home=startup_home(sys.argv[1:])
+    previous_restart=os.environ.pop("RELAY_BROWSER_RESTART","")=="1"
+    try:
+        srv=listen_for_relay(previous_restart)
     except OSError:
         if sys.argv[1:]==["--live-preview"]:
             sys.exit("Port 8765 is busy. Stop the running copy before starting the preview.")
@@ -2472,16 +2547,31 @@ if __name__=="__main__":
     core.start()
     print("\n    RELAY    |    Local assistant\n\nOpen "+LOCAL+"\nPC unlock code: "+core.pin+
           "\nKeep this window open. Ctrl+C stops Relay.\nLocal files: "+str(core.desk.files)+"\n")
-    if not core.offline and not os.getenv("RELAY_NO_BROWSER"):
+    if not previous_restart and not core.offline and not os.getenv("RELAY_NO_BROWSER"):
         threading.Timer(1,lambda:webbrowser.open(LOCAL+"/#join="+core.pin)).start()
+    restarting=False
+
+    async def request_restart():
+        nonlocal restarting
+        restarting=True
+        server.should_exit=True
+
     try:
-        server=uvicorn.Server(uvicorn.Config(make_app(core),host="127.0.0.1",port=PORT,workers=1,
+        server=uvicorn.Server(uvicorn.Config(make_app(core,request_restart),host="127.0.0.1",port=PORT,workers=1,
              http="h11",ws="none",proxy_headers=False,access_log=False,log_level="warning",
              server_header=False,limit_concurrency=35,timeout_keep_alive=6,timeout_graceful_shutdown=10))
         server.run(sockets=[srv])
     finally:
-        core.close()
-        srv.close()
+        try:
+            core.close(worker_timeout=10 if restarting else 1)
+        finally:
+            srv.close()
     if core.improvements and core.improvements.handoff and not core.thread.is_alive():
         from source_update import supervise
         supervise(*core.improvements.handoff)
+    elif restarting:
+        restart_process()
+
+
+if __name__=="__main__":
+    serve()

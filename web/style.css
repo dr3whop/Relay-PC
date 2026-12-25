@@ -50,6 +50,12 @@ button.danger:hover{background:#fce9e4}
 #relayConnection[data-state=reconnecting]{color:var(--warm)}
 #relayConnection[data-state=reconnecting]::before{background:currentColor}
 #shell:not(.paired) #relayConnection[data-state=connected]{display:none}
+#restartStatus{position:fixed;inset:0;z-index:100;display:grid;place-items:start center;padding:calc(20px + env(safe-area-inset-top)) 16px;background:#142a2440}
+#restartStatus p{display:flex;align-items:center;gap:10px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 8px 30px #142a2426;font-weight:600}
+@media (prefers-reduced-motion:no-preference){
+  #restartStatus svg{animation:relay-restart-spin 1s linear infinite}
+}
+@keyframes relay-restart-spin{to{transform:rotate(360deg)}}
 aside{display:flex;flex-direction:column;overflow-y:auto;flex:none;width:256px;padding:0 16px;background:var(--side);border-right:1px solid var(--line)}
 aside header{height:79px;padding:0 3px 0 7px;display:flex;flex:none;align-items:center;justify-content:space-between}
 .new{margin:4px 2px 21px;justify-content:flex-start;height:43px}

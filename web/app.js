@@ -269,7 +269,7 @@ function clearWorkspace(){
   drafts?.leave();editingDraft=false;resetDraft();
   appearance?.sync(null);
   ticket='';$('shell').hidden=true;
-  data=null;pcFiles.reset();chatLinks.reset();$('code').value='';
+  data=null;syncRestartButton();pcFiles.reset();chatLinks.reset();$('code').value='';
   clearTelemetry();
 }
 function lock(dropToken=true){
@@ -308,7 +308,11 @@ async function api(route,body={},file=null,signal){
     const v=(route==='download'||route==='speak')&&r.ok?await r.blob():await r.json();
     if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
     if(r.status===401&&route!=='login')lock();
-    if(!r.ok)throw Error(v.error||'Could not complete request.');
+    if(!r.ok){
+      const error=Error(v.error||'Could not complete request.');
+      if(route==='system/restart'&&r.status===409)error.activeJobs=v.activeJobs;
+      throw error;
+    }
     if(w&&route==='spaces'&&['create','select'].includes(body.op)&&(v.project!==w.project||v.version!==w.version))
       reloadProject();
     return v;
@@ -339,6 +343,7 @@ async function unlock(code,fromLauncher=false){
     if(!ticket)return;
     data=home||await api('home');lastHome=lastGood=Date.now();
     $('shell').classList.toggle('paired',!data.pc);
+    syncRestartButton();
     relayConnection(true);
     appearance?.sync(data);
     const saved=preference(modeKey);
@@ -358,6 +363,56 @@ $('unlock').onsubmit=e=>{
   const input=$('code').value.trim();
   unlock(localRelay?input:input.replace(/[\s-]+/g,''));
 };
+function syncRestartButton(){
+  $('restartRelay').hidden=!(localRelay&&data?.pc===true);
+}
+async function waitForRelayRestart(instance){
+  const deadline=Date.now()+60000;
+  while(Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,500));
+    try{
+      const response=await fetch('/api/health',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(2000)});
+      if(response.ok){
+        const health=await response.json();
+        if(typeof health.instance==='string'&&health.instance&&health.instance!==instance)return;
+      }
+    }catch{/* The old server can disconnect requests as it shuts down. */}
+  }
+  throw Error('Relay did not reconnect. Check the Relay window, then reload this page.');
+}
+async function restartRelay(){
+  const button=$('restartRelay'), status=$('restartStatus'), shell=$('shell');
+  if(button.hidden||button.disabled)return;
+  button.disabled=true;
+  let reconnected=false;
+  try{
+    let accepted;
+    try{
+      accepted=await api('system/restart');
+    }catch(error){
+      if(!Array.isArray(error.activeJobs)||!error.activeJobs.length)throw error;
+      const jobs=error.activeJobs.map(job=>job.mode+' ('+job.state+')').join(', ');
+      if(!window.confirm('Restart Relay and interrupt active work? '+jobs))return;
+      accepted=await api('system/restart',{force:true});
+    }
+    status.hidden=false;
+    shell.inert=true;
+    await waitForRelayRestart(accepted.instance);
+    reconnected=true;
+  }catch(error){
+    notify(error.message);
+    return;
+  }finally{
+    if(!reconnected){
+      status.hidden=true;
+      shell.inert=false;
+      button.disabled=false;
+      if(!button.hidden)button.focus();
+    }
+  }
+  window.location.reload();
+}
+$('restartRelay').onclick=restartRelay;
 function relayConnection(connected){
   const status=$('relayConnection');
   const state=connected?'connected':'reconnecting';
@@ -2950,7 +3005,7 @@ async function pulse(){
   if(polling){repoll=true;return}
   polling=true;
   try{
-    if(!ticket||!data||(document.hidden&&!gameTalk?.id)||busy)return;
+    if(!ticket||!data||(document.hidden&&!gameTalk?.id)||busy||$('restartStatus').hidden===false)return;
     const job=currentWork();
     if(job){
       // A different tab may switch projects while this view is streaming.
