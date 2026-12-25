@@ -7,6 +7,7 @@ from unittest import TestCase, mock
 
 import desktop_navigation
 import form_control as form
+import pdf_copy
 from model import Stopped
 from relay import Relay
 from window_control import Target
@@ -16,6 +17,77 @@ COMMAND = "Fill local print form: Part=Parts tray; Planned_g=240; Used_g=306"
 WINDOW = Target(111, 222, 333, "firefox.exe", "Print draft")
 OTHER = replace(WINDOW, handle=112)
 PAGE = "a" * 32
+
+
+class PasteTests(TestCase):
+    def setUp(self):
+        self.write = self.enterContext(mock.patch.object(pdf_copy, "write_clipboard_text"))
+        self.read = self.enterContext(mock.patch.object(pdf_copy, "read_clipboard_text"))
+        self.text = " Heading\n" + "\t- résumé 📋\n" * 1000
+        self.read.return_value = self.text
+        self.field = form.PasteField(123, "📋old\r\nend", 2, 5)
+        self.observe = mock.Mock(return_value=self.field)
+        self.send = mock.Mock()
+        self.guard = mock.Mock()
+
+    def execute(self):
+        form.paste_field(self.text, observe=self.observe, paste=self.send,
+                         guard=self.guard, commit=lambda dispatch: dispatch())
+
+    def test_pastes_long_formatted_text_once_and_verifies_selection_replacement(self):
+        expected = "📋" + self.text.replace("\n", "\r\n") + "\r\nend"
+        self.observe.side_effect = [self.field, self.field, replace(self.field, value=expected)]
+        self.execute()
+        self.write.assert_called_once_with(self.text)
+        self.send.assert_called_once_with(self.field.control)
+
+    def test_changed_clipboard_or_selection_prevents_dispatch(self):
+        self.read.return_value = "a newer clipboard entry"
+        with self.assertRaisesRegex(ValueError, "clipboard changed"):
+            self.execute()
+        self.read.return_value = self.text
+        self.observe.side_effect = [self.field, replace(self.field, start=3)]
+        with self.assertRaisesRegex(ValueError, "field or selection changed"):
+            self.execute()
+        self.send.assert_not_called()
+
+    def test_partial_paste_fails_readback_without_retrying(self):
+        self.observe.side_effect = [self.field, self.field, replace(self.field, value=self.text[:-10])]
+        with self.assertRaisesRegex(ValueError, "could not be verified"):
+            self.execute()
+        self.send.assert_called_once()
+
+    def test_clipboard_changed_at_dispatch_stops_paste(self):
+        version = mock.Mock(side_effect=[1, 1, 2])
+        with self.assertRaisesRegex(ValueError, "clipboard changed"):
+            form.paste_field(self.text, observe=self.observe, paste=self.send,
+                             guard=self.guard, commit=lambda dispatch: dispatch(), clipboard_version=version)
+        self.send.assert_not_called()
+
+    def test_pastes_existing_text_without_rewriting_clipboard(self):
+        after = replace(self.field, value="📋" + self.text + "\r\nend")
+        self.observe.side_effect = [self.field, self.field, after]
+        form.paste_field(None, observe=self.observe, paste=self.send,
+                         guard=self.guard, commit=lambda dispatch: dispatch())
+        self.write.assert_not_called()
+        self.send.assert_called_once_with(self.field.control)
+
+    def test_empty_clipboard_stops_before_field_access(self):
+        self.read.return_value = ""
+        with self.assertRaisesRegex(ValueError, "clipboard has no text"):
+            form.paste_field(None, observe=self.observe, paste=self.send,
+                             guard=self.guard, commit=lambda dispatch: dispatch())
+        self.observe.assert_not_called()
+        self.send.assert_not_called()
+
+    def test_quick_paste_routes_original_multiline_payload_without_model(self):
+        task = mock.Mock(approved=False)
+        arguments = [mock.Mock() for _ in range(6)]
+        with mock.patch.object(desktop_navigation, "_quick_paste", return_value="verified") as quick_paste:
+            result = desktop_navigation.run_desktop(
+                task, mock.Mock(), {"prompt": "Paste text:\r\n" + self.text}, *arguments)
+        self.assertEqual(result, "verified")
+        quick_paste.assert_called_once_with(task, self.text, arguments[0], arguments[3], arguments[4])
 
 
 class Tab(HTMLParser):

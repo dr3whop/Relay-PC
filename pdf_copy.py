@@ -1,4 +1,4 @@
-"""Verified plain-text PDF copies. No markup, user-selected paths or font fallback.
+"""Verified plain-text PDF copies and bounded plain-text clipboard access.
 
 Line endings are normalized and tabs advance to the next four-column stop.
 All other characters, spaces and blank lines are preserved. The verifier is
@@ -6,7 +6,10 @@ only for copies produced by this version of the writer.
 """
 from functools import lru_cache
 from io import BytesIO
+import os
 from pathlib import Path
+import subprocess
+import sys
 from threading import RLock
 
 from PIL import ImageFont
@@ -17,6 +20,11 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from desk import SIZES, check
+
+try:
+    import pyperclip
+except ImportError:
+    pyperclip = None
 
 
 _NAME = "RelayEmbeddedVera"
@@ -29,6 +37,79 @@ _LIMIT = "Use up to 50,000 characters and 40 pages of plain text per PDF."
 _FAILED = "The PDF copy failed verification. Check the text before trying again."
 # ReportLab's TrueType font registration and subsetting use shared font objects.
 _LOCK = RLock()
+MAX_CLIPBOARD_BYTES = 1024 * 1024
+_CLIPBOARD_LIMIT = "Use up to 1 MiB of Unicode text on the clipboard, without NUL characters."
+_CLIPBOARD_ERROR = "Windows clipboard access failed. Check the clipboard and try again."
+
+
+def _clipboard_bytes(text):
+    if isinstance(text, str) and len(text) <= MAX_CLIPBOARD_BYTES and "\0" not in text:
+        try:
+            data = text.encode("utf-8")
+        except UnicodeEncodeError:
+            pass
+        else:
+            if len(data) <= MAX_CLIPBOARD_BYTES:
+                return data
+    raise ValueError(_CLIPBOARD_LIMIT)
+
+
+def _clipboard_powershell(script, data=b""):
+    if sys.platform != "win32":
+        raise ValueError(_CLIPBOARD_ERROR)
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        return subprocess.run(
+            [str(powershell), "-NoProfile", "-NonInteractive", "-STA", "-Command",
+             "$ErrorActionPreference = 'Stop'; " + script],
+            input=data, capture_output=True, check=True, timeout=5,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError(_CLIPBOARD_ERROR) from None
+
+
+def read_clipboard_text():
+    """Read Unicode text, returning an empty string for a non-text or empty clipboard."""
+    if pyperclip is not None:
+        try:
+            value = pyperclip.paste()
+        except (OSError, pyperclip.PyperclipException):
+            pass
+        else:
+            _clipboard_bytes(value)
+            return value
+    raw = _clipboard_powershell(
+        "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+        "$text = Get-Clipboard -Raw -TextFormatType UnicodeText; "
+        f"if ([Text.Encoding]::UTF8.GetByteCount([string]$text) -gt {MAX_CLIPBOARD_BYTES}) "
+        "{ [Console]::Write([char]0) } else { [Console]::Write([string]$text) }"
+    )
+    try:
+        value = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(_CLIPBOARD_ERROR) from None
+    _clipboard_bytes(value)
+    return value
+
+
+def write_clipboard_text(text):
+    """Replace clipboard contents with text. An empty string clears the clipboard."""
+    data = _clipboard_bytes(text)
+    if pyperclip is not None:
+        try:
+            pyperclip.copy(text)
+        except (OSError, pyperclip.PyperclipException):
+            pass
+        else:
+            return
+    _clipboard_powershell(
+        "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); "
+        "$text = [Console]::In.ReadToEnd(); "
+        "if ($text.Length) { Set-Clipboard -Value $text } "
+        "else { Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::Clear() }",
+        data,
+    )
 
 
 @lru_cache(maxsize=1)
