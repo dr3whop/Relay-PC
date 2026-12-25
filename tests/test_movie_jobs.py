@@ -12,6 +12,7 @@ import comfy_receipts
 import movie_edit
 import movie_jobs as films
 import movie_plan
+import movie_sound
 from tests.test_movie_edit import wav
 from relay import Relay
 from test_access import ScriptedStudio
@@ -53,6 +54,7 @@ class MovieJobTests(TestCase):
         self.ace = self.enterContext(mock.patch("ace_music.generate"))
         self.release = self.enterContext(mock.patch("comfy_runtime.release_idle"))
         self.create_sound = films.movie_sound.create
+        self.create_sound = movie_sound.create
         self.sound = self.enterContext(mock.patch("movie_sound.create", side_effect=self.narrate))
         self.enterContext(mock.patch("comfy_runtime.root", return_value=self.root))
         self.enterContext(mock.patch("comfy_runtime.interpreter", return_value=self.root/"python.exe"))
@@ -162,6 +164,79 @@ class MovieJobTests(TestCase):
         self.plan.assert_not_called()
         self.ace_check.assert_not_called()
         self.ace.assert_not_called()
+
+    def test_one_prompt_studio_produces_a_receipt_after_verified_gpu_handoffs(self):
+        prompt = "Create a 30-second sci-fi trailer with custom background music and narration"
+        self.submit(mode="chat", option="", autoRoute=True, prompt=prompt)
+        events = []
+        self.direct.side_effect = lambda *args: events.append("plan") or self.direction
+        self.ready.side_effect = lambda *args: events.append("video")
+        score = wav(data=bytes(30*48000*4))
+
+        def generate(*args, **kwargs):
+            events.append("ace")
+            self.assertTrue(self.core.gpu.status()["busy"])
+            self.assertTrue(kwargs["owned"])
+            self.assertEqual(self.check.call_count, 5)
+            return score
+
+        def record(target, *args, **kwargs):
+            events.append("voice")
+            target.write_bytes(wav())
+
+        def mix(python, voice, music, target, **kwargs):
+            events.append("duck")
+            self.assertEqual(music.read_bytes(), score)
+            target.write_bytes(wav())
+
+        self.ace.side_effect = generate
+        self.sound.side_effect = self.create_sound
+        with (mock.patch("comfy_runtime.release_render", side_effect=lambda _: events.append("video-free") or True),
+              mock.patch("ace_music.released", side_effect=lambda: events.append("ace-free") or True),
+              mock.patch("movie_sound.record", side_effect=record),
+              mock.patch("movie_edit.mix", side_effect=mix)):
+            job = self.run_job()
+        self.assertEqual(events, ["plan", "video", "video-free", "ace", "ace-free", "voice", "duck"])
+        receipt = job["context"]["movie"]["productionReceipt"]
+        self.assertEqual(receipt["shot_plan"], PLAN)
+        self.assertEqual(receipt["direction"]["narration"], self.direction["narration"])
+        self.assertEqual(receipt["fallback_notes"], [])
+        self.assertEqual(Path(receipt["final_mp4"]).read_bytes(), b"checked movie")
+        self.assertEqual(set(receipt["stems"]), {"music", "narration", "mix"})
+        self.assertEqual(Path(receipt["stems"]["music"]).read_bytes(), score)
+        self.assertFalse(self.core.gpu.status()["busy"])
+
+    def test_one_prompt_studio_exports_an_animatic_when_local_services_are_unavailable(self):
+        self.submit(prompt="Make a full short video with music and voiceover")
+        self.direct.side_effect = ValueError("Planner offline")
+        self.ready.side_effect = ValueError("ComfyUI offline")
+        self.ace_check.side_effect = ValueError("ACE offline")
+        self.voice_check.side_effect = ValueError("TTS unavailable")
+
+        def assemble(python, plan, target, **kwargs):
+            self.assertEqual(len(plan["shots"]), 5)
+            self.assertIsNone(kwargs["soundtrack"])
+            target.write_bytes(b"checked animatic")
+
+        with (mock.patch("comfy_runtime.release_render", return_value=True),
+              mock.patch("movie_edit.assemble_animatic", side_effect=assemble)):
+            job = self.run_job()
+        receipt = job["context"]["movie"]["productionReceipt"]
+        self.assertEqual(receipt["picture"], "Storyboard animatic")
+        self.assertEqual(len(receipt["fallback_notes"]), 4)
+        self.assertEqual(len(receipt["direction"]["narration"]), 3)
+        self.assertEqual(receipt["stems"], {})
+        self.post.assert_not_called()
+        self.ace.assert_not_called()
+
+    def test_studio_stops_before_ace_when_render_memory_cannot_be_verified(self):
+        self.submit(prompt="Make a full short video with music and voiceover")
+        with mock.patch("comfy_runtime.release_render", return_value=False):
+            job = self.run_job("failed")
+        self.assertIn("ComfyUI GPU memory release is unverified", job["error"])
+        self.ace.assert_not_called()
+        self.sound.assert_not_called()
+        self.edit.assert_not_called()
 
     def test_adapt_screenplay_instead_of_rendering_text_verbatim(self):
         with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx"):

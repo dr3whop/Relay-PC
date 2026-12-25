@@ -207,6 +207,42 @@ def direct(core, job, stopped):
     return _generate(core, job, stopped, _DIRECT_GUIDE, _DIRECT_FORMAT, _direction)
 
 
+def studio_direction(core, job, stopped):
+    """Return a checked local direction, with a deterministic template if planning is unavailable."""
+    try:
+        return direct(core, job, stopped), None
+    except (OSError, ValueError):
+        if stopped():
+            raise Stopped()
+    source = re.sub(r"https?://\S+|\x60+", " ", job["prompt"], flags=re.I)
+    source = " ".join("".join(c if c.isprintable() else " " for c in source).split())[:170]
+    source = _SCRIPT.sub(" ", source).strip(" .") or "An original cinematic trailer"
+    title = "Beyond the Signal" if re.search(r"\b(?:sci[- ]fi|space)\b", source, re.I) else "The Turning Point"
+    actions = (
+        "Wide establishing shot. Reveal the setting at the start of the story.",
+        "Medium tracking shot. Follow a detail that draws attention toward the main action.",
+        "Tight close-up. Reveal a change that raises the stakes.",
+        "Low moving camera. Follow the decisive action as it changes the scene.",
+        "Wide pullback. Reveal the consequence and leave room for the closing title.",
+    )
+    if re.search(r"\b(?:sci[- ]fi|space)\b", source, re.I):
+        actions = (
+            "Wide establishing shot. A dark orbital outpost rolls into the light of a distant star.",
+            "Medium tracking shot. A helmeted pilot follows a pulsing beacon through a steel corridor.",
+            "Tight close-up. The beacon fractures into three signals and the lights drop.",
+            "Low moving camera. The pilot launches a shuttle as the outpost loses power.",
+            "Wide pullback. The shuttle slips past the horizon as a second beacon answers.",
+        )
+    plan = dict(title=title, premise=source,
+                shots=[f"{action} Production brief {source}." for action in actions])
+    direction = dict(plan=plan, cast=[[] for _ in actions], mood="suspense",
+                     narration=["The first sign was easy to miss at a distance.",
+                                "Then everything began to move in the same direction.",
+                                "One final choice would decide what came after."],
+                     music="Original atmospheric instrumental with a restrained pulse and a rising final cue.")
+    return validate_direction(direction), "Local planner unavailable. Used a deterministic shot and sound plan."
+
+
 def _generate(core, job, stopped, guide, response_format, compile_draft):
     """Caller holds the GPU reservation. Retry a rejected draft before any render is submitted."""
     model = job.get("model")

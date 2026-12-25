@@ -207,7 +207,7 @@ def _release(child, sid):
 
 
 @contextmanager
-def _service(stopped, stage):
+def _service(stopped, stage, *, owned=False):
     _guard(stopped)
     child = None
     session = {}
@@ -228,6 +228,8 @@ def _service(stopped, stage):
             if child:
                 check(child.poll() is None, _SETUP)
             if _identity():
+                check(not owned or child is not None,
+                      "ACE Music is already running outside this production.")
                 _flash()
                 info = _call("info", timeout=15)
                 if info.get("readiness") == "ready":
@@ -281,10 +283,12 @@ def released():
         _call("identity", timeout=4)
     except ConnectionRefusedError:
         return True
+    except (OSError, HTTPException, ValueError):
+        return False
     return False
 
 
-def generate(caption, seconds, lyrics, stopped, stage, *, seed=None):
+def generate(caption, seconds, lyrics, stopped, stage, *, seed=None, owned=False):
     """Submit once, poll a validated song ID, return only a complete, bounded WAV."""
     check(isinstance(caption, str) and 0 < len(caption.strip()) <= 2000
           and isinstance(lyrics, str) and len(lyrics) <= 6000
@@ -295,7 +299,7 @@ def generate(caption, seconds, lyrics, stopped, stage, *, seed=None):
     if seed is not None:
         options["seed"] = seed
     try:
-        with _service(stopped, stage) as session:
+        with _service(stopped, stage, **({"owned": True} if owned else {})) as session:
             stage(f"Creating {seconds} seconds of music with ACE Music")
             _guard(stopped)
             song = _call("sessions", options, timeout=15)
