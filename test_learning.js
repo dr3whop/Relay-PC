@@ -152,6 +152,8 @@ test('general improvements use only Personal on the PC and send an optional focu
   await showSource(update());
   assert.ok(root.attached);
   assert.match(root.html,/Improve Relay/);
+  assert.match(root.html,/aria-pressed="true">Review &amp; Approve/);
+  assert.match(root.html,/aria-pressed="false">Auto-Apply Verified Patches/);
   assert.match(panel.html,/What improved/);
   assert.equal(posts().length,1);
   const toggle=root.click('automatic');
@@ -195,7 +197,8 @@ test('general source approval shows the full escaped diff, rechecks the review a
   assert.match(root.html,/\+last line/);
   assert.doesNotMatch(root.html,/<img/);
   assert.match(root.html,/Windows account privileges/);
-  assert.match(root.html,/separate copy/);
+  assert.match(root.html,/Windows sandbox/);
+  assert.match(root.html,/local Git checkpoint/);
   root.click('back');
   assert.equal(root.focused,'review');
   assert.equal(posts().length,1);
@@ -240,7 +243,7 @@ test('source explanations show the action, change, purpose and affected lines be
   check();
   root.click('review');
   check();
-  assert.ok(root.html.indexOf('Why it matters')<root.html.indexOf('Approve, test'));
+  assert.ok(root.html.indexOf('Why it matters')<root.html.indexOf('Approve &amp; install'));
   await showSource({...record,state:'active',canRollback:true});
   check(true);
 });

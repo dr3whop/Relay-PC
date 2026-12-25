@@ -50,8 +50,9 @@ def path_in(root, name):
 
 def tracked(root):
     # Use only the local index as the inventory. No remote or working-tree add.
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     raw = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "-z"], check=True,
-                         timeout=10, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         env=env, timeout=10, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     names = raw.decode("utf-8").rstrip("\0").split("\0")
     require({"relay.py", "tools/required_tests.json", "web/app.js", "source_update.py"} <= set(names), _CHANGED)
@@ -117,7 +118,7 @@ def verify(folder, contents):
     require(all(path_in(folder, name).read_bytes() == raw for name, raw in contents.items()), _CHANGED)
 
 
-def freeze(root, profile, base, files, changes, report, summary, diff, explanation=None):
+def freeze(root, profile, base, files, changes, report, summary, diff, explanation=None, *, checkpoint=False):
     """Seal an independent recovery program and exact tested bytes outside both trees."""
     require(files and changes and changes.keys() <= sources(files).keys())
     require(stamp(tracked(root)) == stamp(files), _CHANGED)
@@ -133,7 +134,7 @@ def freeze(root, profile, base, files, changes, report, summary, diff, explanati
     put(slot/"recover.py", files["source_update.py"])
     record(slot/"plan.json", dict(root=str(root), profile=str(profile), previous=previous,
            before=stamp(files), after=stamp(files | changes), names=sorted(changes),
-           report=report, summary=summary, diff=diff, explanation=explanation))
+           report=report, summary=summary, diff=diff, explanation=explanation, checkpoint=checkpoint))
     return slot
 
 
@@ -290,6 +291,13 @@ def supervise(slot, undo=False):
             verify(slot/"before",files)
             record(slot/"inventory.json", preserve(profile, slot/"profile"))
             kit_plan(slot, profile, files, new)
+            if plan.get("checkpoint"):
+                from git_connection import source_checkpoint
+
+                tag = source_checkpoint(root, allow_verified_edits=bool(expected))
+                require(stamp(tracked(root)) == plan["before"], _CHANGED)
+                plan["gitCheckpoint"] = tag
+                record(slot/"plan.json", plan)
         record(base/"pending.json", dict(slot=slot.name, undo=undo))
         writing = True
         switch(root,profile,slot,plan,not undo)
@@ -305,7 +313,9 @@ def supervise(slot, undo=False):
             if launched:
                 restore_profile(profile,slot)
         record(base/"status.json", dict(active=expected,state="failed",message=(
-            "Startup failed. Relay restored the previous version and profile." if launched else
+            "Startup failed. Relay restored the previous version and profile."
+            + (" Git checkpoint " + plan["gitCheckpoint"] + "." if plan.get("gitCheckpoint") else "")
+            if launched else
             "The stopped backup or update check failed. The previous version is unchanged.")))
         (base/"pending.json").unlink(missing_ok=True)
         start(root)
@@ -313,7 +323,8 @@ def supervise(slot, undo=False):
     record(base/"status.json", dict(active=plan["previous"] if undo else slot.name,
            state="reverted" if undo else "active",
            message="Restored the prior version and profile. The newer profile was preserved separately."
-                   if undo else plan["report"]+" Installed and passed startup checks."))
+                   if undo else plan["report"]+" Installed and passed startup checks."
+                   + (" Git checkpoint " + plan["gitCheckpoint"] + "." if plan.get("gitCheckpoint") else "")))
     (base/"pending.json").unlink(missing_ok=True)
     if undo:
         start(root)

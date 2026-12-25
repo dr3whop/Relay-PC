@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import time
 from zipfile import BadZipFile
 
@@ -66,6 +67,74 @@ def migrate(db):
         id TEXT PRIMARY KEY, support TEXT NOT NULL UNIQUE REFERENCES learning_outcomes(job) ON DELETE CASCADE,
         previous TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, passed INTEGER NOT NULL DEFAULT 0,
         total INTEGER NOT NULL DEFAULT 0, elapsed INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)""")
+
+
+    db.execute("""CREATE TABLE IF NOT EXISTS improvement_events(
+        job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, target TEXT NOT NULL, created REAL NOT NULL,
+        handled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job,kind,target))""")
+
+
+# Only fixed categories and code paths reach the model.
+_FRICTION = {
+    "command failure": 4, "desktop verification retry": 3,
+    "local model fallback": 2, "user correction": 3,
+}
+_FAILURE_TARGET = {
+    "chat": "orchestrator.py", "agent": "orchestrator.py",
+    "desktop": "desktop_navigation.py", "code": "code_worker.py",
+    "docx": "relay.py", "xlsx": "relay.py", "pptx": "relay.py",
+    "music": "relay.py", "render": "relay.py", "movie": "relay.py",
+}
+
+
+def improvement_enabled(core):
+    return bool(core.one("""SELECT 1 FROM project_spaces p LEFT JOIN learning_controls c
+        ON c.project=p.id WHERE p.id='owner' AND p.memory=1 AND coalesce(c.paused,0)=0"""))
+
+
+def friction(job, kind, target):
+    job.setdefault("_friction", set()).add((kind, target))
+
+
+def command_failed(job):
+    target = _FAILURE_TARGET.get(job["mode"])
+    if target:
+        friction(job, "command failure", target)
+
+
+def record_friction(core, job):
+    meta = job["context"]
+    if (not job.get("_friction") or job["project"] != "owner" or job["origin"] != "desktop" or
+            any(meta.get(k) for k in ("temporary", "memoryOff", "offline"))):
+        return
+    try:
+        with core.lock, core.db:
+            if not improvement_enabled(core):
+                return
+            for kind, target in job["_friction"]:
+                core.sql("""INSERT OR IGNORE INTO improvement_events(job,kind,target,created)
+                            VALUES(?,?,?,?)""", job["id"], kind, target, time.time())
+            core.sql("DELETE FROM improvement_events WHERE created<=?", time.time()-LIFETIME)
+    except (OSError, ValueError, sqlite3.Error):
+        return  # Learning cannot fail the user's job.
+
+
+def improvement_candidates(core):
+    if not improvement_enabled(core):
+        return []
+    rows = core.many("""SELECT kind, target, count(*) AS count, max(created) AS seen
+        FROM improvement_events WHERE handled=0 AND created>? GROUP BY kind,target
+        HAVING count(*)>=2""", time.time()-LIFETIME)
+    for row in rows:
+        row["priority"] = row["count"] * _FRICTION[row["kind"]]
+    return sorted(rows, key=lambda row: (-row["priority"], -row["seen"], row["target"], row["kind"]))
+
+
+def handle_candidate(core, candidate):
+    if candidate:
+        core.sql("""UPDATE improvement_events SET handled=1 WHERE kind=? AND target=?
+                    AND created<=?""", candidate["kind"], candidate["target"], candidate["seen"])
 
 
 def _rewrite(prompt):
@@ -678,6 +747,8 @@ def dispatch(core, session, project, version, data):
                 core.sql("DELETE FROM review_attempts WHERE project=?", project)
                 core.sql("DELETE FROM approved_changes WHERE project=?", project)
                 desktop_learning.reset(core,project)
+                if project == "owner":
+                    core.sql("DELETE FROM improvement_events")
             paused = state["paused"] if op == "reset" else int(op == "pause")
             core.sql("""INSERT INTO learning_controls(project,paused,epoch) VALUES(?,?,1)
                       ON CONFLICT(project) DO UPDATE SET paused=excluded.paused,epoch=epoch+1""", project, paused)

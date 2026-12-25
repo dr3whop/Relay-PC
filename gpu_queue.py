@@ -68,6 +68,15 @@ class GPUQueue:
             self._changed.notify_all()
             return self.status()
 
+    def yield_idle(self):
+        """Signal background work as soon as a foreground job is accepted."""
+        with self._changed:
+            if self._active and self._active.idle:
+                self._active._stop.set()
+            for lease in self._idle:
+                lease._stop.set()
+            self._changed.notify_all()
+
     def wake(self):
         """Promptly recheck external Stop flags without waiting for the next poll."""
         with self._changed:
@@ -105,6 +114,9 @@ class GPUQueue:
                     item.owner == owner for line in (self._foreground, self._idle) for item in line):
                 raise Busy("This task already has a GPU reservation or is waiting for one.")
             lane.append(lease)
+            if not idle and blocking and timeout != 0 and active and active.idle:
+                active._stop.set()
+                self._changed.notify_all()
         try:
             last_stage = None
             while True:
@@ -124,8 +136,6 @@ class GPUQueue:
                         break
                     if not blocking or timeout == 0:
                         raise Busy("GPU work is paused." if self._paused else "The GPU is in use.")
-                    if self._active and self._active.idle and not idle:
-                        self._active._stop.set()
                     message = "GPU work is paused" if self._paused else "Waiting for the GPU"
                     if stage is None or last_stage == message:
                         self._changed.wait(.1 if remaining is None else min(.1, remaining))

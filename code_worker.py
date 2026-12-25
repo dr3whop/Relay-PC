@@ -196,8 +196,8 @@ def _job_limits():
     return limits
 
 
-def _isolated(payload, cancelled):
-    end = time.monotonic() + _TIME
+def _isolated(payload, cancelled, *, prepare=None):
+    end = time.monotonic() + (_TIME if prepare is None else 120)
     sandbox._deadline(end, cancelled)
     if os.name != "nt" or C.sizeof(sandbox.P) != 8:
         raise OSError(_UNAVAILABLE)
@@ -213,12 +213,129 @@ def _isolated(payload, cancelled):
         check(job)
         resources.callback(api(k, "CloseHandle", D, P), job)
         limits = _job_limits()
+        if prepare is not None:
+            limits.process_time = 60 * 10_000_000
+            limits.memory = limits.total = 768 * 1024 * 1024
         check(api(k, "SetInformationJobObject", D, P, D, P, D)(job, 9, C.byref(limits), C.sizeof(limits)))
         sandbox._temporary_paths(k, root, identity)
-        command = _copy_runtime(root)
-        sandbox._grant(k, a, sandbox._system(k), sid, root, compiling=False)
+        system = sandbox._system(k)
+        command = _copy_runtime(root) if prepare is None else prepare(root)
+        sandbox._grant(k, a, system, sid, root, compiling=False)
+        if prepare is not None:
+            sandbox._grant(k, a, system, sid, root / "scratch", compiling=True)
         sandbox._deadline(end, cancelled)
-        return sandbox._execute(k, job, sid, root, command, payload, end, cancelled)
+        if prepare is None:
+            return sandbox._execute(k, job, sid, root, command, payload, end, cancelled)
+        return sandbox._execute(k, job, sid, root, command, payload, end, cancelled, max_output=65536)
+
+
+_TEST_RUNNER = """
+import faulthandler
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+faulthandler.dump_traceback_later(45, exit=True)
+changed, modules = json.load(sys.stdin)
+root = Path.cwd() / "candidate"
+scratch = str(Path.cwd() / "scratch")
+for key in ("TMP", "TEMP", "TMPDIR"):
+    os.environ[key] = scratch
+tempfile.tempdir = scratch
+
+# Windows Python sets an explicit DACL for mode 0700. AppContainer
+# can create directories here only with the disposable scratch ACL.
+mkdir = os.mkdir
+def mkdir_in_sandbox(path, mode=0o777, *, dir_fd=None):
+    if mode == 0o700 and dir_fd is None and Path(os.path.abspath(os.fsdecode(path))).is_relative_to(scratch):
+        mode = 0o777
+    return mkdir(path, mode, dir_fd=dir_fd)
+
+os.mkdir = mkdir_in_sandbox
+with tempfile.TemporaryDirectory():
+    pass
+os.chdir(root)
+for name in changed:
+    compile((root / name).read_bytes(), name, "exec", dont_inherit=True)
+sys.path[:0] = [str(root), str(root / "tests")]
+suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+result = unittest.TextTestRunner(verbosity=1).run(suite)
+if not result.wasSuccessful() or result.testsRun <= len(result.skipped):
+    sys.exit(1)
+print("Relay sandbox unit checks passed.")
+"""
+
+
+def _test_runtime(root, cancelled):
+    """Copy runtime dependencies without processing .pth files or following links."""
+    _copy_runtime(root)
+    base = Path(sys.base_prefix).resolve(strict=True)
+    packages = Path(sys.prefix) / "Lib" / "site-packages"
+    total = 0
+
+    def copy(source, target):
+        nonlocal total
+        for folder, dirs, files in os.walk(source):
+            relative = Path(folder).relative_to(source)
+            dirs[:] = [name for name in dirs if name not in {"__pycache__", "site-packages"}
+                       and not getattr((Path(folder) / name).lstat(), "st_file_attributes", 0) & 1024
+                       and not (Path(folder) / name).is_symlink()]
+            for name in files:
+                if cancelled():
+                    raise InterruptedError("Testing cancelled.")
+                path = Path(folder) / name
+                info = path.lstat()
+                if (path.suffix in {".pth", ".pyc"} or not stat.S_ISREG(info.st_mode)
+                        or getattr(info, "st_file_attributes", 0) & 1024):
+                    continue
+                total += info.st_size
+                if total > 512 * 1024 * 1024:
+                    raise ValueError("The copied Python test runtime is too large.")
+                dest = target / relative / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+
+    copy(base / "Lib", root / "Lib")
+    copy(base / "DLLs", root / "DLLs")
+    copy(packages, root / "packages")
+    version = f"python{sys.version_info.major}{sys.version_info.minor}"
+    (root / (version + "._pth")).write_bytes(b"Lib\nDLLs\npackages\n")
+    return [root / "python.exe", "-I", "-S", "-B", "-X", "utf8", "-c", _TEST_RUNNER]
+
+
+def check_patch(files, changed, modules, *, cancelled):
+    """Compile changed Python files and run the named suites inside AppContainer."""
+    import json
+
+    def prepare(root):
+        command = _test_runtime(root, cancelled)
+        (root / "scratch").mkdir()
+        for name, data in files.items():
+            if cancelled():
+                raise InterruptedError("Testing cancelled.")
+            path = root / "candidate" / name
+            if not path.resolve().is_relative_to(root / "candidate"):
+                raise ValueError("Invalid sandbox source path.")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                stream.write(data)
+        return command
+
+    payload = json.dumps([sorted(changed), sorted(modules)]).encode("ascii")
+    try:
+        status, output = _isolated(payload, cancelled, prepare=prepare)
+    except InterruptedError:
+        raise
+    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError):
+        raise ValueError("The isolated unit test worker is unavailable.") from None
+    if status:
+        return output.decode("utf-8", errors="replace")[-6000:] or "The test process exited without a traceback."
+    if not output.rstrip().endswith(b"Relay sandbox unit checks passed."):
+        raise ValueError("The isolated unit test worker returned no result.")
+    return ""
 
 
 def check_python(source, differences, *, cancelled=None):

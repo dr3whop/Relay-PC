@@ -196,12 +196,14 @@ def _edits(raw, sources, visible):
     return why.strip(), changed
 
 
-def propose(studio, model, sources, goal, evidence, cancelled):
+def propose(studio, model, sources, goal, evidence, cancelled, *, repair=""):
     """Return an explanation and full replacements for up to three existing files."""
     if cancelled():
         raise Stopped()
     check(sources and type(goal) is str and type(evidence) is str, "No usable source snapshot.")
     context = json.dumps(dict(owner_focus=goal[:2000], metrics=evidence[:1000]), ensure_ascii=False)
+    if repair:
+        context += "\nRepair evidence from the previous isolated check:\n" + json.dumps(repair[-9000:])
     prompt = context + _inventory(sources, goal)
     snippets, visible = _ask(studio, model, cancelled, _SELECT, prompt,
                              lambda raw:_excerpts(_selection(raw), sources, goal))

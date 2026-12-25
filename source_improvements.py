@@ -1,24 +1,23 @@
-"""One PC-wide source proposal at a time. Model output is data until explicit approval."""
+"""One PC-wide source improvement at a time, with isolated patch checks."""
 from difflib import unified_diff
 import json
 from pathlib import Path
 import re
 import secrets
-from tempfile import TemporaryDirectory
 import threading
 import time
 
+import approved_code
 from desk import check
+import learning
 import project_spaces
-import source_checks
 import source_proposal
 import source_update as update
 
 
 _STALE = "This review changed. Refresh Improve Relay and check the current diff."
 _BUSY = "Finish current jobs, pending reviews and Talk before updating Relay."
-_NEW_WORK = 10
-_INTERVAL = 6*3600
+_INTERVAL = 60
 
 
 def review(files, summary, replacements):
@@ -67,31 +66,15 @@ def describe(files, changes, text):
     return dict(text, files=touched)
 
 
-def _eligible(core):
-    return bool(core.one("""SELECT 1 FROM project_spaces p LEFT JOIN learning_controls c
-        ON c.project=p.id WHERE p.id='owner' AND p.memory=1 AND coalesce(c.paused,0)=0"""))
-
-
-def _metrics(core, since=0):
-    # No prompts, model answers, exception text, filenames, user IDs or attached content.
-    if not _eligible(core):
-        return []
-    return core.many("""SELECT mode,state,count(*) AS total FROM
-        (SELECT mode,state FROM jobs WHERE project='owner' AND origin='desktop'
-         AND mode IN ('chat','agent','code','desktop','docx','xlsx','pptx')
-         AND state IN ('failed','done') AND modified>?
-         AND coalesce(json_extract(context,'$.temporary'),0)=0
-         AND coalesce(json_extract(context,'$.memoryOff'),0)=0
-         AND coalesce(json_extract(context,'$.offline'),0)=0
-         ORDER BY modified DESC LIMIT 64)
-         GROUP BY mode,state""", max(since,time.time()-90*86400))
+def _foreground(core):
+    return (core.stopping.is_set() or core.running or core.live is not None or core.talk_session or
+            core.one("""SELECT 1 FROM jobs WHERE state IN ('running','applying','review')
+                        OR (state='queued' AND due<=?) LIMIT 1""", time.time()))
 
 
 def _quiet(core):
     gpu = core.gpu.status()
-    return (not core.stopping.is_set() and not core.running and core.live is None and
-            not core.talk_session and not gpu["busy"] and not gpu["waiting"] and
-            not core.one("SELECT 1 FROM jobs WHERE state IN ('running','applying','queued','review') LIMIT 1"))
+    return not gpu["busy"] and not gpu["waiting"] and not gpu["paused"] and not _foreground(core)
 
 
 class Controller:
@@ -118,6 +101,9 @@ class Controller:
 
     def _automatic(self):
         return self.core.pref("sourceSuggestions")=="1"
+
+    def _auto_apply(self):
+        return self.core.pref("sourceAutoApply") == "1"
 
     def _idle_locked(self):
         return not self.task and not self.handoff and not self.pending.exists() and _quiet(self.core)
@@ -148,17 +134,19 @@ class Controller:
                    state, self.key, active, summary, diff, explanation]
         token = update.digest(json.dumps(binding).encode())
         return dict(id=token,state=state,message=message,summary=summary,diff=diff,explanation=explanation,
-                    automatic=self._automatic(),canRollback=bool(active))
+                    automatic=self._automatic(),autoApply=self._auto_apply(),canRollback=bool(active))
 
     def _begin(self, actor, goal, automatic=False):
         check(self._idle_locked() and not self.proposal, _BUSY)
         check(type(goal) is str and len(goal)<=1000 and "\0" not in goal, "Use a focus of up to 1,000 characters.")
         model = self.core.pref("model")
         check(model, "Choose a local chat model first.")
-        metrics = json.dumps(_metrics(self.core))
-        self.core.persist("sourceLastReview", str(time.time()))
-        self._launch("generating","Reading Relay’s source with the local model.",self._generate,
-                     actor, model, goal.strip(), metrics, automatic)
+        candidates = learning.improvement_candidates(self.core)
+        candidate = candidates[0] if candidates else None
+        if automatic and not candidate:
+            return
+        self._launch("generating","Preparing a patch with the local model.",self._generate,
+                     actor, model, goal.strip(), candidate, automatic, self._auto_apply())
 
     def _launch(self, state, message, target, *args):
         self.key, self.state, self.message = secrets.token_hex(24), state, message
@@ -167,7 +155,7 @@ class Controller:
         self.task.start()
 
     def _cancelled(self):
-        return self.stop.is_set() or self.core.stopping.is_set()
+        return self.stop.is_set() or bool(_foreground(self.core))
 
     def _run(self, target, args):
         try:
@@ -175,73 +163,88 @@ class Controller:
         except Exception:
             with self.core.lock:
                 self.proposal = None
-                self.message = ("Cancelled. Your installation is unchanged." if self._cancelled() else
-                    "No usable edit was produced. Check the model and source, or try a more specific focus."
-                    if self.state=="generating" else
-                    "The session, source or queue changed, or staging failed. Relay did not install the change.")
+                self.message = ("Improvement paused for foreground work or cancellation." if self._cancelled() else
+                    "The local model, isolated checker, or source snapshot was unavailable. Check the setup and try again.")
                 self.state = "failed"
         finally:
             with self.core.lock:
                 self.task = None
 
-    def _generate(self, actor, model, goal, metrics, automatic):
-        files = self._snapshot()
-        with self.core.gpu.reserve("improve-"+self.key,"source review",idle=True,
-                                   cancelled=self._cancelled, timeout=15) as lease:
-            summary, replacements = source_proposal.propose(self.core.studio, model,
-                update.sources(files), goal, metrics, lease.cancelled)
-            check(not lease.cancelled(), _STALE)
-            changes, diff = review(files, summary, replacements)
-            with self.core.lock:
-                self._current(actor)
-                self.message = "Explaining what would change and why it would help."
-            try:
-                details = source_proposal.explain(self.core.studio,model,goal,summary,diff,lease.cancelled)
-                explanation = describe(files, changes, details)
-            except ValueError:
+    def _generate(self, actor, model, goal, candidate, automatic, auto_apply):
+        with self.core.gpu.reserve("improve-"+self.key, "source review", idle=True,
+                                   cancelled=self._cancelled, blocking=False) as lease:
+            files = self._snapshot()
+            names = [candidate["target"]] if candidate else [
+                name for name in approved_code.PATCH_TESTS if name in goal
+            ][:3]
+            if not names:
+                names = ["orchestrator.py", "desktop_navigation.py", "code_worker.py"]
+            available = update.sources({name: files[name] for name in names})
+            metrics = json.dumps(candidate or {})
+            repair = ""
+            for attempt in range(1, 4):
                 with self.core.lock:
-                    self.state = "failed"
-                    self.message = ("Cancelled. Your installation is unchanged." if lease.cancelled() else
-                                    "Relay could not explain the edit clearly. Nothing was run or installed. Try again.")
+                    self._current(actor)
+                    check(not lease.cancelled() and
+                          (not automatic or learning.improvement_enabled(self.core)), _STALE)
+                    self.state, self.message = "generating", f"Drafting patch {attempt} of 3."
+                try:
+                    summary, replacements = source_proposal.propose(
+                        self.core.studio, model, available, goal, metrics, lease.cancelled,
+                        **({"repair": repair} if repair else {}))
+                    changes, diff = review(files, summary, replacements)
+                    check(changes.keys() <= available.keys(), _STALE)
+                except ValueError as exc:
+                    repair = str(exc)
+                    continue
+                with self.core.lock:
+                    check(not lease.cancelled(), _STALE)
+                    self.state, self.message = "testing", f"Checking patch {attempt} of 3 in the local sandbox."
+                report, failure = approved_code.verify_patch(files, changes, lease.cancelled)
+                if not failure:
+                    break
+                repair = diff[:2800] + "\n" + failure
+            else:
+                with self.core.lock:
+                    self._current(actor)
+                    check(not lease.cancelled(), _STALE)
+                    learning.handle_candidate(self.core, candidate)
+                    self.state, self.message = "failed", "Discarded the improvement after three unsuccessful attempts."
                 return
-            check(not lease.cancelled(), _STALE)
-        with self.core.lock:
-            self._current(actor)
-            check(not self._cancelled() and (not automatic or self._automatic() and _eligible(self.core)), _STALE)
-            self.proposal = dict(summary=summary,diff=diff,changes=changes,snapshot=update.stamp(files),
-                                 explanation=explanation)
-            self.state, self.message = "proposed","Check the model’s proposal. No code has run or changed."
-            if re.search(r"(?mi)^-(?!-).*\b(if|unless|require|check|assert\w*|validate\w*|permission\w*|auth\w*|typeof|isinstance)\b",diff):
-                self.message = "This edit replaces or removes a condition or check. Verify what it still protects before approving."
 
-    def _test(self, actor, proposal):
-        files = self._snapshot()
-        check(update.stamp(files)==proposal["snapshot"],_STALE)
-        changes = proposal["changes"]
-        check(review(files,proposal["summary"],{n:b.decode() for n,b in changes.items()})[1]
-              == proposal["diff"], _STALE)
-        with TemporaryDirectory(dir=self.base) as tmp:
-            stage = Path(tmp)/"candidate"
-            update.tree(stage,files | changes)
-            update.verify(stage,files | changes)
+            details = source_proposal.explain(self.core.studio, model, goal, summary, diff, lease.cancelled)
+            explanation = describe(files, changes, details)
             with self.core.lock:
-                self._current(actor)
-                check(not self._cancelled(), _STALE)
-            try:
-                report = source_checks.run(stage,self._cancelled,sorted(changes))
-            except ValueError as exc:
-                with self.core.lock:
-                    self.proposal = None
-                    self.state, self.message = "failed",str(exc)[:400]+" Nothing was installed."
-                return
-            update.verify(stage,files | changes)
-        check(not self._cancelled() and report, _STALE)
-        slot = update.freeze(self.root,self.profile,self.base,files,changes,report,
-                             proposal["summary"],proposal["diff"],proposal["explanation"])
+                check(not lease.cancelled(), _STALE)
+
         with self.core.lock:
             self._current(actor)
-            check(not self._cancelled() and _quiet(self.core),_BUSY)
-            self._restart(slot,False)
+            check(not self._cancelled() and
+                  (not automatic or learning.improvement_enabled(self.core)), _STALE)
+            proposal = dict(summary=summary, diff=diff, changes=changes, snapshot=update.stamp(files),
+                            explanation=explanation, report=report, candidate=candidate)
+            if auto_apply and self._auto_apply():
+                check(_quiet(self.core), _BUSY)
+            else:
+                self.proposal = proposal
+                self.state, self.message = "proposed", report + " Review the verified patch before installing."
+                return
+        self._install(actor, proposal)
+
+    def _install(self, actor, proposal):
+        files = self._snapshot()
+        check(update.stamp(files) == proposal["snapshot"], _STALE)
+        changes = proposal["changes"]
+        check(review(files, proposal["summary"], {n:b.decode() for n,b in changes.items()})[1]
+              == proposal["diff"], _STALE)
+        slot = update.freeze(self.root, self.profile, self.base, files, changes, proposal["report"],
+                             proposal["summary"], proposal["diff"], proposal["explanation"],
+                             checkpoint=True)
+        with self.core.lock:
+            self._current(actor)
+            check(not self._cancelled() and _quiet(self.core), _BUSY)
+            learning.handle_candidate(self.core, proposal["candidate"])
+            self._restart(slot, False)
 
     def _restart(self, slot, undo):
         self.state, self.message = "restarting","Saving a stopped backup and restarting Relay."
@@ -249,20 +252,17 @@ class Controller:
         self.shutdown()
 
     def idle(self):
-        # Only the opt-in changes below schedule model work. Never approve automatically.
+        # Only opt-in idle maintenance consumes GPU time in the background.
         with self.core.lock:
             if time.monotonic() < self.next_check:
                 return
-            self.next_check = time.monotonic()+60
+            self.next_check = time.monotonic()+_INTERVAL
             try:
-                if (not self.owner or self.proposal or not self._automatic() or
-                        not self._idle_locked() or not _eligible(self.core)):
+                if (not self.owner or self.proposal or not (self._automatic() or self._auto_apply()) or
+                        not self._idle_locked() or not learning.improvement_enabled(self.core)):
                     return
                 self._current(self.owner)
-                since = float(self.core.pref("sourceLastReview") or 0)
-                if (time.time()-since >= _INTERVAL and
-                        sum(row["total"] for row in _metrics(self.core,since)) >= _NEW_WORK):
-                    self._begin(self.owner,"",True)
+                self._begin(self.owner,"",True)
             except Exception:
                 # An expired session or unavailable model must not stop the queue.
                 return
@@ -271,7 +271,8 @@ class Controller:
         with self.core.lock:
             self._current(session)
             op = data.get("op")
-            valid = {"status":{"op"},"propose":{"op","goal"},"automatic":{"op","enabled"}}
+            valid = {"status":{"op"},"propose":{"op","goal"},"automatic":{"op","enabled"},
+                     "auto_apply":{"op","enabled"}}
             check(op in (*valid,"approve","rollback","dismiss","cancel") and
                   data.keys()==valid.get(op,{"op","id"}),_STALE)
             current = self._view(session)
@@ -279,11 +280,13 @@ class Controller:
                 return current
             check(not self.pending.exists() and not self.handoff,_BUSY)
             actor = dict(id=session["id"],_version=session.get("_version",0))
-            if op=="automatic":
+            if op in ("automatic","auto_apply"):
                 check(type(data["enabled"]) is bool and not self.task,_STALE)
-                self.core.persist("sourceSuggestions","1" if data["enabled"] else "0")
-                self.core.persist("sourceLastReview",str(time.time()))
+                pref = "sourceSuggestions" if op=="automatic" else "sourceAutoApply"
+                self.core.persist(pref,"1" if data["enabled"] else "0")
                 self.owner = actor
+                self.next_check = 0
+                self.core.wake.set()
             elif op=="propose":
                 self._begin(actor,data["goal"])
             else:
@@ -300,10 +303,11 @@ class Controller:
                 else:
                     check(self.state=="proposed" and self.proposal and not self.task,_STALE)
                     if op=="dismiss":
+                        learning.handle_candidate(self.core, self.proposal["candidate"])
                         self.proposal = None
                         self.state, self.message = "", ""
                     else:
                         check(self._idle_locked(),_BUSY)
-                        self._launch("testing","Running the full test suite on a separate copy.",
-                                     self._test,actor,self.proposal)
+                        self._launch("testing","Preparing a Git checkpoint and stopped backup.",
+                                     self._install,actor,self.proposal)
             return self._view(session)
