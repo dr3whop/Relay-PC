@@ -39,6 +39,7 @@ Match the requested behavior to the most specific row. Open the relevant listed 
 | Compound desktop commands | `desktop_sequences.py` | — |
 | Desktop talk and learned actions | `desktop_talk.py`, `desktop_learning.py` | `tests/test_desktop_talk.py`, `tests/test_desktop_learning.py` |
 | Desktop stop hotkeys and smoke checks | `desktop_stop.py`, `desktop_smoke.py` | — |
+| Folder organization, duplicates, and large or stale files | `file_organizer.py` | `tests/test_file_organizer.py` |
 | Verified form filling and readback | `form_control.py` | `tests/test_form_control.py` |
 | Live desktop guidance and input | `live_desktop.py` | `tests/test_live_desktop.py` |
 | Live overlay and physical takeover | `live_overlay.py` | `tests/test_live_overlay.py` |
