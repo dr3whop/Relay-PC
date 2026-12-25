@@ -227,6 +227,33 @@ class ReleaseAccessibility(unittest.TestCase):
 
 
 class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
+    async def test_bridge_config_requires_authenticated_direct_loopback(self):
+        from relay import LOCAL, make_app
+
+        core = mock.Mock(offline=False, improvements=None)
+        core.auth.return_value = {"id": "desktop-session"}
+        app = make_app(core)
+        for client, proxy, authorized, expected in (
+            ("127.0.0.1", [], True, 200),
+            ("127.0.0.1", [], False, 401),
+            ("127.0.0.1", [(b"x-forwarded-for", b"100.64.0.1")], True, 403),
+            ("192.168.1.2", [], True, 403),
+        ):
+            with self.subTest(client=client, proxy=proxy, authorized=authorized):
+                headers = [(b"host", LOCAL.removeprefix("http://").encode()), (b"origin", LOCAL.encode()),
+                           (b"x-relay", b"1"), (b"content-type", b"application/json"), *proxy]
+                if authorized:
+                    headers.append((b"authorization", b"Bearer test"))
+                scope = {"type": "http", "method": "POST", "scheme": "http", "client": (client, 12345),
+                         "path": "/api/bridges/google_home_bridge/config", "headers": headers}
+                receive = mock.AsyncMock(return_value={"type": "http.request", "body": b'{}'})
+                send = mock.AsyncMock()
+                with (mock.patch("relay.project_spaces.begin_request", return_value=None),
+                      mock.patch("relay.bridge_request", return_value={"saved": True}) as dispatch):
+                    await app(scope, receive, send)
+                    self.assertEqual(send.await_args_list[0].args[0]["status"], expected)
+                    self.assertEqual(dispatch.call_count, int(expected == 200))
+
     async def test_malformed_request_json_returns_http_400_before_dispatch(self):
         from relay import LOCAL, make_app
 

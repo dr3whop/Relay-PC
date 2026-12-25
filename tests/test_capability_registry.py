@@ -110,9 +110,21 @@ class SemanticSelectionTests(TestCase):
             stl_cad_generator filament_tracker print_bed_packer nozzle_advisor
             comfy_workflow_manager audio_mastering log_doctor backup_packager
             dataset_curator prompt_ab_tester network_scanner bench_mode snippet_vault webhook_bridge
+            google_home_bridge bambu_printer_bridge bluetooth_audio_switcher scheduled_briefing
+            comfy_ace_studio slicer_inspector
         """.split()
         for name in names:
             with self.subTest(name=name):
                 self.assertTrue(TOOLS[name]["purpose"])
                 self.assertEqual(TOOLS[name]["parameters"]["type"], "object")
                 self.assertFalse(TOOLS[name]["parameters"]["additionalProperties"])
+
+    def test_slicer_and_audio_metadata_shortlist_the_matching_tools(self):
+        for name, request, tool in (
+            ("plate.3mf", "Look over the plate settings and temperature limits", "slicer_inspector"),
+            ("plate.gcode", "Check this job before I send it to the P1S", "slicer_inspector"),
+            ("sample.wav", "How loud is this recording?", "audio_mastering"),
+            ("sample.mp3", "How loud is this recording?", "audio_mastering"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(tool, shortlist(request, attachment_context(request, [(name, b"")])))

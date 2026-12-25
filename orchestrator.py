@@ -18,7 +18,7 @@ import project_spaces
 import relay_commands
 import model_handoff
 import task_planning
-from capability_registry import attachment_context
+from capability_registry import TOOLS, attachment_context
 from checked_planning import select_tools
 import document_operations
 import evidence as calculations
@@ -708,7 +708,7 @@ _HELP_ACTION = re.compile(
     r"pull up|bring up|write|draft|prepare|build|create|"
     r"make|generate|render|export|save|copy|summari[sz]e|read|run|push|pull|clone|"
     r"delete|change|switch|append|click|remind|send|show me issue)\b", re.I)
-_HELP_EXTERNAL = re.compile(r"\b(?:github (?:actions|pages|copilot)|(?:my|the) car|bluetooth)\b", re.I)
+_HELP_EXTERNAL = re.compile(r"\b(?:github (?:actions|pages|copilot)|(?:my|the) car)\b", re.I)
 _HELP_EXPLANATION = re.compile(r"^(?:tell me|describe|explain|help me understand|walk me through)\b", re.I)
 _HELP_PERSONAL_STATE = re.compile(r"\bmy\b.{0,60}\b(?:repo(?:sitory)?|output directory|preferences)\b", re.I)
 
@@ -736,7 +736,10 @@ def relay_help_request(prompt):
         request if _HELP_EXPLANATION.match(request) else prompt))
     specific = _HELP_SPECIFIC.search(request)
     if not (self_reference or specific):
-        return False
+        return bool((_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request))
+                    and _HELP_SETUP.search(request) and any(
+                        section.heading in _BRIDGE_GUIDE_HEADINGS
+                        for section in relay_commands.help_sections(prompt)))
     if (_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request)
             or (prompt.rstrip().endswith("?") and subject)):
         return bool(self_reference or (specific and _HELP_SETUP.search(request)))
@@ -822,8 +825,24 @@ _BASE_UTILITIES = (
     "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
     "video_transcript", "pdf_markdown", "validate_config", "service_probe", "refine_prompt",
 )
+_BRIDGE_GUIDE_HEADINGS = frozenset({
+    "Smart Home and Google Home", "Bambu Lab P1S, AMS and slicer inspection",
+    "Bluetooth audio switching", "Scheduled Briefings", "ACE Music Studio bundles",
+})
+BRIDGE_SETTINGS = {
+    "google_home_bridge": {
+        "home_assistant_url": "HOME_ASSISTANT_URL", "home_assistant_token": "HOME_ASSISTANT_TOKEN",
+        "relay_url": "GOOGLE_ASSISTANT_RELAY_URL", "relay_user": "GOOGLE_ASSISTANT_RELAY_USER",
+    },
+    "bambu_printer_bridge": {
+        "ip": "BAMBU_IP", "access_code": "BAMBU_ACCESS_CODE", "serial": "BAMBU_SERIAL",
+        "cert_sha256": "BAMBU_CERT_SHA256",
+    },
+    "scheduled_briefing": {"morning": None, "evening": None, "smart_home_entity": None},
+}
+_LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
-                           "network_scanner", "snippet_vault", "webhook_bridge"})
+                           "network_scanner", "snippet_vault", "webhook_bridge", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester"})
 
 
@@ -1329,7 +1348,228 @@ def _webhook_utility(core, job, arguments):
     return core.webhook_bridge.dispatch(body, timestamp=timestamp, signature=signature), None
 
 
+def bridge_settings(core, name):
+    saved = json.loads(core.pref("bridge." + name) or "{}")
+    return {field: saved.get(field, os.getenv(env, "") if env else "")
+            for field, env in BRIDGE_SETTINGS[name].items()}
+
+
+def validate_bridge_arguments(name, arguments):
+    types = {"string": str, "object": dict, "integer": int, "boolean": bool}
+    fields = TOOLS[name]["parameters"]["properties"]
+    check(all(key in fields and type(value) is types[fields[key]["type"]]
+              for key, value in arguments.items()), "Check the fields for this bridge action.")
+
+
+def _google_bridge(core):
+    from google_home_bridge import GoogleHomeBridge
+
+    return GoogleHomeBridge(**bridge_settings(core, "google_home_bridge"))
+
+
+def _bambu_telemetry(core):
+    from bambu_printer_bridge import BambuPrinterBridge
+
+    return BambuPrinterBridge(**bridge_settings(core, "bambu_printer_bridge")).get_status()
+
+
+def briefing_snapshot(core, period=None, *, as_of=None, entity_id=""):
+    from filament_tracker import FilamentTracker
+    from scheduled_briefing import BriefingProviders, build_briefing
+
+    def overnight(_):
+        raise ValueError("No overnight diff source is connected to this briefing.")
+
+    def active_prints(_):
+        status = _bambu_telemetry(core)
+        if status["print_state"] not in ("RUNNING", "PAUSE", "PREPARE"):
+            return []
+        return [f"{status['job_name'] or 'P1S print'} is {status['print_state'].lower()}. "
+                + (f"{status['progress_percent']}% complete." if status['progress_percent'] is not None else "")]
+
+    def low_spools(_):
+        tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
+        return [f"{spool.color_name} {spool.material}: {spool.remaining_weight_g:g} g remaining"
+                for spool in tracker.list_spools() if spool.remaining_weight_g < 50]
+
+    def pending_tasks(_):
+        count = core.one("SELECT count(*) AS n FROM jobs WHERE project=? AND state IN ('queued','review')",
+                         projects.OWNER)["n"]
+        return [f"{count} Relay job(s) queued or awaiting review."] if count else []
+
+    def smart_home(_):
+        result = _google_bridge(core).get_state(entity_id)
+        return [f"{entity_id} is {result['state']}."]
+
+    providers = BriefingProviders(overnight, active_prints, low_spools, pending_tasks,
+                                  smart_home=smart_home if entity_id else None)
+    result = build_briefing(providers, period=period, as_of=as_of)
+    return {"markdown": result.markdown, "voice_text": result.voice_text,
+            "unavailable_sources": list(result.unavailable_sources)}
+
+
+def bridge_action(core, name, arguments, *, confirmed=False):
+    """Run status queries or review/apply an explicitly selected device action."""
+    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0",
+          "Use these bridges in the regular Personal profile on your PC.")
+    validate_bridge_arguments(name, arguments)
+    action = arguments.get("action", "status")
+    if name == "google_home_bridge":
+        from google_home_bridge import GoogleHomeError
+
+        check(action in ("status", "state", "service", "assistant"), "Choose a smart home action.")
+        settings = bridge_settings(core, name)
+        configured = bool(settings["home_assistant_url"] and settings["home_assistant_token"])
+        assistant = bool(settings["relay_url"])
+        try:
+            bridge = _google_bridge(core)
+            if action == "status":
+                result = {"home_assistant_configured": configured, "assistant_relay_configured": assistant}
+                if configured:
+                    result["entities"] = bridge.list_entities()
+                return result
+            if action == "state":
+                check(arguments.get("entity_id"), "Specify the Home Assistant entity ID.")
+                return bridge.get_state(arguments["entity_id"])
+            if confirmed and action == "service":
+                return bridge.call_service(arguments.get("service", ""), arguments.get("data", {}))
+            if confirmed:
+                return bridge.send_text_command(arguments.get("command", ""))
+        except (GoogleHomeError, OSError):
+            raise ValueError("Smart home request failed. Check the configured service and credentials.") from None
+    elif name == "bambu_printer_bridge":
+        from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
+
+        check(action in ("status", "pause", "resume", "stop", "light_on", "light_off"),
+              "Choose a supported P1S action.")
+        settings = bridge_settings(core, name)
+        try:
+            if action == "status":
+                if not all(settings[field] for field in ("ip", "access_code", "serial")):
+                    return {"configured": False}
+                return {"configured": True, "telemetry": _bambu_telemetry(core)}
+            if confirmed:
+                return BambuPrinterBridge(**settings).send_command(action, confirm=True)
+        except (BambuPrinterError, OSError):
+            raise ValueError("P1S request failed. Check LAN access, the serial and access code, and any certificate pin.") from None
+    elif name == "bluetooth_audio_switcher":
+        from bluetooth_audio_switcher import audio_status, switch_default_device
+
+        check(action in ("status", "switch"), "Choose audio endpoint status or switching.")
+        inventory = audio_status()
+        if action == "status":
+            return inventory
+        direction = arguments.get("direction", "playback")
+        role = arguments.get("role", "default")
+        check(direction in ("playback", "capture") and role in ("default", "communications", "all"),
+              "Choose a Windows audio direction and role.")
+        device = arguments.get("device", "").casefold()
+        matches = [row for row in inventory["endpoints"] if row["state"] == "active"
+                   and row["direction"] == direction and device in (row["id"].casefold(), row["name"].casefold())]
+        check(len(matches) == 1, "Choose one active endpoint by its exact name or ID from audio status.")
+        if confirmed:
+            switch_default_device(matches[0]["id"], direction=direction, role=role)
+            return {"verified": True, "device": matches[0]["name"], "direction": direction, "role": role}
+    elif name == "scheduled_briefing":
+        check(action in ("status", "run"), "Choose briefing status or run.")
+        settings = bridge_settings(core, name)
+        if action == "status":
+            return {"schedule": settings, "latest": json.loads(core.pref("bridge.briefing.latest") or "null")}
+        return briefing_snapshot(core, arguments.get("period"), entity_id=settings["smart_home_entity"])
+    else:
+        raise ValueError("Unknown device bridge.")
+    return {"status": "review", "bridge": name, "arguments": arguments,
+            "next": f"Confirm the action at /api/bridges/{name}/action on this PC."}
+
+
+def _bridge_utility(name):
+    def run(core, job, arguments):
+        if name == "scheduled_briefing":
+            arguments = {"action": "run"} | arguments
+        result = bridge_action(core, name, arguments)
+        if name == "scheduled_briefing" and arguments.get("action") == "run":
+            return result["markdown"], ("Relay-briefing-voice.md", result["voice_text"].encode("utf-8"))
+        return _utility_json(result), None
+    return run
+
+
+def inspect_slicer_attachment(core, job, arguments):
+    from slicer_inspector import inspect_slicer_file
+
+    validate_bridge_arguments("slicer_inspector", arguments)
+    name, raw = _utility_input(core, job, {".3mf", ".gcode"}, "Attach one 3MF or G-code file.", arguments)
+    mapping = arguments.get("ams_mapping", {})
+    check(all(isinstance(key, str) and re.fullmatch(r"[1-9][0-9]{0,5}", key) for key in mapping),
+          "Map one-based filament IDs to AMS slots or external.")
+    with TemporaryDirectory(prefix="relay-slicer-") as folder:
+        path = Path(folder) / name
+        path.write_bytes(raw)
+        return inspect_slicer_file(path, ams_mapping={int(key): value for key, value in mapping.items()})
+
+
+def _slicer_utility(core, job, arguments):
+    result = inspect_slicer_attachment(core, job, arguments)
+    seconds = result["estimated_time_seconds"]
+    grams = result["filament_weight_g"]
+    lines = [f"Slicer inspection · {result['file_name']}",
+             f"Estimated print time: {seconds / 60:g} minutes." if seconds is not None else "Print time unavailable.",
+             f"Estimated filament: {grams:g} g." if grams is not None else "Filament weight unavailable."]
+    lines.extend(warning.get("message", warning["code"]) for warning in result["warnings"])
+    return "\n\n".join(lines), ("Relay-slicer-report.json", json.dumps(result, indent=2).encode("utf-8"))
+
+
+def studio_plan(arguments, prompt=""):
+    from comfy_ace_studio import build_plan
+
+    validate_bridge_arguments("comfy_ace_studio", arguments)
+    settings = dict(arguments)
+    visualizer = settings.pop("visualizer", False)
+    return build_plan(settings.pop("concept", prompt), **settings), visualizer
+
+
+def _studio_utility(core, job, arguments, cancelled, stage):
+    import ace_music
+    import comfy_runtime
+    from model import Stopped
+    from comfy_ace_studio import run_studio
+
+    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", "Studio needs the regular PC profile.")
+    confirmed = arguments.get("_confirmed") is True
+    plan, visualizer = studio_plan({k: v for k, v in arguments.items() if k != "_confirmed"}, job["prompt"])
+    if not confirmed:
+        return ("Studio preview. To queue the reviewed bundle, use /api/bridges/comfy_ace_studio/action on this PC.\n\n"
+                + _utility_json({"plan": plan, "visualizer": visualizer})), None
+    with TemporaryDirectory(prefix="relay-studio-", dir=core.desk.root) as folder:
+        with core.gpu.reserve(job["id"], "render", cancelled=cancelled, stage=stage) as lease:
+            if lease.cancelled():
+                raise Stopped()
+            with comfy_runtime.media_vram(core.studio, lease.cancelled, stage, release=ace_music.released):
+                result = run_studio(plan, Path(folder), dry_run=False, visualizer=visualizer)
+            if lease.cancelled():
+                raise Stopped()
+        files = [Path(path) for path in result["artifacts"].values()]
+        answer = f"Studio bundle: {result['status']}."
+        if result.get("reason"):
+            answer += " " + result["reason"]
+        if not files:
+            return answer, None
+        bundle = BytesIO()
+        check(sum(path.stat().st_size for path in files) <= SIZES,
+              "The studio bundle exceeds Relay's file limit. Try a shorter track or omit the visualizer.")
+        with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
+            for path in files:
+                archive.write(path, path.name)
+        check(bundle.tell() <= SIZES, "The compressed studio bundle exceeds Relay's file limit.")
+        return answer, ("Relay-studio-bundle.zip", bundle.getvalue())
+
+
 _STANDALONE_UTILITIES = {
+    "google_home_bridge": _bridge_utility("google_home_bridge"),
+    "bambu_printer_bridge": _bridge_utility("bambu_printer_bridge"),
+    "bluetooth_audio_switcher": _bridge_utility("bluetooth_audio_switcher"),
+    "scheduled_briefing": _bridge_utility("scheduled_briefing"),
+    "comfy_ace_studio": _studio_utility,
+    "slicer_inspector": _slicer_utility,
     "filament_tracker": _filament_utility,
     "stl_cad_generator": _cad_utility,
     "print_bed_packer": _bed_utility,
@@ -1358,6 +1598,8 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
     paired = job["origin"] == "paired"
     check(not paired or kind not in _PC_UTILITIES, "Run this utility in Personal on the PC.")
     if kind in _STANDALONE_UTILITIES:
+        if kind == "comfy_ace_studio":
+            return _studio_utility(core, job, arguments, cancelled, stage)
         if kind in _MODEL_UTILITIES:
             from contextlib import nullcontext
             reservation = nullcontext() if model_reserved else core.gpu.reserve(
