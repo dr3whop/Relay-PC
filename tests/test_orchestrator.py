@@ -518,6 +518,34 @@ class Jobs(TestCase):
         self.assertNotIn("chatUtility", self.core.job(ticket["id"])["context"])
         select.assert_not_called()
 
+    def test_named_library_chat_query_returns_the_indexed_passage_and_source(self):
+        name = self.core.upload("workshop-guide.txt", b"BLUE ACORN FIELD GUIDE\n"
+                                b"The Blue Acorn sample cabinet is painted violet.\n", "owner")
+        self.core.dispatch("library", dict(op="index", name=name), "desktop", self.owner)
+        prompt = "search my local library for the Blue Acorn field guide and tell me the cabinet color. show the passage you used"
+        with mock.patch("orchestrator._utility_steps") as select:
+            row = self.utility_result(self.submit(prompt), "route_message")
+        self.assertIn("painted violet", row["answer"])
+        self.assertIn("workshop-guide.txt", row["answer"])
+        select.assert_not_called()
+        self.web.assert_not_called()
+
+    def test_library_chat_retry_uses_a_named_topic_and_labels_verified_ocr(self):
+        from orchestrator import _library_route
+
+        hit = dict(name="synthetic-scan.pdf", locator={"label":"Page 1 · OCR estimate", "ocr":True},
+                   passage=1, quote="Blue Acorn trial sample: 17 units.")
+        with mock.patch.object(self.core, "dispatch", side_effect=[{"hits":[]}, {"hits":[hit]}]) as dispatch:
+            result = _library_route(self.core, self.owner,
+                                    "look in the library for the scanned Blue Acorn trial sheet",
+                                    "scanned Blue Acorn trial sheet", 1, lambda: False)
+        self.assertEqual([call.args[1]["q"] for call in dispatch.call_args_list],
+                         ["scanned Blue Acorn trial sheet", "Blue Acorn"])
+        answer = result.utility["arguments"]["answer"]
+        self.assertIn("synthetic-scan.pdf · Page 1 · OCR estimate", answer)
+        self.assertIn("17 units", answer)
+        self.web.assert_not_called()
+
     def test_auto_image_request_keeps_native_route_when_utility_scan_fails(self):
         from orchestrator import UtilityRouting, plan_turn
 

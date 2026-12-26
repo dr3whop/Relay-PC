@@ -80,6 +80,9 @@ _GREETING = re.compile(
     r"(?:hey|hi|hello|morning|good morning|good afternoon|good evening)"
     r"(?:[,.! ]+how(?:['’]s it going| (?:are you|are ya)))?[.?!]*", re.I)
 _TABLE_QUESTION = re.compile(r"^(?:how much|what(?:['’]s| is) the (?:total|sum|average))\b", re.I)
+_LOCAL_LIBRARY_QUESTION = re.compile(
+    r"^(?:from|search|check|look (?:in|through)) (?:my|the)(?: local)? library\b", re.I)
+_LIBRARY_TITLE = re.compile(r"\b[A-Z][a-z][\w-]*(?: [A-Z][a-z][\w-]*){1,3}\b")
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -1125,7 +1128,14 @@ def _semantic_utility(core, actor, data, cancelled):
 def _library_route(core, actor, prompt, query, pass_number, stopped):
     try:
         hits = core.dispatch("library", dict(op="search", q=query), "desktop", actor)["hits"]
-        quotes = [hit["quote"] for hit in hits[:5] if hit.get("quote")]
+        if not hits and (title := _LIBRARY_TITLE.search(prompt)) and title[0].casefold() != query.casefold():
+            hits = core.dispatch("library", dict(op="search", q=title[0]), "desktop", actor)["hits"]
+        if re.search(r"\b(?:scanned?|ocr)\b", prompt, re.I):
+            hits = sorted(hits, key=lambda hit: not hit["locator"].get("ocr"))
+        quotes = [
+            f"{hit['name']} · {hit['locator'].get('label', 'passage ' + str(hit['passage']))}\n{hit['quote']}"
+            for hit in hits[:5] if hit.get("quote")
+        ]
         if quotes:
             answer = "Matching passages from your Library:\n\n" + "\n\n".join(quotes)
             return Decision("utility", prompt, utility=_route_message(answer))
@@ -2757,6 +2767,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if kind == "weather":
         weather = _WEATHER.fullmatch(request)
         return Decision(kind, request, parameters={"location": weather["place"] or weather["zip"]})
+    if (not files and not research and not data.get("assistantProfile") and not _THEN.search(text)
+            and _LOCAL_LIBRARY_QUESTION.match(text) and (title := _LIBRARY_TITLE.search(text))):
+        return _library_route(core, actor, prompt, title[0], 1, cancelled or core.stopping.is_set)
     if not research and not data.get("assistantProfile"):
         if kind == "chat" and not files:
             if not data.get("topic") and _GREETING.fullmatch(prompt.strip()):

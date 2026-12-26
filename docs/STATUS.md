@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local Library questions · December 26, 2026
+
+The human-chat audit found empty results for named requests even after indexing the synthetic guide and its scanned companion. Personal Auto now uses the literal title to retrieve project-scoped Library evidence and labels returned passages with their source and location.
+
 ### Uploaded utility outputs · December 26, 2026
 
 The human-chat audit reproduced a rejected audio normalization action, a missing Python exception name and unmasked email in an explicitly redacted export. The upload route now maps the normalization action, includes the exception type and supports explicitly requested email masking.
