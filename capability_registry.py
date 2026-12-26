@@ -108,6 +108,7 @@ TOOLS = {
                               "List inventory or compare available grams by spool ID, color or AMS slot with G-code or 3MF consumption.",
                               file=_FILE, color=("string", "Spool color supplied by the user."),
                               spool_id=("string", "Known inventory spool identifier."),
+                              ams_slot=("integer", "Exact explicit one-based AMS slot, from 1 to 4."),
                               grams=("number", "Required filament mass in grams.")),
     "print_bed_packer": _tool("Lay out all attached STL parts on a print bed or minimize the number of plates. "
                               "The attachment list already identifies the parts; supply only bed dimensions if given.",

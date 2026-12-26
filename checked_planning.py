@@ -245,6 +245,11 @@ _ROUTE_INSTRUCTIONS = (
     "real state, use outside information or create an artifact are chat. Choose music when the output is a new audio recording. "
     "Choose comfy_ace_studio only if the user asks for both original audio and visual assets. "
     "Use audio_mastering for loudness or edits to an attached recording. Writing only words for a song is chat."
+    " A request about actual remaining stock or whether a named spool has enough is filament_tracker. "
+    "Use it to compare an attached sliced job with a stated spool color, ID or numbered AMS slot. "
+    "Use ams_slot only for a literal slot number; use maker for a weight estimate alone. "
+    "A request for concrete baseline settings for a named filament uses nozzle_advisor even when the user supplies the nozzle size. "
+    "General questions about what a term means or why a nozzle behaves a certain way are chat."
 )
 
 

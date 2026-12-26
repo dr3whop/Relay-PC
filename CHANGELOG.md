@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · AMS slot in read-only spool checks
+
+Chat can check an expressly named AMS slot against Relay's saved spool inventory and an attached sliced job.
+
 ## December 26, 2026 · Bench checklists in Chat
 
 Bench photo inspection preserves the written checklist in Chat. Talk reads a short summary.

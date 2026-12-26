@@ -1446,6 +1446,7 @@ class Jobs(TestCase):
         import json
         from checked_planning import select_tools
         from filament_tracker import FilamentTracker
+        from orchestrator import _UtilitySubmission
 
         plate = io.BytesIO()
         with ZipFile(plate, "w") as archive:
@@ -1456,7 +1457,8 @@ class Jobs(TestCase):
         name = self.core.upload("plate.3mf", plate.getvalue(), projects.OWNER)
         tracker = FilamentTracker(self.core.desk.root / "filament.sqlite3")
         tracker.add_spool("PLA-black", brand="Test", material="PLA", color_name="black",
-                          color_hex="#000000", initial_weight_g=1000, remaining_weight_g=20, cost_per_kg=20)
+                          color_hex="#000000", initial_weight_g=1000, remaining_weight_g=20, cost_per_kg=20,
+                          ams_slot=2)
         steps = [dict(tool="maker", arguments=dict(file=name)),
                  dict(tool="filament_tracker", arguments=dict(file=name, color="black"))]
 
@@ -1474,6 +1476,18 @@ class Jobs(TestCase):
         self.assertLess(row["answer"].index("## Maker"), row["answer"].index("## Filament tracker"))
         self.assertIn("20 g available and the print needs 12.5 g", row["answer"])
         self.assertIn("There is enough filament", row["answer"])
+        for arguments, state, message in (
+            ({"ams_slot": 2}, "done", "20 g available and the print needs 12.5 g"),
+            ({"ams_slot": 3}, "failed", "no spool assigned to AMS slot 3"),
+            ({"ams_slot": 2, "color": "green"}, "failed", "does not match"),
+            ({"ams_slot": 5}, "failed", "Choose an AMS slot from 1 through 4"),
+        ):
+            with self.subTest(arguments=arguments):
+                selected = dict(tool="filament_tracker", arguments=dict(file=name, **arguments))
+                data = dict(prompt="Compare this plate with the selected AMS spool.", files=[name])
+                ticket = self.core.submit(_UtilitySubmission(data, selected), self.owner)
+                result = self.utility_result(ticket, "filament_tracker", state=state)
+                self.assertIn(message, result["answer"] if state == "done" else result["error"])
         self.assertEqual(tracker.get_spool("PLA-black").remaining_weight_g, 20)
 
     def test_chain_bundles_outputs_and_stops_at_failed_step(self):
