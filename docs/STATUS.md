@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### First route after an Ora reload
+
+The first general Auto decision after a verified local Ora reload has extra time for cold inference. A completed response restores the normal routing deadlines.
+
 ### Reconciled visual revisions
 
 Visual follow-ups send one revised scene to the local renderer. The thread keeps the user's exact follow-up. The existing scope, video duration and movie audio settings still govern the job.
