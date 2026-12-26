@@ -53,6 +53,7 @@ class Entry:
     kind: str
     value: object
     expires: float
+    job_id: str = ""
 
     def preview(self):
         return {"id": self.id, "source": self.source, "kind": self.kind, "preview": self.text[:200]}
@@ -63,7 +64,7 @@ class ClipboardHistory:
         self._rows = deque(maxlen=_LIMIT)
         self._lock = Lock()
 
-    def record(self, actor, source, text, *, structured=False):
+    def record(self, actor, source, text, *, structured=False, job_id=""):
         if not actor or not isinstance(text, str) or not text.strip() or _SENSITIVE.search(text):
             return None
         text = "".join(c for c in text if c.isprintable() or c in "\r\n\t").strip()[:MAX_TEXT]
@@ -72,9 +73,9 @@ class ClipboardHistory:
             return None
         with self._lock:
             for old in tuple(self._rows):
-                if old.actor == actor and old.source == source and old.text == text:
+                if (old.actor, old.source, old.text, old.job_id) == (actor, source, text, job_id):
                     self._rows.remove(old)
-            entry = Entry(uuid4().hex[:12], actor, source, text, kind, value, monotonic() + _TTL)
+            entry = Entry(uuid4().hex[:12], actor, source, text, kind, value, monotonic() + _TTL, job_id)
             self._rows.appendleft(entry)
             return entry
 

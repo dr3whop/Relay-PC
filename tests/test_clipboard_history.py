@@ -91,3 +91,19 @@ class ClipboardHistoryTests(TestCase):
         self.assertIn("24 × 36 × 48 mm dimensions fit", result["answer"])
         self.assertEqual(self.core.clipboard_history.entries(self.actor)[0].source, "attached screenshot OCR")
         self.assertFalse(self.core.clipboard_history.entries("unrelated"))
+
+        self.core.clipboard_history.record(self.actor, "clipboard", "270 x 1 x 1 mm")
+        question = "Do those captured dimensions fit my P1S?"
+
+        def followup(core, model, request, context, names, stopped):
+            self.assertEqual(request, question)
+            self.assertIn("Previous tool result", context)
+            self.assertNotIn("24 x", context)
+            return UtilityRouting(({"tool": "bambu_print_studio", "arguments": {"action": "preflight"}},))
+
+        with mock.patch("orchestrator._utility_steps", side_effect=followup):
+            follow = self.core.dispatch("submit", {"mode": "chat", "autoRoute": True,
+                                                   "prompt": question, "topic": result["topic"]},
+                                        "desktop", self.owner)
+            self.assertTrue(self.core.process_one())
+        self.assertIn("24 × 36 × 48 mm dimensions fit", self.core.job(follow["id"])["answer"])

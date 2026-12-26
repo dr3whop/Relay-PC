@@ -2,7 +2,7 @@
 
 ## December 26, 2026 · Clipboard and screenshot history
 
-Recent Relay clipboard snippets and OCR text can be reviewed in Personal. Tracebacks, part measurements and public HTTPS links can feed the existing diagnosis, print preflight and research tools.
+Recent Relay clipboard snippets and OCR text can be reviewed in Personal. Tracebacks, part measurements and public HTTPS links can feed the existing diagnosis, print preflight and research tools. Print Studio size follow-ups in the same chat use the preceding OCR result.
 
 ## December 26, 2026 · Quick actions
 

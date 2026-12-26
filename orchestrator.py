@@ -1187,6 +1187,16 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if kind in ("animate", "movie") and not media:
         return None
     context = attachment_context(prompt, inputs)
+    dimensions = None
+    if not files and not inputs and previous and previous["state"] == "done":
+        entry_id = previous["context"].get("chatUtility", {})
+        entry_id = (entry_id.get("arguments", {}).get("entry")
+                    if isinstance(entry_id, dict) and entry_id.get("tool") == "clipboard_history" else None)
+        dimensions = next((entry for entry in core.clipboard_history.entries(actor["id"])
+                           if entry.kind == "dimensions" and
+                           (entry.job_id == previous["id"] or entry.id == entry_id)), None)
+        if dimensions:
+            context += "\n[Previous tool result] Captured dimensions available for clipboard_history preflight."
     names = (*_eligible_utilities(), "video", "weather", "library", "xlsx")
     if inputs:
         names += ("file",)
@@ -1213,6 +1223,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if not selected.steps:
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     steps = _clipboard_capture_chain(selected.steps)
+    if dimensions:
+        steps = _clipboard_preflight_followup(steps, dimensions.id)
     if any(step["tool"] == "revise_media" for step in steps):
         if not media or len(steps) != 1:
             return Decision("chat", prompt)
@@ -1459,6 +1471,18 @@ def _clipboard_capture_chain(steps):
     if source.get("next") not in (None, follow):
         return steps
     return (dict(tool="clipboard_history", arguments=source | {"next": follow}), *remaining)
+
+
+def _clipboard_preflight_followup(steps, entry_id):
+    if len(steps) != 1:
+        return steps
+    step, = steps
+    tool, args = step["tool"], step["arguments"]
+    if tool == "bambu_print_studio" and args == {"action": "preflight"}:
+        return (dict(tool="clipboard_history", arguments=dict(action="preflight", entry=entry_id)),)
+    if tool == "clipboard_history" and args == {"action": "preflight"}:
+        return (dict(tool=tool, arguments=args | {"entry": entry_id}),)
+    return steps
 
 
 def _utility_plan(steps):
@@ -1879,7 +1903,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
         stage("Reading the attached screenshot locally")
         text = screenshot_text(raw, Path(name).suffix.lower(), cancelled)
         current()
-        entry = history.record(actor, "attached screenshot OCR", text)
+        entry = history.record(actor, "attached screenshot OCR", text, job_id=job["id"])
         check(entry, "The screenshot yielded no text suitable for clipboard history.")
         if not follow:
             return _utility_json(entry.preview()), None
@@ -1901,7 +1925,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
         dims = " × ".join(f"{size:g}" for size in entry.value)
         fit = "fit" if preflight_dimensions(entry.value) else "exceed"
         return (f"Print Studio preflight: the extracted {dims} mm dimensions {fit} the nominal P1S build bounds. "
-                "Attach the mesh for geometry and slicing checks."), None
+                "Mesh geometry and slicing are separate checks."), None
     import web_research
 
     check(not _NO_WEB.search(job["prompt"]), "Public page reading was excluded from this request.")
