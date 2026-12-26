@@ -80,6 +80,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
 .model{border:1px solid var(--line);background:#fff;padding:8px 13px;max-width:45%;font-size:13px;gap:8px;border-radius:25px;color:#455c54;font-weight:540}
 .telemetry{min-width:0;max-width:380px;gap:8px;padding:7px 11px;border:1px solid var(--line);border-radius:25px;background:var(--bg);color:var(--ink);font-size:12px;white-space:nowrap}
 .telemetry:hover{background:var(--soft)}
+.telemetry-icon{display:none}
 #telemetryVram{flex:none;font-variant-numeric:tabular-nums}
 #telemetryVram[data-level]{display:inline-flex;align-items:center;gap:5px;font-weight:650}
 #telemetryVram[data-level]::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -444,12 +445,6 @@ li{margin-bottom:7px}
 @media(max-width:900px){aside,.compact aside{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:268px;padding:0 15px}#hamburger{display:inline-flex}.opened aside{display:flex}.opened #shade{display:block!important;position:fixed;inset:0;background:#102b2559;z-index:4;border-radius:0}.top{padding:0 15px}.welcome{padding-top:5vh}#page .welcome .hero h1{font-size:37px}}
 @media(max-width:620px){:root{--pad:16px}.top{height:60px;gap:5px;padding:0 10px}.model{max-width:48%;padding:7px 10px;font-size:12px}#title{font-size:14px;max-width:39%}#more{display:none}#page .welcome .hero{min-height:174px;margin-bottom:-20px;border-radius:19px;padding:24px 19px 38px}#page .welcome .hero h1{font-size:30px;max-width:90%}#page .welcome .hero p{font-size:14px;margin-top:9px}.welcome{padding-top:10px}.welcome #compose{margin:0 8px}#page .welcome .ideas{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:16px 8px 0}#page .welcome .idea{font-size:13px;flex-direction:column;align-items:flex-start;gap:9px;padding:12px}.idea .tile{height:32px;width:32px}textarea#prompt{min-height:86px;max-height:147px;padding:15px 14px 6px}#box{border-radius:17px}.tools{padding:7px 10px 10px;gap:3px}#mode{font-size:13px;gap:5px;padding:8px}#mode svg{width:14px;height:14px}#dock textarea#prompt{min-height:52px}#dock:not(:empty){padding:7px 12px max(10px,env(safe-area-inset-bottom))}.setup{margin:16px 8px 0;gap:12px;align-items:stretch;flex-direction:column;padding:15px}.setup p{font-size:13px}.setup svg{display:none}.screen{padding-top:16px}.listrow{padding:14px 12px;gap:9px}.listrow .tile{width:31px;height:31px}.listrow p{font-size:14px}.listrow small{font-size:12px}.tabs{gap:2px}.tabs button{padding:7px 9px;font-size:13px}.state{font-size:11px;padding:4px 8px}.card{padding:15px}.section-head{flex-wrap:wrap;gap:12px}h1{font-size:27px}h2{font-size:21px}#dialogbody{padding:18px}.gatebody{padding:23px}.messages{padding-top:14px}.mine .bubble{max-width:93%}.prose,.mine .bubble{font-size:15px}label input,label select,label textarea{font-size:16px}}
 @media(max-width:370px){#page .welcome .hero{min-height:155px}#page .welcome .hero h1{font-size:25px}#page .welcome .hero p{font-size:13px}.tools>button svg:first-child:not(:last-child){display:none}.tools{gap:0}}
-@media(max-width:620px){
-  .top:has(.telemetry:not([hidden])){height:auto;min-height:60px;flex-wrap:wrap;padding-block:6px}
-  .top:has(.telemetry:not([hidden]))>#title{flex:1 1 0;max-width:none}
-  .top:has(.telemetry:not([hidden]))>.grow{display:none}
-  .telemetry{flex-basis:100%;max-width:none;justify-content:flex-start}
-}
 @media(pointer:coarse){
   #code, #voiceChoice, #voiceAlternate, #dialogbody :is(input,select,textarea){font-size:16px}
   #gate button, .top button, aside button, #dialog button, #promptTools :is(button,select), #voice button{min-height:44px}
@@ -539,7 +534,9 @@ html #dock #box:not(.file-drop){
     color:var(--text);background:var(--panel,var(--side));text-overflow:clip;
   }
   html #promptTools .voice-picker select option{background:var(--panel,var(--side));color:var(--text)}
-  .top{height:48px;gap:5px;padding:0 10px}
+  .top{height:50px;min-height:50px;flex-wrap:nowrap;gap:5px;padding:0 10px}
+  .top>#title{flex:1 1 0;min-width:0;max-width:none}
+  .top>.grow{display:none}
   #relayConnection{padding-block-end:2px}
   #shell.paired .quick-remote{
     display:block;flex:none;padding:0 0 4px;border-bottom:1px solid var(--border);background:var(--surface);
@@ -575,6 +572,18 @@ html #dock #box:not(.file-drop){
   #mobileRunActions svg{width:16px;height:16px}
   .run-actions .docked-action,.run-actions:not(:has(> :not(.docked-action,[hidden]))),
   .run-summary:not(:has(#runTime:not([hidden]),.run-actions > :not(.docked-action,[hidden]))){display:none}
+}
+@media(max-width:620px){
+  #telemetry{flex:0 0 44px;min-height:44px;justify-content:center;padding:0}
+  #telemetry>.telemetry-icon{display:inline-flex}
+  #telemetry>.telemetry-icon svg{width:18px;height:18px}
+  #telemetry>:is(#telemetryVram,#telemetryModel,#telemetryWorker){display:none}
+}
+@media(min-width:380px) and (max-width:525px){
+  #dock #box #promptTools:has(#send:not([hidden])){display:flex;flex-wrap:nowrap;gap:3px}
+  #dock #box #promptTools .voice-picker select{width:52px;text-overflow:ellipsis}
+  #dock #box #promptTools #mode{max-width:65px;overflow:hidden;white-space:nowrap;padding-inline:4px}
+  #dock #box #promptTools .grow{display:none}
 }
 @media(max-width:525px){
   #dock #box #promptTools:not(:has(.voice-picker:not([hidden]))){display:flex;flex-wrap:wrap}

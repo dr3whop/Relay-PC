@@ -4967,3 +4967,9 @@ The compact chat candidate reuses the existing tool drawer, upload checks, dock 
 ## 2026-12-26T01:03:52-05:00 — Kept quick-tool event binding out of the template data block
 
 The first integrated UI check found one accessibility failure because a client snippet loaded a quick-tool event binding without a DOM. Three Node failures came from isolated mobile and sidebar harnesses missing their new status and scroll bindings. Relocated the palette listener, updated the isolated harnesses, and added a mobile-stage text assertion. The next run checks the full suite against the amended tree.
+
+## 2026-12-26T01:12:43-05:00 — Live palette and mobile header follow-up
+
+After deploying the checked UI PR, Ctrl+K opened and focused the palette in the desktop browser. Searching for “watchdog” exposed the System Watchdog template, and sending the filled request returned a live PC health snapshot. At 390 by 844 CSS pixels the composer measured 195 pixels, with no document-width overflow. The header still measured 85 pixels. Computed styles showed an older selector made the telemetry button span a separate row and overrode the compact rule.
+
+The follow-up candidate keeps the header at 50 pixels, moves narrow-layout telemetry into an accessible PC Status button with a compact visible icon, and fits the ordinary mobile composer controls on one row at the tested width. The accessibility check covers the button label, header dimensions and the touch target. The Post-song Auto lyric continuation also completed live in 131.50 seconds, produced a verified five-second output reported as With lyrics, and restored the single Ora instance.

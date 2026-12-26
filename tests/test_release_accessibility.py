@@ -308,6 +308,17 @@ class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
 
 
 class ToolDrawerClient(unittest.TestCase):
+    def test_mobile_telemetry_does_not_force_a_second_header_row(self):
+        css = web("style.css")
+        page = Page(web("index.html"))
+        self.assertIn("PC status", page.ids["telemetry"]["aria-label"])
+        self.assertIn("telemetry-icon", web("index.html"))
+        self.assertEqual(rule(css, ".top")["flex-wrap"], "nowrap")
+        self.assertEqual(rule(css, ".top")["height"], "50px")
+        self.assertEqual(rule(css, "#telemetry>.telemetry-icon")["display"], "inline-flex")
+        self.assertEqual(rule(css, "#telemetry")["min-height"], "44px")
+
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is unavailable')
     def test_tool_drawer_telemetry_and_preview_safety(self):
         script = r"""
