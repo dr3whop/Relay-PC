@@ -669,17 +669,69 @@ class Jobs(TestCase):
         continued = UtilityRouting((dict(tool="video", arguments={"scene": "a kite above a farm"}),),
                                    continued=True)
         with mock.patch("orchestrator._utility_steps", side_effect=[initial, continued]) as route:
-            first = self.utility_result(self.submit("Make a video"), "route_message")
+            first = self.utility_result(self.submit("Help me with a video idea"), "route_message")
             self.assertIn("what should happen in the scene", first["answer"])
             self.assertIn("video length", first["answer"])
             with mock.patch.object(self.core, "submit", return_value={"queued": True}) as enqueue:
                 self.assertEqual(self.submit("A kite above a farm for five seconds", topic=first["topic"]),
                                  {"queued": True})
-        self.assertEqual(route.call_args.kwargs["pending"]["request"], "Make a video")
+        self.assertEqual(route.call_args.kwargs["pending"]["request"], "Help me with a video idea")
         body = enqueue.call_args.args[0]
         self.assertEqual((body["option"], body["prompt"], body["videoSeconds"]),
                          ("auto-video", "a kite above a farm", 5))
         self.assertFalse(self.studio.requests)
+
+    def test_literal_video_clarification_accepts_the_explicit_scene_reply(self):
+        with mock.patch("orchestrator._utility_steps") as route:
+            first = self.utility_result(self.submit("make me a video"), "route_message")
+            self.assertIn("video length", first["answer"])
+            with mock.patch.object(self.core, "submit", return_value={"queued": True}) as enqueue:
+                self.submit("make it a one-second clip of a red paper boat drifting in a rain puddle with a static camera",
+                            topic=first["topic"])
+        route.assert_not_called()
+        body = enqueue.call_args.args[0]
+        self.assertEqual((body["option"], body["videoSeconds"]), ("auto-video", 1))
+
+    def test_explicit_backup_request_checks_only_the_attached_zip(self):
+        content = b'{"sample":true}'
+        name = "config/settings.json"
+        manifest = {"version":1, "files":{name:{"size":len(content), "sha256":sha256(content).hexdigest()}}}
+        bundle = io.BytesIO()
+        with ZipFile(bundle, "w") as archive:
+            archive.writestr(name, content)
+            archive.writestr("manifest.json", json.dumps(manifest))
+        file = self.core.upload("fixture.zip", bundle.getvalue(), projects.OWNER)
+        with mock.patch("backup_packager.create_backup") as create:
+            row = self.utility_result(self.submit("verify this attached Relay backup ZIP and check the manifest checksums",
+                                                  files=[file]), "backup_packager")
+        create.assert_not_called()
+        self.assertIn("Verified 1 entries", row["answer"])
+
+    def test_explicit_tpu_preflight_keeps_the_printer_out_of_the_inspection(self):
+        content = b"; filament_type = TPU\n; filament used [g] = 8.50\nM104 S225\nM140 S40\nG1 X20 F3000\n"
+        file = self.core.upload("fixture.gcode", content, projects.OWNER)
+        with (mock.patch("orchestrator._utility_steps") as route,
+              mock.patch("bambu_print_studio.BambuPrintStudio") as bridge):
+            row = self.utility_result(self.submit("this is 95A TPU in AMS slot one. is it safe in the original AMS? only check the attached file",
+                                                  files=[file]), "bambu_print_studio")
+        route.assert_not_called()
+        bridge.assert_not_called()
+        self.assertIn("external spool", row["answer"])
+        self.assertIn("95A TPU", row["answer"])
+
+    def test_direct_public_page_reads_and_downloadable_word_requests_keep_their_modes(self):
+        from orchestrator import plan_turn
+
+        cases = (
+            ("research https://example.org/ and verify the first author on the page after its JavaScript loads", "web"),
+            ("make me a downloadable Word doc with a simple yard sale checklist, just make the file here in Relay", "docx"),
+        )
+        with mock.patch("orchestrator._utility_steps") as route:
+            for prompt, expected in cases:
+                with self.subTest(expected=expected):
+                    result = plan_turn(self.core, self.owner, dict(prompt=prompt, mode="chat", autoRoute=True))
+                    self.assertEqual(result.kind, expected)
+        route.assert_not_called()
 
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
         with mock.patch("orchestrator._utility_steps", return_value=()):

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Explicit chat requests · December 26, 2026
+
+- Keep direct public-page and Word requests on their native paths, clarify underspecified video requests in their own chats, and verify explicitly attached backup and print files through read-only handlers.
+- Include known slicer temperatures in chat and ask the Word writer for document content without save instructions.
+
 ## Local Library questions · December 26, 2026
 
 - Retrieve named local Library passages from conversational queries and label them with their verified source and location.

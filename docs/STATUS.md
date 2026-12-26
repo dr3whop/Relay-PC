@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Explicit chat requests · December 26, 2026
+
+The human-chat audit reproduced misroutes for attached backup checks, TPU preflight, a direct web page and a downloadable Word document. It also found an intermittent failure asking for video details. Those requests now retain their existing native handlers before Auto utility selection.
+
 ### Local Library questions · December 26, 2026
 
 The human-chat audit found empty results for named requests even after indexing the synthetic guide and its scanned companion. Personal Auto now uses the literal title to retrieve project-scoped Library evidence and labels returned passages with their source and location.
