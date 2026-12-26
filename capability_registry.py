@@ -381,6 +381,14 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+FIRST_RUN_SAMPLE = _tool(
+    "Attach the bundled synthetic print log to the current Chat draft for review.",
+    output="A typed draft with the CSV attached and its comparison question ready to send.",
+    scope="Explicit action on the Relay welcome screen, within the current authenticated workspace.",
+    downstream=("file", "xlsx"),
+)
+
+
 LOCAL_API_GATEWAY = _tool(
     "Accept one authenticated OpenAI-compatible local text conversation through Relay Personal.",
     model=("string", "The local model identifier returned by GET /v1/models."),

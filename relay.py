@@ -1318,8 +1318,14 @@ class Relay:
             with self.lock:
                 guard()
 
+        def step_started(index,total,label):
+            with self.lock:
+                guard()
+                job["events"].append(f"Step {index} of {total} · {label}")
+                self.update(job["id"],events=json.dumps(job["events"]))
+
         answer, artifact = orchestrator.execute_utility_chain(
-            self, job, authorize, cancelled, stage, model_reserved=model_reserved)
+            self, job, authorize, cancelled, stage, model_reserved=model_reserved,step_started=step_started)
         with self.lock:
             guard()
             output = None
@@ -2698,6 +2704,11 @@ def make_app(core, request_restart=None):
                 return JSONResponse({"error": "Relay is restarting. Reload in a moment."}, 503)
             if core.offline:
                 check(secure_scope(r)=="desktop",OFFLINE_LIMIT)
+            if path=="/samples/print-log.csv" and r.method=="GET":
+                sample=ROOT/"docs"/"samples"/"print-log.csv"
+                if sample.is_file():
+                    return Response(sample.read_bytes(),media_type="text/csv")
+                return Response(status_code=404)
             if path in assets and r.method=="GET":
                 # Only static content can be seen before login. No database or paths here.
                 mime,raw=assets[path]

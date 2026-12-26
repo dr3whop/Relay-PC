@@ -70,6 +70,7 @@
 !/test_relay.py
 !/web/
 !/web/app.js
+!/test_shell_experience.js
 !/web/icons.js
 !/web/style.css
 !/web/index.html

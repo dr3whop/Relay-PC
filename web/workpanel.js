@@ -22,9 +22,9 @@ function setupWorkPanel({exportCopy,canvas}={}){
     }
     return text.trim()&&text.length<=limit?text:'';
   }
-  function button(job){
-    return (original(job)?btn('workPanel','Edit draft','Pencil','secondary mini',job.id):'')+
-      (sources(job).length?btn('canvas','Open in Canvas','PanelLeft','secondary mini',job.id):'');
+  function button(job,{draft='Edit draft',canvasAction=true}={}){
+    return (draft&&original(job)?btn('workPanel',draft,'Pencil','secondary mini',job.id):'')+
+      (canvasAction&&sources(job).length?btn('canvas','Open in Canvas','PanelLeft','secondary mini',job.id):'');
   }
   function sources(job){
     return canvas&&job?.state==='done'&&/^[a-zA-Z0-9_-]{1,64}$/.test(job.id||'')

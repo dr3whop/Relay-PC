@@ -1530,6 +1530,7 @@ class Jobs(TestCase):
         self.assertTrue(self.core.process_one())
         row = self.core.job(ticket["id"])
         self.assertEqual(row["state"], "done", row["error"])
+        self.assertEqual(row["events"], ["Step 1 of 2 · Diagram", "Step 2 of 2 · Validate config"])
         content = projects.read(self.core, row["output"], projects.OWNER)
         with ZipFile(io.BytesIO(content)) as bundle:
             self.assertEqual(bundle.namelist(), ["1-Relay-diagram.html", "2-Relay-formatted.json"])

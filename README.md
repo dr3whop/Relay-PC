@@ -40,6 +40,10 @@ For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle ex
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
+## Chat, Workspace and Settings
+
+Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.
+
 ## Set up more capabilities
 
 Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-172) tracks the PRs and verification.
