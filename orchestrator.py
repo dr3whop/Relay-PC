@@ -1733,13 +1733,20 @@ def _dataset_utility(core, job, arguments):
     records = json.loads(raw)
     check(isinstance(records, list) and len(records) <= 1000 and all(isinstance(row, dict) for row in records),
           "Provide a JSON array of up to 1,000 dataset examples.")
-    email_request = re.search(r"(?<!don['’]t )(?<!do not )(?<!never )(?<!without )"
-                              r"\b(?:redact|remove|mask|anonymi[sz]e)\s+"
-                              r"(?:(?:all|the|any|personal)\s+)*e-?mails?\b", job["prompt"], re.I)
+    email = r"(?:(?:all|the|any|personal)\s+)*e-?mails?(?:\s+addresses)?\b"
+    mask = r"(?:redact|remove|mask|anonymi[sz]e)"
+    prompt = job["prompt"].replace("\u2019", "'")
+    keep = re.search(rf"\b(?:(?:don't|do not|never|without) {mask}|(?:keep|retain|preserve))\s+{email}"
+                     r"(?!\s+(?:addresses|masked|redacted|hidden)\b)", prompt, re.I)
+    explicit_mask = re.search(rf"\b{mask}\s+{email}", prompt, re.I)
+    redact_emails = not keep and (bool(explicit_mask) or arguments.get("redact_emails") is True)
     cleaned = curate_dataset(records, dataset_format=arguments.get("format", "chatml").lower(),
-                             redact_emails=email_request is not None)
+                             redact_emails=redact_emails)
     data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in cleaned).encode("utf-8")
-    return f"Kept {len(cleaned)} of {len(records)} examples.", ("Relay-dataset.jsonl", data) if data else None
+    answer = f"Kept {len(cleaned)} of {len(records)} examples."
+    if data and redact_emails:
+        answer += " Applied email masking to the export."
+    return answer, ("Relay-dataset.jsonl", data) if data else None
 
 
 def _utility_model_reply(core, model, messages, cancelled, stage, *, budget=2048):

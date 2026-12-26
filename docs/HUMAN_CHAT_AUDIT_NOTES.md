@@ -5059,3 +5059,11 @@ The full first-pass corpus covered 43 registered capabilities and 129 human phra
 PR #208 passed 2,489 Python checks, 514 Node checks and dependencies, then deployed on the clean Windows checkout. Four live app cases passed after deployment. The WAV measured −21.72 LUFS and the MP3 measured −22.17 LUFS. Normalized WAV exports from both sources matched the expected duration, original sample rate and lower tail energy. The exact WAV phrase previously returned an FFmpeg setup message. All synthetic inputs, artifacts and chats were removed.
 
 The inline diagram parser rejected both the exporter's escaped arrows and ordinary Mermaid layout source. The candidate reads the source without mounting the downloaded HTML, preserves escaped labels and renders supported flowcharts locally. Mastered WAV gets an audio preview via the existing download permission and cleanup routines. Focused browser simulations cover the actual HTML escaping pattern, raw labels and the finished WAV lifecycle.
+
+## 2026-12-26T02:53:41-05:00 — Live previews and dataset privacy candidate
+
+PR #209 passed 2,489 Python checks, 516 Node checks and dependencies. It was merged, its worktree was removed, Windows main was synchronized, and the restarted browser reached HTTP 200. On the exact indirect diagram prompt the completed artifact displayed a 264 × 368 local SVG and both download controls. At 390 × 844 the audio file opened in the authenticated preview with a 3.00-second duration, ready state 4 and paused playback. The viewport was restored and the test files, chats and two local HTML diagnostic fixtures were removed.
+
+The public web replay confirmed a separate routing miss. The indirect request to look online for Python's stable release said no search tool was available. The explicit control read the official homepage but received no release version in its excerpt. The publisher's downloads page separately listed 3.15.3. The test conversation was removed.
+
+A broad redaction prompt exported a dummy email from an otherwise accepted fixture before this change. The candidate adds a typed masking flag, preserves explicit instructions to retain addresses and confirms masking when applied. The focused tests cover broad masking, exact email requests, explicit retention and an ordinary export.
