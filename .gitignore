@@ -16,6 +16,8 @@
 !/bootstrap.py
 !/desk.py
 !/mesh_repair.py
+!/local_barcodes.py
+!/tests/test_local_barcodes.py
 !/tests/test_mesh_repair.py
 !/paper_export.py
 !/spreadsheet_export.py

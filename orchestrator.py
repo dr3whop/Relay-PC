@@ -893,7 +893,7 @@ BRIDGE_SETTINGS = {
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
-                           "mesh_repair", *_LOCAL_BRIDGES})
+                           "mesh_repair", "barcode", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -1540,6 +1540,42 @@ def _cad_utility(core, job, arguments):
         return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
 
 
+def _barcode_utility(core, job, arguments):
+    try:
+        import local_barcodes
+    except ImportError as error:
+        raise ValueError("Start Relay with Start.cmd to install its local barcode packages.") from error
+
+    action = (arguments.get("action") or ("scan" if job["files"] else "generate")).casefold()
+    if action == "scan":
+        _, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one image containing a QR code or barcode.", arguments)
+        codes = local_barcodes.scan(raw)
+        return (_utility_json(codes) if codes else "No readable QR code or barcode was found."), None
+    check(action == "generate" and not job["files"],
+          "Generate a code from supplied text or scan a code in one attached image.")
+    ssid, literal = arguments.get("ssid"), arguments.get("payload")
+    values = (ssid, arguments.get("password")) if ssid else (literal,)
+    check(all(not value or value in job["prompt"] for value in values),
+          "Supply the exact text, link, network name or password in the request.")
+    format = arguments.get("format", "qr")
+    if ssid:
+        check(format.casefold() in ("qr", "qr code", "qrcode"), "Use QR format for Wi-Fi details.")
+        check(not literal or literal not in job["prompt"], "Generate separate codes for Wi-Fi and literal text.")
+        payload = local_barcodes.wifi_payload(ssid, arguments.get("password", ""),
+                                              security=arguments.get("security", "wpa"),
+                                              hidden=arguments.get("hidden", False))
+    else:
+        check(not any(field in arguments for field in ("password", "security", "hidden")),
+              "Supply the exact Wi-Fi network name.")
+        payload = literal
+    png, qr = local_barcodes.generate(payload, format)
+    label = "QR code" if qr else "barcode"
+    answer = f"Generated and read back the {label}."
+    if arguments.get("ssid"):
+        answer += " Share this file only with people who should have the Wi-Fi details."
+    return answer, ("Relay-qr-code.png" if qr else "Relay-barcode.png", png)
+
+
 def _mesh_utility(core, job, arguments):
     try:
         from mesh_repair import inspect_or_repair
@@ -2150,6 +2186,7 @@ _STANDALONE_UTILITIES = {
     "filament_tracker": _filament_utility,
     "stl_cad_generator": _cad_utility,
     "mesh_repair": _mesh_utility,
+    "barcode": _barcode_utility,
     "print_bed_packer": _bed_utility,
     "nozzle_advisor": _nozzle_utility,
     "comfy_workflow_manager": _workflow_utility,

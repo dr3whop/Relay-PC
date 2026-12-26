@@ -1,5 +1,9 @@
 # Relay change history
 
+## Local QR and barcode tools
+
+Personal Auto makes and scans QR codes and barcodes locally. Generated PNGs are verified by readback and have a chat preview. The quick-tool drawer includes QR and mesh templates.
+
 ## Local mesh inspection and repair
 
 Attach an STL or 3MF in Personal Auto to check bounds, holes, edge counts and winding. Supported repairs save a verified STL copy with kept dimensions.

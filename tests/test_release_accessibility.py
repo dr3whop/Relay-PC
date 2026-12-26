@@ -355,7 +355,9 @@ test('quick tools have matching composer buttons and editable prompts',()=>{
   const html=readFileSync('web/index.html','utf8');
   const ids=[...html.matchAll(/data-do="quickTool" data-id="([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(ids,[...quickToolPrompts.keys()]);
-  assert.equal(ids.length,10);
+  assert.equal(ids.length,12);
+  assert.match(quickToolPrompts.get('mesh'),/STL or 3MF/);
+  assert.match(quickToolPrompts.get('barcode'),/QR code/);
   assert.match(quickToolPrompts.get('maker'),/\.3mf.*\.gcode/);
 });
 

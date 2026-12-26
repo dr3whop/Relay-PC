@@ -1885,7 +1885,9 @@ const quickToolPrompts=new Map([
   ['refine','Refine this prompt: [request]'],
   ['pdf','Extract the attached PDF as Markdown.'],
   ['video','Extract the video transcript from [video URL]'],
-  ['api','Check the local API for LM Studio.']
+  ['api','Check the local API for LM Studio.'],
+  ['mesh','Inspect the attached STL or 3MF mesh for holes and non-manifold edges.'],
+  ['barcode','Make a QR code for [text or URL].']
 ]);
 function filterQuickTools(){
   const query=$('quickSearch').value.trim().toLowerCase();
@@ -2850,6 +2852,12 @@ function outputButton(job){
     if(!personalPC()||!finishedMusic(job))return '';
     return btn('playMusic','Play music','Play','secondary',job.output)+
       btn('download','Download WAV','Download','secondary',job.output)+aceLink;
+  }
+  if(job.state==='done'&&/^Relay-(qr-code|barcode)(?: \(\d+\))?\.png$/i.test(job.output)){
+    const label=job.output.startsWith('Relay-qr-code')?'QR code':'Barcode';
+    return `<section class="artifact-card" aria-label="${label}"><div class="artifact-title">${label}</div>
+      <div class="artifact-preview">${imagePreview(job.output)}</div>
+      <footer>${btn('download','Download PNG','Download','secondary mini',job.output)}</footer></section>`;
   }
   const media=job.mode==='comfy'&&job.state==='done';
   if(job.option==='auto-movie'){

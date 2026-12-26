@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local QR and barcode tools
+
+Generate QR codes for supplied text, links, pairing URLs or Wi-Fi settings and create Code 128, Code 39, EAN-13, Data Matrix or PDF417 symbols. Relay can decode an attached image and display its contents in Personal Auto.
+
 ### Local mesh inspection and repair
 
 Personal Auto can inspect STL or 3MF geometry without opening a slicer. Bounded repairs fill simple holes and correct winding, and Relay reads the STL back before publishing it. The source stays in Relay Files.
