@@ -432,6 +432,7 @@ class Studio:
                              *, max_tokens=160):
         from checked_planning import StructuredIntentUnavailable
 
+        self.last_route_prompt_tokens = None
         payload = dict(
             model=ORA, temperature=0, stream=False, max_tokens=max_tokens, reasoning_effort="none",
             messages=[dict(role="system", content=rules),
@@ -445,6 +446,10 @@ class Studio:
             if response_format and error.kind == "format":
                 raise StructuredIntentUnavailable() from None
             raise
+        usage = result.get("usage")
+        observed = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+        if type(observed) is int and observed > 0:
+            self.last_route_prompt_tokens = observed
         if result.get("error") or len(result["choices"]) != 1:
             return ""
         choice = result["choices"][0]

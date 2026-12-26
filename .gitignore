@@ -499,3 +499,8 @@
 !/tools/voice_pack.py
 !/web/voice-preview.js
 !/test_voice_preview.js
+!/self_routing_audit.py
+!/self_test_runner.py
+!/self_vram_advisor.py
+!/self_doc_sync.py
+!/tests/test_self_tools.py

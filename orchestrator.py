@@ -26,6 +26,7 @@ import evidence as calculations
 import voice_settings
 import image_edits
 import learning
+from self_routing_audit import Attempt
 import web_lookup
 import web_pages
 import web_research
@@ -898,9 +899,11 @@ BRIDGE_SETTINGS = {
     "scheduled_briefing": {"morning": None, "evening": None, "smart_home_entity": None},
 }
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
+_SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vram_advisor", "self_doc_sync"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
-                           "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery", *_LOCAL_BRIDGES})
+                           "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
+                           *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -952,6 +955,8 @@ class UtilityRouting:
     answer: str = ""
     continued: bool = False
     media_discussion: bool = False
+    attempts: tuple = ()
+    fallback: str = ""
 
 
 def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
@@ -1057,21 +1062,29 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
     evidence = ()
     received = False
     first_budget = 40 if client.ora_cold_route is True else 10
+    attempts = []
     for pass_number, budget in enumerate((first_budget, 5), start=1):
+        started = time.perf_counter()
         deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
                                       deadline, pass_number=pass_number, evidence=evidence, pending=pending)
             received = True
         except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
-            if isinstance(error, TimeoutError) or time.monotonic() >= deadline:
+            timed_out = isinstance(error, TimeoutError) or time.monotonic() >= deadline
+            elapsed = round(1000 * (time.perf_counter() - started))
+            attempts.append(Attempt(pass_number, "timeout" if timed_out else "invalid", elapsed))
+            if timed_out:
                 evidence += (f"Pass {pass_number}: Ora reached the routing time limit.",)
             else:
                 evidence += (f"Pass {pass_number}: Ora did not return a usable routing decision. "
                              "Check that the LM Studio server is running with Qwen4 35B Ora loaded.",)
             if pass_number == 1 and explicit_music:
-                return UtilityRouting((explicit_music,))
+                return UtilityRouting((explicit_music,), attempts=tuple(attempts), fallback="explicit_music")
             continue
+        outcome = "no_match" if steps is None else "matched" if steps[0] else "chat"
+        attempts.append(Attempt(pass_number, outcome, round(1000 * (time.perf_counter() - started)),
+                                getattr(client, "last_route_prompt_tokens", None)))
         if pass_number == 1 and explicit_music:
             plan = steps[0] if steps is not None else ()
             if (len(plan) == 1 and plan[0]["tool"] in ("music", "comfy_ace_studio")
@@ -1080,16 +1093,17 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
                 arguments = explicit_music["arguments"] | selected["arguments"]
                 if not arguments.get("concept"):
                     arguments["concept"] = explicit_music["arguments"]["concept"]
-                return UtilityRouting((dict(tool=selected["tool"], arguments=arguments),))
-            return UtilityRouting((explicit_music,))
+                return UtilityRouting((dict(tool=selected["tool"], arguments=arguments),), attempts=tuple(attempts))
+            return UtilityRouting((explicit_music,), attempts=tuple(attempts), fallback="explicit_music")
         if steps is not None:
             plan, continued = steps
-            return UtilityRouting(plan, pass_number, continued=continued)
+            return UtilityRouting(plan, pass_number, continued=continued, attempts=tuple(attempts))
         evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
     evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
     answer = (_audit_utility(client, model, prompt, evidence, stopped) if received
               else "Relay could not complete this request. " + " ".join(evidence))
-    return UtilityRouting(pass_number=3, answer=answer)
+    return UtilityRouting(pass_number=3, answer=answer, attempts=tuple(attempts),
+                          fallback="pass_3_audit" if received else "routing_unavailable")
 
 
 def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None):
@@ -1216,6 +1230,9 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if not isinstance(selected, UtilityRouting):
         plan = _utility_plan(selected)
         return Decision("utility", prompt, utility=plan) if plan else None
+    if selected.attempts:
+        core.routing_audit.record(actor["id"], selected.attempts,
+                                  (step["tool"] for step in selected.steps), selected.fallback)
     if selected.answer:
         retry = {"render_source": media_source["id"]} if media_source else None
         return Decision("utility", prompt, prior=previous["id"] if retry else "",
@@ -1446,7 +1463,7 @@ def _video_url(prompt, paired):
 
 
 def _eligible_utilities(*, paired=False):
-    return tuple(name for name in (*_BASE_UTILITIES, *_STANDALONE_UTILITIES)
+    return tuple(name for name in (*_BASE_UTILITIES, *_STANDALONE_UTILITIES, *sorted(_SELF_UTILITIES))
                  if not paired or name not in _PC_UTILITIES)
 
 
@@ -2475,6 +2492,26 @@ def _media_gallery_utility(core, job, arguments):
                           "items": [{"name": item["name"], "kind": item["kind"]} for item in grouped["items"]]}), None
 
 
+def _self_utility(core, job, kind, arguments, cancelled):
+    actor = {"id": job["actor"], "_version": job["context"].get("chatUtilityVersion", 0)}
+    check(job["origin"] == "desktop" and job["project"] == projects.OWNER,
+          "Run Relay self-diagnostics in Personal on the PC.")
+    project_spaces.require_current(core, actor, projects.OWNER, actor["_version"])
+    if kind == "self_routing_audit":
+        from self_routing_audit import report
+        result = report(core, actor, arguments.get("action", "status"))
+    elif kind == "self_test_runner":
+        from self_test_runner import run
+        result = run(arguments.get("capability"), arguments.get("downstream_tool"), cancelled=cancelled)
+    elif kind == "self_vram_advisor":
+        from self_vram_advisor import report
+        result = report(core, job, arguments.get("action", "status"), cancelled=cancelled)
+    else:
+        from self_doc_sync import report
+        result = report(arguments.get("capability"))
+    return _utility_json(result), None
+
+
 _STANDALONE_UTILITIES = {
     "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
@@ -2527,10 +2564,12 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         except WeatherError as error:
             return str(error), None
         return format_forecast(forecast, arguments["request"]), None
-    check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES, "Unknown chat utility.")
+    check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES or kind in _SELF_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
     check(not paired or kind not in _PC_UTILITIES, "Run this utility in Personal on the PC.")
+    if kind in _SELF_UTILITIES:
+        return _self_utility(core, job, kind, arguments, cancelled)
     if kind in _STANDALONE_UTILITIES:
         if kind == "comfy_ace_studio":
             return _studio_utility(core, job, arguments, cancelled, stage)

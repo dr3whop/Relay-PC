@@ -30,6 +30,24 @@ def _git(root, *args, index=None):
     ).stdout.rstrip(b"\r\n")
 
 
+def merged_pr_summary(root):
+    """Read the saved main tracking ref without a network request."""
+    tracking = "refs/remotes/origin/main"
+    refs = _git(root, "rev-parse", "HEAD", tracking).splitlines()
+    if len(refs) != 2:
+        raise ValueError("Missing saved Git references.")
+    merged = []
+    for line in _git(root, "log", "--first-parent", "-n", "12", "--format=%h%x09%s", tracking).splitlines():
+        item = re.fullmatch(rb"([0-9a-f]+)\t([^\x00-\x1f]{1,180}) \(#([0-9]{1,8})\)", line)
+        if item:
+            commit, title, number = item.groups()
+            if _CHANGELOG_PRIVATE.search(title) or _SECRET_CONTENT.search(title):
+                continue
+            merged.append({"pr": int(number), "commit": commit.decode(), "title": title.decode("utf-8", "replace")})
+    return {"matches_saved_main": refs[0] == refs[1], "merged_prs": merged[:5],
+            "history_source": "Local origin/main tracking ref. Refresh with the normal GitHub sync."}
+
+
 _PRIVATE_PATH = re.compile(
     rb"(?:^|/)(?:local-reports(?:/|$)|(?:\.env(?:\.[^/]*)?|\.?tokens?(?:\.[^/]*)?|"
     rb"\.git-credentials|(?:credentials|secrets)\.(?:json|ya?ml|toml)|id_(?:rsa|ed25519))(?:/|$))",

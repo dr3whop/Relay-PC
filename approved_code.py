@@ -25,6 +25,7 @@ _DEFAULT = "Relay restored its original behavior for future requests."
 
 # The model can edit only these Python modules. Test files remain fixed.
 PATCH_TESTS = {
+    "capability_registry.py": "test_capability_registry",
     "orchestrator.py": "test_orchestrator",
     "desktop_navigation.py": "test_live_desktop",
     "live_desktop.py": "test_live_desktop",

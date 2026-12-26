@@ -5285,3 +5285,7 @@ PR #242 passed 2,539 Python checks, 516 Node checks and dependencies. Windows ma
 ## December 26, 2026 · Clipboard-to-Print Studio replay
 
 PR #243 passed 2,539 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart. In a single live Chat, Windows OCR read a synthetic 24 × 36 × 48 mm screenshot in 3.25 seconds. The fileless follow-up used that cached entry and confirmed P1S fit in 2.73 seconds. The image, disposable chat and worktree were removed. [PR #243](https://github.com/dr3whop/Relay-PC/pull/243)
+
+## December 26, 2026 · Workspace media dashboard
+
+PR #244 passed 2,541 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart. The installed Edge browser decoded a synthetic half-second WAV inline, downloaded matching bytes and attached the same item to a Remix draft. Three warm gallery render and layout samples took 7.1–8.4 ms. Live Chat also listed the Personal project gallery through the new route. The fixture, audit chat and worktree were removed. [PR #244](https://github.com/dr3whop/Relay-PC/pull/244)

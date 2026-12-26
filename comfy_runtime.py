@@ -146,6 +146,25 @@ def release_idle():
         _STARTING.release()
 
 
+def worker_status():
+    """Read the loopback worker identity and queue depth without starting it."""
+    if os.getenv("RELAY_OFFLINE") == "1":
+        return {"state": "unavailable"}
+    number = port()
+    conn = HTTPConnection("127.0.0.1", number, timeout=.6)
+    try:
+        _worker_args(_exchange(conn, "/system_stats"))
+        queue = _exchange(conn, "/prompt")["exec_info"]["queue_remaining"]
+        check(type(queue) is int and queue >= 0, "Invalid ComfyUI queue depth.")
+        return {"state": "busy" if queue else "idle", "queued_or_running": queue}
+    except ConnectionRefusedError:
+        return {"state": "stopped"}
+    except (OSError, HTTPException, ValueError, TypeError, KeyError):
+        return {"state": "unavailable"}
+    finally:
+        conn.close()
+
+
 def release_render(number):
     """Confirm that a completed ComfyUI job has released its CUDA allocations."""
     if os.getenv("RELAY_OFFLINE")=="1":
