@@ -1,5 +1,9 @@
 # Relay change history
 
+## Post-render model recovery · December 26, 2026
+
+- Restore the original local language model after a completed render when Relay's own idle ComfyUI worker retains GPU allocations. Require the worker to exit and release its loopback port before restoration.
+
 ## Personal Auto routing · December 26, 2026
 
 - Answer an initial greeting without model routing and send recognized local pack-price comparisons directly to the checked calculator.

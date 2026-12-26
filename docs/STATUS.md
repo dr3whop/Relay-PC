@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Post-render model recovery · December 26, 2026
+
+The Windows human-chat audit downloaded and decoded a one-second video. The idle renderer retained an allocation and prevented the subsequent text and music requests from starting. The release path now closes a verified idle Relay-owned worker when normal cache release cannot finish. The retirement path still waits for a closed worker port before restoring the existing model.
+
 ### Personal Auto routing · December 26, 2026
 
 The human-chat baseline found that Auto could return a routing error for a greeting or a local price comparison when plain Chat could answer. The new route handles a standalone greeting and the checked pack comparison before utility selection. It also uses the existing table and image paths for the affected requests. The exact live prompts remain part of the audit retest.
