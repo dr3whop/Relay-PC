@@ -1323,11 +1323,15 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
 
     meta = job["context"]
     if (job.get("origin") != "paired" or job["mode"] != "chat" or not isinstance(desk, projects.ProjectDesk)
-            or not isinstance(studio, Studio) or desk.offline
+            or desk.offline
             or any(meta.get(key) for key in ("links", "targets", "draftOnly", "recurrence", "webQuery"))):
         return None
     files, prompt = job["files"], job["prompt"]
-    if any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
+    if not files and relay_help_request(prompt):
+        if cancelled():
+            raise Stopped()
+        return help_context(prompt)[1]
+    if not isinstance(studio, Studio) or any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
     names = _eligible_utilities(paired=True)
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))

@@ -179,6 +179,8 @@ def help_sections(prompt, *, root=None):
                 heading.add("github")
             score = (4 * len(query & heading) + 3 * len(words & heading_words)
                      + len(query & body) + len(words & body_words))
+            if "phone" in query and "phone" in heading:
+                score += 8
             if "schedule" in query and "schedule" in heading:
                 score += 8
                 if ("reminder" in words or {"one", "off"} <= words) and section.heading == "Documents and scheduled work":

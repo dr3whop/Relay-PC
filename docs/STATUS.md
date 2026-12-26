@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Setup guidance from a paired browser
+
+Paired Chat answers recognized Relay setup questions from the bundled guides. Phone-linking help opens with the pairing steps from the Windows quick start.
+
 ### Print Studio report names
 
 Print Studio Chat includes the source part name in inspection and preflight JSON filenames. A multi-file request includes each report in the existing result ZIP. The audit journal records the installed replay.
