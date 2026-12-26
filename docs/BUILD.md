@@ -159,6 +159,10 @@ For [#10](https://github.com/dr3whop/Relay-PC/issues/10), the [existing image an
 
 ## Research evidence, automatic slide visuals and planning deadlines
 
+**Explicitly rendered public sources.** The audit found a request for the JavaScript-rendered version of a validated public page received static evidence. [web_research.gather](../web_research.py) now recognizes an explicit render request on direct URLs. It calls [web_pages.read](../web_pages.py) with rendering required, labels the captured browser evidence, and reports failure if any requested rendered page cannot be verified. The route reuses the existing Chromium sandbox, request bounds and public-address validation. Ordinary page reads retain their static-first behavior.
+
+Run the web pages and research unittest files and `Check.cmd --no-pause`. In Personal Auto, ask for the first author from the JavaScript version of a public demo page without quoting its content. Check that the source is labeled browser-rendered or that Relay reports it could not verify the rendered page. Revert the patch and restart Relay to restore the original page-read selection.
+
 **Photo search check.** Compare a public mechanism question with a literal subject. In [public_pictures._subject](../public_pictures.py), screen the full request first. For a “how” question, use the leading subject words if two read pages support the phrase and only one supports the final word. Keep at least two distinct terms and never add words from a page. Preserve the full question for research and writing. Run `python -m unittest tests.test_public_pictures` and compare the image credits for the same question in a new presentation. Reverting this filter restores the longer gallery query without changing saved copies.
 
 For [#10](https://github.com/dr3whop/Relay-PC/issues/10), [#12](https://github.com/dr3whop/Relay-PC/issues/12) and [#20](https://github.com/dr3whop/Relay-PC/issues/20), test the same Personal Auto and Talk turns. Start from the existing authenticated public research worker, local model, document grant and Office verifier. Keep the current dependencies.
