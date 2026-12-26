@@ -2077,6 +2077,11 @@ class Relay:
                 self.studio.token=text(d["token"],1024)
                 check("\n" not in self.studio.token and "\r" not in self.studio.token,"Enter a valid token.")
             result={"models":self.studio.models()}
+            if d.get("residency") is True:
+                try:
+                    result["loaded_models"]=sorted(self.studio.loaded_instances())
+                except (OSError,ValueError):
+                    result["loaded_models"]=None
             if d.get("details") is True:
                 def capture(rows):
                     result["roleMap"]=role_registry.observe(self,rows)

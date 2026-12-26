@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Live model badge residency
+
+The PC status badge displays the active LM Studio instance during transitions between chat and local media rendering.
+
 ## December 26, 2026 · Recurring objects in movie shots
 
 The local movie planner carries a recurring object's fixed appearance into each shot that names it.

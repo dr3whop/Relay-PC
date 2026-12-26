@@ -58,6 +58,14 @@ class ModelChoiceTests(Base):
     def previous(self):
         return self.pc("models", details=True)["previous"]
 
+    def test_residency_is_independent_of_the_available_catalog(self):
+        with patch.object(self.r.studio, "loaded_instances", side_effect=[{}, {ORA: {}}, ValueError]) as native:
+            self.assertEqual(self.pc("models"), {"models": self.models})
+            native.assert_not_called()
+            self.assertEqual(self.pc("models", residency=True), {"models": self.models, "loaded_models": []})
+            self.assertEqual(self.pc("models", residency=True), {"models": self.models, "loaded_models": [ORA]})
+            self.assertEqual(self.pc("models", residency=True), {"models": self.models, "loaded_models": None})
+
     def test_private_draft_key_survives_role_switch_and_offline_mode(self):
         original = self.pc("home")["draftScope"]
         self.assertRegex(original, "^[a-f0-9]{64}$")
