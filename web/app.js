@@ -27,7 +27,59 @@ const desktopMode=()=>mode==='desktop'||mode==='live';
 const modeChoices=()=>namedProject()?['chat']:['chat','agent',...(liveAvailable()?['live']:[]),
   ...(data?.pc&&!data.offline?['desktop']:[]),'docx','xlsx','pptx',...(data?.pc&&!data.offline?['comfy']:[]),
   ...(personalPC()?['music']:[])];
-let copySubmission=null;
+let copySubmission=null,capability='';
+const capabilities={
+  create:{mode:'docx',label:'Create a document',icon:'FileText',
+    hint:'Describe your Word document. Use the mode menu to choose Excel or Slides.'},
+  analyze:{mode:'chat',label:'Analyze a file',icon:'FileChartColumn',
+    hint:'Attach a file and describe what Relay should analyze.'},
+  pc:{mode:'agent',label:'Run a PC task',icon:'Monitor',
+    hint:'Describe the task. Relay asks you to review PC actions before they run.'},
+  comfy:{mode:'comfy',label:'Create an image or video',icon:'Layers3',
+    hint:'Describe what to render and choose a format in the composer.'},
+  music:{mode:'music',label:'Create music',icon:'Play',
+    hint:'Describe your track and choose a duration. Relay uses ACE Music on this PC.'},
+  code:{mode:'chat',label:'Code & self-improve',icon:'Code2',
+    hint:'Describe the change. Send opens Code with Relay so you can choose a repository and Python file.'}
+};
+function capabilityChoices(){
+  if(namedProject())return ['analyze'];
+  return ['create','analyze','pc',...(modeChoices().includes('comfy')?['comfy']:[]),
+    ...(personalPC()?['music']:[]),...(connections?.coding?.()?['code']:[])];
+}
+function capabilityButtons(){
+  return capabilityChoices().map(id=>{
+    const {label,icon}=capabilities[id],selected=capability===id;
+    return `<button type="button" class="chip capability-pill" data-do="capability" data-id="${id}"
+      aria-pressed="${selected}" ${busy||branchDraft?'disabled':''}>${I(icon)}<span>${esc(label)}</span></button>`;
+  }).join('');
+}
+function selectCapability(id){
+  if(busy||branchDraft||!capabilityChoices().includes(id))return;
+  if(capability===id)return chooseMode('chat');
+  chooseMode(capabilities[id].mode,undefined,id);
+}
+async function submitCodingCapability(prompt){
+  if(!connections?.coding?.())throw Error('Code with Relay is unavailable in this workspace.');
+  const session=ticket,page=pageGeneration;
+  const dialog=$('dialog'),panel=$('dialogbody');
+  const opening=connections.open(true);
+  if(dialog.open&&liveDialog==='connections'&&typeof MutationObserver==='function'){
+    const copyGoal=()=>{
+      if(session!==ticket||page!==pageGeneration||liveDialog!=='connections')return observer.disconnect();
+      const goal=$('repoGoal');
+      if(goal){
+        if(!goal.value)goal.value=prompt;
+        observer.disconnect();
+      }
+    };
+    const observer=new MutationObserver(copyGoal);
+    observer.observe(panel,{childList:true,subtree:true});
+    dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
+    copyGoal();
+  }
+  await opening;
+}
 const printLogPrompt=()=> 'Read the attached print log, add the difference for each part, save a new workbook'+(data.offline?'.':', and open it.');
 function offerWorkbook(){
   return data?.pc&&!namedProject()&&data.workbookCopies&&['chat','agent','xlsx'].includes(mode)
@@ -601,6 +653,7 @@ function syncSidebarSelection(){
 }
 function resetDraft(){
   branchDraft=null;
+  capability='';
   ignoreStyle=false;
   copySubmission=null;
   voice.clearReview?.('voice');
@@ -705,7 +758,7 @@ function canUsePersonalTools(){
   return personalPC()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 function canRoute(){
-  return mode==='chat'&&autoRoute()&&canUsePersonalTools();
+  return mode==='chat'&&!capability&&autoRoute()&&canUsePersonalTools();
 }
 // The normal Personal composer routes each request. A manual choice belongs
 // to its chat and never restores a desktop target or grants access.
@@ -718,7 +771,7 @@ function restoreOverride(topic){
   mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
   option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
 }
-function chooseMode(next,workflow){
+function chooseMode(next,workflow,selectedCapability=''){
   if(!modeChoices().includes(next))return;
   if(next==='music'&&(isUploading||files.length||!canUsePersonalTools()))
     throw Error('Finish uploads and remove files, chat links and scheduled times before creating music.');
@@ -730,6 +783,7 @@ function chooseMode(next,workflow){
     else desktopWindow.armed=false;
   }
   mode=next;
+  capability=selectedCapability;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
   if(!movieRender()){
     movieQuality=null;
@@ -1590,9 +1644,9 @@ function talkComposer(){
     <p class="small">${hint}${game?' Keep the full 2048 board visible in a separate Firefox window. You can also say “up”, “down”, “left” or “right”.':''}</p>
   </div>`);
 }
-function gameOffer(){
+function gameOffer(value=$('prompt').value){
   if(mode!=='live'||desktopWindow?.liveKind!=='act'||!(canTalk()||gameTalkOnly()))return '';
-  const prompt=$('prompt').value.trim().replace(/\s+/g,' ');
+  const prompt=value.trim().replace(/\s+/g,' ');
   if(!prompt)return 'hint';
   const play=/^(?:please )?(?:(?:open|start|launch|switch to) (?:mozilla )?firefox(?:,? (?:and |then |and then )?|[.:] ))?play (?:the (?:game )?)?2048(?: (?:in|on) (?:mozilla )?firefox)?(?: (?:automatically|on (?:your|its) own|by yourself|for me))?(?: (?:until|till) (?:the )?(?:(?:game|it) (?:is )?over|you (?:lose|win)|no moves (?:remain|are left)))?[.!]?$/i;
   return play.test(prompt)?'offer':/\b2048\b/.test(prompt)?'hint':'';
@@ -1874,6 +1928,8 @@ function renderComposer(){
   $('chips').innerHTML=files.map((f,i)=>`<button class="chip${isImage(f)?' image-chip':''}" data-do="detach" data-id="${i}" title="Remove ${esc(f)}" aria-label="Remove attachment ${esc(f)}">${isImage(f)?imagePreview(f):I('Paperclip')}<span class="cut">${esc(f)}</span>${I('X')}</button>`+
     (cropper&&!named&&isImage(f)?btn('crop','Crop '+f,'Image','chip cut',f):'')).join('')+(due?btn('unschedule',when(due),'X','chip'):'')+(mode==='comfy'&&!autoComfy()?btn('comfy',option||'Choose workflow','Image','chip'):'');
   if(mode==='comfy'&&autoComfy())renderOptions();
+  if(capability)$('chips').insertAdjacentHTML('afterbegin',
+    btn('clearCapability',capabilities[capability].label,'X','chip capability-chip'));
   if(mode==='music')musicOptions();
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips()+(assistantProfiles?.badge()||''));
   if(typeof ocrReading==='function')ocrReading();
@@ -1911,7 +1967,7 @@ function renderComposer(){
   if(desktopAccess&&(!desktop||!hasDesktopAccess()))$('chips').insertAdjacentHTML('beforeend',desktopRevokeChip());
   showPreviews();
   $('below').textContent=mode==='comfy'?'Review the prompt before it runs.':pcFiles.auto?'Files save automatically in this chat.':mode==='agent'?'Review changes before they run.':(['docx','xlsx','pptx'].includes(mode)?'Review your draft before saving.':'');
-  $('send').disabled=busy||isUploading;
+  $('send').disabled=busy||isUploading||!!visiblePendingTurn()?.topic;
   if(offerWorkbook())$('below').textContent='Print logs with Part, Planned_g and Used_g can be saved as a verified copy.';
   if(data.pc&&['docx','pptx'].includes(mode)){
     $('below').textContent=offerDocument()?'Send drafts for review. Create and save writes a new copy in Relay Files.':'Send drafts for review.';
@@ -1964,10 +2020,14 @@ function renderComposer(){
   }
   if(desktop)talkComposer();
   const guidance=$('composeGuidance'),toggle=$('capabilitiesToggle');
-  const collapsible=(view==='new'||view==='chat')&&mode==='chat'&&!pcFiles.auto&&!branchDraft&&canUsePersonalTools();
-  if(!collapsible||toggle.hidden)guidance.open=!collapsible;
+  const collapsible=(view==='new'||view==='chat')&&!branchDraft&&(!!capability||
+    mode==='chat'&&!pcFiles.auto&&canUsePersonalTools());
+  const below=$('below');
+  if(capability)below.textContent=[capabilities[capability].hint,below.textContent].filter(Boolean).join(' ');
+  if(collapsible)below.insertAdjacentHTML('afterbegin',`<div class="capability-pills">${capabilityButtons()}</div>`);
+  if(!collapsible||toggle.hidden||capability)guidance.open=!collapsible||!!capability;
   toggle.hidden=!collapsible;
-  guidance.hidden=!$('below').textContent;
+  guidance.hidden=!collapsible&&!below.textContent;
   renderSidebar()
 }
 function greetingText(){
@@ -2790,12 +2850,15 @@ function outputButton(job){
   return btn('download',job.output,'Download','secondary cut',job.output);
 }
 let pendingTurn=null;
-function paintPendingTurn(){
+function visiblePendingTurn(){
   const turn=pendingTurn;
-  if(!turn||turn.session!==ticket)return;
-  if(turn.page!==pageGeneration&&(view!=='chat'||!turn.id||turn.topic!==current))return;
-  if(turn.id&&topicData.some(job=>job.id===turn.id)){
-    removePendingTurn();
+  if(turn?.session===ticket&&turn.page===pageGeneration&&view==='chat')return turn;
+}
+function paintPendingTurn(){
+  const turn=visiblePendingTurn();
+  if(!turn)return;
+  if(turn.topic===current&&(turn.id?topicData.some(job=>job.id===turn.id):turn.topic&&topicData.length)){
+    removePendingTurn(turn);
     return;
   }
   const page=$('page'),section=page.querySelector?.('.messages');
@@ -2803,20 +2866,26 @@ function paintPendingTurn(){
   (section||page).appendChild(turn.node);
   page.scrollTop=page.scrollHeight;
 }
+function pendingStatus(turn,message,error=false){
+  turn.node.innerHTML=`<div class="mine"><div class="bubble prose" dir="auto">${esc(turn.prompt)}</div></div>
+    <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>
+    ${error?'':`<span class="thinking" role="status"><span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    ${esc(message)}</span>`}</div>${error?`<p class="err" role="alert">${esc(message)}</p>`:''}`;
+}
 function showPendingTurn(prompt,kind){
   if(view!=='new'&&view!=='chat')return;
-  const node=document.createElement('section'),composer=$('compose');
-  node.className='pending-turn';
-  node.innerHTML=`<div class="mine"><div class="bubble prose" dir="auto">${esc(prompt)}</div></div>
-    <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>
-    <span class="thinking" role="status"><span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-    ${due?'Scheduling…':kind==='chat'?'Thinking…':'Sending…'}</span></div>`;
-  const welcome=view==='new'?$('page').querySelector?.('.welcome'):null;
-  if(welcome){
-    welcome.hidden=true;
-    $('dock').appendChild(composer);
+  removePendingTurn();
+  if(view==='new'){
+    $('dock').appendChild($('compose'));
+    $('page').replaceChildren();
+    $('title').textContent='Chat';
+    view='chat';
+    syncSidebarSelection();
   }
-  const turn=pendingTurn={node,welcome,page:pageGeneration,session:ticket};
+  const node=document.createElement('section');
+  node.className='pending-turn';
+  const turn=pendingTurn={node,prompt,page:pageGeneration,session:ticket};
+  pendingStatus(turn,due?'Scheduling…':kind==='chat'?'Thinking…':'Sending…');
   paintPendingTurn();
   return turn;
 }
@@ -2824,10 +2893,6 @@ function removePendingTurn(turn=pendingTurn){
   if(!turn||turn!==pendingTurn)return;
   pendingTurn=null;
   turn.node.remove();
-  if(turn.welcome?.isConnected){
-    turn.welcome.hidden=false;
-    turn.welcome.insertBefore($('compose'),$('setup'));
-  }
 }
 function responseDetails(job){
   if(job.state!=='done')return '';
@@ -2884,7 +2949,9 @@ function renderChat(){
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   syncLiveAnswer(last);
+  const awaiting=visiblePendingTurn()?.topic;
   paintPendingTurn();
+  if(awaiting&&!visiblePendingTurn())renderComposer();
   readAloud?.sync();
   workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
@@ -2965,6 +3032,8 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   readAloud?.stop();
   workPanel?.close(false);
   pageGeneration++;
+  if(v==='chat'&&pendingTurn?.topic===topic&&pendingTurn.session===ticket)pendingTurn.page=pageGeneration;
+  else removePendingTurn();
   drafts?.leave();editingDraft=false;
   threadRequest++;
   desktopReview=null;
@@ -3000,20 +3069,24 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(['tasks','files','memory','library','recurrences','analysis'].includes(v)&&Date.now()-lastHome>1000)tick(0);
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
+    if(visiblePendingTurn())$('compose').hidden=false;
     paintPendingTurn();
     await updateChat(true,preserve);
     if(currentWork())tick(0);
   }
 }
 async function updateChat(force=false,preserve=false){
-  if(!data||view!=='chat')return;
+  if(!data||view!=='chat'||!current)return;
   const req=current;
   const stamp=data.items.filter(x=>x.topic===current).map(x=>x.modified).join('|');
   if(!force&&version===stamp&&stamp)return;
   const seq=++threadRequest;
   const result=await api('thread',{topic:req});
   if(view!=='chat'||current!==req||seq!==threadRequest)return;
-  if(!result.messages.length){await navigate('new');return}
+  if(!result.messages.length){
+    if(!topicData.length&&!visiblePendingTurn())$('page').textContent='This chat is unavailable.';
+    return;
+  }
   if(!topicData.length&&!preserve)chatLinks.restore(result.links);
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
@@ -3158,7 +3231,10 @@ async function pulse(){
       if(data.workspace&&Date.now()-lastHome>5000)await refresh(false,true);
       if(!changingProject)await pollProgress(job);
     }
-    else await refresh();
+    else{
+      await refresh();
+      if(visiblePendingTurn()?.topic)await updateChat(true);
+    }
     refreshTelemetry();
     if(liveDialog==='settings'){
       if(retryModels&&!$('lmkey').value)await loadModels(true);
@@ -3426,9 +3502,10 @@ async function submit(options={}){
     if(count)p=count===1?'Analyze the attached image.':'Analyze the attached images.';
   }
   if(!p){$('prompt').focus();return}
+  if(busy||isUploading||visiblePendingTurn()?.topic)return;
+  if(!options.prompt&&capability==='code')return submitCodingCapability(p);
   const route=canRoute()&&kind==='chat'&&!options.mode&&!options.prompt;
   if(!data.model&&!route&&!['launch','desktop','comfy','music'].includes(kind)&&!offerCalculation()&&!(offerWorkbook()&&p===printLogPrompt())){if(data.pc)settings();else notify('Select a model on the PC first.');return}
-  if(busy||isUploading)return;
   if(kind==='music'){
     if(!canUsePersonalTools()||files.length)throw Error('Use Create music in Personal without attachments, links or a schedule.');
     if(data.aceMusic!==true)throw Error(aceSetup);
@@ -3468,7 +3545,7 @@ async function submit(options={}){
   const conversation=windowChoice?.talk===true&&canTalk();
   const talk=conversation||(live&&gameTalkOnly()&&windowChoice.gameTalk===true&&gameOffer()==='offer');
   if(talk&&talkPanel)throw Error('End the floating conversation before turning on voice for just one task.');
-  let preparing=talk,keepMic=false,turn;
+  let preparing=talk,keepMic=false,turn,restoreInput;
   // Only an explicit opt-in can create a grant. Later requests must match a live server grant.
   const desktopAuto=live?'live':windowChoice?.armed?true:hasDesktopAccess()?'continue':undefined;
   busy=true;renderComposer();
@@ -3522,7 +3599,14 @@ async function submit(options={}){
       delete body.draft;
     }
     if(!options.prompt)Object.assign(body,assistantProfiles?.request(body));
-    if(route)body.autoRoute=true;
+    if(route){
+      body.autoRoute=true;
+      // Routed modes can have stricter payloads. Keep only populated Chat fields.
+      for(const key of ['option','due','files','links','targets']){
+        if(!body[key]||Array.isArray(body[key])&&!body[key].length)delete body[key];
+      }
+      if(!pcFiles.hasGrant)delete body.draft;
+    }
     // An ordinary Chat can create an Office copy or render. Reuse its request
     // ID on a retry even when the browser cannot save local drafts.
     const tracked=copy||route||render;
@@ -3536,12 +3620,17 @@ async function submit(options={}){
       copySubmission={content,id};
       body.requestId=id;
     }else if(receipt&&simple)body.requestId=receipt.revision;
+    const input=$('prompt'),draftText=input.value;
+    turn=showPendingTurn(p,kind);
+    if(!options.prompt)input.value='';
     const session=ticket,page=pageGeneration;
     const signature=()=>JSON.stringify([view,current,mode,files,$('prompt').value,due,option,
       mode==='music'?[musicSeconds,musicLyrics]:movieRender()?[shotFrames,movieQuality,movieScore,movieVoice,reuseMovie]:null,
       chatLinks.ids(),pcFiles.request(),branchDraft]);
     const sent=signature();
-    turn=showPendingTurn(p,kind);
+    restoreInput=()=>{
+      if(!options.prompt&&ticket===session&&page===pageGeneration&&sent===signature())input.value=draftText;
+    };
     if(talk){
       // Request permission in the user's send gesture before another app
       // takes focus. A late permission response cannot launch a changed task.
@@ -3549,7 +3638,7 @@ async function submit(options={}){
       await gameTalk.prepare(conversation?{desktop:true}:undefined);
       if(!data||ticket!==session||page!==pageGeneration||sent!==signature()||
         desktopWindow!==windowChoice||epoch!==data.desktopEpoch||windowChoice.expires<=Date.now()||
-        !gameTalk.active||(conversation?!windowChoice.talk||!canTalk():!windowChoice.gameTalk||gameOffer()!=='offer'))
+        !gameTalk.active||(conversation?!windowChoice.talk||!canTalk():!windowChoice.gameTalk||gameOffer(p)!=='offer'))
         throw Error('The task changed. Check the prompt and desktop access before starting.');
       preparing=false;
     }
@@ -3559,24 +3648,29 @@ async function submit(options={}){
       // response must never elevate edited text or a different conversation.
       const unchanged=()=>body.autoRoute&&data&&ticket===session&&epoch&&epoch===data.desktopEpoch&&
         page===pageGeneration&&!changingProject&&canRoute()&&sent===signature();
-      if(!unchanged())return;
-      if(!confirm('Allow Relay to use the entire desktop for this request? It can open programs, click and type. Press Escape to stop.'))return;
-      if(!unchanged())return;
+      if(!unchanged())throw Error('The request changed before desktop access could be approved.');
+      if(!confirm('Allow Relay to use the entire desktop for this request? It can open programs, click and type. Press Escape to stop.'))
+        throw Error('Desktop access was declined. The task did not start.');
+      if(!unchanged())throw Error('The request changed before desktop access could be approved.');
       res=await api('submit',{...body,allowDesktopOnce:true,allowDesktopEpoch:epoch});
       if(res.needsDesktop&&!res.id)throw Error('Desktop access changed. Review your request and try again.');
     }
-    if(turn){turn.id=res.id;turn.topic=res.topic}
+    if(!res.topic)throw Error('Relay did not confirm this request. Check Tasks before sending it again.');
+    restoreInput=null;
     if(live&&windowChoice===desktopWindow)desktopWindow=null;
     if(receipt)drafts.acknowledge(owner,receipt);
     if(!data||ticket!==session)return;
     if(page!==pageGeneration||sent!==signature()){
-      notify('Request accepted. Your newer edits are still here.');
+      const status='Request accepted. Your newer edits are still here. Check Tasks for the result.';
+      if(turn&&turn===visiblePendingTurn())pendingStatus(turn,status);
+      notify(status);tick(0);
       return;
     }
     if(windowChoice&&windowChoice===desktopWindow){
       if(entireDesktop(windowChoice))desktopWindow=null; // Only the server may restore this grant.
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
     }
+    if(turn){turn.id=res.id;turn.topic=res.topic}
     // Once accepted, a refresh error must never turn this back into a fresh send.
     if(!options.prompt)rememberOverride(res.topic);
     closePop();
@@ -3584,28 +3678,38 @@ async function submit(options={}){
       resetDraft();editingDraft=false;drafts?.leave();
       renderComposer();
     }
+    if(talk)gameTalk.bind(res.id);
     try{
+      await navigate('chat',res.topic,false,talk?res.id:null);
+      keepMic=talk&&res.id&&res.id===gameTalk.id;
       await refresh(false,true);
-      if(data&&session===ticket&&page===pageGeneration&&(!editingDraft||options.prompt)){
-        if(talk)gameTalk.bind(res.id);
-        await navigate('chat',res.topic,false,talk?res.id:null);
-        keepMic=talk&&res.id&&res.id===gameTalk.id;
-      }
     }catch{
+      if(turn&&turn===visiblePendingTurn())
+        pendingStatus(turn,'Request accepted. Reconnecting for the response…');
       if(session===ticket)notify('Request accepted. Check Tasks for progress when Relay reconnects.');
+    }finally{
+      if(session===ticket)tick(0);
     }
   }catch(error){
-    if(preparing)throw error;
-    if((live||entireDesktop(windowChoice))&&windowChoice===desktopWindow)desktopWindow=null;
-    else if(windowChoice)windowChoice.armed=false;
-    if(windowChoice&&desktopAuto&&ticket&&view==='chat')await updateChat(true).catch(()=>{});
-    throw error;
+    restoreInput?.();
+    if(!preparing){
+      if((live||entireDesktop(windowChoice))&&windowChoice===desktopWindow)desktopWindow=null;
+      else if(windowChoice)windowChoice.armed=false;
+      if(windowChoice&&desktopAuto&&ticket&&view==='chat')await updateChat(true).catch(()=>{});
+    }
+    if(!turn||turn!==visiblePendingTurn())throw error;
+    closePop();
+    const message=error.message||'Could not send this request.';
+    pendingStatus(turn,message,true);
+    paintPendingTurn();
+    notify(message);
   }finally{
     if(talk&&!keepMic)gameTalk.stop();
     if(conversation)delete windowChoice.talk;
-    if(turn)removePendingTurn(turn);
-    busy=false;$('send').disabled=false;
-    if(ticket&&data&&(windowChoice||mode==='music'||(mode==='comfy'&&autoComfy())))renderComposer();
+    if(turn&&turn!==visiblePendingTurn())removePendingTurn(turn);
+    busy=false;
+    if(ticket&&data&&['new','chat'].includes(view))renderComposer();
+    else $('send').disabled=false;
   }
 }
 function useFile(name){
@@ -3795,6 +3899,8 @@ async function handleActionClick(ev){
   if(el.dataset.busy)return;
   el.dataset.busy='1';
   try{
+    if(a==='capability')return selectCapability(id);
+    if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
     if(a==='freeVram')return await freeVram(el);
     if(a==='talk')return await startTalk();
