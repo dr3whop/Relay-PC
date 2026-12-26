@@ -117,7 +117,7 @@ _HELP_ALIASES = {
     "mesh": "mesh geometry triangles watertight manifold stl 3mf",
     "watchdog": "watchdog monitor monitoring alerts",
     "macro": "macro macros preset presets layout layouts",
-    "clipboard": "clipboard copied snippet snippets ocr",
+    "clipboard": "clipboard copied snippet snippets",
     "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
     "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",
     "capabilities": "capability capabilities features tools skills",

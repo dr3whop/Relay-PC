@@ -107,7 +107,7 @@ TOOLS = {
         downstream=()),
     "clipboard_history": _tool("Personal PC clipboard and screenshot history. Action list shows recent captures, show reads one, "
                                 "clear forgets them, and capture runs local OCR on an attached screenshot with an optional next action on its extracted text. Diagnose uses a stored "
-                                "traceback, preflight uses stored dimensions, and research reads a stored public HTTPS link.",
+                                "traceback, preflight uses stored dimensions including adjacent OCR results, and research reads a stored public HTTPS link.",
         action=("string", "One of list, show, clear, capture, diagnose, preflight, research. Defaults to list."),
         entry=("string", "Optional exact entry ID from an earlier clipboard history result."),
         file=_FILE,

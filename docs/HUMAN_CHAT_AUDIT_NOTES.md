@@ -5273,3 +5273,7 @@ PR #239 passed 2,531 Python checks, 516 Node checks and dependencies. Windows ma
 ## December 26, 2026 · Quick-action deck
 
 PR #240 passed 2,536 Python checks, 516 Node checks and dependencies. Windows matched the merged tree after restart. The drawer rendered in five columns on desktop and two at a paired 390 px viewport in Edge with an iPhone user agent. The paired browser read live P1S status and requested a layout. The PC received and declined the request, and Chat read the review count. No layout or device change ran. Temporary sessions, the audit chat and the worktree were removed. [PR #240](https://github.com/dr3whop/Relay-PC/pull/240)
+
+## December 26, 2026 · Clipboard history rollout
+
+PR #241 passed 2,539 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart. Installed Chat captured the synthetic screenshot dimensions. The fileless Print Studio follow-up asked for an attachment, leaving multi-turn verification pending. The test files, chats and temporary worktree were removed. [PR #241](https://github.com/dr3whop/Relay-PC/pull/241)
