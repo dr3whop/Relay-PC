@@ -309,6 +309,16 @@ function clearWorkspace(){
   downloadURLs.clear();
   artifactPreviews.clear();
   $('toolDrawer').open=false;
+  if($('quickDeck')){
+    $('quickDeck').open=false;
+    $('quickDeck').hidden=true;
+    $('quickDeckForm').reset?.();
+    $('quickDeckForm').hidden=true;
+    $('quickDeckFollow').hidden=true;
+    $('quickDeckReviews').replaceChildren();
+    $('quickDeckAudioChoices').replaceChildren();
+    quickDeckResult('');
+  }
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
@@ -396,6 +406,7 @@ async function unlock(code,fromLauncher=false){
     if(!ticket)return;
     data=home||await api('home');lastHome=lastGood=Date.now();
     $('shell').classList.toggle('paired',!data.pc);
+    syncQuickDeck(data);
     syncRestartButton();
     relayConnection(true);
     appearance?.sync(data);
@@ -3191,6 +3202,114 @@ async function updateChat(force=false,preserve=false){
   if(!talkPanel)gameTalk?.sync(topicData.at(-1));
   renderChat()
 }
+const quickDeckLabels = {macro:'Saved macro name', layout:'Saved workspace preset name',
+  audio:'Exact playback device name', announce:'Announcement text'};
+
+function quickDeckResult(message){
+  const status=$('quickDeckStatus');
+  status.textContent=message;
+  status.hidden=!message;
+}
+function quickDeckInput(kind){
+  if(!Object.hasOwn(quickDeckLabels,kind))return;
+  const form=$('quickDeckForm');
+  form.dataset.kind=kind;
+  $('quickDeckLabel').textContent=quickDeckLabels[kind];
+  const input=$('quickDeckValue');
+  input.value='';
+  if(kind==='audio')input.setAttribute('list','quickDeckAudioChoices');
+  else input.removeAttribute('list');
+  form.hidden=false;
+  $('quickDeckValue').focus();
+}
+async function quickDeckList(){
+  const session=ticket;
+  const {reviews}=await api('quick_actions',{op:'list'});
+  if(session!==ticket||$('quickDeck')?.hidden)return;
+  const list=$('quickDeckReviews');
+  list.replaceChildren();
+  for(const item of reviews){
+    const row=document.createElement('li'),label=document.createElement('span');
+    const states={pending:'Waiting for PC review',opened:'Opened on the PC',declined:'Declined',done:'Completed',failed:'Failed',applying:'Applying'};
+    label.textContent=item.label+' · '+item.value+(data.pc&&item.state==='pending'?'':' · '+(states[item.state]||item.state));
+    row.append(label);
+    if(data.pc&&item.state==='pending'){
+      for(const [op,name] of [['confirm',item.label==='Run macro'||item.label==='Restore workspace layout'?'Open in Desktop':'Confirm'],['discard','Decline']]){
+        const button=document.createElement('button');
+        button.type='button';button.className='secondary';button.dataset.do='deckReview';
+        button.dataset.id=item.id;button.dataset.op=op;button.textContent=name;row.append(button);
+      }
+    }
+    list.append(row);
+  }
+  list.hidden=!reviews.length;
+}
+function syncQuickDeck(info,previous){
+  const deck=$('quickDeck');
+  if(!deck)return;
+  deck.hidden=!ticket||!info||info.offline||(info.pc&&namedProject());
+  if(deck.hidden){deck.open=false;return}
+  const badge=$('quickDeckCount');
+  badge.hidden=!info.quickPending;
+  badge.textContent=info.quickPending?String(info.quickPending):'';
+  if(deck.open&&previous?.quickPending!==info.quickPending)quickDeckList().catch(error=>quickDeckResult(error.message));
+}
+async function quickDeckStatus(tile){
+  const session=ticket,b=$('quickDeckFollow');
+  b.hidden=true;
+  $('quickDeckForm').hidden=true;
+  quickDeckResult('Checking status…');
+  const status=await api('quick_actions',{op:'status',tile});
+  if(session!==ticket)return;
+  quickDeckResult(status.message);
+  if(tile==='bluetooth'){
+    const choices=$('quickDeckAudioChoices');
+    choices.replaceChildren();
+    for(const name of (status.choices||[])){
+      const option=document.createElement('option');
+      option.value=name;choices.append(option);
+    }
+  }
+  if(tile==='bluetooth'||tile==='home'){
+    b.dataset.id=tile==='bluetooth'?'audio':'announce';
+    b.textContent=tile==='bluetooth'?'Request playback switch':'Request announcement';
+    b.hidden=false;
+  }
+}
+async function quickDeckReview(element){
+  const session=ticket,version=data?.workspace?.version;
+  const reply=await api('quick_actions',{op:element.dataset.op,id:element.dataset.id});
+  if(ticket!==session||version!==data?.workspace?.version)return;
+  if(reply.desktop_prompt){
+    $('quickDeck').open=false;
+    await navigate('new');
+    if($('prompt').value.trim())throw Error('Finish the current draft before opening a Desktop request.');
+    chooseMode('desktop');
+    $('prompt').value=reply.desktop_prompt;
+    await pickDesktop();
+    return;
+  }
+  quickDeckResult(reply.state==='done'?'Quick action completed.':'Quick action declined.');
+  await quickDeckList();
+}
+$('quickDeck')?.addEventListener('toggle',event=>{
+  if(event.currentTarget.open&&ticket&&!event.currentTarget.hidden)
+    quickDeckList().catch(error=>quickDeckResult(error.message));
+});
+$('quickDeckForm')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget, button=form.querySelector('button');
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    await api('quick_actions',{op:'request',kind:form.dataset.kind,value:$('quickDeckValue').value});
+    form.hidden=true;
+    quickDeckResult(data.pc?'Review the request below.':'Request sent for review on the PC.');
+    await quickDeckList();
+  }catch(error){quickDeckResult(error.message)}
+  finally{button.disabled=false}
+});
+
 async function refresh(force=false,skipThread=false){
   const seq=++homeRequest,voiceAtRequest=voiceVersion,countAtRequest=++countSequence;
   const info=await api('home');
@@ -3209,6 +3328,7 @@ async function refresh(force=false,skipThread=false){
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();relayConnection(true);
+  syncQuickDeck(info,prev);
   const knownPrintAlerts = new Set(prev?.printWatchdog?.alerts?.map(alert=>alert.id));
   const newPrintAlerts = info.printWatchdog?.alerts?.filter(alert=>!knownPrintAlerts.has(alert.id)) || [];
   if(newPrintAlerts.length)notify(newPrintAlerts.map(alert=>alert.message).join(' '));
@@ -4023,6 +4143,9 @@ async function handleActionClick(ev){
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
+    if(a==='deckInput')return quickDeckInput(id);
+    if(a==='deckStatus')return await quickDeckStatus(id);
+    if(a==='deckReview')return await quickDeckReview(el);
     if(a==='exitStudio')return chooseMode('chat');
     if(a==='regenerate')return await regenerateReply(id);
     if(a==='freeVram')return await freeVram(el);

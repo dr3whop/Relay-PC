@@ -900,7 +900,7 @@ BRIDGE_SETTINGS = {
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
-                           "mesh_repair", "barcode", *_LOCAL_BRIDGES})
+                           "mesh_repair", "barcode", "quick_action_deck", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -2332,7 +2332,17 @@ def _studio_utility(core, job, arguments, cancelled, stage):
         return answer, ("Relay-studio-bundle.zip", bundle.getvalue())
 
 
+def _quick_action_deck(core, job, arguments):
+    from quick_actions import pending
+
+    with core.lock:
+        count = pending(core)
+    answer = f"Quick actions has {count} pending PC review(s). Open the drawer to check devices or review a request."
+    return answer, None
+
+
 _STANDALONE_UTILITIES = {
+    "quick_action_deck": _quick_action_deck,
     "refine_prompt": _refine_utility,
     "google_home_bridge": _bridge_utility("google_home_bridge"),
     "bambu_printer_bridge": _bridge_utility("bambu_printer_bridge"),

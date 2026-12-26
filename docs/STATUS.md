@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Quick actions on PC and paired Safari
+
+The collapsible drawer checks Bluetooth, Google Home and P1S status. Macro, layout, audio switch and announcement requests wait for a current Personal PC review. Desktop drafts still use the existing scope picker and Send action.
+
 ### P1S print watchdog
 
 A configured LAN printer is sampled every 30 seconds. Active heater, print-error and AMS alerts travel through the authenticated PC and paired browser home responses. Chat can request alert diagnoses and briefings include active alerts. Physical pause requires explicit confirmation.
