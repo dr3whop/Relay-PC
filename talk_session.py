@@ -269,6 +269,8 @@ class Session:
                 details.update(self.research.details())
                 if meta.get("wikipedia") and row["answer"].startswith("Wikipedia · "):
                     message="I found the Wikipedia article on "+meta["webEvidence"][0]["title"]+". The link is below."
+            if orchestrator.pending_weather_request(meta):
+                self.anchor=jid
             if row["output"]:
                 details["output"]=row["output"]
                 message="Saved "+row["output"]+" in Relay Files."

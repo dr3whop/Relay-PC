@@ -67,13 +67,15 @@ _FRESH = re.compile(
     r"official (?:docs|documentation|guidance|requirements)|(?:with|cite|include|provide) (?:reliable )?(?:sources|citations))\b"
     r"|^(?:who (?:won|(?:is|'s) (?:the )?(?:ceo|president|prime minister|governor|mayor|chair|director))\b|"
     r"how much (?:is|does)\b.+\b(?:cost|selling for)\b|when is (?:the )?next\b)",re.I)
-_WEATHER_TIME = r"(?:today|tomorrow|tonight|this week|right now)"
+_WEATHER_TIME = r"(?:today|tomorrow|tonight|this (?:weekend|week)|right now)"
 _WEATHER = re.compile(
-    r"(?:(?:what(?:'s| is)|check|show me|tell me|look up|give me) )?(?:the )?"
-    r"(?:(?:current|local) )?weather(?: forecast)?(?: like)?"
+    r"(?:(?:what(?:'s| is| will)?|how(?:'s| is| will)|check|show me|tell me|look up|give me) )?(?:the )?"
+    r"(?:(?:current|local|latest) )?(?:weather(?: forecast)?|forecast)"
+    r"(?: (?:going to be like|be like|like))?"
     rf"(?: (?:for )?{_WEATHER_TIME})?"
-    r"(?: (?:(?:in|for|at) (?P<place>.+?)|(?P<zip>\d{5}(?:-\d{4})?)|near me|here))?"
+    r"(?: (?:(?:in|for|at) (?P<place>.+?)|(?P<zip>[0-9]{5}(?:-[0-9]{4})?)|near me|here))?"
     rf"(?: {_WEATHER_TIME})?[.?!]*", re.I)
+_WEATHER_PLACE = re.compile(r"[\w .,'’-]{1,100}", re.UNICODE)
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -536,6 +538,11 @@ def _standalone_public(request):
     except ValueError:
         return False
     return True
+
+
+def _weather_place(text):
+    return (bool(_WEATHER_PLACE.fullmatch(text)) and _standalone_public(text)
+            and not _NO_WEB.search(text) and not web_lookup._PRIVATE.search(text))
 
 
 def _look_into(request):
@@ -1043,7 +1050,7 @@ def _semantic_utility(core, actor, data, cancelled):
     names = (*_eligible_utilities(), "video", "weather", "library")
     if not files:
         names += ("music",)
-    if _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
+    if files or _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
         names = tuple(name for name in names if name != "weather")
     elif not files and _WEB.match(_request(prompt)):
         names += ("web",)
@@ -1094,15 +1101,15 @@ def _semantic_utility(core, actor, data, cancelled):
             return Decision("video", original, prior=prior, parameters=args, route_pass=selected.pass_number)
         if name == "music":
             return Decision("music", original, prior=prior, parameters=args, route_pass=selected.pass_number)
-        if name in ("weather", "web"):
-            term = args["location"] if name == "weather" else args["query"]
-            # Apply the existing public-query gate to the extracted text and
-            # require it to come from the current request or its clarification.
+        if name == "weather" and not (files or inherited) and _weather_place(args["location"]):
+            return Decision("weather", original, prior=prior, parameters=args, route_pass=selected.pass_number)
+        if name == "web":
+            term = args["query"]
+            # Accept a literal public query from the current request or its clarification.
             normalized = term.strip().casefold()
-            if (normalized and normalized in (original + " " + prompt).casefold()
+            if (normalized and normalized in literal
                     and _standalone_public(term) and not web_lookup._PRIVATE.search(term)):
-                query = "Weather forecast for " + term if name == "weather" else "Look up " + term
-                return Decision("web", query, prior=prior, route_pass=selected.pass_number)
+                return Decision("web", "Look up " + term, prior=prior, route_pass=selected.pass_number)
         if name == "library":
             return _library_route(core, actor, original, args["query"], selected.pass_number, stop)
     if not plan or any(step["tool"] not in _eligible_utilities() for step in steps):
@@ -2011,6 +2018,19 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         kind, arguments = selected["tool"], selected["arguments"]
     if kind == "route_message":
         return arguments["answer"], None
+    if kind == "weather":
+        from weather_lookup import WeatherError, format_forecast, lookup
+        location = arguments["location"]
+        check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0"
+              and job["origin"] == "desktop" and job["project"] == projects.OWNER and not job["files"]
+              and not _NO_WEB.search(job["prompt"]) and _weather_place(location),
+              "Use an online Personal chat and name a public city or ZIP code.")
+        stage("Getting current weather and forecast")
+        try:
+            forecast = lookup(location, cancelled=cancelled)
+        except WeatherError as error:
+            return str(error), None
+        return format_forecast(forecast, arguments["request"]), None
     check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
@@ -2160,8 +2180,8 @@ def route(prompt, files=()):
         return "chat",prompt
     allow_web=not _NO_WEB.search(request)
     weather = _WEATHER.fullmatch(request) if allow_web and not files else None
-    if weather and (weather["place"] or weather["zip"]) and _standalone_public(request):
-        return "web", request
+    if weather and (location := weather["place"] or weather["zip"]):
+        return ("weather", request) if _weather_place(location) and _standalone_public(request) else ("chat", prompt)
     how=_HOW_TO.fullmatch(request) if allow_web and not files else None
     if how and _standalone_public("How to "+how[1]):
         return "web","How to "+how[1]
@@ -2670,6 +2690,35 @@ def _website(core,actor,prompt,cancelled):
     return plan_website(prompt,classify)
 
 
+def pending_weather_request(context):
+    """Return the original request from a completed weather clarification."""
+    utility = context.get("chatUtility")
+    if isinstance(utility, dict) and utility.get("tool") == "route_message":
+        pending = utility["arguments"].get("pending")
+        if pending and pending["steps"] == [dict(tool="weather", arguments={})]:
+            return pending["request"]
+    return ""
+
+
+def _weather_followup(core, actor, data, anchor, text):
+    from weather_lookup import location_reply
+
+    topic = data.get("topic")
+    if not topic or (anchor is not None and not anchor):
+        return None
+    location = location_reply(text.rstrip(".!?"))
+    if not location or not _weather_place(location) or not _standalone_public(text):
+        return None
+    with core.lock:
+        project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
+        previous = _previous_turn(core, actor["id"], topic, anchor, immediate=True)
+    if not previous or previous["state"] != "done":
+        return None
+    if request := pending_weather_request(previous["context"]):
+        return Decision("weather", request, prior=previous["id"], parameters={"location": location})
+    return None
+
+
 def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     prompt=data["prompt"]
     files=data.get("files",[])
@@ -2682,10 +2731,14 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if kind=="capabilities":
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
+    if kind == "weather":
+        weather = _WEATHER.fullmatch(request)
+        return Decision(kind, request, parameters={"location": weather["place"] or weather["zip"]})
     if not files and not research and not data.get("assistantProfile") and not _NO_WEB.search(text):
-        if weather := _WEATHER.fullmatch(text):
-            if kind == "web" and (weather["place"] or weather["zip"]):
-                return direct
+        if (weather := _WEATHER.fullmatch(text)) and not (weather["place"] or weather["zip"]):
+            return Decision("weather-location", prompt)
+        if kind == "chat" and (weather_followup := _weather_followup(core, actor, data, anchor, text)):
+            return weather_followup
     if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
@@ -2697,13 +2750,10 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         if selected := _semantic_utility(core, actor, data, cancelled):
             if selected.kind != "chat":
                 return selected
-            if (kind == "chat" and not (_WEATHER.fullmatch(text) or _LOOKUP.search(text) or _SOURCE.search(text)
+            if (kind == "chat" and not (_LOOKUP.search(text) or _SOURCE.search(text)
                                         or model_handoff.PREVIOUS_QUESTION.fullmatch(text)
                                         or _question_export(text))):
                 return direct
-    if (not files and not research and not data.get("assistantProfile") and not _NO_WEB.search(text)
-            and (weather := _WEATHER.fullmatch(text)) and not (weather["place"] or weather["zip"])):
-        return Decision("weather-location", prompt)
     if not research and files and kind in ("chat", "file", "image", "image-question"):
         with core.lock:
             if image_edits.resolve(core, actor, data):
@@ -3081,6 +3131,14 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     if kind == "video" and decision.parameters:
         args = decision.parameters
         d.update(prompt=args["scene"], videoSeconds=args["seconds"])
+    if kind == "weather":
+        weather = _WEATHER.fullmatch(request)
+        location = (decision.parameters or {}).get("location") or (weather and (weather["place"] or weather["zip"]))
+        check(location and _weather_place(location), "Name a public city or ZIP code for the weather.")
+        step = dict(tool="weather", arguments=dict(location=location, request=request))
+        if decision.route_pass:
+            step["_route_pass"] = decision.route_pass
+        return core.submit(_UtilitySubmission(d, step), session, routed_key=routed_key)
     if kind == "weather-location":
         return core.submit(_UtilitySubmission(d, _route_message(
             "I can look up the weather. What city or ZIP code should I use?",
@@ -3201,7 +3259,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                 check(query,"What public topic should I look up on Wikipedia? Try “Wikipedia about Saturn.”"
                       if article else "What public topic should I look up? Please name it.")
             search=research_topic(query)
-            deep=not article and bool(_DEEP.match(request) or _FRESH.search(request) or _WEATHER.fullmatch(request)
+            deep=not article and bool(_DEEP.match(request) or _FRESH.search(request)
                                       or _FIND_SOURCES.match(request)
                                       or request.lower().startswith("how to "))
             # Keep only an already public subject. A local follow-up can point to

@@ -1,5 +1,9 @@
 # Relay change history
 
+## Live weather · December 26, 2026
+
+- Personal Auto and Talk use Open-Meteo for live weather with US National Weather Service fallback. Results include current conditions, a three-day outlook, both unit systems and a provider link. Weekend requests highlight the requested dates.
+
 ## Bambu Print Studio Chat integration
 
 - Route 3MF, G-code, STL and SCAD inspection through Personal Auto. Return non-destructive edited copies and flag unsafe 95A TPU routing on a P1S with a first-generation AMS.
