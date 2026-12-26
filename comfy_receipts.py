@@ -18,6 +18,7 @@ from typing import Literal
 from urllib.parse import urlencode
 
 from desk import SIZES, check, safe_name
+from movie_edit import SHOT_LIMIT
 from vision_images import IMAGE_TYPES, validate_image
 
 
@@ -151,13 +152,14 @@ def _samples(table, payload, offset):
     return count,timing
 
 
-def validate_video(raw, *, seconds=None, fps=16):
+def validate_video(raw, *, seconds=None, fps=16, movie_shot=False):
     """Check the stock non-fragmented MP4 structure, without decoding or playing media.
 
     ComfyUI's video_types.py writes one PyAV H.264 stream with faststart.
     Box and codec registry: https://mp4ra.org/registered-types/codecs
     """
-    check(type(raw) is bytes and 0<len(raw)<=SIZES, _VIDEO)
+    limit = SHOT_LIMIT if movie_shot and seconds == 5 else SIZES
+    check(type(raw) is bytes and 0<len(raw)<=limit, _VIDEO)
     check(_supported(True,seconds,fps), _DURATION)
     try:
         top = _boxes(memoryview(raw))
@@ -383,7 +385,7 @@ def _seed(graph, node_id, video=False, seconds=None, *, fps=16):
     return None
 
 
-def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None, *, fps=16):
+def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None, *, fps=16, movie_shot=False):
     raw = _get(port, "/history/" + prompt_id, _HISTORY_LIMIT, deadline, cancelled)
     _remaining(deadline, cancelled)
     history = _json(raw, _HISTORY_LIMIT)
@@ -418,10 +420,11 @@ def _inspect(prompt_id, port, deadline, cancelled, video=False, seconds=None, *,
     node_id, name, folder = _target(item.get("outputs"),video)
     seed = _seed(graph,node_id,video,seconds,fps=fps)
     query = urlencode({"filename": name, "subfolder": folder, "type": "output"})
-    content = _get(port, "/view?" + query, SIZES, deadline, cancelled)
+    limit = SHOT_LIMIT if movie_shot else SIZES
+    content = _get(port, "/view?" + query, limit, deadline, cancelled)
     _remaining(deadline, cancelled)
     if video:
-        validate_video(content,seconds=seconds,fps=fps)
+        validate_video(content,seconds=seconds,fps=fps,movie_shot=movie_shot)
     else:
         validate_image(content, Path(name).suffix.lower())
     graph_hash = sha256(json.dumps({"prompt":graph},allow_nan=False).encode()).hexdigest() if graph else None
@@ -447,7 +450,7 @@ def _in_queue(prompt_id, port, deadline, cancelled):
         return None
 
 
-def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds, *, fps=16):
+def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds, *, fps=16, movie_shot=False):
     if not _identifier(prompt_id):
         return Receipt("unresolved", None, _UNRESOLVED)
     if offline or os.getenv("RELAY_OFFLINE") == "1":
@@ -457,7 +460,7 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds,
         port = int(value) if re.fullmatch("[0-9]{1,5}", value) else None
     if type(port) is not int or not 1 <= port <= 65535:
         return Receipt("unresolved", prompt_id, "Check the local ComfyUI port.")
-    if not _supported(video,seconds,fps):
+    if not _supported(video,seconds,fps) or (movie_shot and (not video or seconds != 5)):
         return Receipt("unresolved", prompt_id, "Choose a supported video duration and frame rate.")
     if not (type(video) is bool and type(timeout) in (int, float) and 0 < timeout <= 3600
             and (interval is None or type(interval) in (int, float) and 0.1 <= interval <= 5)):
@@ -475,7 +478,8 @@ def _run(prompt_id, port, offline, cancelled, timeout, interval, video, seconds,
     try:
         for attempt in range(limit):
             try:
-                result = _inspect(prompt_id,port,deadline,cancelled,video,seconds,fps=fps)
+                options = {"movie_shot": True} if movie_shot else {}
+                result = _inspect(prompt_id,port,deadline,cancelled,video,seconds,fps=fps,**options)
             except (TimeoutError, ConnectionError, IncompleteRead):
                 if not long_poll:
                     raise
@@ -528,6 +532,6 @@ def check_once(prompt_id, *, port=None, offline=False, cancelled=lambda: False, 
 
 
 def poll(prompt_id, *, port=None, offline=False, cancelled=lambda: False, timeout=30, interval=1, video=False,
-         seconds=None, fps=16) -> Receipt:
+         seconds=None, fps=16, movie_shot=False) -> Receipt:
     """Wait for history. Long video polls check for a missing render before timing out."""
-    return _run(prompt_id, port, offline, cancelled, timeout, interval,video,seconds,fps=fps)
+    return _run(prompt_id, port, offline, cancelled, timeout, interval,video,seconds,fps=fps,movie_shot=movie_shot)

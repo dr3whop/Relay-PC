@@ -315,7 +315,8 @@ def _shot(core, job, movie, index, save, guard, stage, stopped, log, generated=N
     check(pid, _UNKNOWN)
     stage(label + " · waiting for the 5-second render")
     result = comfy_receipts.poll(pid, port=port, cancelled=stopped, timeout=12 if "digest" in item else 3600,
-                                 interval=2, video=True, seconds=5, fps=24 if quality=="ltx" else 16)
+                                 interval=2, video=True, seconds=5, fps=24 if quality=="ltx" else 16,
+                                 movie_shot=True)
     guard()
     if result.state != "verified" and "digest" in item:
         raise ValueError(label + " · Check the original ComfyUI history and output before resuming.")

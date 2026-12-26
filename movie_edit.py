@@ -18,6 +18,7 @@ import time
 import wave
 
 _LIMIT = 8 * 1024 * 1024
+SHOT_LIMIT = 24 * 1024 * 1024
 _FPS, _SIZE, _RATE = 16, (1280, 720), 48000
 _WAV = "Choose a mono or stereo PCM WAV up to 8 MB, sampled at 8 to 96 kHz."
 _CHECK = "Could not decode and check the movie. Check PyAV, NumPy and Pillow in the movie editor environment."
@@ -138,10 +139,11 @@ def _run(python, request, stopped):
     return report
 
 
-def _source(path):
+def _source(path, *, shot=False):
     path = Path(path).absolute()
+    limit = SHOT_LIMIT if shot else _LIMIT
     _require(not str(path).startswith("\\\\") and not path.is_symlink() and path.is_file()
-             and 0 < path.stat().st_size <= _LIMIT, "Check the local movie files and the 8 MB limit.")
+             and 0 < path.stat().st_size <= limit, f"Check the local movie files and the {limit // 1024**2} MB limit.")
     return str(path)
 
 
@@ -153,7 +155,7 @@ def preflight(python):
 def check_shot(python, path, *, fps=_FPS, native=False, stopped=lambda:False):
     """Reject a bad source as soon as its render arrives."""
     _require(type(native) is bool and (not native or fps == _FPS), _TIMING)
-    return _run(python, dict(shot=_source(path), fps=fps, native=native), stopped)["motion"]
+    return _run(python, dict(shot=_source(path,shot=True), fps=fps, native=native), stopped)["motion"]
 
 
 def verify(python, path, count, *, audio=False, fps=_FPS, stopped=lambda:False):
@@ -167,7 +169,7 @@ def assemble(python, shots, title, target, *, soundtrack=None, fps=_FPS, stopped
     _require(1 <= len(shots) <= 6, _TIMING)
     _require(isinstance(title, str) and 0 < len(title.strip()) <= 80 and title.isprintable(),
              "Use a one-line movie title up to 80 characters.")
-    request = dict(shots=[_source(p) for p in shots], title=title.strip(), count=len(shots), fps=fps,
+    request = dict(shots=[_source(p,shot=True) for p in shots], title=title.strip(), count=len(shots), fps=fps,
                    audio=soundtrack is not None, wav=_source(soundtrack) if soundtrack is not None else None)
     return _stage(python, request, target, "cut.mp4", stopped)
 
@@ -190,7 +192,7 @@ def mix(python, voice, music, target, *, generated=False, stopped=lambda:False):
 
 def continuity_frame(python, shot, target, *, fps=_FPS, stopped=lambda:False):
     """Carry the visible subject forward using a clear frame from late in a checked shot."""
-    return _stage(python, dict(continuity=_source(shot), fps=fps), target, "reference.png", stopped)
+    return _stage(python, dict(continuity=_source(shot,shot=True), fps=fps), target, "reference.png", stopped)
 
 
 def _stage(python, request, target, name, stopped):
@@ -321,7 +323,7 @@ def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native
     # For a single source (count=0) there is no title, only one full-length shot.
     lengths = _lengths(count, fps) + (5*fps,)
     total = sum(lengths)
-    with open(_source(path), "rb") as stream, av.open(stream, format="mov") as movie:
+    with open(_source(path,shot=not count), "rb") as stream, av.open(stream, format="mov") as movie:
         _require(len(movie.streams) == 1+int(audio) and len(movie.streams.video) == 1
                  and len(movie.streams.audio) == int(audio), "Unexpected movie tracks.")
         track = movie.streams.video[0]

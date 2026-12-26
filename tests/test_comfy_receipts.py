@@ -203,6 +203,18 @@ class ComfyReceiptTests(TestCase):
         receipts.validate_video(wan,seconds=5)
         self.assertEqual(self.once(video_history(timed_graph(5)),wan,video=True,seconds=5).state,"verified")
 
+    def test_size_allowance_is_only_for_verified_private_movie_shots(self):
+        raw = structure(frames=120,fps=24,width=1280,height=704)
+        padding = 9*1024*1024
+        large = raw + struct.pack(">I4s",padding,b"free") + bytes(padding-8)
+        with self.assertRaises(ValueError):
+            receipts.validate_video(large,seconds=5,fps=24)
+        self.replies.extend([Response(ltx_history()),Response(large)])
+        result = receipts.poll(ID,video=True,seconds=5,fps=24,movie_shot=True)
+        self.assertEqual((result.state,result.image.sha256),("verified",sha256(large).hexdigest()))
+        with self.assertRaises(ValueError):
+            receipts.validate_video(large,seconds=1,movie_shot=True)
+
     def test_invalid_cadences_do_not_open_a_connection_or_bypass_clock_checks(self):
         raw = structure(frames=120,fps=24,width=1280,height=704)
         for fps,seconds in ((24,1),(24,10),(24,None),(24,5.0),(24.0,5),(30,5),(True,1),({},5)):

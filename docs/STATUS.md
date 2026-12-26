@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Private intermediate movie shots
+
+The live cast-free replay exposed a valid five-second clip larger than 8 MiB. Relay allows up to 24 MiB for private motion shots and keeps the existing final export and import cap.
+
 ### Local planner for silent and narrated movies
 
 The director can keep a separate location in every shot of a story without people. Studio generation requests only the enabled audio material, so a silent film can use a checked local plan and narration without a score does not ask the model for a soundtrack.

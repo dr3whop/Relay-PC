@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Private movie shot size.** [movie_jobs.py](../movie_jobs.py) requests a private five-second shot receipt from [comfy_receipts.py](../comfy_receipts.py). That receipt accepts up to 24 MiB after checking the original job ID, save chain, codec and timing. [movie_edit.py](../movie_edit.py) applies the same size only when reading a staged shot for motion checking, a continuity frame or assembly. The finished MP4, audio inputs and ordinary imports retain the existing 8 MiB cap.
+
+Run the matching movie edit and ComfyUI receipt tests and `Check.cmd --no-pause`. Check a five-second shot larger than 8 MiB, then render a complete movie and verify the final size and playback. Revert and restart Relay to restore the former shot cap.
+
 **Local movie planning without a score.** [movie_plan.py](../movie_plan.py) accepts an empty shared location for a story with no people. Each shot in that case keeps its own location. The structured draft requests only the narration and score fields enabled by the submitted Studio job. Its saved direction represents omitted audio with empty fields and still validates requested narration and its visual bindings. The first interrupted inference can be retried from scratch before any render work starts. [movie_jobs.py](../movie_jobs.py) reports the requested audio at planning time.
 
 Run `python -m unittest tests.test_movie_plan tests.test_movie_jobs` and `Check.cmd --no-pause`. Replay the silent paper-boat film and a narration-without-music film through Personal Auto. Reopen both exports. Check for five motion shots, a completed local plan, no audio track in the silent copy, and an audio track matching only the saved narration stem in the narrated copy. Revert and restart Relay to restore the previous planner behavior.

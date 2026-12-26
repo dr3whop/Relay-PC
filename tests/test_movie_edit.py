@@ -45,6 +45,19 @@ class SoundtrackUploadTests(TestCase):
 
 
 class MovieFrameTests(TestCase):
+    def test_private_shot_limit_does_not_raise_the_final_movie_limit(self):
+        with TemporaryDirectory() as folder:
+            shot = Path(folder)/"shot.mp4"
+            with shot.open("wb") as stream:
+                stream.truncate(edit._LIMIT+1)
+            self.assertEqual(edit._source(shot,shot=True),str(shot))
+            with self.assertRaisesRegex(ValueError,"8 MB"):
+                edit._source(shot)
+            with shot.open("wb") as stream:
+                stream.truncate(edit.SHOT_LIMIT+1)
+            with self.assertRaisesRegex(ValueError,"24 MB"):
+                edit._source(shot,shot=True)
+
     def setUp(self):
         self.enterContext(mock.patch.multiple(edit, create=True, np=np, Image=Image,
                                                ImageDraw=ImageDraw, ImageFont=ImageFont))

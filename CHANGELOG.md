@@ -1,5 +1,9 @@
 # Relay change history
 
+## Private movie shots
+
+- Verify and stage private movie shots up to 24 MiB while preserving the 8 MiB limit on finished movies and ordinary imports.
+
 ## Local movie planning
 
 - Accept cast-free stories with separate shot locations and request only the audio selected for the movie.
