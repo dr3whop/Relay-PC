@@ -28,7 +28,7 @@ function report(data=body){
 function saved(r=report()){
   const id='a'.repeat(24);
   return {id,output:'Relay analysis '+id+'.xlsx',state:'saved',verified:true,report:r,
-    receipt:{version:1,name:r.name,sourceSha256:r.sha256,outputSha256:'a'.repeat(64),reportSha256:'b'.repeat(64),
+    receipt:{version:r.version,name:r.name,sourceSha256:r.sha256,outputSha256:'a'.repeat(64),reportSha256:'b'.repeat(64),
       unit:r.unit,selections:r.selections,totals:r.totals,chart:r.chart,ranges:r.ranges,rowCount:r.rows.length}};
 }
 function fixture(storage=new Map()){
@@ -78,6 +78,41 @@ function fixture(storage=new Map()){
   }
   return {ui,env,nodes,calls,signals,checks,storage,queue,submit,click,choose,run,load};
 }
+
+test('the current insights report can be saved and rechecked in the browser',async()=>{
+  const {ui,nodes,choose,run,queue,click}=fixture();
+  const current=report();
+  current.version=2;
+  current.ranges[0].insights={columns:[]};
+  ui.mount();
+  await choose();
+  await run(current);
+  assert.match(nodes.analysisStatus.textContent,/Checked 3 rows/);
+  queue.push(saved(current));
+  await click('export');
+  assert.match(nodes.analysisButtons.innerHTML,/Verified copy/);
+  queue.push(saved(current));
+  await click('recheck');
+  assert.match(nodes.analysisStatus.textContent,/still match/);
+});
+
+test('retrying an existing legacy workbook checks its unchanged source and totals',async()=>{
+  const {ui,nodes,choose,run,queue,click}=fixture();
+  const current=report();
+  current.version=2;
+  current.ranges[0].insights={columns:[]};
+  ui.mount();
+  await choose();
+  await run(current);
+  queue.push(saved(report()));
+  await click('export');
+  assert.match(nodes.analysisButtons.innerHTML,/Verified copy/);
+  const changed=saved(report());
+  changed.report.totals.used='700';
+  queue.push(changed);
+  await click('recheck');
+  assert.match(nodes.analysisError.textContent,/does not match/);
+});
 
 test('the controller is available only in Personal with a live PC session and the analysis view',()=>{
   const {ui,env,calls}=fixture();

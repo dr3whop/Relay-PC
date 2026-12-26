@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Workbook analysis browser reports
+
+Analyze tables accepts the current insights report and still verifies saved copies from earlier report versions. The browser continues to bind each result to the exact workbook, selected ranges, units and receipt.
+
 ### Audit answer scope and workbook copies
 
 Silent storyboards use visual actions and timing. An explicitly brief answer from one verified page uses a short generation budget and keeps its source. An Excel copy request with one workbook attachment goes through the native XLSX exporter.

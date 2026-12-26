@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Analyze tables report compatibility.** [web/analysis.js](../web/analysis.js) accepts the current insights report from [analysis_exports.py](../analysis_exports.py) and keeps the existing source, range, total and receipt checks. For a retried older export it compares the matching values after removing the version-specific insights fields from the preview. It keeps the existing request ID and verifies the receipt returned for that copy.
+
+Run `node --test test_analysis.js` and `Check.cmd --no-pause`. In Personal, open Analyze & Improve on a synthetic XLSX with Item, Target and Actual headers. Analyze the range in USD, save a verified copy, and recheck it. Revert and restart Relay to restore the former client behavior.
+
 **Narrow answer and workbook export scope.** [model.py](../model.py) gives a silent storyboard a compact timed-visual format and reserves a short answer for an explicitly requested value and link backed by one verified page. Source links still come from Relay. [orchestrator.py](../orchestrator.py) sends an explicit Excel copy request with one attached workbook through the existing XLSX exporter and its normal review rules. Both paths preserve the source material.
 
 Run `python -m unittest tests.test_orchestrator tests.test_model_recovery` and `Check.cmd --no-pause`. Replay the silent storyboard, rendered-page author and synthetic workbook prompts in the [field journal](HUMAN_CHAT_AUDIT_NOTES.md). Check the timed visual reply, source link and separate copy. Revert and restart Relay to restore the prior behavior.
