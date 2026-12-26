@@ -576,7 +576,7 @@ function renderSidebar(){
     canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
     library&&data.pc&&data.workspace?btn('library','Library','BookOpen',view==='library'?'active':''):'',
     recurrences&&data.pc&&data.workspace?.project==='owner'?btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''):'',
-    analysis&&data.pc&&data.workspace?.project==='owner'?btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''):''
+    analysis&&data.pc&&data.workspace?.project==='owner'?btn('analysis','Analyze & Improve','FileSpreadsheet',view==='analysis'?'active':''):''
   ].join('');
   if(tools)$('nav').insertAdjacentHTML('beforeend',`<div class="nav-group" role="group" aria-labelledby="studioLabel"><p class="nav-label" id="studioLabel">Studio &amp; tools</p>${tools}</div>`);
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
@@ -2142,12 +2142,21 @@ async function removeProjectFile(id,confirm){
 function memory(){
   if(projectSpaces?.memory()){
     assistantProfiles?.mount();
+    // Keep review count updates while the review panels are hidden in Memory.
+    const panel=$('learningPanel');
+    if(panel)panel.hidden=true;
     learning?.mount();
     return;
   }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
   screen('Memory','Saved notes',data.pc?btn('remember','Add note','Plus','primary'):'',
     rows?'<div class="list memory-notes">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”'))
+}
+function mountAnalysisImprovements(){
+  const screen=$('page').querySelector('.screen');
+  if(!learning||!screen||$('learningPanel'))return;
+  screen.insertAdjacentHTML('beforeend','<div class="stack"><section id="learningPanel"></section></div>');
+  learning.mount();
 }
 function rich(s){
   return typeof formatMessage==='function'?formatMessage(s):esc(s);
@@ -2961,7 +2970,9 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   const module={library,recurrences,analysis}[v];
   if(module){
     const generation=pageGeneration;
-    Promise.resolve(module.mount()).catch(error=>{
+    Promise.resolve(module.mount()).then(()=>{
+      if(v==='analysis'&&generation===pageGeneration)mountAnalysisImprovements();
+    }).catch(error=>{
       if(generation===pageGeneration)notify(error.message);
     });
   }
@@ -3012,7 +3023,7 @@ async function refresh(force=false,skipThread=false){
   if(!force&&prev?.improvementCount!==info.improvementCount&&
       JSON.stringify({...prev,improvementCount:info.improvementCount})===JSON.stringify(info)){
     renderSidebar();
-    if(view==='memory')learning?.sync();
+    if(view==='memory'||view==='analysis')learning?.sync();
     return;
   }
   // Another Relay window may remove or replace a file while Talk is open.
@@ -3060,7 +3071,10 @@ async function refresh(force=false,skipThread=false){
     if(view==='memory')memory();
     if(view==='library')library?.sync();
     if(view==='recurrences')recurrences?.sync();
-    if(view==='analysis')analysis?.sync();
+    if(view==='analysis'){
+      analysis?.sync();
+      mountAnalysisImprovements();
+    }
     if(view==='files')filePage();
     if(view==='chat'&&!skipThread)await updateChat(force);
   }
