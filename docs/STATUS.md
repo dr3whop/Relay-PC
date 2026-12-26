@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local OpenAI-compatible Chat API
+
+Personal can share an in-memory key with a trusted app on the same PC. The local API lists the configured primary model and routes text requests through the existing Chat queue and review checks. See [local API setup](APPS.md#connect-through-the-local-chat-api).
+
 ### Canvas and reusable artifacts
 
 Completed replies can open a separate Canvas with their text and editable artifacts. Use a local selection rewrite on the PC, then download a copy or save it to Relay Files. See [Canvas and reusable artifacts](WORKSPACE.md#canvas-and-reusable-artifacts).

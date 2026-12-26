@@ -1,6 +1,7 @@
 """Rate-limit phone pairing independently of desktop unlock."""
 from math import ceil
-from secrets import compare_digest
+from secrets import compare_digest, token_urlsafe
+from threading import Lock
 from time import monotonic
 
 
@@ -8,6 +9,29 @@ def bearer_matches(header, token):
     scheme, _, supplied = header.partition(" ")
     return (scheme.lower() == "bearer" and supplied.isascii() and len(supplied) == len(token)
             and compare_digest(supplied, token))
+
+
+class LocalAPIKey:
+    """A revocable in-memory key tied to one current PC workspace session."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._grant = None
+
+    def share(self, session):
+        scope = (session.get("id"), session.get("_space"), session.get("_version", 0))
+        with self._lock:
+            if self._grant is None or self._grant[0] != scope:
+                self._grant = (scope, token_urlsafe(32), dict(session))
+            return self._grant[1]
+
+    def revoke(self):
+        with self._lock:
+            self._grant = None
+
+    def authenticate(self, header):
+        with self._lock:
+            return self._grant[2] if self._grant and bearer_matches(header, self._grant[1]) else None
 
 
 class PairingCooldown:

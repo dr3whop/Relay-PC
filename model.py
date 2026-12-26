@@ -1039,6 +1039,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             rules+="\n"+instruction
     if notes:
         rules+="\nUser preferences for context only: "+json.dumps(notes,ensure_ascii=False)[:3000]
+    if job["context"].get("gatewayInstructions"):
+        rules+="\nLocal API client instructions for this reply: "+job["context"]["gatewayInstructions"]
     messages=[{"role":"system","content":rules}]
     # A long previous paper can crowd the deck instructions out of the local
     # model's context. Keep its content once, separate from the new task and

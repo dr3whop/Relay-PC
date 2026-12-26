@@ -146,6 +146,28 @@ function setupConnections(ready=()=>true){
       $('dialog').scrollTop=0;
       panel.focus({preventScroll:true});
     }
+    function localApiCard(){
+      return `<details class="stack"><summary>Advanced · Local API</summary>
+        <p class="small">Connect a trusted app on this PC to Personal Chat. The app can read results and start Relay tasks using your current permissions.</p>
+        <div class="split">${action('local-api-share','Copy Local API Endpoint & Key','Copy')}${action('local-api-stop','Revoke local API key','X')}</div>
+        <div id="localApiStatus" class="stack" role="status"></div></details>`;
+    }
+    async function localApiAction(op){
+      pending=true;
+      try{
+        const result=await api('local_api_settings',{op});
+        if(!active())return;
+        const status=$('localApiStatus');
+        if(op==='stop'){status.textContent='Local API key revoked.';return;}
+        const config=JSON.stringify({base_url:result.endpoint,api_key:result.key,model:result.model},null,2);
+        let copied=false;
+        try{await navigator.clipboard.writeText(config);copied=true;}catch{}
+        if(active())status.innerHTML=`<p>${copied?'Local API settings copied.':'Copy the highlighted local API settings.'} Treat the access key like a password.</p>
+          <label>Local API settings<textarea readonly spellcheck="false" autocomplete="off">${esc(config)}</textarea></label>`;
+        if(active()&&!copied)status.querySelector('textarea').select();
+      }catch(error){if(active())$('localApiStatus').textContent=error.message;}
+      finally{pending=false;}
+    }
     function mcpCard(){
       return `<details class="stack"><summary>Advanced · Connect other apps with MCP</summary>
         <p class="small">Choose which local apps Relay can use and which Relay tools those apps can call.</p>
@@ -183,7 +205,7 @@ function setupConnections(ready=()=>true){
       show(`<div class="split">${btn('settings','Settings','ArrowLeft','mini')}${action('back','Refresh','RefreshCw')}</div>
         <p class="small">Owner workspace · This PC${data.offline?' · Offline':''}</p>
         ${message?`<p class="hint" role="status">${esc(message)}</p>`:''}
-        ${imports(rows)}${folders(roots,context)}${outputs()}${data.offline?'':mcpCard()}`);
+        ${imports(rows)}${folders(roots,context)}${outputs()}${data.offline?'':mcpCard()+localApiCard()}`);
     }
 
     async function connect(op){
@@ -237,6 +259,7 @@ function setupConnections(ready=()=>true){
     async function run(op,index,file){
       if(!active()||pending)return;
       if(op.startsWith('mcp-'))return mcpAction(op.slice(4));
+      if(op.startsWith('local-api-'))return localApiAction(op.slice(10));
       if(op==='pick'||op==='grant'||op==='self')return connect(op);
       if(op==='code')return startCode();
       const row=rows[index],root=roots[index];

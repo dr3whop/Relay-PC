@@ -16,6 +16,8 @@
 !/bootstrap.py
 !/desk.py
 !/mcp_bridge.py
+!/local_api_gateway.py
+!/tests/test_local_api_gateway.py
 !/tests/test_mcp_bridge.py
 !/mesh_repair.py
 !/bambu_print_watchdog.py

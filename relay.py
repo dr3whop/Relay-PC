@@ -93,7 +93,8 @@ import projects
 import profile_preflight
 from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audit,
                     recent_pairing_events, revoke_paired_session, save_paired_session)
-from security import PairingCooldown
+from security import LocalAPIKey, PairingCooldown
+import local_api_gateway
 import mcp_bridge
 from model import Studio, Stopped, run_job, visible
 from qwen_runtime import ORA
@@ -212,6 +213,7 @@ class Relay:
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.mcp=mcp_bridge.Bridge(self.desk.mcp_config())
+        self.local_api_key=LocalAPIKey()
         self.tray_drafts=None
         self.github=None
         self.webhook_bridge = orchestrator.configured_webhook_bridge()
@@ -798,6 +800,10 @@ class Relay:
             private=memory_command or any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if isinstance(session,local_api_gateway.GatewayActor):
+                meta["gatewayHistory"]=session.history
+                meta["gatewayInstructions"]=session.instructions
+                private=True
             if utility:
                 meta.update(chatUtility=utility, memoryOff=True)
                 if origin == "desktop":
@@ -1678,6 +1684,8 @@ class Relay:
                 AND (project=? OR (?='owner' AND project='legacy'))
                 ORDER BY created DESC,rowid DESC LIMIT ?""",job["topic"],project,project,64 if compact else 8)
             hist=[(row["prompt"],row["answer"]) for row in reversed(past)] if compact else history_window(past)
+            if meta.get("gatewayHistory"):
+                hist=list(meta["gatewayHistory"])+hist
             if "_clipboardText" in job:
                 hist=[]
             if (job["mode"]=="chat" and job["origin"]=="desktop" and project==projects.OWNER
@@ -1954,6 +1962,15 @@ class Relay:
         if name=="tray_draft":
             check(pc and not self.offline and self.tray_drafts, "Open Relay from the Windows command bar.")
             return orchestrator.tray_draft(self,session,d)
+        if name=="local_api_settings":
+            check(pc and not self.offline and not self.stopping.is_set(), "Use Connections in Personal on this PC.")
+            project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
+            operation=d.get("op")
+            if operation=="share":
+                return {"endpoint":LOCAL+"/v1","key":self.local_api_key.share(session),"model":ORA}
+            check(operation=="stop", "Unknown local API setting.")
+            self.local_api_key.revoke()
+            return {"sharing":False}
         if name=="mcp_settings":
             check(pc and not self.offline and not self.stopping.is_set(), "Use Connections in Personal on this PC.")
             project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
@@ -2666,6 +2683,8 @@ def make_app(core, request_restart=None):
         bound=None
         try:
             path=r.url.path
+            if path in ("/v1/models","/v1/chat/completions"):
+                return await local_api_gateway.respond(core,r,local_system_request,bounded)
             if path=="/api/mcp":
                 return await mcp_response(core,r)
             bridge = _BRIDGE_API.fullmatch(path)
