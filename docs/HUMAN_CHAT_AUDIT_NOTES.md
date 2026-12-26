@@ -5325,3 +5325,7 @@ After Windows matched GitHub and restarted, Ctrl+/ opened the installed bar over
 ## Wave 2 · Canvas installed on Windows
 
 PR #254 passed all 2,563 Python checks, 518 Node checks and dependencies. Windows matched GitHub after the stopped-profile backup and restart. A fresh Ora response produced a two-line HTML fixture. The installed browser rendered both lines in Canvas, and a local selection rewrite changed only the Cobalt heading to Azure while preserving the marker paragraph. The separate API replay returned only the replacement in 2.063 seconds. **Save as reusable artifact** created an HTML copy in Relay Files. At a simulated 390 × 844 viewport, Canvas filled the narrow view and **Back to chat** restored the normal composer. Physical iPhone Safari was outside that viewport replay. [PR #254](https://github.com/dr3whop/Relay-PC/pull/254)
+
+## Wave 2 · Local Chat API deployment check
+
+PR #255 passed all 2,565 Python checks, 518 Node checks and dependencies. The installed gateway authenticated the PC client and listed the resident Ora model. The first live conversation exceeded the loaded 8,192-token context because final text generation received the verbose capability catalog after routing. The follow-up change gives API replies the compact catalog. The installed conversation and Library replay are the next release checks. [PR #255](https://github.com/dr3whop/Relay-PC/pull/255)
