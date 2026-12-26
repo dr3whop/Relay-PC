@@ -563,8 +563,8 @@ function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
   const waiting=data.pc===true&&validCount(data.improvementCount)?data.improvementCount:0;
-  const [tasks,filesButton,memoryButton]=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',waiting]].map(([v,ic,t,n])=>{
-    const label=v==='memory'&&n?` aria-label="Memory, ${n} improvement${n===1?'':'s'} waiting for review"`:'';
+  const [tasks,filesButton,memoryButton,analysisButton]=[['tasks','ListChecks','Tasks',activeJobs],['files','FolderClosed','Files',0],['memory','NotebookText','Memory',0],['analysis','FileSpreadsheet','Analyze & Improve',waiting]].map(([v,ic,t,n])=>{
+    const label=v==='analysis'&&n?` aria-label="Analyze &amp; Improve, ${n} improvement${n===1?'':'s'} waiting for review"`:'';
     return `<button data-do="${v}" class="${view===v?'active':''}"${label}>${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`;
   });
   $('nav').innerHTML=`<div class="nav-group" role="group" aria-labelledby="workspaceLabel">
@@ -576,7 +576,7 @@ function renderSidebar(){
     canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
     library&&data.pc&&data.workspace?btn('library','Library','BookOpen',view==='library'?'active':''):'',
     recurrences&&data.pc&&data.workspace?.project==='owner'?btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''):'',
-    analysis&&data.pc&&data.workspace?.project==='owner'?btn('analysis','Analyze tables','FileSpreadsheet',view==='analysis'?'active':''):''
+    analysis&&data.pc&&data.workspace?.project==='owner'?analysisButton:''
   ].join('');
   if(tools)$('nav').insertAdjacentHTML('beforeend',`<div class="nav-group" role="group" aria-labelledby="studioLabel"><p class="nav-label" id="studioLabel">Studio &amp; tools</p>${tools}</div>`);
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
@@ -2142,12 +2142,17 @@ async function removeProjectFile(id,confirm){
 function memory(){
   if(projectSpaces?.memory()){
     assistantProfiles?.mount();
-    learning?.mount();
     return;
   }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
   screen('Memory','Saved notes',data.pc?btn('remember','Add note','Plus','primary'):'',
     rows?'<div class="list memory-notes">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”'))
+}
+function mountAnalysisImprovements(){
+  const screen=$('page').querySelector('.screen');
+  if(!learning||!screen||$('learningPanel'))return;
+  screen.insertAdjacentHTML('beforeend','<div class="stack"><section id="learningPanel"></section></div>');
+  learning.mount();
 }
 function rich(s){
   return typeof formatMessage==='function'?formatMessage(s):esc(s);
@@ -2961,7 +2966,9 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   const module={library,recurrences,analysis}[v];
   if(module){
     const generation=pageGeneration;
-    Promise.resolve(module.mount()).catch(error=>{
+    Promise.resolve(module.mount()).then(()=>{
+      if(v==='analysis'&&generation===pageGeneration)mountAnalysisImprovements();
+    }).catch(error=>{
       if(generation===pageGeneration)notify(error.message);
     });
   }
@@ -3012,7 +3019,7 @@ async function refresh(force=false,skipThread=false){
   if(!force&&prev?.improvementCount!==info.improvementCount&&
       JSON.stringify({...prev,improvementCount:info.improvementCount})===JSON.stringify(info)){
     renderSidebar();
-    if(view==='memory')learning?.sync();
+    if(view==='analysis')learning?.sync();
     return;
   }
   // Another Relay window may remove or replace a file while Talk is open.
@@ -3060,7 +3067,10 @@ async function refresh(force=false,skipThread=false){
     if(view==='memory')memory();
     if(view==='library')library?.sync();
     if(view==='recurrences')recurrences?.sync();
-    if(view==='analysis')analysis?.sync();
+    if(view==='analysis'){
+      analysis?.sync();
+      mountAnalysisImprovements();
+    }
     if(view==='files')filePage();
     if(view==='chat'&&!skipThread)await updateChat(force);
   }
