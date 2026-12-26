@@ -177,27 +177,31 @@ def _probe(client, model, rows, cancelled):
         "type":"object","properties":{"ready":{"type":"boolean"}},
         "required":["ready"],"additionalProperties":False}}}
 
-    def complete(content, response_format=None):
-        payload = dict(model=model, stream=False, temperature=0, max_tokens=128,
+    def complete(content, response_format=None, quick_reasoning=False):
+        payload = dict(model=model, stream=False, temperature=0, max_tokens=384,
                        messages=[dict(role="user", content=content)])
+        if quick_reasoning:
+            payload["reasoning_effort"] = "none"
         if response_format:
             payload["response_format"] = response_format
-        reply = client._intent_response("/v1/chat/completions", payload, cancelled, monotonic()+12)
+        reply = client._intent_response("/v1/chat/completions", payload, cancelled, monotonic()+20)
         choice = reply["choices"][0]
         check(choice["finish_reason"]=="stop" and isinstance(choice["message"].get("content"),str),
               "The model did not return a complete calibration answer.")
         return choice["message"]
 
     request = 'Return this JSON object only: {"ready":true}'
-    try:
-        reply = complete(request, fmt)
-        profile["structured"] = json.loads(visible(reply["content"])) == {"ready":True}
-    except (_GenerationError, ValueError):
-        profile["structured"] = False
-    if not profile["structured"]:
-        reply = complete(request)
-        check(json.loads(visible(reply["content"])) == {"ready":True},
-              "The model could not answer the JSON calibration check.")
+    reply = None
+    for response_format, quick in ((fmt, False), (fmt, True), (None, True), (None, False)):
+        try:
+            candidate = complete(request, response_format, quick)
+            if json.loads(visible(candidate["content"])) == {"ready":True}:
+                reply = candidate
+                profile.update(structured=response_format is not None, quickReasoning=quick)
+                break
+        except (ValueError, TimeoutError):
+            continue
+    check(reply is not None, "The model could not answer the JSON calibration check.")
     if reply.get("reasoning_content") or reply.get("reasoning"):
         profile["reasoning"] = "separate"
     elif "<think>" in reply["content"]:
@@ -206,13 +210,13 @@ def _probe(client, model, rows, cancelled):
     client.primary_model = model
     client.primary_profile = profile
     catalog = ("diagram", "validate_config")
-    deadline = monotonic()+15
+    deadline = monotonic()+25
     steps = select_tools(
         'Perform both tasks in order. First create a flowchart showing Start -> Review -> End. '
         'Then validate the JSON {"ready":true}.',
         "", lambda rules, inputs, schema: client.classify_tool_intent(
             model, rows, rules, inputs, schema if profile["structured"] else None, cancelled,
-            deadline, max_tokens=280),
+            deadline, max_tokens=512),
         names=catalog,
     )
     check(isinstance(steps, tuple) and tuple(step.get("tool") for step in steps) == catalog,
@@ -228,7 +232,7 @@ def _probe(client, model, rows, cancelled):
             reply = complete([
                 {"type":"text","text":"What single color fills the attached picture? Answer with one word."},
                 {"type":"image_url","image_url":{"url":url}},
-            ])
+            ], quick_reasoning=profile["quickReasoning"])
             profile["vision"] = visible(reply["content"]).strip(" .!").casefold() == "blue"
         except (_GenerationError, ValueError, OSError):
             pass

@@ -8,6 +8,31 @@ from qwen_runtime import ORA
 
 
 class LoadedModelRoutingTests(TestCase):
+    def test_calibration_retries_a_truncated_reasoning_probe(self):
+        import json
+        from model import Studio
+        from model_choices import _probe
+
+        model = "candidate"
+        rows = [self.model(model, 6, context=8192)]
+        model += "-resident"
+        studio = Studio()
+        steps = [dict(tool="diagram", arguments=dict(source="Start -> Review -> End")),
+                 dict(tool="validate_config", arguments=dict(text='{"ready":true}'))]
+
+        def response(content, finish="stop"):
+            return {"choices":[{"finish_reason":finish,"message":{"content":content}}]}
+
+        with patch.object(studio, "_intent_response", side_effect=[
+                response("", "length"), response('{"ready":true}'),
+                response(json.dumps({"intent":"tools","confidence":.95,"steps":steps})),
+        ]) as complete:
+            profile = _probe(studio, model, rows, lambda: False)
+        self.assertTrue(profile["verified"])
+        self.assertTrue(profile["quickReasoning"])
+        self.assertEqual(complete.call_args_list[1].args[1]["reasoning_effort"], "none")
+        self.assertEqual(complete.call_args_list[2].args[1]["model"], model)
+
     @staticmethod
     def model(key, size, *, vision=False, tools=False, context=16384, loaded=True):
         return dict(key=key, type="llm", format="gguf", size_bytes=size,
