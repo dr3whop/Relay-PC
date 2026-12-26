@@ -21,6 +21,12 @@ Use the connected GitHub tools or the [noninteractive sync helper](docs/RELEASES
 3. Use a short branch and a pull request. Merge the tested revision after checking the public diff, required checks and review rules. Follow [the sync check](docs/RELEASES.md#verify-the-windows-copy-against-github) in the actual Windows checkout. If a new change arrived, reconcile it first. Preserve the running installation and its recovery copies.
 4. If a failed check, conflict or missing permission prevents synchronization, preserve the work, report the exact difference and leave the next action in the checkpoint. Never force-push, discard edits or publish unfinished work just to make the counts match.
 
+## Capability changes
+
+Every new or updated tool must declare its objective purpose, exact typed input contract, output, scope and downstream capability links in `capability_registry.py`. Use an empty downstream list only for a terminal capability. Keep dynamic routing on the resident Qwen4 35B Ora model with a stable first-pass catalog for KV reuse. Keep routing metadata free of hardcoded trigger keywords, trigger phrases and sample utterances.
+
+Use the existing orchestration and desk boundaries for real handoffs. Carry validated arguments and typed results between steps, maintain profile and confirmation checks, and stop on failure. Update `relay_commands.py`, `START_HERE.html`, `README.md`, `docs/STATUS.md` and `CHANGELOG.md` so grounded help describes the same contract and workflow. Add independent natural-language routing tests and an execution test for each new handoff. Run `Check.cmd --no-pause` and verify a fresh live request and chain before starting the next PR.
+
 ## Documentation standards
 
 For every goal or fix, record **how to build it** in the [build guide](docs/BUILD.md) or a linked issue using the [contribution checklist](CONTRIBUTING.md#plan-every-change). Identify existing code by file and symbol. Separate proposed code and specify its inputs, outputs, callers and failure behavior. Record dependencies, official sources, the order of changes, reproducible tests, rollback and unresolved decisions. Keep the explanation synchronized when the approach changes.

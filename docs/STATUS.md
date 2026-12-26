@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Personal Auto capability reference
+
+The bundled reference covers each registered capability's result, limits and possible next steps. Check.cmd validates the registry and guide together. Installed chat verification is recorded in the [field journal](HUMAN_CHAT_AUDIT_NOTES.md).
+
 ### Setup guidance from a paired browser
 
 Paired Chat answers recognized Relay setup questions from the bundled guides. Phone-linking help opens with the pairing steps from the Windows quick start.

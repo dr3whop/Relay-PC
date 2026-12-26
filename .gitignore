@@ -19,6 +19,7 @@
 !/local_barcodes.py
 !/tests/test_local_barcodes.py
 !/tests/test_mesh_repair.py
+!/tests/test_capability_knowledge.py
 !/paper_export.py
 !/spreadsheet_export.py
 !/workbook_analysis.py
