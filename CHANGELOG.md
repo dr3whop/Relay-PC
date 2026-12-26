@@ -1,6 +1,11 @@
 # Relay change history
 
-## Recent merged PRs · December 25, 2026 · through PR #162
+## Bambu Print Studio Chat integration
+
+- Route 3MF, G-code, STL and SCAD inspection through Personal Auto. Return non-destructive edited copies and flag unsafe 95A TPU routing on a P1S with a first-generation AMS.
+- Refresh P1S SD jobs over FTPS and telemetry over MQTT using the saved printer connection. Prepare a local Bambu Studio or OrcaSlicer handoff for confirmation through the PC bridge API.
+
+## Recent merged PRs · through PR #172
 
 ### Chat utilities
 
@@ -10,11 +15,13 @@
 
 ### AI & Reasoning
 
-- Route jobs between Qwen3.5 9B and Qwen4 35B Ora in LM Studio, gate loads on available VRAM and unload the secondary model after 180 seconds idle (`auto-dual-model`). [#161](https://github.com/dr3whop/Relay-PC/pull/161)
+- Run utility routing on one Qwen4 35B Ora model with early exit, missing-input clarification and bounded escalation. The reference RTX 5070 Ti 16 GB setup reports about 4.68 GiB of model VRAM and under two seconds for KV-cached Pass 1. [#172](https://github.com/dr3whop/Relay-PC/pull/172)
 - Add optional ChromaDB retrieval to Library search. [#97](https://github.com/dr3whop/Relay-PC/pull/97)
 
 ### Voice & Media
 
+- Add a ComfyUI and ACE Music studio for original tracks, cover art and optional visualizers. Route studio plans, Bluetooth audio switching and scheduled briefings through Auto Chat. [#165](https://github.com/dr3whop/Relay-PC/pull/165), [#167](https://github.com/dr3whop/Relay-PC/pull/167)
+- Route music creation and live weather through Auto Chat. [#169](https://github.com/dr3whop/Relay-PC/pull/169)
 - Add standalone Windows audio switching and a daily briefing. [#157](https://github.com/dr3whop/Relay-PC/pull/157)
 - Add standalone ComfyUI workflow and audio mastering tools, and bench voice helpers. [#148](https://github.com/dr3whop/Relay-PC/pull/148), [#145](https://github.com/dr3whop/Relay-PC/pull/145)
 - Recover Windows Whisper dictation when native dependencies fail. [#143](https://github.com/dr3whop/Relay-PC/pull/143)
@@ -24,6 +31,7 @@
 
 ### Desktop & Mobile
 
+- Start private Tailscale Serve in one click with **Start Phone.cmd** in **Pair your phone** and fill the pairing address. Fix mobile Chat surfaces and isolate Memory from improvements. [#163](https://github.com/dr3whop/Relay-PC/pull/163), [#168](https://github.com/dr3whop/Relay-PC/pull/168)
 - Smooth streamed tokens with `requestAnimationFrame` at a 60 fps target (`smooth-streaming`). [#162](https://github.com/dr3whop/Relay-PC/pull/162)
 - Add a local-PC Restart button to the top bar. [#154](https://github.com/dr3whop/Relay-PC/pull/154)
 - Refresh the workspace and bring cached sidebar navigation below 16 ms on the warm path. [#153](https://github.com/dr3whop/Relay-PC/pull/153)
@@ -38,6 +46,8 @@
 
 ### Maker and connected devices
 
+- Add Slicer Inspector and wire it and connected device bridges into semantic Chat. [#166](https://github.com/dr3whop/Relay-PC/pull/166), [#167](https://github.com/dr3whop/Relay-PC/pull/167)
+- Add standalone Bambu Print Studio for geometry inspection, edited copies, P1S print preflight and LAN handoff. [#171](https://github.com/dr3whop/Relay-PC/pull/171)
 - Add a standalone 3D printing Maker Assistant and route maker requests through Chat. [#141](https://github.com/dr3whop/Relay-PC/pull/141), [#144](https://github.com/dr3whop/Relay-PC/pull/144)
 - Add standalone CAD export, filament inventory, print-bed packing and nozzle advice. [#147](https://github.com/dr3whop/Relay-PC/pull/147), [#151](https://github.com/dr3whop/Relay-PC/pull/151)
 - Add optional Bambu Lab P1S/AMS LAN and Google Home bridges. The Google Home bridge uses Home Assistant. [#156](https://github.com/dr3whop/Relay-PC/pull/156)

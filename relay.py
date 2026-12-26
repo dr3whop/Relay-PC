@@ -2333,7 +2333,8 @@ def tick_bridge_briefing(core, now=None):
 
 def bridge_request(core, session, name, op, data):
     check(name in {"google_home_bridge", "bambu_printer_bridge", "bluetooth_audio_switcher",
-                   "scheduled_briefing", "comfy_ace_studio", "slicer_inspector"}, "Unknown local bridge.")
+                   "scheduled_briefing", "comfy_ace_studio", "slicer_inspector",
+                   "bambu_print_studio"}, "Unknown local bridge.")
     check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", OFFLINE_LIMIT)
     with core.lock:
         check(core.desktop_session(session["id"]), DESKTOP_EXPIRED)
@@ -2350,6 +2351,19 @@ def bridge_request(core, session, name, op, data):
                           f"Choose a local {period} time in HH:MM format.")
             core.persist("bridge." + name, json.dumps(data))
             return {"saved": True}
+    if name == "bambu_print_studio":
+        arguments = dict(data)
+        confirmed = arguments.pop("confirm", False)
+        check(type(confirmed) is bool, "Use a boolean confirmation flag.")
+        action = arguments.setdefault("action", "inspect" if op == "inspect" else "sync")
+        check(isinstance(action, str) and (op, action) in {("inspect", "inspect"), ("inspect", "preflight"),
+                                                          ("action", "sync"), ("action", "open")},
+              "Use inspect for inspection or preflight, or action for sync or opening a slicer.")
+        filename = arguments.get("file")
+        check(action == "sync" or isinstance(filename, str), "Supply the uploaded print filename.")
+        job = {"files": [filename] if filename else [], "project": projects.OWNER}
+        result, _ = orchestrator.print_studio_action(core, job, arguments, confirmed=confirmed)
+        return result
     if name == "slicer_inspector":
         check(op == "inspect" and isinstance(data.get("file"), str), "Supply the uploaded 3MF or G-code filename.")
         return orchestrator.inspect_slicer_attachment(core, {"files": [data["file"]], "project": projects.OWNER}, data)

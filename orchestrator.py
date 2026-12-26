@@ -851,7 +851,7 @@ BRIDGE_SETTINGS = {
 }
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
-                           "network_scanner", "snippet_vault", "webhook_bridge", *_LOCAL_BRIDGES})
+                           "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester"})
 
 
@@ -1663,9 +1663,10 @@ def bridge_settings(core, name):
 
 
 def validate_bridge_arguments(name, arguments):
-    types = {"string": str, "object": dict, "integer": int, "boolean": bool}
+    types = {"string": (str,), "object": (dict,), "integer": (int,), "boolean": (bool,),
+             "number": (int, float)}
     fields = TOOLS[name]["parameters"]["properties"]
-    check(all(key in fields and type(value) is types[fields[key]["type"]]
+    check(all(key in fields and type(value) in types[fields[key]["type"]]
               for key, value in arguments.items()), "Check the fields for this bridge action.")
 
 
@@ -1826,6 +1827,112 @@ def _slicer_utility(core, job, arguments):
     return "\n\n".join(lines), ("Relay-slicer-report.json", json.dumps(result, indent=2).encode("utf-8"))
 
 
+_SLICED_PRINT_TYPES = {".3mf", ".gcode"}
+_PRINT_STUDIO_TYPES = _SLICED_PRINT_TYPES | {".stl", ".scad"}
+
+
+def print_studio_action(core, job, arguments, *, confirmed=False):
+    from bambu_print_studio import (BambuPrintStudio, edit_print, edit_scad, inspect_file,
+                                    open_in_slicer, preflight)
+    from bambu_printer_bridge import BambuPrinterError
+
+    name = "bambu_print_studio"
+    validate_bridge_arguments(name, arguments)
+    action = arguments.get("action", "inspect")
+    setting_fields = {"nozzle_temp", "bed_temp", "flow_cap", "fan_percent", "ams_mapping"}
+    action_fields = {
+        "inspect": {"ams_mapping"}, "preflight": {"ams_mapping", "plate"},
+        "edit": setting_fields | {"variables"}, "sync": set(), "open": {"application"},
+    }
+    check(action in action_fields, "Choose inspect, edit, preflight, sync or open.")
+    check(arguments.keys() <= action_fields[action] | {"action"} | ({"file"} if action != "sync" else set()),
+          "Check the fields for this print studio action.")
+    if action == "sync":
+        check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0",
+              "P1S sync needs the regular PC profile.")
+        bridge = "bambu_printer_bridge"
+        _utility_blocker(core, bridge, {})
+        studio = BambuPrintStudio(**bridge_settings(core, bridge))
+        try:
+            jobs = studio.sync_jobs()
+            return {"jobs": jobs, "telemetry": studio.bridge.get_status()}, None
+        except (BambuPrinterError, OSError):
+            raise ValueError("P1S sync failed. Check LAN access, SD storage and the saved printer connection.") from None
+
+    extensions, message = {
+        "inspect": (_PRINT_STUDIO_TYPES, "Choose one attached 3MF, G-code, STL or SCAD file."),
+        "preflight": (_SLICED_PRINT_TYPES, "Choose one attached 3MF or G-code file for P1S preflight."),
+        "edit": (_SLICED_PRINT_TYPES | {".scad"}, "Choose one attached 3MF, G-code or SCAD file to edit."),
+        "open": (_PRINT_STUDIO_TYPES - {".scad"}, "Choose one attached 3MF, G-code or STL file to open. Export SCAD to STL first."),
+    }[action]
+    filename, raw = _utility_input(core, job, extensions, message, arguments)
+    if action == "open":
+        application = arguments.get("application", "auto")
+        check(application in {"auto", "bambu", "orca", "connect"}, "Choose auto, bambu, orca or connect.")
+        if not confirmed:
+            return {"status": "review", "action": "open", "file": filename, "application": application,
+                    "next": "Confirm the action at /api/bridges/bambu_print_studio/action on this PC."}, None
+        opened = open_in_slicer(core.desk.files / filename, application=application)
+        return opened | {"file": filename}, None
+
+    mapping = arguments.get("ams_mapping")
+    if mapping is not None:
+        check(all(isinstance(key, str) and re.fullmatch(r"[1-9][0-9]{0,2}", key) for key in mapping),
+              "Map one-based filament IDs to AMS slots or external.")
+        mapping = {int(key): value for key, value in mapping.items()}
+    with TemporaryDirectory(prefix="relay-print-studio-") as folder:
+        source = Path(folder) / filename
+        source.write_bytes(raw)
+        if action == "inspect":
+            check(mapping is None or source.suffix.lower() in _SLICED_PRINT_TYPES,
+                  "AMS mappings apply to 3MF and G-code files.")
+            return inspect_file(source, ams_mapping=mapping), None
+        if action == "preflight":
+            return preflight(source, plate=arguments.get("plate", 1), ams_mapping=mapping), None
+        if source.suffix.lower() == ".scad":
+            check(not arguments.keys() & setting_fields and arguments.get("variables"),
+                  "Supply named SCAD variables to edit.")
+            output = edit_scad(source, arguments["variables"], destination=Path(folder) / "Relay-edited.scad")
+        else:
+            check("variables" not in arguments, "Named SCAD variables require a SCAD file.")
+            edits = {key: arguments[key] for key in setting_fields - {"ams_mapping"} if key in arguments}
+            output = edit_print(source, ams_mapping=mapping, **edits)
+        check(output.stat().st_size <= SIZES, "The edited print file exceeds Relay's 8 MB file limit.")
+        if output.suffix == ".scad":
+            artifact = ("Relay-edited.scad", output.read_bytes())
+        else:
+            bundle = BytesIO()
+            with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
+                archive.write(output, output.name)
+            check(bundle.tell() <= SIZES, "The edited print archive exceeds Relay's 8 MB file limit.")
+            artifact = ("Relay-edited-print.zip", bundle.getvalue())
+        return {"edited": output.name, "source": filename}, artifact
+
+
+def _print_studio_utility(core, job, arguments):
+    result, artifact = print_studio_action(core, job, arguments)
+    action = arguments.get("action", "inspect")
+    if action == "inspect":
+        answer = f"Print Studio inspection · {result['file_name']}"
+        if result["dimensions_mm"] is not None:
+            answer += f"\n\nDimensions in mm: {result['dimensions_mm']}."
+        if result["scad_variables"]:
+            answer += "\n\n" + _utility_json(result["scad_variables"])
+        issues = result["warnings"]
+    elif action == "preflight":
+        outcome = "passed" if result["can_start"] else "blocked"
+        answer = f"P1S preflight {outcome} for plate {result['plate']}."
+        issues = result["issues"]
+    elif action == "edit":
+        return f"Created an edited copy of {result['source']}.", artifact
+    else:
+        return _utility_json(result), None
+    answer = "\n\n".join([answer, *(issue["message"] for issue in issues)])
+    report = json.dumps(result, indent=2).encode("utf-8")
+    check(len(report) <= SIZES, "The Print Studio report exceeds Relay's 8 MB file limit.")
+    return answer, ("Relay-print-studio-report.json", report)
+
+
 def studio_plan(arguments, prompt=""):
     from comfy_ace_studio import build_plan
 
@@ -1878,6 +1985,7 @@ _STANDALONE_UTILITIES = {
     "scheduled_briefing": _bridge_utility("scheduled_briefing"),
     "comfy_ace_studio": _studio_utility,
     "slicer_inspector": _slicer_utility,
+    "bambu_print_studio": _print_studio_utility,
     "filament_tracker": _filament_utility,
     "stl_cad_generator": _cad_utility,
     "print_bed_packer": _bed_utility,
