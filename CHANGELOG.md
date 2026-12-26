@@ -1,5 +1,10 @@
 # Relay change history
 
+## Local movie planning
+
+- Accept cast-free stories with separate shot locations and request only the audio selected for the movie.
+- Retry an interrupted local planning response before starting any render work.
+
 ## Rendered quotation bylines
 
 - Recognize a visible author label inside a rendered quotation when the page omits author microdata.
