@@ -91,7 +91,7 @@ CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
     CAPABILITY_REFERENCE, "Printing, hardware and workspace",
     "Files, analysis and diagnostics", "Chat, research and media", "Relay self-diagnostics",
-    "Episodic project recall",
+    "Episodic project recall", "Mesh satellites",
 })
 
 _HELP_GUIDES = {
@@ -119,6 +119,7 @@ _HELP_ALIASES = {
     "calibrate": "calibrate calibration verify model loaded",
     "palette": "palette find action shortcut ctrl",
     "pair": "pair pairing paired",
+    "satellite": "satellite satellites tailnet offload nodes",
     "setup": "setup install installing start started configure configuring run",
     "github": "github",
     "desktop": "desktop screen keyboard mouse click clicks",

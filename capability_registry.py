@@ -148,6 +148,11 @@ TOOLS = {
         output="Project name and a bounded list of media names and categories.",
         scope="The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat.",
         downstream=('audio_mastering', 'image-question', 'bambu_print_studio', 'file')),
+    "mesh_satellite_status": _tool(
+        "Describe active satellite node grants and their scoped access counts.",
+        output="A read-only count of current mesh keys and each scope.",
+        scope="Personal on the PC only. Grant or revoke keys in Connections.",
+        downstream=("library", "video", "music")),
     "episodic_recall": _tool(
         "Recall saved project discussions, verified local artifacts, cited research and print receipts by subject or material.",
         query=("string", "Subject, project name, or print material to recall. Omit to list the most recent project episodes."),

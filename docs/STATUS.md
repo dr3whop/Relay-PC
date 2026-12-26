@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Mesh satellites
+
+Personal Connections issues short-lived keys to an eligible Tailscale peer. The private HTTPS routes expose separately scoped text inference, Personal Library, and video or music jobs. The PC still hosts the queue and each node reads its own render results.
+
 ### Episodic project memory
 
 Collection starts off. Settings provides pause, clear and project exclusion controls. Workspace links new completed project work, research and verified artifacts with typed print receipts. Personal can recall across included projects when cross-project access is explicitly enabled.

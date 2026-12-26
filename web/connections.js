@@ -146,6 +146,46 @@ function setupConnections(ready=()=>true){
       $('dialog').scrollTop=0;
       panel.focus({preventScroll:true});
     }
+    const meshLabels={inference:'Text inference',library:'Personal Library',video:'Video renders',music:'Music renders'};
+    function meshCard(){
+      return `<details class="stack"><summary>Advanced · Mesh Satellite Nodes</summary>
+        <p class="small">Give one Tailscale peer selected ways to use this PC. Keys expire after eight hours and are revoked if Relay restarts.</p>
+        ${action('mesh-list','Find private peers','Link')}
+        <div id="meshStatus" class="stack" role="status"></div></details>`;
+    }
+    function meshList(result){
+      return `<p class="small">Private HTTPS endpoint · ${esc(result.origin)}</p>
+        ${result.peers.length?`<label>Satellite device<select id="meshPeer">${result.peers.map(peer=>
+          `<option value="${esc(peer.id)}">${esc(peer.label)}</option>`).join('')}</select></label>
+          <fieldset id="meshScopes"><legend>Allow this node to use</legend>${Object.entries(meshLabels).map(([scope,label])=>
+          `<label><input type="checkbox" value="${scope}"> ${label}</label>`).join('')}</fieldset>
+          ${action('mesh-grant','Create node key','KeyRound')}`:'<p>No eligible peers detected.</p>'}
+        ${result.nodes.map(node=>`<div class="split"><p><strong>${esc(node.label)}</strong> ·
+          ${esc(node.scopes.map(scope=>meshLabels[scope]).join(', '))}</p>
+          ${action('mesh-revoke','Revoke','X','secondary mini',esc(node.id))}</div>`).join('')}`;
+    }
+    async function meshAction(op,index){
+      pending=true;
+      const status=$('meshStatus');
+      try{
+        if(op==='grant'){
+          const scopes=[...status.querySelectorAll('#meshScopes input:checked')].map(input=>input.value);
+          if(!scopes.length)throw Error('Choose at least one scope.');
+          const value=await api('mesh_settings',{op,peer:$('meshPeer').value,scopes});
+          if(!active())return;
+          const config=JSON.stringify({base_url:value.endpoint,api_key:value.key,scopes:value.scopes},null,2);
+          status.innerHTML=`<p>Copy the settings to that satellite. The key is shown once.</p>
+            <label>Satellite settings<textarea readonly autocomplete="off" spellcheck="false">${esc(config)}</textarea></label>
+            ${action('mesh-list','Return to node grants','ArrowLeft')}`;
+          status.querySelector('textarea').select();
+          return;
+        }
+        if(op==='revoke')await api('mesh_settings',{op,id:index});
+        const value=await api('mesh_settings',{op:'list'});
+        if(active())status.innerHTML=meshList(value);
+      }catch(error){if(active())notify(error.message)}
+      finally{pending=false}
+    }
     function localApiCard(){
       return `<details class="stack"><summary>Advanced · Local API</summary>
         <p class="small">Connect a trusted app on this PC to Personal Chat. The app can read results and start Relay tasks using your current permissions.</p>
@@ -205,7 +245,7 @@ function setupConnections(ready=()=>true){
       show(`<div class="split">${btn('settings','Settings','ArrowLeft','mini')}${action('back','Refresh','RefreshCw')}</div>
         <p class="small">Owner workspace · This PC${data.offline?' · Offline':''}</p>
         ${message?`<p class="hint" role="status">${esc(message)}</p>`:''}
-        ${imports(rows)}${folders(roots,context)}${outputs()}${data.offline?'':mcpCard()+localApiCard()}`);
+        ${imports(rows)}${folders(roots,context)}${outputs()}${data.offline?'':mcpCard()+localApiCard()+(project==='owner'?meshCard():'')}`);
     }
 
     async function connect(op){
@@ -259,6 +299,7 @@ function setupConnections(ready=()=>true){
     async function run(op,index,file){
       if(!active()||pending)return;
       if(op.startsWith('mcp-'))return mcpAction(op.slice(4));
+      if(op.startsWith('mesh-'))return meshAction(op.slice(5),index);
       if(op.startsWith('local-api-'))return localApiAction(op.slice(10));
       if(op==='pick'||op==='grant'||op==='self')return connect(op);
       if(op==='code')return startCode();
