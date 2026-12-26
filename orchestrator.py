@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 from desk import NAME_LIMIT, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
+from event_reflexes import chat_status as _event_reflex_status
 from bambu_print_studio import (
     _print_result,
     _filament_utility,
@@ -921,7 +922,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "event_reflexes", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -2081,10 +2082,15 @@ def briefing_snapshot(core, period=None, *, as_of=None, entity_id=""):
         result = _google_bridge(core).get_state(entity_id)
         return [f"{entity_id} is {result['state']}."]
 
+    def reflexes(_):
+        with core.lock:
+            return [item["message"] for item in core.reflexes.view()]
+
     providers = BriefingProviders(overnight, active_prints, low_spools, pending_tasks,
                                   smart_home=smart_home if entity_id else None,
                                   print_alerts=lambda _: (
-                                      alert["message"] for alert in core.print_watchdog.view()["alerts"]))
+                                      alert["message"] for alert in core.print_watchdog.view()["alerts"]),
+                                  reflexes=reflexes)
     result = build_briefing(providers, period=period, as_of=as_of)
     return {"markdown": result.markdown, "voice_text": result.voice_text,
             "unavailable_sources": list(result.unavailable_sources)}
@@ -2384,6 +2390,7 @@ def _self_utility(core, job, kind, arguments, cancelled):
 
 
 _STANDALONE_UTILITIES = {
+    "event_reflexes": _event_reflex_status,
     "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
     "clipboard_history": _clipboard_history,

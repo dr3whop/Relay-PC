@@ -337,6 +337,20 @@ def collect_system_health_snapshot():
         "notes": notes,
     }
 
+REFLEX_SERVICES = {
+    "lm_studio": ("LM Studio", "http://127.0.0.1:1234/v1/models"),
+    "ollama": ("Ollama", "http://127.0.0.1:11434/api/tags"),
+    "comfyui": ("ComfyUI", "http://127.0.0.1:8188/system_stats"),
+}
+
+
+def local_service_status(service):
+    """Observe one allowlisted loopback service without following redirects."""
+    from api_workbench import probe_local_endpoint
+
+    return probe_local_endpoint(REFLEX_SERVICES[service][1], allow_remote=False)
+
+
 def _network_utility(core, job, arguments):
     from desk import check
     import re

@@ -89,6 +89,11 @@ def parse_telemetry(payload):
             })
 
     state = report.get("gcode_state")
+    job_id = report.get("subtask_id")
+    if isinstance(job_id, (str, int)) and str(job_id) not in {"", "0"} and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(job_id)):
+        identity = {"job_id": str(job_id)}
+    else:
+        identity = {}
     job = report.get("subtask_name") or report.get("gcode_file") or None
     if isinstance(state, str) and state.upper() in {"IDLE", "FINISH", "FAILED"}:
         job = None
@@ -104,6 +109,7 @@ def parse_telemetry(payload):
         "progress_percent": _number(report.get("mc_percent"), 0, 100),
         "remaining_minutes": _number(report.get("mc_remaining_time"), 0),
         "job_name": job,
+        **identity,
         "print_state": state,
         "ams_trays": trays,
     }

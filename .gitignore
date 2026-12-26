@@ -416,6 +416,8 @@
 !/web/assistant-profiles.js
 !/web/assistant-profiles.css
 !/recurrences.py
+!/event_reflexes.py
+!/tests/test_event_reflexes.py
 !/tests/test_recurrences.py
 !/web/recurrences.js
 !/web/recurrences.css

@@ -3586,10 +3586,75 @@ function syncQuickDeck(info,previous){
   if(!deck)return;
   deck.hidden=!ticket||!info||info.offline||(info.pc&&namedProject());
   if(deck.hidden){deck.open=false;return}
+  renderReflexNotices(info,previous);
   const badge=$('quickDeckCount');
-  badge.hidden=!info.quickPending;
-  badge.textContent=info.quickPending?String(info.quickPending):'';
+  const count=(info.quickPending||0)+(info.reflexNotices?.length||0);
+  badge.hidden=!count;
+  badge.textContent=count?String(count):'';
   if(deck.open&&previous?.quickPending!==info.quickPending)quickDeckList().catch(error=>quickDeckResult(error.message));
+}
+function renderReflexNotices(info,previous){
+  const list=$('reflexNotices');
+  if(!list||previous&&JSON.stringify(info.reflexNotices)===JSON.stringify(previous.reflexNotices))return;
+  const rows=info.reflexNotices||[];
+  list.replaceChildren();
+  for(const item of rows){
+    const card=document.createElement('li');
+    card.className='card stack';
+    const title=document.createElement('strong'),message=document.createElement('p');
+    title.textContent=item.label;
+    message.textContent=item.message;
+    card.append(title,message);
+    if(info.pc){
+      if(item.action){
+        const proposal=document.createElement('p');
+        proposal.textContent=item.action;
+        card.append(proposal);
+        card.insertAdjacentHTML('beforeend',btn('reflexApprove','Approve','Check','secondary mini',item.id));
+      }
+      card.insertAdjacentHTML('beforeend',btn('reflexDismiss','Dismiss','X','secondary mini',item.id));
+    }
+    list.append(card);
+  }
+  list.hidden=!rows.length;
+  if(previous){
+    const known=new Set((previous.reflexNotices||[]).map(item=>item.id));
+    const latest=rows.find(item=>!known.has(item.id));
+    if(latest)notify(latest.label+' · '+latest.message);
+  }
+}
+async function reflexSettings(){
+  const session=ticket,revision=data?.workspace?.version;
+  const config=await api('event_reflexes',{op:'settings'});
+  if(ticket!==session||data?.workspace?.version!==revision||namedProject())return;
+  popup('Event reflexes',`<form class="stack" id="reflexForm">
+    <p>Watch for changes automatically. Reviews stay on the PC. Authenticated paired devices see brief notifications.</p>
+    <label>Local folder<input id="reflexFolder" maxlength="1024" value="${esc(config.folder)}" placeholder="Optional absolute folder path"></label>
+    <label><input id="reflexOrganize" type="checkbox" ${config.organize?'checked':''}> Offer to move checked files into an existing Reviewed subfolder</label>
+    <label>Local service<select id="reflexService">${[['','Disabled'],['lm_studio','LM Studio'],['ollama','Ollama'],['comfyui','ComfyUI']].map(([id,label])=>
+       '<option value="'+id+'"'+(config.service===id?' selected':'')+'>'+label+'</option>').join('')}</select></label>
+    <label><input id="reflexAnnounce" type="checkbox" ${config.announce?'checked':''}> Offer a Google Home announcement if the service goes down</label>
+    <label><input id="reflexPrinter" type="checkbox" ${config.printer?'checked':''}> Watch the configured Bambu P1S</label>
+    <label><input id="reflexPause" type="checkbox" ${config.pause?'checked':''}> Offer to pause an identified running print if it reports an alert</label>
+    <p class="small">Clear the folder or turn off a watch to disable it. Approve proposed changes from Quick actions.</p>
+    <div class="split">${btn('settingsSystem','Back to system settings','ArrowLeft','secondary mini')}
+      <button type="submit" class="primary">Save watches</button></div>
+  </form>`,'reflexSettings');
+  const form=$('reflexForm');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(ticket!==session||data?.workspace?.version!==revision||!form.isConnected)return;
+    const submit=form.querySelector('button[type=submit]');
+    submit.disabled=true;
+    try{
+      await api('event_reflexes',{op:'save',settings:{
+        folder:$('reflexFolder').value.trim(),organize:$('reflexOrganize').checked,
+        service:$('reflexService').value,announce:$('reflexAnnounce').checked,
+        printer:$('reflexPrinter').checked,pause:$('reflexPause').checked}});
+      if(form.isConnected){settings('system');notify('Event watches saved.')}
+    }catch(error){notify(error.message)}
+    finally{submit.disabled=false}
+  };
 }
 async function quickDeckStatus(tile){
   const session=ticket,b=$('quickDeckFollow');
@@ -3923,7 +3988,8 @@ function settings(selected='models'){
   ${panel('voice',`${voiceControls('settings')}
     <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
     <p class="small">Hold Ctrl+Shift+Space to dictate. Release to transcribe.</p>`)}
-  ${panel('system',named?'':gpuPanel?.placeholder()||'')}
+  ${panel('system',named?'':(gpuPanel?.placeholder()||'')+
+    (data.offline?'':btn('reflexSettings','Event reflexes','ListChecks','secondary')))}
   ${panel('privacy',`${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
@@ -4581,6 +4647,14 @@ async function handleActionClick(ev){
     if(a==='firstTour')return startTour();
     if(a==='settingsSimple')return settings('simple');
     if(a==='settingsAdvanced')return settings('models');
+    if(a==='settingsSystem')return settings('system');
+    if(a==='reflexSettings')return await reflexSettings();
+    if(a==='reflexApprove'||a==='reflexDismiss'){
+      await api('event_reflexes',{op:a==='reflexApprove'?'approve':'dismiss',id});
+      await refresh(true);
+      notify(a==='reflexApprove'?'Approved action completed.':'Notification dismissed.');
+      return;
+    }
     if(a==='settingsVoice')return settings('voice');
     if(a==='settingsPrinter'){
       const status=$('settingsPrinterStatus');

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Event reflexes
+
+Add opt-in file arrival, local service and printer watches with brief PC and paired-browser notifications. Proposed changes require an explicit PC approval.
+
 ## December 26, 2026 · Chat tool results and composer alignment
 
 Align the toolbar and welcome actions, attach one screenshot from the browser picker, show readable structured results and result download cards, and offer editable follow-ups after tool replies.

@@ -35,6 +35,7 @@ class BriefingProviders:
     weather: Provider | None = None
     smart_home: Provider | None = None
     print_alerts: Provider | None = None
+    reflexes: Provider | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ _SECTIONS = (
     ("overnight_diffs", "Overnight changes", "No changes queued."),
     ("active_prints", "Active prints", "No prints active."),
     ("print_alerts", "Print watchdog", "No active print watchdog alerts."),
+    ("reflexes", "Event reflexes", "No recent events."),
     ("spool_alerts", "Spool alerts", "No spool alerts."),
     ("pending_tasks", "Pending tasks", "No tasks pending."),
     ("weather", "Weather", "No weather update."),

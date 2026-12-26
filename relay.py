@@ -83,6 +83,7 @@ import voice_settings
 import assistant_profiles
 import recurrences
 import quick_actions
+import event_reflexes
 from clipboard_history import ClipboardHistory
 from bambu_print_watchdog import PrintWatchdog
 import image_mask
@@ -258,6 +259,8 @@ class Relay:
         self.thread=None
         self.print_watchdog=PrintWatchdog()
         self.print_watch_thread=None
+        self.reflex_thread=None
+        self.reflexes=event_reflexes.Reflexes()
         self.quick_reviews={}
         self.clipboard_history=ClipboardHistory()
 
@@ -551,6 +554,8 @@ class Relay:
         with self.lock:
             pairing_audit=recent_pairing_events(self.db) if personal else []
             quick_pending=quick_actions.pending(self) if personal and workspace and not self.offline else 0
+            reflex_notices = self.reflexes.view(paired=not is_pc) if (
+                session and not self.offline and (not is_pc or (personal and workspace))) else []
         visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
         if not is_pc:
             visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
@@ -597,7 +602,7 @@ class Relay:
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [],
-                    pairingAudit=pairing_audit,quickPending=quick_pending,
+                    pairingAudit=pairing_audit,quickPending=quick_pending,reflexNotices=reflex_notices,
                     printWatchdog=self.print_watchdog.view(paired=True)
                     if session and not self.offline and (not is_pc or (personal and workspace)) else None)
 
@@ -1056,6 +1061,8 @@ class Relay:
             self.planner=task_planning.decide
             self.print_watch_thread=threading.Thread(target=recurrences.watch_prints,args=(self,),daemon=True)
             self.print_watch_thread.start()
+            self.reflex_thread=threading.Thread(target=recurrences.watch_reflexes,args=(self,),daemon=True)
+            self.reflex_thread.start()
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
         if not self.offline and self.mcp.path.is_file():
@@ -1918,6 +1925,8 @@ class Relay:
         if name=="media_gallery":
             check(pc and not d, "Open the gallery from a signed-in PC.")
             return media_files.gallery(self, session, project)
+        if name=="event_reflexes":
+            return event_reflexes.dispatch(self,session,pc,project,d)
         if name=="quick_actions":
             return quick_actions.dispatch(self,session,pc,project,d)
         if name=="recurrences":
@@ -2375,6 +2384,8 @@ class Relay:
         self.gpu.close()
         self.interrupt()
         self.wake.set()
+        if self.reflex_thread:
+            self.reflex_thread.join(min(worker_timeout, 0.2))
         if self.print_watch_thread:
             self.print_watch_thread.join(min(worker_timeout, 0.2))
         if self.thread:
