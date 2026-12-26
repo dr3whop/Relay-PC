@@ -176,7 +176,7 @@ async def respond(core, request, local_request, bounded):
             raise GatewayError(403,'Use this API on the Relay PC.','local_only')
         header=request.headers.get('authorization','')
         session=_identity(core,header)
-        model=ORA if core.pref('model') else None
+        model=getattr(core.studio,'primary_model',ORA) if core.pref('model') else None
         if request.url.path=='/v1/models' and request.method=='GET':
             listed=[{'id':model,'object':'model','created':0,'owned_by':'relay-local'}] if model else []
             return JSONResponse({'object':'list','data':listed})

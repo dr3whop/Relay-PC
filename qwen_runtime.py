@@ -77,6 +77,30 @@ def ensure_resident(client, cancelled, stage):
     client.ora_cold_route = True
 
 
+def loaded_primary(rows, name):
+    """Resolve one already loaded local LLM, without triggering model loading."""
+    if not isinstance(rows, list):
+        raise ValueError("Invalid local model list.")
+    matches = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        instances = row.get("loaded_instances")
+        if not isinstance(instances, list):
+            continue
+        for instance in instances:
+            if isinstance(instance, dict) and instance.get("id") == name:
+                matches.append((row, instance))
+    if len(matches) != 1:
+        raise ValueError("Load one copy of that model in LM Studio before calibration.")
+    row, instance = matches[0]
+    if row.get("type") != "llm" or any(row.get(field) for field in (
+        "remote", "device_identifier", "deviceIdentifier", "is_remote",
+    )):
+        raise ValueError("Choose a model running locally in LM Studio.")
+    return row, instance
+
+
 def resolve(client,model,cancelled,*,tools=False):
     if model!=ORA or getattr(client,"offline",False):
         return model

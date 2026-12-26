@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Local model calibration
+
+Advanced Settings can calibrate a loaded LM Studio model before selecting it. Relay saves a verified profile locally and keeps the current model if calibration fails. Start Relay.cmd opens the regular launcher.
+
 ## December 26, 2026 · Chat, Workspace and Settings
 
 Chat has four guided starters. Workspace has media, CAD and document filters. Settings opens with readiness, appearance, voice and device setup. Ctrl+K finds actions and supported tool chains show their steps.

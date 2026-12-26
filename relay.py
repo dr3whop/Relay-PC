@@ -97,7 +97,6 @@ from security import LocalAPIKey, PairingCooldown
 import local_api_gateway
 import mcp_bridge
 from model import Studio, Stopped, run_job, visible
-from qwen_runtime import ORA
 from vision_images import IMAGE_TYPES, image_url
 from vision_models import select_vision, vision_models, model_guide
 
@@ -586,6 +585,7 @@ class Relay:
                     github=bool(self.github and personal and workspace and not self.offline),
                     items=items,topics=threads,notes=project_spaces.notes(self,project) if workspace else self.notes(project),
                     model=self.pref("model"),workbookCopies=copies,
+                    primaryModel=self.studio.primary_model if isinstance(self.studio,Studio) and not self.offline else "",
                     agent_model=self.pref("agent_model"),port=self.studio.port,
                     vision_model=self.pref("vision_model"),fast=self.pref("response_speed")!="default",
                     reviewDepth=self.pref("review_depth") or "standard",
@@ -774,7 +774,7 @@ class Relay:
                         image_edit["inputs"].append(dict(name=name,sha256=hashlib.sha256(raw).hexdigest()))
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
             if model and isinstance(self.studio, Studio) and not self.offline:
-                model=ORA
+                model=self.studio.primary_model
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
             report=evidence.report_question(prompt) if mode=="docx" else None
@@ -1720,9 +1720,9 @@ class Relay:
             if (job["mode"]!="launch" and isinstance(self.studio, Studio) and not self.offline):
                 if cancelled():
                     raise Stopped()
-                if job["model"] != ORA:
-                    job["model"]=ORA
-                    self.update(jid,model=ORA)
+                if job["model"] != self.studio.primary_model:
+                    job["model"]=self.studio.primary_model
+                    self.update(jid,model=job["model"])
             elif job["mode"]!="launch" and vision:
                 chosen=select_vision(self.studio,job["model"],job["context"].get("vision_model",""),live.status)
                 if cancelled():
@@ -1973,7 +1973,7 @@ class Relay:
             project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
             operation=d.get("op")
             if operation=="share":
-                return {"endpoint":LOCAL+"/v1","key":self.local_api_key.share(session),"model":ORA}
+                return {"endpoint":LOCAL+"/v1","key":self.local_api_key.share(session),"model":self.studio.primary_model}
             check(operation=="stop", "Unknown local API setting.")
             self.local_api_key.revoke()
             return {"sharing":False}
@@ -2051,7 +2051,7 @@ class Relay:
         if name=="edited_export":
             check(pc,"Save edited copies from your PC.")
             return edited_exports.submit(self,session,d)
-        if name in ("models","configure","restore_model","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
+        if name in ("models","configure","restore_model","calibrate_model","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
             check(pc, "Changes to this setting require the PC.")
         if name=="desktop_access":
             topic=text(d.get("topic"),64)
@@ -2133,8 +2133,12 @@ class Relay:
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
-        if name in ("models","configure","restore_model"):
+        if name in ("models","configure","restore_model","calibrate_model"):
             import model_choices
+            if name=="calibrate_model":
+                check(not named and self.desktop_session(session.get("id")),
+                      "Calibrate the model from Personal on your signed-in PC.")
+                return model_choices.calibrate(self,d.get("model"))
             if name=="configure":
                 return model_choices.configure(self,d)
             if name=="restore_model":
@@ -2154,6 +2158,9 @@ class Relay:
                     result["roleMap"]=role_registry.observe(self,rows)
                 result.update(model_guide(self.studio,result["models"],observe=capture))
                 result["previous"]=model_choices.previous(self)
+                if isinstance(self.studio, Studio) and not self.offline:
+                    result["primaryModel"]=self.studio.primary_model
+                    result["primaryProfile"]=self.studio.primary_profile
                 import model_results
                 result["comparisons"]=model_results.recent(ROOT/"local-reports",result["models"])
             return result
@@ -2928,6 +2935,8 @@ def serve():
             sys.exit("Port 8765 is busy. Stop the running copy before starting the preview.")
         sys.exit("Port 8765 is busy. If Relay is already running, open "+LOCAL+" in your browser.")
     core=Relay(home)
+    import model_choices
+    model_choices.load_primary(core)
     core.studio.manage_ora = not core.offline
     core.studio.ora_cold_route = core.studio.manage_ora
     if not core.offline and not sys.argv[1:] and os.name=="nt" and (ROOT/".git").exists():
