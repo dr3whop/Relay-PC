@@ -7,6 +7,7 @@ printer and filament manufacturer's preset and respect the printer limits.
 """
 
 from dataclasses import dataclass
+import re
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ _PROFILES = {
 _GEOMETRY = {0.2: (0.10, 0.22), 0.4: (0.20, 0.44), 0.6: (0.28, 0.66), 0.8: (0.36, 0.88)}
 _NOZZLES = {"stainless": "stainless steel", "stainless steel": "stainless steel",
             "hardened": "hardened steel", "hardened steel": "hardened steel"}
+_TPU_95A = re.compile(r"(?:TPU-(?:SHORE-)?95-?A|(?:SHORE-)?95-?A-TPU)")
 _DEFECTS = {
     "stringing": "Stringing",
     "bed adhesion": "Bed adhesion / warping",
@@ -118,7 +120,9 @@ def recommend_slicer_settings(
     Unsupported input identifiers raise ValueError.
     """
     filament = _normalize(filament).upper().replace(" ", "-")
-    if filament == "CF":
+    if _TPU_95A.fullmatch(filament):
+        filament = "TPU"
+    elif filament == "CF":
         filament = "CF-FILLED"
     profile = _PROFILES.get(filament)
     if profile is None and filament != "CF-FILLED":
