@@ -27,7 +27,7 @@ FORMATS = {
     "xlsx": ("Return only CSV with unique descriptive headers including units. One record per row. "
              "Use plain numbers for measures and ISO yyyy-mm-dd for dates. Preserve identifiers, "
              "leading zeros, missing values and original units. Quote commas. No invented values, "
-             "formulas, commentary or code fences. For a requested chart with a single series, "
+             "raw cell formulas, commentary or code fences. For a requested chart with a single series, "
              "put exactly # relay-chart: bar (or column or line) alone before the CSV header. "
              "Use exactly two columns, 2-30 unique short labels then one numeric value each. "
              "Choose line for time, bar for categories. Never omit requested records to fit a chart."),
@@ -1279,7 +1279,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             "Leave explanations and file creation to Relay. "
             "If the user explicitly names the workbook, put # relay-title: followed by that exact name before the CSV. "
             "For an explicit single-series chart request, put # relay-chart: bar, column or line before the header, "
-            "after the title if present. Use a category column and a numeric value column for that chart.")
+            "after the title if present. Use a category column and a numeric value column for that chart. "
+            "Only if the user asks for a SUM formula, put # relay-sum: followed by the exact numeric column "
+            "heading before the CSV header and after the title or chart directive. Include only the original "
+            "records, with no total row or formula in the CSV. Relay appends the SUM row.")
     if mode=="chat" and sources and job["context"].get("academicSearch"):
         q+=("\nUse just this paper. Unless asked otherwise, give 3 to 5 short sentences in one paragraph. "
             "Start with what was measured, then what the authors think it means. Mention a specific detail "

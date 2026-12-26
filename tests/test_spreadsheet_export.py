@@ -33,6 +33,25 @@ class SpreadsheetExportTests(TestCase):
         with self.assertRaisesRegex(ValueError, "same number of comma-separated cells"):
             check_workbook_draft("Here is the spreadsheet.\nItem,Count\nPeel tray,4")
 
+    def test_requested_sum_is_a_native_same_sheet_formula_outside_the_table(self):
+        content = ("# relay-title: Marigold Count\n# relay-sum: Count\n"
+                   "Item,Count\nPeel tray,4\nSeed cup,7")
+        rows, _, _ = check_workbook_draft(content)
+        _, sheet = self.export(content)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(list(sheet.values), [("Item", "Count"), ("Peel tray", 4),
+                                              ("Seed cup", 7), ("Total", "=SUM(B2:B3)")])
+        self.assertEqual(sheet["B4"].data_type, "f")
+        self.assertEqual(sheet.tables["ReportData"].ref, "A1:B3")
+
+    def test_sum_requires_an_unambiguous_heading_and_native_numbers(self):
+        for columns in ("Item,Count\nPeel tray,=SUM(D2:D9)", "Item,Count,Count\nPeel tray,4,5",
+                        "Item,Count\nPeel tray,", "Item,Count\nPeel tray,04", "Item,Count"):
+            with self.subTest(columns=columns), self.assertRaisesRegex(ValueError, "SUM"):
+                check_workbook_draft("# relay-sum: Count\n" + columns)
+        with self.assertRaisesRegex(ValueError, "SUM"):
+            check_workbook_draft("# relay-sum: '[external.xlsx]Sheet1'!A1\nItem,Count\nPeel tray,4")
+
     def test_summary_profiles_ragged_csv_and_preserves_literal_labels(self):
         raw, _ = self.export("=Category,Sales,Cost,Product ID\nA,10,90,0001\nA,20,80,0002\n"
                              "B,,70,0003\nA,40,60,0004\nB,50,50,0005\nA,1000,40", insights=True)

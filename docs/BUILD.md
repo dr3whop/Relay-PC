@@ -687,6 +687,8 @@ Match decimal places and keep recognized identifiers and long numbers as text. I
 
 For a requested [single-series chart](https://openpyxl.readthedocs.io/en/stable/charts/bar.html), put `# relay-chart: bar`, `# relay-chart: column` or `# relay-chart: line` alone before the CSV header. Use two distinct headings and 2–30 unique labels, each heading and label at most 40 characters. Pair each label with one plain number. Bind the chart to local cells and omit cached values so later edits update the plot.
 
+For an explicit SUM request, [the Excel draft instructions](../model.py) accept `# relay-sum: Column name` before the CSV header, after any title or chart instructions. Supply only the underlying records. [`spreadsheet_export.check_workbook_draft`](../spreadsheet_export.py) validates the exact unique column name, rectangular rows, native numeric cells and worksheet row limit. `write_xlsx` appends one SUM referencing that column below the data table. Free-form CSV cells still use the original literal conversion rules. No new packages or profile changes. Run `python -m unittest tests.test_spreadsheet_export` and `Check.cmd --no-pause`. Request a two-line Marigold Count workbook with an explicit SUM and reopen it to verify cells B2 and B3 are numeric and B4 holds `=SUM(B2:B3)`. Roll back the paired draft and export changes together. Open saved workbooks in Excel to calculate their results.
+
 ```text
 # relay-chart: line
 Month,Orders
