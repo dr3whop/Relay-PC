@@ -209,9 +209,14 @@ def release_render(number):
 
 
 @contextmanager
-def resume_model(studio, stage):
-    if isinstance(studio,Studio) and studio.media_cleanup:
-        studio.media_cleanup(stage or (lambda message: None))
+def resume_model(studio, stage, *, lease=None):
+    if isinstance(studio, Studio):
+        report = stage or (lambda message: None)
+        if studio.media_cleanup:
+            studio.media_cleanup(report)
+        if studio.manage_ora and lease and lease.kind in ("chat", "agent", "vision", "document", "desktop", "movie"):
+            from qwen_runtime import ensure_resident
+            ensure_resident(studio, lease.cancelled, report)
     yield
 
 

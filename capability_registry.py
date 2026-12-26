@@ -121,6 +121,10 @@ TOOLS = {
     "xlsx": _tool("Create an Excel workbook with tabular output such as formulas, data or summaries.", file=_FILE),
     "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE),
+    "revise_media": _tool("Generate a revised version of the adjacent completed local picture, short video or "
+                          "cinematic clip when the current request clearly refers to changing the visuals. "
+                          "Use chat for feedback "
+                          "or instructions alone. The current message is the revision; no arguments are needed."),
     "video": _tool("Generate a short video clip from a scene description.",
                    scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds.")),
     "weather": _tool("Get live conditions and a multi-day weather forecast from dedicated weather APIs. "

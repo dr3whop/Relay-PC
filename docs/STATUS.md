@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Ora residency and media follow-ups
+
+Production model reservations verify the single configured Ora instance. The Windows loopback server uses the existing launch settings to restore a missing local Ora after media memory is free. Explicit song forms carry lyrics through Chat, Auto and Create music. Auto can request a visual revision of an adjacent generated picture, clip or movie.
+
 ### Private intermediate movie shots
 
 The live cast-free replay exposed a valid five-second clip larger than 8 MiB. Relay allows up to 24 MiB for private motion shots and keeps the existing final export and import cap.

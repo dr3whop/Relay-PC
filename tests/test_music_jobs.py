@@ -58,6 +58,33 @@ class MusicTests(TestCase):
         self.assertFalse(self.core.process_one())
         self.generate.assert_called_once()
 
+    def test_song_form_keeps_lyrics_in_all_three_entry_paths(self):
+        words = "[Verse]\nThe orange boat still floats\n[Chorus]\nCarry it home"
+        prompt = f"Sound: Quiet piano\nLyrics:\n{words}"
+        for index, fields in enumerate(({"mode": "music"},
+                                         dict(mode="chat", option="", due=0, files=[], links=[], targets=[]),
+                                         {"mode": "chat", "autoRoute": True}), 2):
+            with self.subTest(fields=fields):
+                sent = dict(fields, prompt=prompt, requestId=str(index)*32)
+                req = self.api("pc", "submit", **sent)
+                job = self.run_job(req)
+                self.assertEqual(job["mode"], "music")
+                self.assertEqual(job["prompt"], "Quiet piano")
+                self.assertEqual(job["context"]["music"]["lyrics"], words)
+                self.assertEqual(req, self.api("pc", "submit", **sent))
+                self.assertEqual(self.generate.call_args.args[:3], ("Quiet piano", 30, words))
+
+    def test_lyrics_follow_the_adjacent_song_and_keep_style_and_duration(self):
+        first = self.submit(musicSeconds=13)
+        self.run_job(first)
+        words = "[Verse]\nA green umbrella in the rain"
+        followup = dict(mode="chat", autoRoute=True, topic=first["topic"],
+                        requestId="7"*32, prompt=words)
+        req = self.api("pc", "submit", **followup)
+        self.run_job(req)
+        self.assertEqual(self.generate.call_args.args[:3], ("Quiet piano", 13, words))
+        self.assertEqual(req, self.api("pc", "submit", **followup))
+
     def test_only_registered_music_may_exceed_upload_limit_and_download_checks_digest(self):
         raw = wav(data=bytes(192000*45))
         self.assertGreater(len(raw), SIZES)

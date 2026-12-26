@@ -1,16 +1,20 @@
 """Identify the resident Qwen4 Ora instance without loading another model."""
 import json
+import os
+from pathlib import Path
+from subprocess import SubprocessError
 
 ORA = "qwen4-35b-a3b-ora"
 NINE = "qwen3.5-9b"
 
 
-def resident(rows, *, tools=False):
+def resident(rows, *, tools=False, allow_unloaded=False):
     """Use only exact local keys with one unambiguous, same-name instance."""
     if not isinstance(rows,list):
         raise ValueError("Invalid local model list.")
     keys=set()
     loaded={}
+    ora=None
     for row in rows:
         if not isinstance(row,dict):
             raise ValueError("Invalid local model record.")
@@ -19,6 +23,8 @@ def resident(rows, *, tools=False):
         if not isinstance(key,str) or not key or key in keys or not isinstance(instances,list):
             raise ValueError("Ambiguous local model list.")
         keys.add(key)
+        if key == ORA:
+            ora = row
         for item in instances:
             name=item.get("id") if isinstance(item,dict) else None
             if not isinstance(name,str) or not name or name in loaded:
@@ -29,15 +35,45 @@ def resident(rows, *, tools=False):
         if key == ORA and instances and (key not in loaded or len(instances)!=1):
             raise ValueError("Load one copy of Qwen with its original model ID.")
     row = loaded.get(ORA)
-    if row is None:
-        raise ValueError("Load Qwen4 35B Ora in LM Studio.")
+    needs_load = row is None
+    if needs_load:
+        if not allow_unloaded or not ora or loaded:
+            raise ValueError("Load Qwen4 35B Ora in LM Studio.")
+        row = ora
     if (row.get("type")!="llm" or row.get("format")!="gguf" or row.get("device_identifier")
             or row.get("deviceIdentifier") or row.get("remote")):
         raise ValueError("Load the local Qwen4 Ora GGUF in LM Studio.")
     capabilities=row.get("capabilities")
     if tools and (not isinstance(capabilities,dict) or capabilities.get("trained_for_tool_use") is not True):
         raise ValueError("Qwen4 Ora does not report tool support.")
-    return ORA
+    return None if needs_load else ORA
+
+
+def ensure_resident(client, cancelled, stage):
+    """Called under the GPU reservation after pending media cleanup."""
+    from model import Stopped
+
+    if cancelled():
+        raise Stopped()
+    if client.offline:
+        return
+    rows = client._model_management().get("models")
+    if resident(rows, allow_unloaded=True) == ORA:
+        return
+    lms = Path.home()/".lmstudio"/"bin"/"lms.exe"
+    if os.name != "nt" or client.port != 1234 or not lms.is_file():
+        raise ValueError("Load Qwen4 35B Ora in the configured LM Studio server.")
+    if cancelled():
+        raise Stopped()
+    from bootstrap import load_ora
+    stage("Reloading Qwen4 Ora")
+    try:
+        load_ora([str(lms)], quiet=True)
+    except (OSError, SubprocessError) as exc:
+        raise ValueError("Could not reload Qwen4 Ora in LM Studio.") from exc
+    if cancelled():
+        raise Stopped()
+    resident(client._model_management().get("models"))
 
 
 def resolve(client,model,cancelled,*,tools=False):

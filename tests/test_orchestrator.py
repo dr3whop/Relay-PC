@@ -818,6 +818,37 @@ class Jobs(TestCase):
                          ("auto-video", "a kite above a farm", 5))
         self.assertFalse(self.studio.requests)
 
+    def test_media_revision_binds_previous_scene_and_keeps_export_settings(self):
+        from orchestrator import UtilityRouting
+
+        for option, meta in (
+                ("auto-image", {}),
+                ("auto-video", {"videoSeconds": 10}),
+                ("auto-movie", {"movieNarration": True, "movieVoice": "qwen", "movieQuality": "ltx"})):
+            with self.subTest(option=option):
+                initial = self.core.submit(dict(mode="comfy", option=option, prompt="A kite above a farm"),
+                                           self.owner)
+                job = self.core.job(initial["id"])
+                self.core.update(initial["id"], state="done", output="synthetic.mp4",
+                                 context=json.dumps(job["context"] | meta))
+                selection = UtilityRouting((dict(tool="revise_media", arguments={}),))
+                with (mock.patch("orchestrator._utility_steps", return_value=selection) as route,
+                      mock.patch.object(self.core, "submit", return_value={"queued": True}) as submit):
+                    self.assertEqual(self.submit("This time show it under cloudy skies.", topic=initial["topic"]),
+                                     {"queued": True})
+                self.assertIn("revise_media", route.call_args.args[4])
+                self.assertEqual(route.call_args.kwargs["pending"]["previous_media"],
+                                 {"kind": option.removeprefix("auto-"), "request": "A kite above a farm"})
+                data = submit.call_args.args[0]
+                self.assertEqual((data["mode"], data["option"]), ("comfy", option))
+                self.assertIn("A kite above a farm", data["prompt"])
+                self.assertIn("This time show it under cloudy skies.", data["prompt"])
+                if option == "auto-video":
+                    self.assertEqual(data["videoSeconds"], 10)
+                if option == "auto-movie":
+                    self.assertEqual((data["movieScore"], data["movieVoice"], data["movieQuality"]),
+                                     ("narrated", "qwen", "ltx"))
+
     def test_literal_video_clarification_accepts_the_explicit_scene_reply(self):
         with mock.patch("orchestrator._utility_steps") as route:
             first = self.utility_result(self.submit("make me a video"), "route_message")

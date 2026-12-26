@@ -1083,7 +1083,16 @@ def _semantic_utility(core, actor, data, cancelled):
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
         previous = _previous_turn(core, actor["id"], data.get("topic", ""), None, immediate=True)
         pending = None
+        media = ""
         if previous and previous["state"] == "done":
+            if not files and previous["mode"] == "comfy":
+                saved = core.job(previous["id"])
+                option = saved["option"]
+                if (option in ("auto-image", "auto-video", "auto-movie") and saved["output"]
+                        and not previous["context"].get("removedMedia") and previous["files"] == "[]"
+                        and not previous["context"].get("movieSource")):
+                    media = option.removeprefix("auto-")
+                    pending = dict(previous_media=dict(kind=media, request=previous["prompt"][:2000]))
             step = previous["context"].get("chatUtility")
             if isinstance(step, dict) and step.get("tool") == "route_message":
                 pending = step["arguments"].get("pending")
@@ -1092,6 +1101,8 @@ def _semantic_utility(core, actor, data, cancelled):
                     inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
     context = attachment_context(prompt, inputs)
     names = (*_eligible_utilities(), "video", "weather", "library")
+    if media:
+        names += ("revise_media",)
     if not files:
         names += ("music",)
     if files or _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
@@ -1109,7 +1120,26 @@ def _semantic_utility(core, actor, data, cancelled):
     if not selected.steps:
         return Decision("chat", prompt)
     steps = selected.steps
-    follow = (pending and selected.continued and len(steps) == len(pending["steps"])
+    if any(step["tool"] == "revise_media" for step in steps):
+        if not media or len(steps) != 1:
+            return Decision("chat", prompt)
+        revised = previous["prompt"] + "\n\nRequested revision: " + prompt
+        if len(revised) > 12000:
+            return Decision("utility", prompt, utility=_route_message(
+                "Write a shorter revision or describe the new scene in a new chat."))
+        args = {"revised_prompt": revised}
+        if media == "video":
+            args.update(scene=revised, seconds=video_seconds(prompt) or previous["context"].get("videoSeconds", 5))
+        if media == "movie":
+            meta = previous["context"]
+            voice, ace = meta.get("movieNarration"), meta.get("movieAce")
+            score = ("ace-narrated" if voice else "ace") if ace else (
+                "narrated" if voice else meta.get("movieScore", "silent"))
+            args.update(movieScore=score, movieQuality=meta.get("movieQuality", "standard"))
+            if voice and meta.get("movieVoice"):
+                args["movieVoice"] = meta["movieVoice"]
+        return Decision(media, prompt, prior=previous["id"], parameters=args, route_pass=selected.pass_number)
+    follow = (pending and "steps" in pending and selected.continued and len(steps) == len(pending["steps"])
               and all(a["tool"] == b["tool"] for a, b in zip(steps, pending["steps"])))
     if follow:
         steps = tuple(dict(tool=step["tool"], arguments=old["arguments"] | step["arguments"])
@@ -3291,6 +3321,20 @@ def _clipboard_command(request):
     return ""
 
 
+def structured_chat_song(core, session, data):
+    """Honor the user's explicit lyric form without guessing or rewriting their words."""
+    ordinary = {"mode", "topic", "requestId", "prompt"}
+    empty_defaults = dict(option="", due=0, files=[], links=[], targets=[])
+    if (projects.workspace(True, session) != projects.OWNER
+            or any(key not in ordinary and (key not in empty_defaults or value != empty_defaults[key])
+                   for key, value in data.items())):
+        return None
+    import music_jobs
+    if song := music_jobs.structured_song(core, session["id"], data):
+        return dict({key: data[key] for key in ("topic", "requestId") if key in data}, mode="music", **song)
+    return None
+
+
 def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
     """Chat entry point. Explicit modes, non-personal profiles and file scopes stay intact."""
     triage = github_triage_request(data)
@@ -3321,6 +3365,8 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
             return previous
     if triage:
         return core.submit(d,session,routed_key=routed_key)
+    if anchor is None and (song := structured_chat_song(core, session, d)):
+        return core.submit(song, session, routed_key=routed_key)
     action = _clipboard_command(_request(prompt))
     if action and not any(d.get(key) for key in ("files", "assistantProfile", "draft")):
         topic = d.get("topic","")
@@ -3367,6 +3413,10 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     if kind == "video" and decision.parameters:
         args = decision.parameters
         d.update(prompt=args["scene"], videoSeconds=args["seconds"])
+    elif kind in ("image", "movie") and decision.parameters and "revised_prompt" in decision.parameters:
+        args = decision.parameters
+        d["prompt"] = args["revised_prompt"]
+        d.update({key: args[key] for key in ("movieQuality", "movieScore", "movieVoice") if key in args})
     if kind == "weather":
         weather = _WEATHER.fullmatch(request)
         location = (decision.parameters or {}).get("location") or (weather and (weather["place"] or weather["zip"]))
