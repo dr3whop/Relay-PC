@@ -18,7 +18,7 @@ import project_spaces
 import relay_commands
 import model_handoff
 import task_planning
-from capability_registry import TOOLS, attachment_context
+from capability_registry import TOOLS, attachment_context, original_music_request
 from checked_planning import select_tools
 import document_operations
 import evidence as calculations
@@ -61,10 +61,18 @@ _NO_WEB = re.compile(r"\b(?:offline|local only|keep (?:it|this|that) local|(?:an
                      r"(?:web|internet|online|brows\w*|search\w*|research\w*|look(?:ing)? (?:\w+ ){0,3}up))\b",re.I)
 _FRESH = re.compile(
     r"\b(?:latest|newest|current(?:ly)?(?! model\b)|most recent|this (?:week|month|year)|today|yesterday|right now|"
-    r"as of \d{4}|weather (?:for|in)|still (?:available|supported|open|maintained)|release date|"
+    r"as of \d{4}|weather (?:for|in)|live (?:scores?|prices?|results?|updates?)|stock price|"
+    r"still (?:available|supported|open|maintained)|release date|"
     r"official (?:docs|documentation|guidance|requirements)|(?:with|cite|include|provide) (?:reliable )?(?:sources|citations))\b"
     r"|^(?:who (?:won|(?:is|'s) (?:the )?(?:ceo|president|prime minister|governor|mayor|chair|director))\b|"
     r"how much (?:is|does)\b.+\b(?:cost|selling for)\b|when is (?:the )?next\b)",re.I)
+_WEATHER_TIME = r"(?:today|tomorrow|tonight|this week|right now)"
+_WEATHER = re.compile(
+    r"(?:(?:what(?:'s| is)|check|show me|tell me|look up|give me) )?(?:the )?"
+    r"(?:(?:current|local) )?weather(?: forecast)?(?: like)?"
+    rf"(?: (?:for )?{_WEATHER_TIME})?"
+    r"(?: (?:(?:in|for|at) (?P<place>.+?)|(?P<zip>\d{5}(?:-\d{4})?)|near me|here))?"
+    rf"(?: {_WEATHER_TIME})?[.?!]*", re.I)
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -907,16 +915,25 @@ def _semantic_utility(core, actor, data, cancelled):
     files = data.get("files", [])
     if not isinstance(files, list) or len(files) > 4 or not all(isinstance(name, str) for name in files):
         return None
+    text = _request(prompt)
+    music = (not files and original_music_request(text)
+             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text)))
     with core.lock:
         project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
         model = core.pref("model")
-        if not model:
+        if not model and not music:
             return None
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
     context = attachment_context(prompt, inputs)
     names = _eligible_utilities()
-    steps = _utility_steps(core, model, prompt, context, names, cancelled or (lambda: False))
-    return _utility_plan(steps)
+    stop = cancelled or (lambda: False)
+    steps = _utility_steps(core, model, prompt, context, names, stop) if model else ()
+    plan = _utility_plan(steps)
+    if music:
+        check(not stop(), "The request stopped.")
+        if not isinstance(plan, dict) or plan["tool"] != "comfy_ace_studio":
+            return dict(tool="comfy_ace_studio", arguments={})
+    return plan
 
 
 def run_paired_utility(studio, desk, job, cancelled, stage):
@@ -1741,6 +1758,9 @@ def route(prompt, files=()):
     if not request:
         return "chat",prompt
     allow_web=not _NO_WEB.search(request)
+    weather = _WEATHER.fullmatch(request) if allow_web and not files else None
+    if weather and (weather["place"] or weather["zip"]) and _standalone_public(request):
+        return "web", request
     how=_HOW_TO.fullmatch(request) if allow_web and not files else None
     if how and _standalone_public("How to "+how[1]):
         return "web","How to "+how[1]
@@ -2258,11 +2278,18 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if kind=="capabilities":
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
+    if not files and not research and not data.get("assistantProfile") and not _NO_WEB.search(text):
+        if weather := _WEATHER.fullmatch(text):
+            if kind == "web" and (weather["place"] or weather["zip"]):
+                return direct
+            if not (weather["place"] or weather["zip"]):
+                return Decision("weather-location", prompt)
     if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
     if (data.get("autoRoute") is True and not research
+            and not (kind == "web" and _FRESH.search(request))
             and kind in ("chat", "file", "agent", "image", "image-question", "web")):
         if utility := _semantic_utility(core, actor, data, cancelled):
             return Decision("utility", prompt, utility=utility)
@@ -2629,6 +2656,8 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     kind,request=decision.kind,decision.request
     if kind == "utility" and decision.utility:
         return core.submit(_UtilitySubmission(d, decision.utility), session, routed_key=routed_key)
+    if kind == "weather-location":
+        raise ValueError("What city or ZIP code should I use for the weather?")
     follow=kind=="chat" and research_followup(_request(prompt)) and not d.get("assistantProfile")
     needs_previous=(kind in ("web","repeat","source","file","docx","pptx","xlsx","revisit")
                     or follow or decision.evidence or decision.prior) and not d.get("files")
@@ -2744,7 +2773,8 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                 check(query,"What public topic should I look up on Wikipedia? Try “Wikipedia about Saturn.”"
                       if article else "What public topic should I look up? Please name it.")
             search=research_topic(query)
-            deep=not article and bool(_DEEP.match(request) or _FRESH.search(request) or _FIND_SOURCES.match(request)
+            deep=not article and bool(_DEEP.match(request) or _FRESH.search(request) or _WEATHER.fullmatch(request)
+                                      or _FIND_SOURCES.match(request)
                                       or request.lower().startswith("how to "))
             # Keep only an already public subject. A local follow-up can point to
             # the evidence but its words never become part of the next search.

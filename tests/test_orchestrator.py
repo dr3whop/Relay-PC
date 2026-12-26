@@ -1,5 +1,6 @@
 """Authenticated Personal requests. No browser, desktop input, public search or GPU."""
 import io
+import json
 from contextlib import nullcontext
 from datetime import datetime, timezone
 import time
@@ -348,6 +349,8 @@ class Routes(TestCase):
         for text in ("Do deep research on the Hubble telescope", "Deep research on Blender",
                      "Can you do a deep dive into the Artemis mission?", "Dig deeper.",
                      "What is the latest stable Python release?", "What is the weather in Berlin?",
+                     "Check the weather forecast for Berlin tomorrow", "Weather 90210",
+                     "What is the stock price of Microsoft?",
                      "Who is the CEO of Microsoft?", "How do I use geometry nodes in Blender?",
                      "How much does the Pixel 10 cost?", "Is Python 3.9 still supported?",
                      "Read https://docs.python.org/3/ and summarize it", "Fact-check this claim about Mars",
@@ -586,6 +589,64 @@ class Jobs(TestCase):
         self.assertIn("12.5", self.utility_result(ticket, "maker")["answer"])
         with self.assertRaisesRegex(ValueError, "missing|workspace"):
             self.submit("How much is needed?", files=["missing.gcode"])
+
+    def test_country_song_reaches_the_studio_through_the_constrained_selector(self):
+        from orchestrator import _classify_utility
+
+        prompt = "make me a song about country living"
+        selection = {"tool": "comfy_ace_studio", "arguments": {"concept": "A song about country living"}}
+        client = mock.Mock()
+        client.embed_tool_intent.side_effect = OSError
+        client.classify_tool_intent.return_value = json.dumps(
+            dict(intent="tools", confidence=0.99, steps=[selection]))
+
+        def select(core, model, text, context, names, stop):
+            return _classify_utility(client, model, text, context, names, stop, 0)
+
+        with (mock.patch("orchestrator._utility_steps", side_effect=select),
+              mock.patch("comfy_ace_studio.run_studio") as render):
+            row = self.utility_result(self.submit(prompt), "comfy_ace_studio")
+        _, _, _, inputs, response_format, *_ = client.classify_tool_intent.call_args.args
+        self.assertEqual(len(inputs["tools"]), 5)
+        self.assertIn("comfy_ace_studio", inputs["tools"])
+        self.assertEqual(response_format["type"], "json_schema")
+        self.assertEqual(row["context"]["chatUtility"], selection)
+        self.assertIn("Studio preview", row["answer"])
+        self.assertIn("country living", row["answer"])
+        self.assertFalse(self.studio.requests)
+        render.assert_not_called()
+
+    def test_direct_music_preview_survives_selector_abstention(self):
+        with mock.patch("orchestrator._utility_steps", return_value=()):
+            for prompt in ("make me a song about country living", "create a track", "generate music"):
+                with self.subTest(prompt=prompt):
+                    row = self.utility_result(self.submit(prompt), "comfy_ace_studio")
+                    self.assertIn("Studio preview", row["answer"])
+        self.assertFalse(self.studio.requests)
+
+    def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
+        with mock.patch("orchestrator._utility_steps") as select:
+            for prompt in ("what is the weather?", "What's the weather like today?",
+                           "What is the weather near me?", "Weather forecast for tomorrow"):
+                with self.subTest(prompt=prompt), self.assertRaisesRegex(ValueError, "What city or ZIP code"):
+                    self.submit(prompt)
+        select.assert_not_called()
+        self.web.assert_not_called()
+        self.assertFalse(self.studio.requests)
+
+    def test_weather_with_city_or_zip_uses_web_lookup(self):
+        with mock.patch("orchestrator._utility_steps") as select:
+            for prompt, location in (("What's the weather like in Berlin?", "Berlin"),
+                                     ("Weather 90210", "90210")):
+                with self.subTest(prompt=prompt):
+                    self.web.return_value = [dict(title=f"Weather forecast for {location}",
+                                                  url="https://weather.example.org/forecast",
+                                                  snippet=f"Weather in {location} will be sunny today.")]
+                    ticket = self.submit(prompt)
+                    self.assertIn(location, self.core.job(ticket["id"])["context"]["webQuery"])
+                    self.finish(ticket, "See the weather source [1].")
+                    self.assertIn(location, self.web.call_args.args[0])
+        select.assert_not_called()
 
     def test_bridge_selection_calls_readers_and_previews_device_changes(self):
         fixtures = (

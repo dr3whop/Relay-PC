@@ -46,7 +46,9 @@ TOOLS = {
     "scheduled_briefing": _tool("Build a morning or evening briefing with active prints, spool alerts and queued Relay work, or check daily briefing times and the latest scheduled recap.",
                                  action=("string", "Either run for a fresh recap or status for the schedule and last recap."),
                                  period=("string", "Either morning or evening, if specified.")),
-    "comfy_ace_studio": _tool("Preview an original music bundle with a generated ACE Music track, ComfyUI cover art and optional MP4 visualizer. Use audio_mastering to edit an attached recording.",
+    "comfy_ace_studio": _tool("Make a song, create a track, or generate original music from a theme or genre. "
+                              "Preview ACE Music audio with ComfyUI cover art and an optional MP4 visualizer. "
+                              "Use audio_mastering to edit an attached recording.",
                               concept=("string", "Shared creative concept for music and artwork."),
                               preset=("string", "Named studio mood preset, if specified."),
                               bpm=("integer", "Beats per minute."), seconds=("integer", "Track duration in seconds."),
@@ -223,6 +225,25 @@ def _cosine(left, right):
     return math.fsum(a * b for a, b in zip(left, right)) / magnitude if magnitude else 0.0
 
 
+_MUSIC_CREATE = re.compile(
+    r"^(?:(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:can|could|would|will) you |please )*"
+    r"(?:make|create|generate|compose|produce|render) (?:me )?|i (?:want|need) (?:you to )?"
+    r"(?:(?:make|create|generate|compose|produce|render) (?:me )?)?)"
+    r"(?:(?:a|an|some) )?(?:(?:original|new|short|country|rock|pop|jazz|hip[- ]hop|"
+    r"electronic|ambient|instrumental|background|music|audio) )*"
+    r"(?:song|music|track|soundtrack|instrumental|beat)\b"
+    r"(?=$|[.!?,]| (?:about|on|for|with|in|like|from|called|titled|that|as|using|at|and)\b)", re.I)
+_MUSIC_TEXT_ONLY = re.compile(
+    r"\b(?:lyrics only|(?:only|just) (?:the )?lyrics|(?:only|just) (?:in )?text|"
+    r"without (?:any )?audio|no audio|(?:don't|do not) (?:make|create|generate|render) audio)\b", re.I)
+
+
+def original_music_request(prompt):
+    """Recognize a direct request for a new musical recording."""
+    prompt = " ".join(prompt.replace("’", "'").split())
+    return bool(_MUSIC_CREATE.match(prompt) and not _MUSIC_TEXT_ONLY.search(prompt))
+
+
 def shortlist(prompt, context="", *, embed=None, k=5, names=None):
     """Rank eligible tools by local embedding cosine, with lexical cosine as a fallback."""
     names = tuple(TOOLS if names is None else names)
@@ -247,4 +268,8 @@ def shortlist(prompt, context="", *, embed=None, k=5, names=None):
             terms = Counter(_TOKENS.findall(description.casefold()))
             vocabulary = query_terms.keys() | terms.keys()
             scores.append(_cosine([query_terms[t] for t in vocabulary], [terms[t] for t in vocabulary]))
-    return tuple(sorted(names, key=dict(zip(names, scores)).__getitem__, reverse=True)[:k])
+    ranked = sorted(names, key=dict(zip(names, scores)).__getitem__, reverse=True)
+    if "comfy_ace_studio" in ranked and original_music_request(prompt):
+        ranked.remove("comfy_ace_studio")
+        ranked.insert(0, "comfy_ace_studio")
+    return tuple(ranked[:k])
