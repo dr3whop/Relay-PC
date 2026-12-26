@@ -70,7 +70,7 @@ if __name__=="__main__" and sys.argv[1:]==["--synthetic"]:
 
 import github_service as host
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 import project_spaces
 
 

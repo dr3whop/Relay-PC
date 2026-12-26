@@ -6,7 +6,7 @@ from unittest import TestCase, mock
 
 import conversations as chats
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class ConversationTests(TestCase):

@@ -20,7 +20,7 @@ from desk import extract
 from orchestrator import conversation_subject, media_studio_request, movie_request, route, screenplay, wiki_topic
 from relay import Relay, bridge_request, tick_bridge_briefing
 from relay_commands import help_sections
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 
 
@@ -1507,6 +1507,16 @@ class Jobs(TestCase):
         self.assertLess(row["answer"].index("## Maker"), row["answer"].index("## Filament tracker"))
         self.assertIn("20 g available and the print needs 12.5 g", row["answer"])
         self.assertIn("There is enough filament", row["answer"])
+        grouped = [
+            dict(tool="bambu_print_studio",arguments=dict(action="estimate_print",file=name)),
+            dict(tool="bambu_print_studio",arguments=dict(sub_action="check_filament",file=name,ams_slot=2)),
+        ]
+        ticket = self.core.submit(_UtilitySubmission(dict(prompt="Check plate and spool.",files=[name]),grouped),
+                                  self.owner)
+        self.assertTrue(self.core.process_one())
+        result = self.core.job(ticket["id"])
+        self.assertEqual(result["state"],"done",result["error"])
+        self.assertIn("20 g available and the print needs 12.5 g",result["answer"])
         for arguments, state, message in (
             ({"ams_slot": 2}, "done", "20 g available and the print needs 12.5 g"),
             ({"ams_slot": 3}, "failed", "no spool assigned to AMS slot 3"),

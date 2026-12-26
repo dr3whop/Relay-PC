@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from model_choices import pick_loaded
-from test_relay import Base
+from tests.test_relay import Base
 from qwen_runtime import ORA
 
 

@@ -11,8 +11,8 @@ from model import _cited_publishers
 from presentation_design import _ranges, allow, arrange
 from public_pictures import Photo
 from relay import Relay
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 
 
 PASSAGE=("Researchers followed three crews through 8–12 months of simulated exploration "

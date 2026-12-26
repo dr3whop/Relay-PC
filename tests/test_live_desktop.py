@@ -3,7 +3,7 @@ from contextlib import nullcontext
 import unittest
 from unittest.mock import Mock, patch
 
-import test_desktop_auto as prior
+from tests import test_desktop_auto as prior
 import live_desktop as live
 
 

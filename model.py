@@ -1372,7 +1372,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     restrict_tools=bool(images or snippets or linked or (profile and profile["references"]))
     if restrict_tools:
         tools=source_tools(tool_catalog,files,job["prompt"])
-    model = studio.primary_model if isinstance(studio, Studio) and not studio.offline else job["model"]
+    model = job["model"]
     catalog = None
     meta = job["context"]
     planning=not (images or compact_answer) and reasoning_pass(job)

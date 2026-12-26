@@ -40,6 +40,10 @@ For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle ex
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
+## Domain tools in Chat
+
+Use Bambu Print Studio for slicer reports, CAD parts, filament checks, layouts and nozzle settings. ComfyUI and ACE Studio handles workflow review, audio mastering and combined productions. PC health handles telemetry, workbench photos and checks for an explicitly named private LAN device.
+
 ## Hardware tier
 
 Relay detects hardware automatically. Open **Settings → Advanced → Models & Reasoning** to see the selected tier or apply an override. GPU headroom is checked before memory-intensive media tasks.
@@ -118,14 +122,12 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
-| `maker` | Estimated print duration and material use. Reads an existing sliced job. | slicer_inspector, filament_tracker |
 | `google_home_bridge` | Entity state or a proposed service or announcement. Uses the configured Home Assistant connection. Device changes require approval. | — |
 | `bambu_printer_bridge` | Live print and AMS telemetry, watchdog alerts, diagnoses or a proposed control action. Uses the configured LAN printer. Watchdog reads only. Physical controls require approval. | scheduled_briefing, log_doctor, nozzle_advisor |
 | `bluetooth_audio_switcher` | Endpoint and connection status or a proposed endpoint change. Uses paired Windows endpoints. Switching requires approval. | — |
 | `scheduled_briefing` | Schedule status, the last recap, or a fresh recap. Reads configured local job and spool sources. | — |
 | `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
 | `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
-| `slicer_inspector` | Sliced plate settings, material estimates and safety findings. Reads existing 3MF or G-code. Does not launch or print. | filament_tracker, nozzle_advisor |
 | `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
 | `folder_scan` | Duplicate, large or stale file findings. Reads an explicitly supplied local directory. | folder_plan |
 | `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
@@ -144,20 +146,10 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
 | `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
-| `stl_cad_generator` | A downloadable STL and optional P1S preflight findings. Uses supported solid templates or an attached OpenSCAD design. | mesh_repair, bambu_print_studio |
 | `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
 | `mesh_repair` | Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair. Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing. | bambu_print_studio |
-| `filament_tracker` | Spool inventory or estimated remaining material and shortfall. Uses local spool records and supplied job estimates. | — |
-| `print_bed_packer` | Proposed layouts with plate count and fit findings. Reads attached STL geometry without sending jobs to a printer. | — |
-| `nozzle_advisor` | Nozzle and baseline settings for the specified filament. Provides recommendations. Applies no settings. | — |
-| `comfy_workflow_manager` | Workflow findings or a separate edited workflow JSON. Inspects a supplied graph without running it. | — |
-| `audio_mastering` | Loudness measurements or a downloadable mastered copy. Uses supplied WAV or MP3 audio and preserves the source. | — |
 | `log_doctor` | Likely exception cause and remediation guidance. Reads the supplied log without executing commands. | — |
 | `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
-| `dataset_curator` | Curated ChatML or ShareGPT JSONL. Processes a supplied example array. Email redaction is optional. | prompt_ab_tester |
-| `prompt_ab_tester` | Quality and latency comparison for two prompt variants. Evaluates supplied cases and variants. Does not change saved model roles. | — |
-| `network_scanner` | Reachability findings for a private IPv4 target. Requires the owner's explicit target address and uses local reachability checks. | — |
-| `bench_mode` | Inspection checklist for a physical part. Uses a supplied photo. Physical fit requires measurement. | — |
 | `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
 | `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
 

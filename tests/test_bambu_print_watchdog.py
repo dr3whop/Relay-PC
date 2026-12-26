@@ -8,7 +8,7 @@ from bambu_printer_bridge import BambuPrinterError, build_command, parse_telemet
 from checked_planning import select_tools
 from orchestrator import UtilityRouting, bridge_action, briefing_snapshot
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 def snapshot(state="RUNNING", nozzle=220, bed=60, nozzle_target=220, bed_target=60, code=0):

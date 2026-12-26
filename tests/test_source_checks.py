@@ -14,7 +14,10 @@ class SourceChecks(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         (self.root / "tools").mkdir()
-        self.python = ["test_example.Example.test_number"]
+        self.tests = self.root / "tests"
+        self.tests.mkdir()
+        (self.tests / "__init__.py").touch()
+        self.python = ["tests.test_example.Example.test_number"]
         self.node = ["number"]
         self.manifest = self.root / "tools/required_tests.json"
         self.manifest.write_text(json.dumps(dict(python=self.python, node=self.node)))
@@ -64,7 +67,7 @@ class SourceChecks(TestCase):
 
     def test_worker_checks_only_candidate_with_installed_harness_and_fresh_profile(self):
         (self.root / "tools/patch_report.py").write_text("raise RuntimeError('candidate harness')")
-        (self.root / "test_example.py").write_text(
+        (self.tests / "test_example.py").write_text(
             "import os, unittest, relay\n"
             "class Example(unittest.TestCase):\n"
             "    def test_number(self):\n"
@@ -76,12 +79,12 @@ class SourceChecks(TestCase):
             self.assertEqual(checks._phase(self.root, "python", Path(sys.executable), self.never), self.python)
 
     def test_worker_rejects_unimported_syntax_error_and_skipped_test(self):
-        (self.root / "test_example.py").write_text(
+        (self.tests / "test_example.py").write_text(
             "import unittest\n"
             "class Example(unittest.TestCase):\n"
             "    def test_number(self): self.skipTest('not run')\n")
         self.assertRaises(ValueError, checks._phase, self.root, "python", Path(sys.executable), self.never)
-        (self.root / "test_example.py").write_text(
+        (self.tests / "test_example.py").write_text(
             "import unittest\n"
             "class Example(unittest.TestCase):\n"
             "    def test_number(self): self.assertEqual(2+2, 4)\n")
@@ -89,7 +92,7 @@ class SourceChecks(TestCase):
         self.assertRaises(ValueError, checks._phase, self.root, "python", Path(sys.executable), self.never)
 
     def test_cancellation_stops_a_running_worker(self):
-        (self.root / "test_example.py").write_text(
+        (self.tests / "test_example.py").write_text(
             "import time, unittest\n"
             "from pathlib import Path\n"
             "class Example(unittest.TestCase):\n"

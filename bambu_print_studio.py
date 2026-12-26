@@ -1073,3 +1073,170 @@ def open_in_slicer(path, *, application="auto"):
     if not webbrowser.open(_CONNECT):
         raise OSError("Could not open the Bambu Connect page.")
     return {"application": "connect", "file": str(path), "manual_import": True, "url": _CONNECT}
+
+def _print_result(core, job, arguments):
+    from desk import check, safe_name
+    from orchestrator import _utility_input
+    from tempfile import TemporaryDirectory
+    from tools import maker_assistant
+    import projects
+    types = maker_assistant.PRINT_TYPES
+    if job["files"]:
+        name, raw = _utility_input(core, job, types, "Choose one attached .3mf or .gcode file.", arguments)
+    else:
+        name = arguments.get("file", "")
+        check(name and name in job["prompt"], "Choose a print file from this workspace.")
+        safe_name(name, types)
+        raw = projects.read(core, name, job["project"])
+    with TemporaryDirectory(prefix="relay-print-") as folder:
+        (Path(folder) / name).write_bytes(raw)
+        result = maker_assistant.handle_maker_request(name, allowed_dirs=(folder,))
+    check(result["ok"], result["message"])
+    return result
+
+
+def _filament_utility(core, job, arguments):
+    from desk import check
+    from tools import maker_assistant
+    from tools.filament_tracker import FilamentTracker
+
+    tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
+    spool_id, color, grams = (arguments.get(key) for key in ("spool_id", "color", "grams"))
+    slot = arguments.get("ams_slot")
+    if slot is not None:
+        check(type(slot) is int and 1 <= slot <= 4, "Choose an AMS slot from 1 through 4.")
+        assigned = next((spool for spool in tracker.list_spools() if spool.ams_slot == slot), None)
+        check(assigned is not None, f"Relay's inventory has no spool assigned to AMS slot {slot}.")
+        check((not spool_id or spool_id == assigned.spool_id) and
+              (not color or color.casefold() == assigned.color_name.casefold()),
+              "The requested spool or color does not match the spool assigned to that AMS slot.")
+        spool_id = assigned.spool_id
+    if color and not spool_id:
+        matches = [spool for spool in tracker.list_spools() if spool.color_name.casefold() == color.casefold()]
+        check(len(matches) == 1, "Choose a spool ID. The inventory needs exactly one spool of that color.")
+        spool_id = matches[0].spool_id
+    summary = None
+    if arguments.get("file") or any(Path(name).suffix.lower() in maker_assistant.PRINT_TYPES
+                                    for name in job["files"]):
+        summary = _print_result(core, job, arguments)["summary"]
+    if summary and not spool_id and grams is None:
+        slots = summary["ams_slots"]
+        weights = {slot["slot"]: slot["weight_g"] for slot in slots}
+        total = summary["filament_weight_g"]
+        check(weights and len(weights) == len(slots) and all(value is not None for value in weights.values())
+              and (total is None or abs(sum(weights.values()) - total) < 0.1),
+              "The print needs a complete AMS breakdown. Choose a spool ID and weight to check one spool.")
+        result = tracker.check_print(per_slot=weights)
+        required = "Sliced print needs " + ", ".join(f"{weight:g} g from AMS slot {slot}" for slot, weight in weights.items()) + "."
+    elif spool_id and (summary or grams is not None):
+        grams = summary["filament_weight_g"] if grams is None else grams
+        check(grams is not None, "The sliced file has no total weight. Provide the required grams.")
+        spool = tracker.get_spool(spool_id)
+        result = tracker.check_print(total_grams=grams, spool_id=spool_id)
+        required = f"The selected spool has {spool.remaining_weight_g:g} g available and the print needs {grams:g} g."
+    elif spool_id:
+        spool = tracker.get_spool(spool_id)
+        return f"{spool.spool_id}: {spool.remaining_weight_g:g} g of {spool.color_name} {spool.material} remaining.", None
+    else:
+        check(grams is None, "Choose a spool ID or color to check the requested weight.")
+        return tracker.format_inventory(), None
+    status = "There is enough filament." if result.enough else "There is insufficient filament."
+    return "\n".join([required, status, *result.warnings]), None
+
+
+def _cad_utility(core, job, arguments):
+    from desk import check
+    from orchestrator import _utility_input
+    from tempfile import TemporaryDirectory
+    from tools.stl_cad_generator import CadRenderError, generate_part, render_scad
+
+    with TemporaryDirectory(prefix="relay-cad-") as folder:
+        try:
+            if arguments.get("file") or any(Path(name).suffix.lower() == ".scad" for name in job["files"]):
+                _, raw = _utility_input(core, job, {".scad"}, "Choose one attached OpenSCAD design.", arguments)
+                result = render_scad(folder, raw.decode("utf-8-sig"))
+            else:
+                part = arguments.get("part")
+                check(part, "Name a supported part and provide its dimensions in millimeters.")
+                dimensions = {}
+                for name, value in arguments.get("dimensions", {}).items():
+                    key = name.removesuffix("_mm")
+                    check(key not in dimensions or dimensions[key] == value,
+                          f"Provide one value for {key}.")
+                    dimensions[key] = value
+                check(not {"output_dir", "part", "timeout"}.intersection(dimensions),
+                      "Provide dimensions named for the part.")
+                result = generate_part(folder, part, **dimensions)
+        except CadRenderError as error:
+            return str(error), ("Relay-part.scad", error.scad_path.read_bytes())
+        if result.stl_path:
+            answer = "Created the STL part."
+            if arguments.get("preflight"):
+                preflight = result.print_preflight(material=arguments.get("material", ""),
+                                                   feed_route=arguments.get("feed_route", ""))
+                answer += "\n\n" + describe_mesh_preflight(preflight)
+            return answer, ("Relay-part.stl", result.stl_path.read_bytes())
+        return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
+
+
+def _bed_utility(core, job, arguments):
+    from desk import check, safe_name
+    from tempfile import TemporaryDirectory
+    import projects
+    from tools.print_bed_packer import Part, pack_parts_on_bed, parse_stl
+
+    names = [safe_name(name, {".stl"}) for name in job["files"] if Path(name).suffix.lower() == ".stl"]
+    check(names, "Attach at least one STL part to pack the print bed.")
+    parts = []
+    with TemporaryDirectory(prefix="relay-bed-") as folder:
+        path = Path(folder) / "part.stl"
+        for name in names:
+            path.write_bytes(projects.read(core, name, job["project"]))
+            stats = parse_stl(path)
+            parts.append(Part(name, stats.width_mm, stats.depth_mm))
+    result = pack_parts_on_bed(parts, arguments.get("bed_width_mm", 256), arguments.get("bed_depth_mm", 256))
+    return result.to_markdown(), None
+
+
+def _nozzle_utility(core, job, arguments):
+    from desk import check
+    from tools.nozzle_advisor import recommend_slicer_settings
+
+    material = arguments.get("material")
+    check(material, "Specify a filament material for the nozzle recommendation.")
+    return recommend_slicer_settings(material, arguments.get("nozzle_mm", 0.4)).to_markdown(), None
+
+
+def inspect_slicer_attachment(core, job, arguments):
+    from desk import check
+    from orchestrator import _utility_input, validate_bridge_arguments
+    from tempfile import TemporaryDirectory
+    from tools.slicer_inspector import inspect_slicer_file
+
+    validate_bridge_arguments("slicer_inspector", arguments)
+    name, raw = _utility_input(core, job, {".3mf", ".gcode"}, "Attach one 3MF or G-code file.", arguments)
+    mapping = arguments.get("ams_mapping", {})
+    check(all(isinstance(key, str) and re.fullmatch(r"[1-9][0-9]{0,5}", key) for key in mapping),
+          "Map one-based filament IDs to AMS slots or external.")
+    with TemporaryDirectory(prefix="relay-slicer-") as folder:
+        path = Path(folder) / name
+        path.write_bytes(raw)
+        return inspect_slicer_file(path, ams_mapping={int(key): value for key, value in mapping.items()})
+
+
+def _slicer_utility(core, job, arguments):
+    result = inspect_slicer_attachment(core, job, arguments)
+    seconds = result["estimated_time_seconds"]
+    grams = result["filament_weight_g"]
+    lines = [f"Slicer inspection · {result['file_name']}",
+             f"Estimated print time: {seconds / 60:g} minutes." if seconds is not None else "Print time unavailable.",
+             f"Estimated filament: {grams:g} g." if grams is not None else "Filament weight unavailable."]
+    for heater in ("nozzle", "bed"):
+        value = result[f"{heater}_temperature_c"]
+        if value is not None:
+            values = value if isinstance(value, (list, tuple)) else (value,)
+            known = ", ".join(f"{item:g} °C" for item in values if item is not None)
+            if known:
+                lines.append(f"{heater.title()} temperature: {known}.")
+    lines.extend(warning.get("message", warning["code"]) for warning in result["warnings"])
+    return "\n\n".join(lines), ("Relay-slicer-report.json", json.dumps(result, indent=2).encode("utf-8"))

@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 
 import desktop_plan
 import live_desktop
-import test_desktop_auto as prior
+from tests import test_desktop_auto as prior
 from tests import test_live_desktop as fixtures
 import window_control as windows
 

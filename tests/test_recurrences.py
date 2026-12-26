@@ -13,7 +13,7 @@ import operations
 import project_spaces
 import recurrences as schedules
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 import workbook
 
 

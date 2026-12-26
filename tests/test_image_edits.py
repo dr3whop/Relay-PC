@@ -10,7 +10,7 @@ from PIL import Image
 import image_edits
 import public_pictures
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 def png(color):

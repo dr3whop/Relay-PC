@@ -7,7 +7,7 @@ from PIL import Image
 from local_barcodes import generate, scan, wifi_payload
 from orchestrator import UtilityRouting
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class LocalBarcodeTests(TestCase):

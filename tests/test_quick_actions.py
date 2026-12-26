@@ -6,7 +6,7 @@ from unittest import TestCase, mock
 from checked_planning import select_tools
 from orchestrator import UtilityRouting
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class QuickActionsTests(TestCase):

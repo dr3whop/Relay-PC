@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Domain tools and test layout
+
+Group print, media and diagnostics under their domain tools and keep older imports and saved operations working. Move internal helpers under tools and collect all Python and Node checks under tests.
+
 ## December 26, 2026 · Adaptive hardware tiers
 
 Relay adjusts the context ceiling, media worker count and default video staging to the local hardware. Advanced Models offers an override. After stopping media, a pending GPU release is checked before the next model request.

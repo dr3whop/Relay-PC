@@ -10,7 +10,7 @@ from clipboard_history import ClipboardHistory
 from model import Studio
 from orchestrator import UtilityRouting, _clipboard_history, _clipboard_preflight_followup, _route_utility
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 TRACE = """Traceback (most recent call last):

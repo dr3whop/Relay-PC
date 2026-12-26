@@ -10,8 +10,8 @@ from unittest import TestCase, mock
 
 import projects
 from relay import LOCAL, Relay, digest, make_app
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 
 
 ORIGIN = "https://relay.test-network.ts.net"

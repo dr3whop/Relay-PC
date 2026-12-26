@@ -281,6 +281,67 @@ def run_studio(plan, output_dir, *, dry_run=True, visualizer=False, comfy_port=8
     return dict(result, status="complete")
 
 
+
+def _workflow_utility(core, job, arguments):
+    from orchestrator import _utility_input
+    from tools.comfy_workflow_manager import format_workflow_summary, patch_workflow
+
+    _, raw = _utility_input(core, job, {".json"}, "Choose one attached ComfyUI JSON workflow.", arguments)
+    workflow = json.loads(raw)
+    changes = {key: arguments[key] for key in ("prompt", "seed") if key in arguments}
+    if not changes:
+        return format_workflow_summary(workflow), None
+    patched = patch_workflow(workflow, **changes)
+    return format_workflow_summary(patched), ("Relay-workflow.json", json.dumps(patched, indent=2).encode("utf-8"))
+
+
+def _audio_utility(core, job, arguments):
+    from desk import SIZES, check
+    from orchestrator import _utility_input
+    from tempfile import TemporaryDirectory
+    from shutil import which
+    from subprocess import CalledProcessError, TimeoutExpired, run
+    from tools.audio_mastering import analyze_wav, decode_mp3, integrated_loudness, master_audio
+
+    name, raw = _utility_input(core, job, {".wav", ".mp3"}, "Choose one attached WAV or MP3.", arguments)
+    settings = {key: arguments[key] for key in ("target_lufs", "fade_in_sec", "fade_out_sec") if key in arguments}
+    action = (arguments.get("action") or ("master" if settings else "analyze")).casefold()
+    if action in ("normalize", "normalise", "mastering"):
+        action = "master"
+    check(action in ("analyze", "master"), "Choose audio analysis or mastering.")
+    with TemporaryDirectory(prefix="relay-audio-") as folder:
+        source = Path(folder) / ("input" + Path(name).suffix.lower())
+        source.write_bytes(raw)
+        if source.suffix == ".mp3":
+            ffmpeg = which("ffmpeg")
+            wav = Path(folder) / "decoded.wav"
+            if ffmpeg is None:
+                decode_mp3(source, wav, max_bytes=SIZES)
+            else:
+                try:
+                    run([ffmpeg, "-v", "error", "-nostdin", "-f", "mp3", "-i", str(source),
+                         "-map", "0:a:0", "-c:a", "pcm_s16le", str(wav)],
+                        check=True, capture_output=True, timeout=60)
+                except (CalledProcessError, TimeoutExpired) as error:
+                    raise ValueError("FFmpeg could not decode the attached MP3.") from error
+            check(wav.stat().st_size <= SIZES, "The decoded WAV exceeds Relay’s 8 MB file limit.")
+            source = wav
+        if action == "analyze":
+            stats = analyze_wav(source)
+            integrated = integrated_loudness(source)
+            measurement = (f"Integrated loudness {integrated:.2f} LUFS." if integrated is not None
+                           else "Integrated loudness in LUFS is below the R128 gate or the sample is too short.")
+            return (f"{stats['duration_sec']:.2f} seconds, {stats['sample_rate']} Hz, "
+                    f"{stats['channels']} channel(s). Peak {stats['peak_dbfs']:.2f} dBFS, "
+                    f"RMS {stats['rms_dbfs']:.2f} dBFS. {measurement}"), None
+        try:
+            output = master_audio(source, Path(folder) / "Relay-mastered.wav", bundled_limit=SIZES, **settings)
+        except (CalledProcessError, TimeoutExpired) as error:
+            raise ValueError("FFmpeg could not master the attached audio.") from error
+        check(output, "Install FFmpeg to export mastered audio.")
+        check(output.stat().st_size <= SIZES, "The mastered WAV exceeds Relay’s 8 MB file limit.")
+        return "Mastered the attached audio and exported it as WAV.", (output.name, output.read_bytes())
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("concept")

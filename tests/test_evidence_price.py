@@ -8,7 +8,7 @@ from unittest import TestCase, mock
 import evidence
 import evidence_store
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tools.evaluate import CASES, SAMPLES, score
 
 

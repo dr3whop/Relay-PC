@@ -9,7 +9,7 @@ from checked_planning import select_tools
 from mesh_repair import inspect_mesh, inspect_or_repair
 from orchestrator import UtilityRouting
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 def box():

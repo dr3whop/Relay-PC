@@ -61,10 +61,10 @@ class SemanticSelectionTests(TestCase):
     def test_paraphrase_and_attachment_shortlist(self):
         options = shortlist(self.prompt, self.context)
         self.assertEqual(len(options), 5)
-        self.assertIn("filament_tracker", options)
+        self.assertIn("bambu_print_studio", options)
         for raw, expected in (
-            (b'{"9":{"class_type":"SaveImage","inputs":{}}}', "comfy_workflow_manager"),
-            (b"RIFF\x00\x00\x00\x00WAVE", "audio_mastering"),
+            (b'{"9":{"class_type":"SaveImage","inputs":{}}}', "comfy_ace_studio"),
+            (b"RIFF\x00\x00\x00\x00WAVE", "comfy_ace_studio"),
             (package("xl/workbook.xml"), "xlsx"),
             (b"%PDF-1.7", "pdf_markdown"),
         ):
@@ -109,7 +109,7 @@ class SemanticSelectionTests(TestCase):
         ]
         reply = json.dumps(dict(intent="tools", confidence=0.65, steps=steps))
         classify = mock.Mock(side_effect=[StructuredIntentUnavailable(), reply])
-        self.assertEqual(select_tools(self.prompt, self.context, classify), tuple(steps))
+        self.assertEqual(select_tools(self.prompt,self.context,classify,names=("maker","filament_tracker")),tuple(steps))
         _, inputs, response_format = classify.call_args_list[0].args
         self.assertIn("filament_tracker", inputs["tools"])
         self.assertEqual(inputs["request"], self.prompt)
@@ -144,10 +144,10 @@ class SemanticSelectionTests(TestCase):
 
     def test_slicer_and_audio_metadata_shortlist_the_matching_tools(self):
         for name, request, tool in (
-            ("plate.3mf", "Look over the plate settings and temperature limits", "slicer_inspector"),
-            ("plate.gcode", "Check this job before I send it to the P1S", "slicer_inspector"),
-            ("sample.wav", "How loud is this recording?", "audio_mastering"),
-            ("sample.mp3", "How loud is this recording?", "audio_mastering"),
+            ("plate.3mf", "Look over the plate settings and temperature limits", "bambu_print_studio"),
+            ("plate.gcode", "Check this job before I send it to the P1S", "bambu_print_studio"),
+            ("sample.wav", "How loud is this recording?", "comfy_ace_studio"),
+            ("sample.mp3", "How loud is this recording?", "comfy_ace_studio"),
         ):
             with self.subTest(name=name):
                 self.assertIn(tool, shortlist(request, attachment_context(request, [(name, b"")])))

@@ -8,7 +8,7 @@ import desktop_navigation
 import desktop_plan
 from desktop_sequences import verify_focus
 import operations
-import test_desktop_navigation as fixtures
+from tests import test_desktop_navigation as fixtures
 from model import Stopped
 
 

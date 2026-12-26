@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 import crop_sources
 from relay import Relay
-from test_vision_images import raster
+from tests.test_vision_images import raster
 
 
 RECT = dict(x=1, y=1, width=3, height=2, sourceWidth=6, sourceHeight=4)
