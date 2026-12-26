@@ -5318,6 +5318,8 @@ PR #250 passed all 2,559 Python checks, 516 Node checks and dependencies. The ne
 
 ## Wave 2 · Lightweight tray startup
 
+The tray gained its own process boundary before the startup-import repair. The first verification was recorded separately while the Firefox readback was pending. [Tray isolation PR #251](https://github.com/dr3whop/Relay-PC/pull/251) · [Initial Windows audit PR #253](https://github.com/dr3whop/Relay-PC/pull/253)
+
 PR #252 passed all 2,560 Python checks, 516 Node checks and dependencies. The startup regression test reached Windows native initialization with the Desktop planner, NumPy, Office and Pillow imports blocked. A separate Windows probe started the production tray subprocess in 0.31 seconds and opened its command bar from a native shortcut message. [PR #252](https://github.com/dr3whop/Relay-PC/pull/252)
 
 After Windows matched GitHub and restarted, Ctrl+/ opened the installed bar over a disposable Notepad window. **Read active window / selection** reported that the selected text was ready. **Open draft in Relay** opened the local Relay page in the default Firefox browser. Windows Computer Use could not inspect Firefox because URL-policy enforcement was unavailable for that browser. The owner confirmed that Firefox showed both the question and the selected Notepad text in the unsent draft. Relay's browser service returned HTTP 200 after the handoff.
@@ -5357,3 +5359,9 @@ PR #261 passed 2,573 Python checks, 520 Node checks and dependencies. Installed 
 ## Wave 2 · Consolidated tools installed on Windows
 
 PR #262 passed 2,573 Python checks, 520 Node checks and dependencies. Every required test ID was present after 64 files moved out of the root. Windows matched the merged source after restart. In the first real print chain, Ora supplied the read-only estimate sub-action and also repeated the parent inspect action. The narrower legacy contract rejected that redundant field before executing any tool. The repair accepts the redundant choice and still rejects conflicting actions. [PR #262](https://github.com/dr3whop/Relay-PC/pull/262)
+
+## Wave 2 · Grouped print routing replay
+
+PR #263 passed 2,574 Python checks, 520 Node checks and dependencies, with every required test ID present. The installed Auto request estimated 12.5 g from a synthetic 3MF and returned PETG settings for a 0.6 mm nozzle. The browser showed both results and a completed two-step timeline. Separate installed requests returned CPU and GPU health readings and inspected the synthetic ComfyUI workflow without running its graph. The disposable chats and uploads were removed. [PR #263](https://github.com/dr3whop/Relay-PC/pull/263)
+
+On the same long-reference diagram and JSON benchmark used for PR #260, the compact Pass-1 prompt used 3,081 tokens, down from 3,343. The cold run took 4.549 seconds. The three warm runs took 2.813, 2.954 and 3.021 seconds. All four matched on Pass 1. The warm two-tool replay still exceeded 1.5 seconds.
