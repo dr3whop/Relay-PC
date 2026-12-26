@@ -4562,3 +4562,144 @@ Local candidate only. Attempt 1: a test fixture used the legacy cinematic path, 
 
 ## 2026-12-25T23:07:59-05:00 — Follow-up temporary workbook inputs removed
 Deleted the two exact synthetic workbook fixture files under %TEMP% and verified that they were absent. Retained the live Relay chat and managed export evidence.
+
+## 2026-12-25T23:11:07.0477078-05:00 — Follow-up documents merged and verified
+PR #191 merged at 19bcf63da84dab3704c9f2c89bf646272492b59e. Windows matches GitHub main, and the docs worktree was removed. The final report branch passed 2,456 Python checks, 509 Node checks and dependencies. The installed Relay instance returned HTTP 200 with Qwen4 35B Ora as the only loaded model. The stopped movie/evidence candidate remains in its separate unpublished worktree.
+
+## 2026-12-25T23:16:54-05:00 — Movie and rendered-citation follow-up resumed
+The Windows checkout and GitHub main matched at 19bcf63 and the live loopback returned HTTP 200. Advanced the isolated candidate to the current main. Complete silence is now separate from omitting a score, so narration without music retains narration. The movie retains a second guarded release probe. A narrow direct rendered-author reply uses the visible byline and the exact verified URL. All 223 focused tests passed, including the narration regression. Started Check.cmd.
+
+## 2026-12-25T23:21:03-05:00 — Integrated checks caught rendered-reader compatibility
+The first full run found two failures in the existing Talk and rendered-reader tests. The default renderer had accidentally returned a new three-field value even for older callers. Restored its existing two-field return and capture behavior unless explicit byline capture was requested. The 66 Talk tests and all 223 focused movie, orchestration, and web tests then passed. Re-running the full suite on the amended exact tree.
+
+## 2026-12-25T23:24:15.9187608-05:00 — Movie and citation PR merged
+PR #192 merged at 2deb3f8b5c6c2264263ccc63f3451f67ff339c2c. Verified the exact source tree and removed the fix worktree. Check.cmd passed 2,458 Python checks, 509 Node checks and dependencies.
+
+## 2026-12-25T23:24:45.9363609-05:00 — Relay stopped and Windows synced for #192
+Confirmed that the previous managed renderer was a child of Relay and idle. The idle-gated stop verified a stopped recovery copy. The first listener check briefly still reported the old renderer after its process exited. A follow-up confirmed neither listener remained, and Windows fast-forwarded to the tested patch.
+
+## 2026-12-25T23:25:01.9750502-05:00 — Relay restarted on #192
+The live Windows checkout returned HTTP 200 and Ora was the only loaded language model. Submitted the exact rendered citation and silent movie replays.
+
+## 2026-12-25T23:25:02-05:00 — Rendered author final replay — submitted test case
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Exactly the first visible author and the verified rendered page URL, with no provenance caveat or supporting excerpt.
+
+## 2026-12-25T23:25:36-05:00 — Rendered author final replay — observed result
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Exactly the first visible author and the verified rendered page URL, with no provenance caveat or supporting excerpt.
+
+Actual: done. First nonblank answer in progress polling: 33.77s. Elapsed: 34.55s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Albert Einstein — https://quotes.toscrape.com/js/ [1]
+>
+> Search sources
+> [1] Quotes to Scrape · browser-rendered — https://quotes.toscrape.com/js/
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:26:03-05:00 — Rendered citation replay needed one more fix
+The exact live prompt returned Albert Einstein and the correct browser-rendered URL in 34.55 s, including a generated citation marker and a repeated source list. The saved capture contained the rendered quotation and author text, but no marked byline was extracted by the first selector, so the model fallback ran. The movie was held until the direct citation replay passes.
+
+## 2026-12-25T23:26:17-05:00 — Silent movie final replay — submitted test case
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: A 30-second exported MP4 assembled from five verified motion shots and no audio tracks. No planned narration or score.
+
+## 2026-12-25T23:28:37-05:00 — Quotation byline candidate validated against public page
+The public page rendered a visible author label within the quotation instead of using the initially selected author microdata. The isolated candidate preserved the same bounded browser capture using the installed Chromium. It returned exactly Albert Einstein and the requested verified link. Started the full checks. The fresh movie is running on #192 with both music and narration explicitly disabled in the live job.
+
+## 2026-12-25T23:29:20-05:00 — Silent movie live progress
+Reference image for shot 2 · waiting for ComfyUI. State: running.
+
+## 2026-12-25T23:30:35-05:00 — Silent movie live progress
+Reference image for shot 3 · waiting for ComfyUI. State: running.
+
+## 2026-12-25T23:31:20-05:00 — Silent movie live progress
+Reference image for shot 4 · waiting for ComfyUI. State: running.
+
+## 2026-12-25T23:32:15.2736369-05:00 — Quotation byline PR merged
+PR #193 merged at 8c5794ad8c24f01eb19ae272636c29f862da10ba. Verified the exact tested tree and removed the worktree. Check.cmd passed 2,458 Python checks, 509 Node checks and dependencies. The live movie is still rendering on #192, so the citation-only upgrade will wait for the movie to finish.
+
+## 2026-12-25T23:32:20-05:00 — Silent movie live progress
+Reference image for shot 5 · waiting for ComfyUI. State: running.
+
+## 2026-12-25T23:33:05-05:00 — Silent movie live progress
+Shot 1 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T23:34:50-05:00 — Silent movie live progress
+Shot 2 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T23:36:06-05:00 — Silent movie live progress
+Shot 3 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T23:36:51-05:00 — Silent movie live progress
+Shot 4 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T23:37:36-05:00 — Silent movie live progress
+Shot 5 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T23:38:36-05:00 — Silent movie live progress
+Editing the shots, animating the title and checking playback. State: running.
+
+## 2026-12-25T23:39:06-05:00 — Silent movie live progress
+Restoring LM Studio model memory. State: running.
+
+## 2026-12-25T23:39:23-05:00 — Silent movie final replay — observed result
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: A 30-second exported MP4 assembled from five verified motion shots and no audio tracks. No planned narration or score.
+
+Actual: done. First nonblank answer in progress polling: 786.41s. Elapsed: 786.41s. Last observed stage: Restoring LM Studio model memory.
+
+Response excerpt:
+
+> The Turning Point
+>
+> make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it dri
+>
+> 30 seconds · Verified ComfyUI footage
+>
+> Local planner unavailable. Used a deterministic shot and sound plan.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:39:56-05:00 — Silent movie exported artifact verified
+Downloaded the result through the authenticated Relay API. 30.000 s, 1280 × 720, 720 decoded frames, 0 audio streams, five verified ComfyUI shots, and no audio stems. Artifact SHA-256 20429512c60f756e42a5fb304a69c885fe2ce8ad4f4c556470c0debe372967bd.
+
+## 2026-12-25T23:39:56-05:00 — Movie planner fallback recorded
+The final receipt identified verified ComfyUI motion footage and reported a deterministic plan because the local planner was unavailable. This is a separate fallback from the successful assembly and silent MP4 export.
+
+## 2026-12-25T23:40:11.8793871-05:00 — Relay stopped and Windows synced for #193
+The complete movie export was terminal and decoded before the idle-gated stop. Verified the stopped profile recovery copy and fast-forwarded to #193 for the exact citation replay.
+
+## 2026-12-25T23:40:26.2920981-05:00 — Relay restarted on #193
+Verified loopback HTTP 200 and Qwen4 35B Ora as the sole loaded model. Replayed the exact rendered-page citation prompt on the installed quotation-byline fix.
+
+## 2026-12-25T23:40:26-05:00 — Rendered quotation on installed patch — submitted test case
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Only Albert Einstein and the exact URL in the reply. The saved source must be the same URL and labeled browser-rendered.
+
+## 2026-12-25T23:40:29-05:00 — Rendered quotation on installed patch — observed result
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Only Albert Einstein and the exact URL in the reply. The saved source must be the same URL and labeled browser-rendered.
+
+Actual: done. First nonblank answer in progress polling: 3.34s. Elapsed: 3.34s. Last observed stage: Reading public pages · 1.
+
+Response excerpt:
+
+> Albert Einstein — https://quotes.toscrape.com/js/
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:40:29-05:00 — Rendered quotation reply verified on #193
+The exact live prompt produced only Albert Einstein and the exact page link. The saved source was that URL with the browser-rendered label. No extra paragraph or repeated text link appeared in the answer.
+
+## 2026-12-25T23:40:39-05:00 — Final report branch checks passed
+The documentation worktree at the reviewed #193 code base passed 2,458 Python checks, 509 Node checks and dependency checks. Both exact live results are now available for the public report. No device checks were run as part of this follow-up.
