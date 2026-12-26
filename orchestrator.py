@@ -1455,6 +1455,8 @@ _RECOVERY_ALTERNATIVES = {
 def _utility_blocker(core, kind, arguments):
     if kind not in ("google_home_bridge", "bambu_printer_bridge"):
         return
+    if kind == "bambu_printer_bridge" and arguments.get("action") in {"watchdog", "diagnose"}:
+        return
     settings = bridge_settings(core, kind)
     if kind == "bambu_printer_bridge":
         required = ("ip", "access_code", "serial")
@@ -2036,7 +2038,9 @@ def briefing_snapshot(core, period=None, *, as_of=None, entity_id=""):
         return [f"{entity_id} is {result['state']}."]
 
     providers = BriefingProviders(overnight, active_prints, low_spools, pending_tasks,
-                                  smart_home=smart_home if entity_id else None)
+                                  smart_home=smart_home if entity_id else None,
+                                  print_alerts=lambda _: (
+                                      alert["message"] for alert in core.print_watchdog.view()["alerts"]))
     result = build_briefing(providers, period=period, as_of=as_of)
     return {"markdown": result.markdown, "voice_text": result.voice_text,
             "unavailable_sources": list(result.unavailable_sources)}
@@ -2074,8 +2078,14 @@ def bridge_action(core, name, arguments, *, confirmed=False):
     elif name == "bambu_printer_bridge":
         from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
 
-        check(action in ("status", "pause", "resume", "stop", "light_on", "light_off"),
+        check(action in ("status", "watchdog", "diagnose", "pause", "resume", "stop", "light_on", "light_off"),
               "Choose a supported P1S action.")
+        if action == "watchdog":
+            return core.print_watchdog.view()
+        if action == "diagnose":
+            from scheduled_briefing import print_watch_diagnosis
+
+            return print_watch_diagnosis(core.print_watchdog.view(), arguments.get("material", ""))
         settings = bridge_settings(core, name)
         try:
             if action == "status":

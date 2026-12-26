@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### P1S print watchdog
+
+A configured LAN printer is sampled every 30 seconds. Active heater, print-error and AMS alerts travel through the authenticated PC and paired browser home responses. Chat can request alert diagnoses and briefings include active alerts. Physical pause requires explicit confirmation.
+
 ### Mesh repair and P1S preflight
 
 Repair preserves the source and generates a verified 3MF copy by default. Print Studio checks topology, bounds and the chosen filament feed route before slicing. Explicit STL exports are also available.

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · P1S print watchdog
+
+Relay monitors the configured LAN printer and shares active alerts with open PC and paired browsers. Personal Auto diagnoses alerts and briefings summarize them. Pausing requires separate confirmation.
+
 ## December 26, 2026 · Mesh repair and P1S preflight
 
 Mesh repair exports a verified geometry-only 3MF by default and checks P1S fit and the specified feed route. CAD-generated STL can request the same preflight.

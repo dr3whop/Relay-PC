@@ -269,6 +269,19 @@ def _cuda_failure(line, env):
     return Finding("cuda_runtime", summary, line, packages, commands=commands)
 
 
+def diagnose_printer_alert(kind, code=None):
+    """Explain observed P1S fault categories without authorizing controls."""
+    message = {
+        "ams_runout": "Check the reported tray and follow the printer's spool replacement prompt.",
+        "ams_feed": "Read the printer's error screen and check the spool and filament path for obstruction.",
+        "paused_error": "Read the exact error on the P1S display before choosing whether to resume.",
+        "print_failed": "Review the failure in the printer's job history before sending another job.",
+        "nozzle_cold": "Compare the nozzle reading with the selected preset and the printer's heater warning.",
+        "bed_cold": "Compare the bed reading with the selected plate preset and the printer's heater warning.",
+    }.get(kind, "Review the printer display for the reported fault.")
+    return f"{message} P1S code {code:08X}." if code else message
+
+
 def diagnose_log(log):
     """Return structured evidence, environment observations and suggested commands."""
     clean_log = ANSI.sub("", log)

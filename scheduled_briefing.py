@@ -34,6 +34,7 @@ class BriefingProviders:
     pending_tasks: Provider
     weather: Provider | None = None
     smart_home: Provider | None = None
+    print_alerts: Provider | None = None
 
 
 @dataclass(frozen=True)
@@ -46,11 +47,30 @@ class Briefing:
 _SECTIONS = (
     ("overnight_diffs", "Overnight changes", "No changes queued."),
     ("active_prints", "Active prints", "No prints active."),
+    ("print_alerts", "Print watchdog", "No active print watchdog alerts."),
     ("spool_alerts", "Spool alerts", "No spool alerts."),
     ("pending_tasks", "Pending tasks", "No tasks pending."),
     ("weather", "Weather", "No weather update."),
     ("smart_home", "Smart home", "No smart home update."),
 )
+
+
+def print_watch_diagnosis(status, material=""):
+    """Explain current telemetry alerts and add known-material nozzle guidance."""
+    from log_doctor import diagnose_printer_alert
+    from nozzle_advisor import recommend_slicer_settings
+
+    alerts = status["alerts"]
+    observations = [alert["message"] + " " + diagnose_printer_alert(alert["kind"], alert["code"])
+                    for alert in alerts]
+    if material and any(alert["kind"] in {"ams_feed", "nozzle_cold", "bed_cold"} for alert in alerts):
+        try:
+            recommendation = recommend_slicer_settings(material)
+        except ValueError:
+            observations.append("Provide a supported filament material for baseline nozzle advice.")
+        else:
+            observations.append(recommendation.to_markdown())
+    return status | {"diagnosis": observations}
 
 
 def _summaries(provider: Provider, context: BriefingContext, limit: int) -> list[str]:
