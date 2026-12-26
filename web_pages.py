@@ -172,7 +172,9 @@ def _extract(text,mime,host,topic,*,allow_render=False):
         text = main if focused else " ".join(parser.body)
         if allow_render and _sparse(text,title) and _sparse(prose,title):
             return _RENDER
-        if prose:
+        if (_CURRENT_RELEASE.search(topic) and _RELEASE_TERM.search(topic)):
+            snippet = _release_passage(text, terms)
+        if prose and not snippet:
             snippet = _passage(prose,True,title,terms)
     elif allow_render and _sparse(text,title):
         return _RENDER
@@ -185,6 +187,23 @@ def _extract(text,mime,host,topic,*,allow_render=False):
 def _sparse(text,title=""):
     text = _clean(text)
     return len(text)<35 or (len(text)<450 and bool(_PLACEHOLDER.search(title+" "+text)))
+
+
+_CURRENT_RELEASE = re.compile(r"\b(?:latest|current|stable|today|newest)\b", re.I)
+_RELEASE_TERM = re.compile(r"\b(?:version|release)\b", re.I)
+_VERSION_NUMBER = re.compile(r"(?<![\w.])v?\d+\.\d+(?:\.\d+)?(?![\w.+-])", re.I)
+_RELEASE_LABEL = re.compile(r"\brelease version.{0,60}\brelease date\b|"
+                            r"\b(?:latest|current|stable)\s+[^.!?]{0,35}\b(?:release|version)\b", re.I)
+
+
+def _release_passage(text, terms):
+    """Prefer a visible version beside a release label to general publisher prose."""
+    for block in _paragraphs(text, False):
+        if label := _RELEASE_LABEL.search(block):
+            passage = block[label.start():]
+            if _VERSION_NUMBER.search(passage) and len(terms & web_lookup._terms(passage)) >= min(2, len(terms)):
+                return passage
+    return ""
 
 
 def _passage(text,plain,title,terms):

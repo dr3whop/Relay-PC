@@ -199,6 +199,20 @@ class ResearchTests(TestCase):
         self.assertEqual([r["title"] for r in rows],["Venus"])
         self.assertEqual([call.args[0] for call in self.search.call_args_list],["Venus","Venus overview"])
 
+    def test_current_release_reads_a_page_found_without_the_day_qualifier(self):
+        page = dict(title="Download Python", url="https://www.python.org/downloads/",
+                    snippet="The latest stable release is Python 3.15.3.")
+        self.search.side_effect = [[], [page]]
+        self.read.return_value = {page["url"]: page}
+        rows = self.gather("today's Python stable release")
+        self.assertEqual([call.args[0] for call in self.search.call_args_list],
+                         ["today's Python stable release", "Python stable release"])
+        self.assertEqual([(row["url"], row["kind"], row["snippet"]) for row in rows],
+                         [(page["url"], "page", page["snippet"])])
+        self.assertEqual(web_research._plan("today’s Blender stable version", False)[1],
+                         "Blender stable version")
+        self.assertIn("today's", web_research._plan("today's newspaper headlines", False)[1])
+
     def test_direct_url_never_becomes_a_query_or_an_unread_source(self):
         url = self.left["url"]
         self.read.return_value = {url: dict(title="Hubble", snippet="Space telescope.")}

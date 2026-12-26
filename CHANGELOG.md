@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Current release evidence
+
+Public research can find current publisher release pages when a day qualifier causes the original search to return no matches. The reader preserves relevant release rows alongside existing page checks.
+
 ## December 26, 2026 · Cold visual follow-ups
 
 Relay checks a request against the adjacent render using a compact local decision. The first request after rendering has time for a cold Ora response and retains context through a retry.

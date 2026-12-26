@@ -17,6 +17,7 @@ _SITE = re.compile(r"(?:^|\s)site:(\S+)", re.I)
 _VERSUS = re.compile(r"\s+(?:vs\.?|versus|compared (?:with|to))\s+", re.I)
 _DOCS = re.compile(r"\b(?:how to|how do|docs|documentation|tutorial|software|release|version|update|supported)\b", re.I)
 _FRESH = re.compile(r"\b(?:latest|newest|today|currently|this (?:week|month|year)|recent|right now|current|news)\b", re.I)
+_DATED_RELEASE = re.compile(r"^today['’]s (.+\b(?:release|version)(?: of .+)?)$", re.I)
 _RENDERED_PAGE = re.compile(
     r"\b(?:after (?:its |the )?javascript (?:loads|runs|finishes)|"
     r"rendered (?:page|dom|version)|(?:in|with) (?:a |the )?headless browser)\b", re.I)
@@ -95,7 +96,10 @@ def _plan(topic, more):
     short = re.sub(r"\b(?:the|a|an|in|to|of|for|still|most recent|latest|stable|newest|current|currently)\b",
                    " ", short, flags=re.I)
     short = " ".join(short.split()) or topic
-    if _DOCS.search(topic):
+    if release := _DATED_RELEASE.fullmatch(topic):
+        # Publisher pages list the current version without a day qualifier.
+        second = release[1]
+    elif _DOCS.search(topic):
         second = short+" official documentation"
     elif _FRESH.search(topic):
         second = short+" latest"
