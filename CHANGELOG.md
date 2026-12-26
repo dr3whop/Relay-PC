@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Native Excel SUM rows
+
+Excel exports can append a native SUM over a named numeric column when requested. Ordinary CSV cell contents retain their existing types and formatting.
+
 ## December 26, 2026 · First route after Windows startup
 
 Relay gives the first managed Ora route time to build its prompt cache. Later routes use the normal time budget and put the eligible tool list before request-specific content.

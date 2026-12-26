@@ -27,13 +27,13 @@ _MIN_WIDTH, _MAX_WIDTH = 14, 56
 
 
 def _read(body):
-    data, kind, _, _ = _read_with_insights(body)
+    data, kind, _, _, _ = _read_with_insights(body)
     return data, kind
 
 
 def check_workbook_draft(body):
     """Check that a model draft contains table rows before offering a file review."""
-    data, kind, _, title = _read_with_insights(body)
+    data, kind, _, title, _ = _read_with_insights(body)
     headers = data[0]
     check(headers and all(0 < len(header) <= 120 for header in headers),
           "Start with short, nonempty CSV column names.")
@@ -61,6 +61,10 @@ def _read_with_insights(body):
         directive, _, body = body.partition("\n")
         kind = directive.removeprefix("# relay-chart:").strip()
         check(kind in ("bar", "column", "line"), "Choose a bar, column or line chart.")
+    total = None
+    if body.startswith("# relay-sum:"):
+        directive, _, body = body.partition("\n")
+        total = directive.removeprefix("# relay-sum:").strip()
     rows = csv.reader(StringIO(body, newline=""), strict=True)
     try:
         data = [[value.strip() for value in row] for row in rows]
@@ -71,20 +75,44 @@ def _read_with_insights(body):
     # openpyxl truncates oversized strings on assignment. Refuse silent data loss.
     check(all(len(v.encode("utf-16-le")) <= 65534 and v.count("\n") <= 253 for row in data for v in row),
           "Use at most 32,767 characters and 253 line breaks per cell.")
-    return data, kind, insights, title
+    column = _sum_column(data, kind, total) if total is not None else None
+    return data, kind, insights, title, column
+
+
+def _heading(name):
+    return " ".join(name.casefold().replace("_", " ").split())
+
+
+def _number(text):
+    if len(text) < 16 and _NUMBER.fullmatch(text):
+        value = float(text) if "." in text else int(text)
+        if Decimal(format(value, ".16g")) == Decimal(text):
+            return value
+    return None
+
+
+def _sum_column(data, kind, name):
+    headers = data[0]
+    columns = [index for index, header in enumerate(headers) if header == name]
+    check(name and len(columns) == 1 and not IDENTIFIER.search(_heading(name)),
+          "Name one unique numeric CSV column for the SUM.")
+    column = columns[0]
+    check(1 < len(data) < 1000 and not (kind and column == 0) and
+          all(len(row) == len(headers) and _number(row[column]) is not None for row in data[1:]),
+          "Use a complete numeric column and leave room for one SUM row.")
+    return column + 1
 
 
 def _value(cell, text, header):
     """Use native types only when the original value survives Excel and Relay read-back."""
     if header is not None and not IDENTIFIER.search(header):
-        if len(text) < 16 and _NUMBER.fullmatch(text):
-            value = float(text) if "." in text else int(text)
-            if Decimal(format(value, ".16g")) == Decimal(text):
-                cell.value = value
-                places = len(text.partition(".")[2])
-                mask = "0" if header.endswith("year") else "#,##0"
-                cell.number_format = mask + ("." + "0" * places if places else "")
-                return
+        value = _number(text)
+        if value is not None:
+            cell.value = value
+            places = len(text.partition(".")[2])
+            mask = "0" if header.endswith("year") else "#,##0"
+            cell.number_format = mask + ("." + "0" * places if places else "")
+            return
         if _DATE.search(header) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
             try:
                 parsed = date.fromisoformat(text)
@@ -180,7 +208,7 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
-    data, kind, insights, _ = _read_with_insights(body)
+    data, kind, insights, _, sum_column = _read_with_insights(body)
     table = _can_table(data)
     check(not kind or table, "Use distinct headers and a complete rectangular table for a chart.")
     book = Workbook(iso_dates=True)
@@ -188,7 +216,7 @@ def write_xlsx(stream, body):
     sheet.title = "Report"
     sheet.freeze_panes = "A2"
     sheet.sheet_view.showGridLines = False
-    headings = [" ".join(name.casefold().replace("_", " ").split()) for name in data[0]]
+    headings = [_heading(name) for name in data[0]]
     head_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     head_fill = PatternFill(fill_type="solid", fgColor=_ACCENT)
     body_font = Font(name="Calibri", size=11, color=_INK)
@@ -231,6 +259,14 @@ def write_xlsx(stream, body):
         sheet.auto_filter.ref = sheet.dimensions
     if kind:
         _chart(sheet, data, kind)
+    if sum_column is not None:
+        total_row = len(data) + 1
+        if len(headings) > 1:
+            label = sheet.cell(total_row, 2 if sum_column == 1 else 1, "Total")
+            label.font, label.alignment = body_font, left
+        letter = get_column_letter(sum_column)
+        formula = sheet.cell(total_row, sum_column, f"=SUM({letter}2:{letter}{len(data)})")
+        formula.font, formula.alignment = body_font, right
     if insights:
         headers = [data[0][i] if i < len(data[0]) and data[0][i] else f"Column {get_column_letter(i + 1)}"
                    for i in range(sheet.max_column)]

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Native Excel SUM rows
+
+Ask for a SUM formula on a numeric column in a new Excel workbook. Relay checks the supplied records and adds one editable formula below them. The formula references only the verified cells in that workbook.
+
 ### First route after Windows startup
 
 An online Relay start marks the first managed Ora route cold. The route uses the existing extended deadline once, then goes back to the normal deadline. The checked planner places the sorted eligible tool list before the request.
