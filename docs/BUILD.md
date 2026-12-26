@@ -4,6 +4,10 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Calibrate a loaded LM Studio model
+
+`qwen_runtime.loaded_primary` verifies a loaded local instance and reads its context. `model_choices.calibrate` takes an idle GPU lease and checks a synthetic JSON response, reasoning format, advertised vision and two-tool routing. Relay saves a verified result and model choice together. Failed checks preserve the current model. `Studio.primary_model` supplies replies and tool selection. Start Relay.cmd opens the regular launcher. Run the matching model choice and recovery tests and `Check.cmd --no-pause`. On Windows, calibrate a resident model, send a fresh Auto request, then select Ora again to restore the default. [LM Studio REST API](https://lmstudio.ai/docs/developer/rest) · [Structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output)
+
 ## Chat, Workspace and Settings
 
 Keep the existing chat, files and settings actions as the three entries in `web/index.html`. In `web/app.js`, `commandPalette` filters available actions, `openStarter` prepares a reviewed draft and `settings` switches between Simple and Advanced controls. The shell helpers classify file extensions and read typed chain events. `relay.py` serves the bundled CSV and adds events from `run_chat_utility` in `orchestrator.py`. Missing samples report an error. Failed tools stop the chain. Run `Check.cmd --no-pause`, then try the tour, CSV draft, Settings modes and a real two-step chain on Windows. Revert the shell change and restart Relay to restore the previous entry points.

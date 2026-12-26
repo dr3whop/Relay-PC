@@ -40,6 +40,10 @@ For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle ex
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
+## Choose a local model
+
+Open **Settings → Advanced → Models & Reasoning**. To switch from Qwen4 35B Ora, load the candidate in LM Studio, select it under **Loaded model**, and choose **Calibrate & Verify Model**. Use **Start Relay.cmd** for your regular configuration or **Start with Qwen.cmd** for the Ora setup.
+
 ## Chat, Workspace and Settings
 
 Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.

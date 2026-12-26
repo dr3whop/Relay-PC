@@ -518,10 +518,11 @@ function relayConnection(connected){
   if(!connected)clearTelemetry();
 }
 const ORA_MODEL='qwen4-35b-a3b-ora';
-const activeModel=()=>data.offline?data.model:ORA_MODEL;
+const activeModel=()=>data.offline?data.model:(data.primaryModel||telemetryModels?.primaryModel||ORA_MODEL);
 function shortModel(){
   if(desktopMode())return data.vision_model||'Automatic vision';
-  return data.offline?(data.model||'Choose model'):'Qwen4 35B Ora';
+  const current=activeModel();
+  return current===ORA_MODEL?'Qwen4 35B Ora':current||'Choose model';
 }
 const telemetryPill=document.querySelector?.('#telemetry');
 let telemetryRequest=null,telemetryCheckedAt=null,telemetryModels=null;
@@ -3737,11 +3738,21 @@ function tick(delay){
 function opts(ids,selected){
   return ids.map(k=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(k)}</option>`).join('')
 }
-function modelPicker(panel,{models,guide={}}){
-  const model=data.offline?(data.model||models[0]):ORA_MODEL;
+function modelPicker(panel,{models,guide={},loaded_models,primaryModel,primaryProfile}){
+  const model=data.offline?(data.model||models[0]):primaryModel||ORA_MODEL;
   const details=guide[model]?.description||'';
+  const eligible=!data.offline&&!namedProject()&&Array.isArray(loaded_models)?loaded_models.filter(id=>models.includes(id)):[];
+  const profile=primaryProfile?.verified?[
+    primaryProfile.structured?'Schema output verified':'JSON output verified',
+    primaryProfile.reasoning==='think_tags'?'Reasoning tags filtered':primaryProfile.reasoning==='separate'?'Reasoning reported separately':'No reasoning text in the test',
+    primaryProfile.vision?'Image input verified':'Image input unavailable',
+    primaryProfile.context+' context tokens',
+  ].join(' · '):'';
   panel.innerHTML=(data.offline?'<label for="choice">Offline kit model</label><select id="choice">'+
-    opts(models,model)+'</select>':'<p><strong>Qwen4 35B Ora</strong></p>')+
+    opts(models,model)+'</select>':`<p><strong>${model===ORA_MODEL?'Qwen4 35B Ora':esc(model)}</strong></p>`)+
+    (eligible.length?`<label for="calibrationChoice">Loaded model</label><select id="calibrationChoice">${opts(eligible,model)}</select>
+      ${btn('calibrateModel','Calibrate & Verify Model','ListChecks','secondary')}
+      <p id="calibrationStatus" class="small" role="status">${esc(profile)}</p>`:'')+
     (models.includes(model)?'<p class="small">'+esc(details)+'</p>':
       '<p class="hint">Load Qwen4 35B Ora in LM Studio, then refresh.</p>')+
     '<div class="speed-field"><label for="responseSpeed">Response speed</label>'+
@@ -3759,7 +3770,7 @@ async function loadModels(reconnecting=false){
   const token=reconnecting?'':$('lmkey').value.trim();
   if(!reconnecting)panel.innerHTML='<p class="small">Checking LM Studio…</p>';
   try{
-    const result=await api('models',token?{token,details:true}:{details:true,residency:true});
+    const result=await api('models',token?{token,details:true,residency:true}:{details:true,residency:true});
     if(!relevant())return;
     if(!token)telemetryModels=result;
     if(!reconnecting)$('lmkey').value='';
@@ -4538,8 +4549,24 @@ async function handleActionClick(ev){
       closePop();if(view==='new')$('greeting').textContent=greetingText();
       notify('Greeting saved.')
     }
+    if(a==='calibrateModel'){
+      const status=$('calibrationStatus'),model=$('calibrationChoice').value;
+      el.disabled=true;status.textContent='Checking the loaded model…';
+      try{
+        const result=await api('calibrate_model',{model});
+        if(!status.isConnected)return;
+        if(!result.verified){
+          status.textContent=`Still using ${result.active}. ${result.error}`;
+          return;
+        }
+        await refresh(true);
+        if(liveDialog==='settings')await loadModels();
+        notify('Calibrated and selected '+result.active+'.');
+      }finally{if(el.isConnected)el.disabled=false}
+      return;
+    }
     if(a==='saveSettings'){
-      await api('configure',{model:data.offline?$('choice').value:ORA_MODEL,agent_model:'',vision_model:'',reasoning_model:'',
+      await api('configure',{model:data.offline?$('choice').value:activeModel(),agent_model:'',vision_model:'',reasoning_model:'',
         fast:$('responseSpeed').value==='quick'});
       online=true;closePop();await refresh(true);notify('Local model connected.')
     }

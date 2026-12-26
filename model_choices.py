@@ -1,9 +1,12 @@
 """Profile model choices and routing for loaded LM Studio instances."""
+import base64
+import io
 import json
 import os
 import re
 import secrets
 from pathlib import Path
+from time import monotonic
 
 from desk import check
 from model_handoff import _id, _reasoning, reasoning_models
@@ -133,6 +136,146 @@ def _validate(studio, choices):
               "Choose an available vision model or Automatic.")
 
 
+def _profile_key(model):
+    return "model.calibration." + model
+
+
+def load_primary(core):
+    """Apply a persisted verified choice, with Ora as the regular default."""
+    from model import Studio
+    from qwen_runtime import ORA
+
+    if core.offline or not isinstance(core.studio, Studio):
+        return
+    model = core.pref("model")
+    raw = core.pref(_profile_key(model)) if model else ""
+    try:
+        profile = json.loads(raw) if raw else {}
+    except ValueError:
+        profile = {}
+    if not isinstance(profile, dict) or profile.get("verified") is not True:
+        model, profile = ORA, {}
+    core.studio.primary_model = model
+    core.studio.primary_profile = profile
+
+
+def _probe(client, model, rows, cancelled):
+    from checked_planning import select_tools
+    from model import _GenerationError, visible
+    from qwen_runtime import loaded_primary
+
+    row, instance = loaded_primary(rows, model)
+    config = instance.get("config") or {}
+    context = config.get("context_length") if isinstance(config, dict) else None
+    maximum = row.get("max_context_length")
+    check(type(context) is int and context >= 4096,
+          "Load this model with at least 4,096 context tokens before calibration.")
+    if type(maximum) is int and maximum >= 4096:
+        context = min(context, maximum)
+    profile = dict(context=context, structured=False, reasoning="none", vision=False, verified=False)
+    fmt = {"type":"json_schema","json_schema":{"name":"relay_calibration","schema":{
+        "type":"object","properties":{"ready":{"type":"boolean"}},
+        "required":["ready"],"additionalProperties":False}}}
+
+    def complete(content, response_format=None):
+        payload = dict(model=model, stream=False, temperature=0, max_tokens=128,
+                       messages=[dict(role="user", content=content)])
+        if response_format:
+            payload["response_format"] = response_format
+        reply = client._intent_response("/v1/chat/completions", payload, cancelled, monotonic()+12)
+        choice = reply["choices"][0]
+        check(choice["finish_reason"]=="stop" and isinstance(choice["message"].get("content"),str),
+              "The model did not return a complete calibration answer.")
+        return choice["message"]
+
+    request = 'Return this JSON object only: {"ready":true}'
+    try:
+        reply = complete(request, fmt)
+        profile["structured"] = json.loads(visible(reply["content"])) == {"ready":True}
+    except (_GenerationError, ValueError):
+        profile["structured"] = False
+    if not profile["structured"]:
+        reply = complete(request)
+        check(json.loads(visible(reply["content"])) == {"ready":True},
+              "The model could not answer the JSON calibration check.")
+    if reply.get("reasoning_content") or reply.get("reasoning"):
+        profile["reasoning"] = "separate"
+    elif "<think>" in reply["content"]:
+        profile["reasoning"] = "think_tags"
+
+    client.primary_model = model
+    client.primary_profile = profile
+    catalog = ("diagram", "validate_config")
+    deadline = monotonic()+15
+    steps = select_tools(
+        'Perform both tasks in order. First create a flowchart showing Start -> Review -> End. '
+        'Then validate the JSON {"ready":true}.',
+        "", lambda rules, inputs, schema: client.classify_tool_intent(
+            model, rows, rules, inputs, schema if profile["structured"] else None, cancelled,
+            deadline, max_tokens=280),
+        names=catalog,
+    )
+    check(isinstance(steps, tuple) and tuple(step.get("tool") for step in steps) == catalog,
+          "The model did not verify the ordered two-tool routing check.")
+
+    capabilities = row.get("capabilities")
+    if isinstance(capabilities, dict) and capabilities.get("vision") is True:
+        from PIL import Image
+        image = io.BytesIO()
+        Image.new("RGB", (128,128), (0,0,255)).save(image, format="PNG")
+        url = "data:image/png;base64,"+base64.b64encode(image.getvalue()).decode("ascii")
+        try:
+            reply = complete([
+                {"type":"text","text":"What single color fills the attached picture? Answer with one word."},
+                {"type":"image_url","image_url":{"url":url}},
+            ])
+            profile["vision"] = visible(reply["content"]).strip(" .!").casefold() == "blue"
+        except (_GenerationError, ValueError, OSError):
+            pass
+    profile["verified"] = True
+    return profile
+
+
+def calibrate(core, model):
+    """Probe an explicitly selected resident model while ordinary GPU work waits."""
+    from gpu_queue import Busy, Cancelled
+    from model import Studio, Stopped
+    from qwen_runtime import ORA
+
+    check(not core.offline and isinstance(core.studio, Studio) and _id(model),
+          "Choose a loaded model in regular Personal Settings.")
+    client = Studio(core.studio.port)
+    client.token = core.studio.token
+    try:
+        with core.gpu.reserve(secrets.token_hex(12),"model-calibration",blocking=False,
+                              cancelled=core.stopping.is_set) as lease:
+            with core.lock:
+                check(not core.running and not core.gpu.status()["waiting"] and core.studio.active is None,
+                      "Wait for current tasks to finish before calibrating a model.")
+                prior = core.pref("model")
+            try:
+                rows = client._model_management().get("models")
+                profile = _probe(client, model, rows, lease.cancelled)
+                check(not lease.cancelled(), "Calibration stopped.")
+            except (OSError, ValueError, KeyError, TypeError) as err:
+                return {"verified":False,"model":model,"active":core.studio.primary_model,
+                        "error":str(err)[:240]}
+            with core.lock, core.db:
+                core.sql("BEGIN IMMEDIATE")
+                check(core.pref("model") == prior, "Model settings changed. Refresh and try again.")
+                if prior and prior != model:
+                    core.persist(_key(core,"model"), prior)
+                core.persist(_profile_key(model),json.dumps(profile))
+                core.persist("model",model)
+                role_registry.current(core)
+            load_primary(core)
+            if model == ORA:
+                core.studio.ora_cold_route = False
+    except (Busy, Cancelled, Stopped) as err:
+        raise ValueError("Wait for the current Relay task to finish before calibrating.") from err
+    return {"verified":True,"model":model,"active":model,"profile":profile}
+
+
 def configure(core, data):
     check("model" in data, "Choose a Chat model.")
     check(isinstance(data.get("fast",True), bool), "Choose a response speed.")
@@ -169,6 +312,7 @@ def configure(core, data):
         if "reviewDepth" in data:
             core.persist("review_depth", data["reviewDepth"])
         role_registry.current(core)
+    load_primary(core)
     return {}
 
 
@@ -187,4 +331,5 @@ def restore(core, role):
         core.persist(role, value)
         core.sql("DELETE FROM prefs WHERE k=?", _key(core, role))
         role_registry.current(core)
+    load_primary(core)
     return {"restored":value}

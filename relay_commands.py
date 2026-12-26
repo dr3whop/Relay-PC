@@ -112,6 +112,7 @@ _HELP_STOP = frozenset("a about an app are assistant be between can connect conn
                        "tell that the this to up use was we what when where which who will with work would you your".split())
 _HELP_ALIASES = {
     "phone": "phone iphone ios mobile smartphone safari pairing",
+    "calibrate": "calibrate calibration verify model loaded",
     "palette": "palette find action shortcut ctrl",
     "pair": "pair pairing paired",
     "setup": "setup install installing start started configure configuring run",

@@ -58,6 +58,24 @@ class ModelChoiceTests(Base):
     def previous(self):
         return self.pc("models", details=True)["previous"]
 
+    def test_calibration_changes_primary_only_after_verified_probes(self):
+        from model_choices import load_primary
+
+        self.r.persist("model", ORA)
+        profile = dict(context=8192, structured=True, reasoning="none", vision=False, verified=True)
+        with patch("model.Studio._model_management", return_value={"models": []}), patch(
+                "model_choices._probe", side_effect=[ValueError("No verified route"), profile]):
+            result = self.pc("calibrate_model", model="beta")
+            self.assertFalse(result["verified"])
+            self.assertEqual(self.r.pref("model"), ORA)
+            result = self.pc("calibrate_model", model="beta")
+        self.assertTrue(result["verified"])
+        self.assertEqual(self.r.studio.primary_model, "beta")
+        self.r.studio.primary_model = ORA
+        load_primary(self.r)
+        self.assertEqual(self.r.studio.primary_model, "beta")
+        self.assertEqual(self.r.studio.primary_profile["context"], 8192)
+
     def test_residency_is_independent_of_the_available_catalog(self):
         with patch.object(self.r.studio, "loaded_instances", side_effect=[{}, {ORA: {}}, ValueError]) as native:
             self.assertEqual(self.pc("models"), {"models": self.models})

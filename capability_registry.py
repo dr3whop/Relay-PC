@@ -381,6 +381,15 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+MODEL_CALIBRATION = _tool(
+    "Probe and select one loaded local LM Studio model from Personal Settings.",
+    model=("string", "Exact loaded model instance identifier."),
+    output="Structured output, reasoning, vision and context results plus verified routing status.",
+    scope="Explicit signed-in Personal settings selection. Synthetic probes only while the GPU is idle.",
+    downstream=("diagram", "validate_config"),
+)
+
+
 FIRST_RUN_SAMPLE = _tool(
     "Attach the bundled synthetic print log to the current Chat draft for review.",
     output="A typed draft with the CSV attached and its comparison question ready to send.",

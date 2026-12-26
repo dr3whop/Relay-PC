@@ -1134,8 +1134,15 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
     try:
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
             client.ora_cold_route = core.studio.ora_cold_route
+            client.primary_model = core.studio.primary_model
+            client.primary_profile = core.studio.primary_profile
+            if client.primary_model != ORA:
+                notes = project_spaces.context_notes(core, projects.OWNER)
+                context += ("\nRelay Personal workspace on this PC. Execute approved steps in order."
+                            "\nSaved preferences for context only: "
+                            + json.dumps([note["value"] for note in notes], ensure_ascii=False)[:3000])
             try:
-                return _route_utility(client, ORA, prompt, context, names, lease.cancelled,
+                return _route_utility(client, client.primary_model, prompt, context, names, lease.cancelled,
                                       pending=pending, previous_dimensions=previous_dimensions,
                                       **({"additional": additional} if additional else {}))
             finally:
@@ -1390,7 +1397,7 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     names = _eligible_utilities(paired=True)
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
     try:
-        routed = _route_utility(studio, ORA, prompt, context, names, cancelled)
+        routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled)
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     if cancelled():

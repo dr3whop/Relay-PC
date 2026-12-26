@@ -5333,3 +5333,7 @@ PR #255 passed all 2,565 Python checks, 518 Node checks and dependencies. The in
 ## Wave 2 · Local Chat API installed on Windows
 
 PRs #255 and #256 passed all 2,565 Python checks, 518 Node checks and dependencies. Windows matched GitHub after restarting from a verified stopped-profile backup. The installed Advanced Connections card exposed separate copy and revoke controls. A live client listed the resident Ora model and used earlier conversation turns to return a synthetic code in 6.51 seconds. A streamed request returned the indexed synthetic Library passage in 2.42 seconds, and the API rejected the key after revocation. [Gateway PR #255](https://github.com/dr3whop/Relay-PC/pull/255) · [Context repair PR #256](https://github.com/dr3whop/Relay-PC/pull/256)
+
+## Wave 2 · Three-view shell installed on Windows
+
+PR #257 passed 2,565 Python checks, 520 Node checks and dependencies. The installed browser opened the tour, added the bundled print-log CSV to an unsent draft, opened the action palette with Ctrl+K and showed four Workspace filters. Simple Settings reported Chat and Workspace readiness. Advanced Settings showed the model, voice and GPU tabs. Resident Ora ran Diagram and Validate config in 5.16 seconds. The installed chat showed both steps in the expandable timeline and offered Office and Canvas follow-ups. [PR #257](https://github.com/dr3whop/Relay-PC/pull/257)
