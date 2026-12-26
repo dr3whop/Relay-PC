@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local planner for silent and narrated movies
+
+The director can keep a separate location in every shot of a story without people. Studio generation requests only the enabled audio material, so a silent film can use a checked local plan and narration without a score does not ask the model for a soundtrack.
+
 ### Movie handoff and exact-page grounding
 
 Media Studio distinguishes complete silence from narration without music and rechecks an inconclusive GPU release at the end of shot rendering. A direct request for a rendered first author and link can use a visible byline or a quotation's author label from that exact page. Compact model answers retain the complete verified URL.

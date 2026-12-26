@@ -81,6 +81,13 @@ class MoviePlanTests(TestCase):
                 self.plan(error)
             self.studio.generate.assert_called_once()
 
+    def test_interrupted_partial_plan_retries_once_without_publishing(self):
+        unloaded = _GenerationError("model was unloaded", partial=True)
+        result = self.plan(unloaded, self.reply)
+        self.assertEqual(result["title"], _DRAFT["title"])
+        self.assertEqual(self.studio.generate.call_count, 2)
+        self.assertTrue(all("response_format" in call.kwargs for call in self.studio.generate.call_args_list))
+
     def test_stop_before_or_after_inference(self):
         with self.assertRaises(Stopped):
             self.plan(stopped=lambda: True)
@@ -153,6 +160,36 @@ class MoviePlanTests(TestCase):
                      "A beam of light shines through the mist."])]
         result = self.direct(dict(_DIRECTION, shots=shots, cast=[]))
         self.assertEqual(result["cast"], [[], [], [], [], []])
+
+    def test_silent_cast_free_movie_accepts_empty_lead_setting_and_keeps_shot_locations(self):
+        self.job["context"] = {"mediaStudio": {"include_music": False, "include_narration": False}}
+        draft = dict(_DIRECTION, leadSetting="", cast=[], shots=[
+            dict(camera=row["camera"], action=action)
+            for row, action in zip(_DRAFT["shots"], [
+                "A red paper boat trembles beside a rainwashed curb.",
+                "The boat tips over the curb into the narrow gutter.",
+                "The boat darts across a fast ribbon of brown stream water.",
+                "Ripples carry the boat between two reeds at the pond entrance.",
+                "The red boat slows in the still center of the wide pond.",
+            ])
+        ])
+        draft.pop("narration")
+        draft.pop("music")
+        result = self.direct(draft)
+        self.assertEqual(result["cast"], [[], [], [], [], []])
+        self.assertEqual((result["narration"], result["music"]), ([], ""))
+        self.assertIn("narrow gutter", result["plan"]["shots"][1])
+        self.assertIn("pond entrance", result["plan"]["shots"][3])
+        self.assertNotIn("narration", self.studio.generate.call_args.kwargs["response_format"]["json_schema"]["schema"]["required"])
+
+    def test_narrated_movie_without_score_never_asks_for_music(self):
+        self.job["context"] = {"mediaStudio": {"include_music": False, "include_narration": True}}
+        draft = dict(_DIRECTION)
+        draft.pop("music")
+        result = self.direct(draft)
+        self.assertEqual(result["narration"], draft["narration"])
+        self.assertEqual(result["music"], "")
+        self.assertNotIn("music", self.studio.generate.call_args.kwargs["response_format"]["json_schema"]["schema"]["required"])
 
     def test_director_retries_an_inconsistent_scene_before_rendering(self):
         conflict = deepcopy(_DIRECTION)

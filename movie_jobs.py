@@ -464,7 +464,11 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
         check(movie.get("aceSeed") == seed and not (ace and "localScore" in movie), _CHANGED)
         check(len(movie["shots"]) <= len(movie["plan"]["shots"]) and movie["port"] == comfy_runtime.port(), _CHANGED)
     else:
-        stage("Planning shots, music and narration" if studio else "Planning five shots and a title")
+        planning = "Planning five shots and a title"
+        if studio and (ace or narrate):
+            planning += " with " + " and ".join(name for enabled, name in ((ace, "a score"), (narrate, "narration"))
+                                                if enabled)
+        stage(planning)
         request = job
         if job["context"].get("movieSource"):
             source = _source_text(core, job["topic"], actor, job["context"]["movieSource"])
