@@ -134,13 +134,8 @@ def build_mermaid_diagram(title, diagram_type, nodes_or_spec):
     return "\n".join(lines) + "\n"
 
 
-def export_diagram_html(mermaid_code, output_path):
-    """Write a single preview HTML file and return its Path.
-
-    Accepts source from build_mermaid_diagram or handwritten source with a
-    supported header. Mermaid reports full syntax errors in the browser.
-    The source remains available in the preview if loading or rendering fails.
-    """
+def normalize_mermaid_source(mermaid_code):
+    """Normalize newlines and require a supported Mermaid header."""
     if not isinstance(mermaid_code, str):
         raise ValueError("Mermaid source must be text")
     source = mermaid_code.strip().replace("\r\n", "\n").replace("\r", "\n")
@@ -153,6 +148,17 @@ def export_diagram_html(mermaid_code, output_path):
     if not _HEADER.match(header.lstrip()):
         raise ValueError("expected a Mermaid flowchart, sequence diagram, or architecture header")
 
+    return source
+
+
+def export_diagram_html(mermaid_code, output_path):
+    """Write a single preview HTML file and return its Path.
+
+    Accepts source from build_mermaid_diagram or handwritten source with a
+    supported header. Mermaid reports full syntax errors in the browser.
+    The source remains available in the preview if loading or rendering fails.
+    """
+    source = normalize_mermaid_source(mermaid_code)
     script = _SCRIPT.replace("{{MERMAID_URL}}", _MERMAID_URL)
     digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     page = _HTML.replace("{{SCRIPT_HASH}}", digest)

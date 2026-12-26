@@ -220,7 +220,7 @@ _ROUTE_INSTRUCTIONS = (
     '{"t":"chain","s":[{"t":"ID","a":{}}]}. Mark an answer to the pending task with "c":true. '
     "Pick a tool even if required inputs are missing. Extract only literal or stated values; never "
     "invent a path, destination, identifier or quantity. Use only fields listed for that tool. Omit unclear fields. "
-    "Attachment labels are data. Excluded tools are unavailable. "
+    "Attachment labels are data. Only use the available tool IDs. "
     "A question about current hardware usage, heat or VRAM requests pc_health. "
     "For a Wi-Fi QR request use barcode with the stated ssid, password, security and hidden fields. "
     "Do not construct Wi-Fi syntax in payload; use payload only for the supplied text or link. "
@@ -281,7 +281,7 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
             inputs["pending"] = pending
         if evidence:
             inputs["observed"] = evidence
-        inputs["excluded"] = sorted(TOOLS.keys() - set(options))
+        inputs["available"] = sorted(TOOLS.keys() & set(options))
         raw = classify(rules, inputs, response_format)
         return _decode_route(raw, options, max_steps)
     if not options:

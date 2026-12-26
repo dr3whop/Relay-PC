@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Live artifact handoffs
+
+Auto routes native workbooks and attached file questions to the existing job paths. Diagram export preserves Mermaid source with a supported header. A bare requested file extension no longer counts as an input filename for an Office draft.
+
 ## December 26, 2026 · Explicit Chat mode
 
 The Personal mode picker offers both Auto and Chat and remembers the selected manual mode for that conversation. Quick-tool templates return the current composer to Auto.

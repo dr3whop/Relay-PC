@@ -136,6 +136,9 @@ class SemanticRoutingTests(TestCase):
                 self.assertEqual(payload["temperature"], 0)
                 self.assertLessEqual(payload["max_tokens"], 160)
                 self.assertTrue(payload["messages"][0]["content"].endswith(compact_capability_manifest()))
+                inputs = json.loads(payload["messages"][1]["content"])
+                self.assertEqual(inputs["available"], ["bambu_printer_bridge", "music", "video", "weather"])
+
 
     def test_explicit_recording_survives_a_chat_classification_without_an_extra_pass(self):
         from orchestrator import _route_utility

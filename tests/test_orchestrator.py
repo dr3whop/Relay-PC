@@ -976,6 +976,44 @@ class Jobs(TestCase):
             self.assertIn(label, raw)
         self.assertNotIn("give me the diagram", raw)
 
+    def test_indirect_diagram_preserves_raw_mermaid_from_semantic_selection(self):
+        from orchestrator import UtilityRouting
+
+        prompt = "Could I get a visual map showing how a form talks to a database?"
+        source = "flowchart LR\n    Form -->|Save| Database"
+        selected = UtilityRouting((dict(tool="diagram", arguments={"source": source}),))
+        with mock.patch("orchestrator._utility_steps", return_value=selected):
+            row = self.utility_result(self.submit(prompt), "diagram")
+
+        result = projects.read(self.core, row["output"], projects.OWNER).decode("utf-8")
+        self.assertIn("flowchart LR", result)
+        self.assertIn("Form --&gt;|Save| Database", result)
+
+    def test_semantic_workbook_handoff_uses_native_mode(self):
+        from orchestrator import UtilityRouting
+
+        prompt = "Could I get a native .xlsx for a five-item equipment list?"
+        selected = UtilityRouting((dict(tool="xlsx", arguments={}),))
+        with mock.patch("orchestrator._utility_steps", return_value=selected) as route:
+            row = self.core.job(self.submit(prompt)["id"])
+
+        self.assertIn("xlsx", route.call_args.args[4])
+        self.assertEqual(row["mode"], "xlsx")
+        self.assertEqual(row["prompt"], prompt)
+
+    def test_semantic_file_inspection_uses_the_supplied_attachment(self):
+        from orchestrator import UtilityRouting
+
+        name = self.core.upload("sample.txt", b"Pickup day is Wednesday.", projects.OWNER)
+        prompt = "Is there a timing detail in this attachment?"
+        selected = UtilityRouting((dict(tool="file", arguments={"file": name}),))
+        with mock.patch("orchestrator._utility_steps", return_value=selected) as route:
+            row = self.core.job(self.submit(prompt, files=[name])["id"])
+
+        self.assertIn("file", route.call_args.args[4])
+        self.assertNotIn("image-question", route.call_args.args[4])
+        self.assertEqual(row["files"], [name])
+
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
         with mock.patch("orchestrator._utility_steps", return_value=()):
             for prompt in ("what is the weather?", "What's the weather like today?",
