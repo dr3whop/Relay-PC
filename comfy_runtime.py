@@ -232,7 +232,20 @@ def resume_model(studio, stage, *, lease=None):
     if isinstance(studio, Studio):
         report = stage or (lambda message: None)
         if studio.media_cleanup:
-            studio.media_cleanup(report)
+            deadline = time.monotonic()+90
+            while True:
+                try:
+                    studio.media_cleanup(report)
+                    break
+                except MediaMemoryBusy:
+                    if lease is None or time.monotonic()>=deadline:
+                        raise
+                    if lease.cancelled():
+                        raise Cancelled()
+                    report("Waiting for the media worker to release GPU memory")
+                    time.sleep(.5)
+        if studio.warm_releases and not may_keep_media_warm(studio):
+            _release_warm(studio,report)
         if (studio.manage_ora and studio.primary_model == ORA and lease
                 and lease.kind in ("chat", "agent", "vision", "document", "desktop", "movie")):
             from qwen_runtime import ensure_resident
@@ -240,8 +253,25 @@ def resume_model(studio, stage, *, lease=None):
     yield
 
 
+class MediaMemoryBusy(ValueError):
+    pass
+
+
+def _release_warm(studio, stage):
+    for kind, release in list(studio.warm_releases.items()):
+        stage("Releasing an idle media worker")
+        if not release():
+            raise MediaMemoryBusy("Media GPU memory release is unverified. Check ComfyUI or ACE Music and retry.")
+        del studio.warm_releases[kind]
+
+
+def may_keep_media_warm(studio, extra_mib=0):
+    limits = getattr(studio,"hardware_limits",None)
+    return bool(limits and limits["warm"] and has_vram_headroom(limits["reserve"]+extra_mib))
+
+
 @contextmanager
-def media_vram(studio, cancelled, stage, *, release=None, required_mib=None):
+def media_vram(studio, cancelled, stage, *, release=None, required_mib=None, kind=None):
     """Make room for a media backend while its caller owns the GPU queue."""
     if not isinstance(studio,Studio):
         yield
@@ -254,7 +284,8 @@ def media_vram(studio, cancelled, stage, *, release=None, required_mib=None):
     def finish(report):
         nonlocal release_pending
         if release_pending:
-            check(release(), "Media GPU memory release is unverified. Check ComfyUI or ACE Music and retry.")
+            if not release():
+                raise MediaMemoryBusy("Media GPU memory release is unverified. Check ComfyUI or ACE Music and retry.")
             release_pending = False
         if attempted:
             report("Restoring LM Studio model memory")
@@ -269,6 +300,8 @@ def media_vram(studio, cancelled, stage, *, release=None, required_mib=None):
         if cancelled():
             raise Cancelled()
         check(studio.active is None, "Wait for the LM Studio request to finish before rendering.")
+        if studio.warm_releases and required_mib is not None and not has_vram_headroom(required_mib):
+            _release_warm(studio,stage)
         keep_loaded = required_mib is not None and has_vram_headroom(required_mib)
         loaded = {} if keep_loaded else studio.loaded_instances()
         check(all(name==settings["model"] for name, settings in loaded.items()),
@@ -285,6 +318,10 @@ def media_vram(studio, cancelled, stage, *, release=None, required_mib=None):
             raise Cancelled()
         release_pending = release is not None
         yield
+        if release_pending and kind and keep_loaded and not cancelled() and may_keep_media_warm(studio):
+            studio.warm_releases[kind] = release
+            release_pending = False
+            stage("Keeping the media worker warm")
     finally:
         if attempted or release_pending:
             studio.media_cleanup = finish
@@ -410,12 +447,16 @@ def prepare_motion(core,prompt,png_bytes,guard,stage,stopped,*,quality=None):
     ready(guard,stage)
     guard()
     source = _source(png_bytes,".png")
-    return _compile("animate",prompt,source,5,guard,stage,stopped,quality)
+    limits = getattr(getattr(core,"studio",None),"hardware_limits",None)
+    return _compile("animate",prompt,source,5,guard,stage,stopped,quality,
+                    compact=bool(limits and limits["tier"]=="compact"))
 
 
-def default_movie_quality():
+def default_movie_quality(hardware=None):
     """Prefer the complete local LTX pair without starting ComfyUI or downloading anything."""
     import ltx_auto
+    if hardware and hardware["tier"]=="compact":
+        return ""
     try:
         models = root()/"models"
         for folder, name, size in ltx_auto.DEFAULT_FILES:
@@ -434,7 +475,7 @@ def require_ltx(info):
           "Install the LTX-2.3 distilled FP8 checkpoint and Gemma encoder in ComfyUI. See the movie setup guide.")
 
 
-def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None):
+def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None,*,compact=False):
     seed = secrets.randbits(53)
     for attempt in range(2):
         guard()
@@ -443,7 +484,7 @@ def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None):
             if quality=="ltx":
                 import ltx_auto
                 check(kind=="animate" and source and seconds==5, "LTX requires a five-second image-guided shot.")
-                graph = ltx_auto.build(info,prompt,seed,source)
+                graph = ltx_auto.build(info,prompt,seed,source,**({"compact":True} if compact else {}))
             else:
                 graph = comfy_auto.build(info,kind,prompt,seed,source,video_seconds=seconds,
                                          **({"cinema":quality} if quality else {}))

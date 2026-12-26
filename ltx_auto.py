@@ -22,7 +22,7 @@ _MODULES = {
 }
 
 
-def build(info, prompt, seed, source):
+def build(info, prompt, seed, source, *, compact=False):
     """Compile a fixed video-only graph. The caller supplies the confirmed PNG upload name."""
     if type(prompt) is not str or not prompt.strip() or len(prompt) > 4000 or "\0" in prompt:
         raise ValueError("Enter a description of up to 4,000 characters.")
@@ -67,10 +67,11 @@ def build(info, prompt, seed, source):
     positive = add("CLIPTextEncode", clip=clip, text=comfy_auto.enrich_video_prompt(prompt))
     negative = add("CLIPTextEncode", clip=clip, text=comfy_auto.VIDEO_NEGATIVE)
     cond = add("LTXVConditioning", positive=positive, negative=negative, frame_rate=24.0)
+    width, height = (960,544) if compact else (1280,704)
     image = add("LoadImage", image=source)
-    image = add("ImageScale", image=image, width=1280, height=704, crop="center", upscale_method="lanczos")
+    image = add("ImageScale", image=image, width=width, height=height, crop="center", upscale_method="lanczos")
     image = add("LTXVPreprocess", image=image, img_compression=18)
-    latent = add("EmptyLTXVLatentVideo", width=1280, height=704, length=121, batch_size=1)
+    latent = add("EmptyLTXVLatentVideo", width=width, height=height, length=121, batch_size=1)
     latent = add("LTXVImgToVideoInplace", latent=latent, vae=vae, image=image, strength=0.7, bypass=False)
     guider = add("CFGGuider", model=model, positive=cond, negative=[cond[0], 1], cfg=1.0)
     noise = add("RandomNoise", noise_seed=seed)
@@ -82,6 +83,8 @@ def build(info, prompt, seed, source):
                  temporal_size=32, temporal_overlap=8)
     # LTX decodes 8n+1 frames. Keep exactly five seconds at the conditioning rate.
     images = add("ImageFromBatch", image=images, batch_index=0, length=120)
+    if compact:
+        images = add("ImageScale", image=images, width=1280, height=704, crop="center", upscale_method="lanczos")
     video = add("CreateVideo", images=images, fps=24.0)
     fmt = comfy_auto._schema(info, "SaveVideo")["required"].get("format")
     dynamic = isinstance(fmt, (tuple, list)) and fmt and fmt[0] == comfy_auto._DYNAMIC

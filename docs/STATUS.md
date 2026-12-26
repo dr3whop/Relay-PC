@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Hardware tiers
+
+Relay chooses Compact, Balanced, Enthusiast or Workstation from reported local GPU memory, RAM and CPU cores. Settings allows an override. Live headroom checks still govern media residency and concurrent workers.
+
 ### Routing and staged media
 
 Personal Auto uses constrained routing where the installed runtime supports it. Media Studio can publish a 15-second storyboard before the final cut, show checked shots and estimate the remaining render time. Worker overlap depends on local VRAM and available audio services.

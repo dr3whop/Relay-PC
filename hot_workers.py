@@ -15,6 +15,11 @@ Worker = TypeVar("Worker")
 _LOG = logging.getLogger(__name__)
 
 
+def worker_limit(ram_gib, logical_cores, configured):
+    """Size concurrent helpers while reserving CPU and RAM for Relay and Windows."""
+    return max(1, min(configured, logical_cores // 4, int(ram_gib // 8)))
+
+
 @dataclass
 class _WarmWorker(Generic[Worker]):
     resource: Worker

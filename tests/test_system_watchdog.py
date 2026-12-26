@@ -7,6 +7,22 @@ from unittest.mock import Mock, patch
 import system_watchdog as watchdog
 
 
+class HardwareTierTests(unittest.TestCase):
+    def test_hardware_tiers_and_host_limits(self):
+        ram = 64 * 1024**3
+        for vram, name, context in ((8192,"compact",4096),(16303,"balanced",8192),
+                                    (24564,"enthusiast",16384),(49128,"workstation",32768)):
+            with self.subTest(tier=name):
+                profile = watchdog.choose_hardware([{"vram_total_mib":vram}],ram,16)
+                self.assertEqual((profile["tier"],profile["context"]),(name,context))
+                self.assertEqual(profile["warm"], name in ("enthusiast","workstation"))
+        low = watchdog.choose_hardware([{"vram_total_mib":8192}]*2,12*1024**3,4)
+        self.assertEqual((low["tier"],low["context"],low["workers"],low["warm"]),
+                         ("workstation",4096,1,False))
+        override = watchdog.choose_hardware([{"vram_total_mib":24564}],ram,16,"compact")
+        self.assertEqual((override["tier"],override["automatic"]),("compact","enthusiast"))
+
+
 class ProcessError(Exception):
     pass
 

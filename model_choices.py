@@ -140,6 +140,21 @@ def _profile_key(model):
     return "model.calibration." + model
 
 
+def apply_hardware(core, override=None):
+    from model import Studio
+    from system_watchdog import HARDWARE_TIERS, hardware_profile
+
+    if override is not None:
+        check(override=="auto" or isinstance(override,str) and override in HARDWARE_TIERS, "Choose a hardware tier.")
+        with core.lock, core.db:
+            check(not core.gpu.status()["busy"], "Wait for the current task before changing the hardware tier.")
+            core.persist("hardware_tier",override)
+    profile = hardware_profile(core.pref("hardware_tier") or "auto")
+    if isinstance(core.studio, Studio) and not core.offline:
+        core.studio.hardware_limits = profile
+    return profile
+
+
 def load_primary(core):
     """Apply a persisted verified choice, with Ora as the regular default."""
     from model import Studio

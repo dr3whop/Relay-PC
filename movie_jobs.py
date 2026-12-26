@@ -618,11 +618,13 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             ace_clear = not ace_pending or ace_music.released()
             return comfy_clear and ace_clear
 
+        limits = getattr(core.studio,"hardware_limits",None)
         budget = ltx_auto.LEASE_MIB if quality == "ltx" else 11264
-        with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release,required_mib=budget),
+        can_overlap_ace = (studio and use_ace and (not limits or limits["workers"]>=2)
+                           and has_vram_headroom(budget + 7168))
+        with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release,required_mib=budget,kind="movie"),
               comfy_assets.media_temp_directory() as root,
-              _parallel_audio(movie, root, studio and use_voice,
-                              studio and use_ace and has_vram_headroom(budget + 7168), stopped) as audio_tasks):
+              _parallel_audio(movie, root, studio and use_voice, can_overlap_ace, stopped) as audio_tasks):
             voice_task, ace_task = audio_tasks
             ace_pending = bool(ace_task)
             track = root / "soundtrack.wav" if audio else None
@@ -684,7 +686,8 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
             guard()
-            if studio:
+            keep_comfy = studio and comfy_runtime.may_keep_media_warm(core.studio,7168 if use_ace and not ace_task else 0)
+            if studio and not keep_comfy:
                 stage("Confirming ComfyUI released GPU memory")
                 comfy_pending = not comfy_runtime.release_render(movie["port"])
                 if comfy_pending and not animatic:
@@ -710,7 +713,7 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                     track = root / "soundtrack.wav"
                     track.write_bytes(raw)
                 guard()
-                if studio:
+                if studio and not comfy_runtime.may_keep_media_warm(core.studio):
                     stage("Confirming ACE Music released GPU memory")
                     ace_pending = not ace_music.released()
                     check(not ace_pending, "ACE Music GPU memory release is unverified. Close its service and retry.")

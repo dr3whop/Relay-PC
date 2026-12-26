@@ -40,6 +40,10 @@ For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle ex
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
+## Hardware tier
+
+Relay detects hardware automatically. Open **Settings → Advanced → Models & Reasoning** to see the selected tier or apply an override. GPU headroom is checked before memory-intensive media tasks.
+
 ## Preview a Media Studio movie
 
 For a Media Studio movie, choose **Play 15-second storyboard** when it appears. Follow the shot counter while Relay checks the full footage. The final export includes the selected audio once its local workers finish.

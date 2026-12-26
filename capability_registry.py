@@ -381,6 +381,15 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+HARDWARE_SETTINGS = _tool(
+    "Inspect and set the hardware tier for context, media residency and parallel workers.",
+    tier=("string", "auto, compact, balanced, enthusiast or workstation."),
+    output="Detected resources, selected tier, context budget and worker policy.",
+    scope="Explicit signed-in Personal Settings. Active jobs retain their current lease.",
+    downstream=("pc_health", "comfy_ace_studio"),
+)
+
+
 MEDIA_PIPELINE = _tool(
     "Stage a reviewed Media Studio movie with an early storyboard and checked shot progress.",
     premise=("string", "The user's original movie premise."),
@@ -502,6 +511,13 @@ def build_capability_manifest():
 def compact_capability_manifest():
     """Keep descriptions and argument names in a stable first-pass prefix."""
     return "\n".join(f"{name}: {tool['purpose']} | {','.join(tool['parameters']['properties'])}"
+                     for name, tool in sorted(TOOLS.items()))
+
+
+@lru_cache(maxsize=1)
+def small_capability_manifest():
+    """Retain every semantic purpose in less space on low-context models."""
+    return "\n".join(f"{name}: {tool['purpose'].split('. ',1)[0][:86]}"
                      for name, tool in sorted(TOOLS.items()))
 
 

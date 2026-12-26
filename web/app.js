@@ -3751,7 +3751,7 @@ function tick(delay){
 function opts(ids,selected){
   return ids.map(k=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(k)}</option>`).join('')
 }
-function modelPicker(panel,{models,guide={},loaded_models,primaryModel,primaryProfile}){
+function modelPicker(panel,{models,guide={},loaded_models,primaryModel,primaryProfile,hardware}){
   const model=data.offline?(data.model||models[0]):primaryModel||ORA_MODEL;
   const details=guide[model]?.description||'';
   const eligible=!data.offline&&!namedProject()&&Array.isArray(loaded_models)?loaded_models.filter(id=>models.includes(id)):[];
@@ -3761,6 +3761,18 @@ function modelPicker(panel,{models,guide={},loaded_models,primaryModel,primaryPr
     primaryProfile.vision?'Image input verified':'Image input unavailable',
     primaryProfile.context+' context tokens',
   ].join(' · '):'';
+  const tiers=[['auto','Automatic'],['compact','Compact'],['balanced','Balanced'],
+    ['enthusiast','Enthusiast'],['workstation','Workstation']];
+  const hardwareSettings=hardware&&!namedProject()?`<div class="stack">
+    <label for="hardwareTier">Hardware tier</label>
+    <select id="hardwareTier">${tiers.map(([id,label])=>
+      `<option value="${id}" ${hardware.override===id?'selected':''}>${label}</option>`).join('')}</select>
+    <p class="small" id="hardwareSummary">${esc(hardware.label)} · ${esc(hardware.context)} context tokens ·
+      ${esc(hardware.workers)} media worker${hardware.workers===1?'':'s'}.
+      ${esc(hardware.ramGiB)} GiB RAM · ${esc(hardware.logicalCores)} logical CPU cores. ${hardware.warm?
+      'Media workers can stay ready when there is room.':'Media workers release memory between heavy tasks.'}</p>
+    ${btn('saveHardware','Apply hardware tier','Gauge','secondary')}
+  </div>`:'';
   panel.innerHTML=(data.offline?'<label for="choice">Offline kit model</label><select id="choice">'+
     opts(models,model)+'</select>':`<p><strong>${model===ORA_MODEL?'Qwen4 35B Ora':esc(model)}</strong></p>`)+
     (eligible.length?`<label for="calibrationChoice">Loaded model</label><select id="calibrationChoice">${opts(eligible,model)}</select>
@@ -3773,7 +3785,7 @@ function modelPicker(panel,{models,guide={},loaded_models,primaryModel,primaryPr
       '<option value="quick" '+(data.fast!==false?'selected':'')+'>Quick</option>'+
       '<option value="default" '+(data.fast===false?'selected':'')+'>Model default</option>'+
       '</select></div>'+
-    (models.includes(model)?btn('saveSettings','Save model settings','Check','primary'):'');
+    (models.includes(model)?btn('saveSettings','Save model settings','Check','primary'):'')+hardwareSettings;
 }
 async function loadModels(reconnecting=false){
   const panel=$('modelList'),seq=++modelRequest;
@@ -4561,6 +4573,11 @@ async function handleActionClick(ev){
       data.displayName=result.displayName;
       closePop();if(view==='new')$('greeting').textContent=greetingText();
       notify('Greeting saved.')
+    }
+    if(a==='saveHardware'){
+      await api('hardware_settings',{tier:$('hardwareTier').value});
+      await loadModels();notify('Hardware tier saved.');
+      return;
     }
     if(a==='calibrateModel'){
       const status=$('calibrationStatus'),model=$('calibrationChoice').value;

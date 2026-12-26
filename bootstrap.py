@@ -51,10 +51,11 @@ def _lms_inventory(lms, command):
     return rows
 
 
-def load_ora(lms, *, quiet=False):
+def load_ora(lms, *, quiet=False, hardware=None):
     """Load the exact Ora identifier with Relay's established GPU settings."""
     from qwen_runtime import ORA
-    subprocess.run([*lms, "load", ORA, "--context-length", "8192", "--gpu", "0.18",
+    limits = hardware or {"context":8192,"offload":0.18}
+    subprocess.run([*lms, "load", ORA, "--context-length", str(limits["context"]), "--gpu", str(limits["offload"]),
                     "--parallel", "1", "--yes"], stdin=subprocess.DEVNULL,
                    capture_output=quiet, timeout=180, check=True)
 

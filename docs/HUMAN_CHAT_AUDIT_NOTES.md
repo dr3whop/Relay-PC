@@ -5345,3 +5345,7 @@ PR #258 passed 2,566 Python checks, 520 Node checks and dependencies. The instal
 ## Wave 2 · Model switch and narrow header repaired
 
 PR #259 passed 2,567 Python checks, 520 Node checks and dependencies. The installed app calibrated Qwen3.5 9B in 27.24 seconds with JSON schema, image input, 8,192 loaded context tokens and the ordered two-tool route. Qwen3.5 9B answered the next live request. The test restored Ora as the sole resident and active primary model. The primary Settings control opened from Chat at a 527 px viewport without overlapping Activity. [PR #259](https://github.com/dr3whop/Relay-PC/pull/259)
+
+## Wave 2 · Staged media and routing installed on Windows
+
+PR #260 passed 2,569 Python checks, 520 Node checks and dependencies. A local PyAV worker encoded and verified five storyboard cards at 15 seconds in 4.73 seconds. The installed browser opened the 1280 × 720 storyboard before ComfyUI finished starting. The silent disposable request advanced to the second reference image and was then stopped. Two immediate follow-up chats encountered pending worker cleanup. Ora answered after ComfyUI released its memory and Relay restored it. The test did not wait for a final movie. A live Auto request completed both tools. A separate native benchmark over long reference text matched on Pass 1 at 4.879 seconds cold and 2.912, 2.911 and 2.952 seconds warm. The chained request exceeded the 1.5-second goal. [PR #260](https://github.com/dr3whop/Relay-PC/pull/260)

@@ -2,6 +2,7 @@
 
 import csv
 import ctypes
+from functools import lru_cache
 import os
 import shutil
 import subprocess
@@ -19,6 +20,57 @@ GPU_TIMEOUT_SECONDS = 2
 TOP_PROCESS_COUNT = 5
 PRESSURE_PERCENT = 90
 GPU_HOT_C = 85
+
+HARDWARE_TIERS = {
+    "compact": {"label":"Compact", "context":4096, "workers":1, "reserve":2048, "offload":0.10, "warm":False},
+    "balanced": {"label":"Balanced", "context":8192, "workers":1, "reserve":3072, "offload":0.18, "warm":False},
+    "enthusiast": {"label":"Enthusiast", "context":16384, "workers":2, "reserve":5120, "offload":0.30, "warm":True},
+    "workstation": {"label":"Workstation", "context":32768, "workers":3, "reserve":8192, "offload":0.55, "warm":True},
+}
+
+
+def choose_hardware(gpus, ram_bytes, cores, override="auto"):
+    """Choose settings from physical GPU memory, then apply host limits."""
+    from hot_workers import worker_limit
+
+    capacities = [g["vram_total_mib"] for g in gpus if type(g.get("vram_total_mib")) is int]
+    vram = max(capacities, default=0)
+    automatic = ("workstation" if len(capacities)>1 or vram>=46*1024 else "enthusiast" if vram>=22*1024
+                 else "balanced" if vram>12*1024 else "compact")
+    tier = override if override in HARDWARE_TIERS else automatic
+    settings = HARDWARE_TIERS[tier]
+    ram_gib = (ram_bytes or 0) / 1024**3
+    context = settings["context"]
+    if vram and vram<=12*1024:
+        context = min(context, 4096)
+    elif vram and vram<22*1024:
+        context = min(context, 8192)
+    if 0 < ram_gib < 16 or cores < 4:
+        context = min(context, 4096)
+    elif 0 < ram_gib < 32:
+        context = min(context, 8192)
+    elif ram_gib < 64:
+        context = min(context, 16384)
+    return {
+        **settings, "tier":tier, "automatic":automatic, "override":override, "context":context,
+        "workers":worker_limit(ram_gib, cores, settings["workers"]),
+        "vramMiB":vram, "ramGiB":round(ram_gib,1), "logicalCores":cores, "gpuCount":len(capacities),
+        "warm":settings["warm"] and vram>=22*1024 and ram_gib>=24 and cores>=8,
+        "offload":min(settings["offload"],0.18) if vram<22*1024 else settings["offload"],
+    }
+
+
+@lru_cache(maxsize=4)
+def _hardware_report(window):
+    try:
+        ram = psutil.virtual_memory().total if psutil else _windows_ram().get("total_bytes")
+    except (OSError, AttributeError):
+        ram = None
+    return _collect_gpus(shutil.which("nvidia-smi")), ram, _cpu_count()
+
+
+def hardware_profile(override="auto"):
+    return choose_hardware(*_hardware_report(int(time.monotonic()//15)), override=override)
 
 
 def _cpu_count():

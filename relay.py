@@ -576,7 +576,8 @@ class Relay:
                     autoRoute=live_available,autoComfy=live_available,
                     aceMusic=live_available and ace_music.available(),
                     movieScores=movie_jobs.score_choices(self) if live_available else [],
-                    movieDefaultQuality=comfy_runtime.default_movie_quality() if live_available else "",
+                    movieDefaultQuality=comfy_runtime.default_movie_quality(getattr(self.studio,"hardware_limits",None))
+                                        if live_available else "",
                     movieNarrator=movie_jobs.movie_sound.installed() if live_available else "",
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
@@ -865,7 +866,8 @@ class Relay:
                         quality=previous_quality
                         meta["reuseMovie"]=d["reuseMovie"]
                     elif quality is None:
-                        quality=comfy_runtime.default_movie_quality()
+                        limits=getattr(self.studio,"hardware_limits",None)
+                        quality=comfy_runtime.default_movie_quality(limits) if limits else comfy_runtime.default_movie_quality()
                     if quality and quality!="standard":
                         meta["movieQuality"]=quality
                     check(board or model or media_studio,"Select a local chat model in Settings to plan the shots.")
@@ -1400,7 +1402,7 @@ class Relay:
             if job["mode"]=="music":
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
                     with comfy_runtime.media_vram(self.studio,lease.cancelled,live.status,
-                                                 release=ace_music.released,required_mib=6144):
+                                                 release=ace_music.released,required_mib=6144,kind="ace"):
                         music_jobs.execute(self,job,lease.cancelled,live.status)
                 return True
             if "imageEdit" in job["context"]:
@@ -2058,7 +2060,7 @@ class Relay:
         if name=="edited_export":
             check(pc,"Save edited copies from your PC.")
             return edited_exports.submit(self,session,d)
-        if name in ("models","configure","restore_model","calibrate_model","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
+        if name in ("models","configure","restore_model","calibrate_model","hardware_settings","pair","revoke","memory","remove_note","remove_topic","end_pair","access","desktop_windows","desktop_access"):
             check(pc, "Changes to this setting require the PC.")
         if name=="desktop_access":
             topic=text(d.get("topic"),64)
@@ -2140,8 +2142,13 @@ class Relay:
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
-        if name in ("models","configure","restore_model","calibrate_model"):
+        if name in ("models","configure","restore_model","calibrate_model","hardware_settings"):
             import model_choices
+            if name=="hardware_settings":
+                check(not self.offline and not named and self.desktop_session(session.get("id")),
+                      "Change the hardware tier from Personal on your signed-in PC.")
+                check(d.keys()=={"tier"}, "Choose a hardware tier.")
+                return model_choices.apply_hardware(self,d["tier"])
             if name=="calibrate_model":
                 check(not named and self.desktop_session(session.get("id")),
                       "Calibrate the model from Personal on your signed-in PC.")
@@ -2168,6 +2175,7 @@ class Relay:
                 if isinstance(self.studio, Studio) and not self.offline:
                     result["primaryModel"]=self.studio.primary_model
                     result["primaryProfile"]=self.studio.primary_profile
+                    result["hardware"]=model_choices.apply_hardware(self)
                 import model_results
                 result["comparisons"]=model_results.recent(ROOT/"local-reports",result["models"])
             return result
@@ -2944,6 +2952,8 @@ def serve():
     core=Relay(home)
     import model_choices
     model_choices.load_primary(core)
+    if not core.offline:
+        model_choices.apply_hardware(core)
     core.studio.manage_ora = not core.offline
     core.studio.ora_cold_route = core.studio.manage_ora
     if not core.offline and not sys.argv[1:] and os.name=="nt" and (ROOT/".git").exists():

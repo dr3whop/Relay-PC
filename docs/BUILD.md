@@ -4,6 +4,10 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Hardware tiers and worker staging
+
+`system_watchdog.hardware_profile` uses locally reported GPU memory, installed RAM and logical CPU cores to derive the context and worker limits. `model_choices.apply_hardware` persists the optional Personal override and updates the active runtime settings when idle. `comfy_runtime.media_vram` keeps successful worker leases warm on eligible machines with verified headroom. It releases idle workers when room for the next task is tight. `resume_model` waits for pending cleanup before restoring the default model. `ltx_auto.build` uses a smaller latent on Compact and preserves the published frame size. Run the watchdog, GPU queue, ComfyUI and tier tests, then `Check.cmd --no-pause`. In installed Settings, verify auto detection and round-trip an override. Switch back to Automatic to restore live selection.
+
 ## Routing and staged media
 
 `conversations.routing_excerpt` limits first-pass source and prior-turn text. `Studio.classify_tool_intent` requests a native schema and retries the same pass without it if the runtime rejects the format. Existing route validation checks the result before execution. `gpu_queue.has_vram_headroom` reads the local GPU counters. `comfy_runtime.media_vram` keeps a model resident when the measured headroom covers the requested render and otherwise uses the existing verified restore path.

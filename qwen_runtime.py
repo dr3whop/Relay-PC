@@ -68,7 +68,8 @@ def ensure_resident(client, cancelled, stage):
     from bootstrap import load_ora
     stage("Reloading Qwen4 Ora")
     try:
-        load_ora([str(lms)], quiet=True)
+        hardware = getattr(client,"hardware_limits",None)
+        load_ora([str(lms)], quiet=True, **({"hardware":hardware} if hardware else {}))
     except (OSError, SubprocessError) as exc:
         raise ValueError("Could not reload Qwen4 Ora in LM Studio.") from exc
     if cancelled():

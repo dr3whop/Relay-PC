@@ -8,6 +8,7 @@ from collections import deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from math import isfinite
+from os import environ
 from shutil import which
 from threading import Condition, Event
 from time import monotonic
@@ -24,13 +25,16 @@ _paused_queues = WeakSet()
 
 
 def has_vram_headroom(required_mib):
-    """Only permit concurrent residency with verified headroom on one adapter."""
+    """Verify headroom on the media worker's first visible adapter."""
     from system_watchdog import _collect_gpus
 
     adapters = _collect_gpus(which("nvidia-smi"))
-    if len(adapters) != 1:
+    adapter = environ.get("CUDA_VISIBLE_DEVICES","0").split(",")[0]
+    if not adapter.isdecimal():
         return False
-    gpu = adapters[0]
+    gpu = next((gpu for gpu in adapters if gpu["index"]==int(adapter)), None)
+    if gpu is None:
+        return False
     total, used = gpu["vram_total_mib"], gpu["vram_used_mib"]
     return type(total) is int and type(used) is int and total - used >= required_mib
 
