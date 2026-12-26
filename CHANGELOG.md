@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Clipboard and screenshot history
+
+Recent Relay clipboard snippets and OCR text can be reviewed in Personal. Tracebacks, part measurements and public HTTPS links can feed the existing diagnosis, print preflight and research tools.
+
 ## December 26, 2026 · Quick actions
 
 PC and paired Safari can check Bluetooth, Google Home and P1S status from the drawer. Macro, layout, playback and announcement requests use short-lived PC review.

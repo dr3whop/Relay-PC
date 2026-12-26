@@ -839,6 +839,11 @@ def preflight(path, *, plate=1, ams_mapping=None, material="", feed_route=""):
             "issues": issues, "summary": summary}
 
 
+def preflight_dimensions(dimensions):
+    """Compare three observed millimeter extents with nominal P1S build bounds."""
+    return len(dimensions) == 3 and all(0 < size <= P1S_BUILD_MM + 1e-6 for size in dimensions)
+
+
 def preflight_mesh(raw, extension, *, material="", feed_route=""):
     """Check a geometry-only model before slicing for the P1S."""
     from mesh_repair import inspect_mesh
@@ -846,7 +851,7 @@ def preflight_mesh(raw, extension, *, material="", feed_route=""):
     if feed_route not in {"", "ams", "external"}:
         raise ValueError("Choose the first-generation AMS or the external spool.")
     mesh = inspect_mesh(raw, extension)
-    fits = all(0 < size <= P1S_BUILD_MM + 1e-6 for size in mesh["dimensions"])
+    fits = preflight_dimensions(mesh["dimensions"])
     issues = []
     if not fits:
         issues.append({"code": "p1s_build_volume", "severity": "error",

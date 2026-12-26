@@ -900,7 +900,7 @@ BRIDGE_SETTINGS = {
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
-                           "mesh_repair", "barcode", "quick_action_deck", *_LOCAL_BRIDGES})
+                           "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -1212,7 +1212,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                         utility=_route_message(selected.answer, retry))
     if not selected.steps:
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
-    steps = selected.steps
+    steps = _clipboard_capture_chain(selected.steps)
     if any(step["tool"] == "revise_media" for step in steps):
         if not media or len(steps) != 1:
             return Decision("chat", prompt)
@@ -1436,6 +1436,29 @@ def _video_url(prompt, paired):
 def _eligible_utilities(*, paired=False):
     return tuple(name for name in (*_BASE_UTILITIES, *_STANDALONE_UTILITIES)
                  if not paired or name not in _PC_UTILITIES)
+
+
+def _clipboard_capture_chain(steps):
+    """Use the captured text when Ora pairs OCR with a tool for the same image."""
+    if len(steps) < 2:
+        return steps
+    capture, consumer, *remaining = steps
+    if capture["tool"] != "clipboard_history" or capture["arguments"].get("action") != "capture":
+        return steps
+    source = capture["arguments"]
+    target = consumer["arguments"]
+    kind = consumer["tool"]
+    if target.get("file") and target["file"] != source.get("file"):
+        return steps
+    if kind == "bambu_print_studio" and target.get("action") == "preflight" and target.keys() <= {"file", "action"}:
+        follow = "preflight"
+    elif kind == "log_doctor" and target.keys() <= {"file"}:
+        follow = "diagnose"
+    else:
+        return steps
+    if source.get("next") not in (None, follow):
+        return steps
+    return (dict(tool="clipboard_history", arguments=source | {"next": follow}), *remaining)
 
 
 def _utility_plan(steps):
@@ -1818,6 +1841,83 @@ def _log_utility(core, job, arguments):
         if exception:
             lines.insert(0, f"Last Python exception: `{exception}`.")
     return "\n".join(lines) or "No known failure pattern was found in the supplied log.", None
+
+
+def _clipboard_history(core, job, arguments, cancelled, stage):
+    import project_spaces
+    from model import Stopped
+
+    actor = job["actor"]
+    history = core.clipboard_history
+    action = arguments.get("action", "list")
+    follow = arguments.get("next", "")
+    kinds = {"diagnose": "traceback", "preflight": "dimensions", "research": "url"}
+
+    def current():
+        if cancelled():
+            raise Stopped()
+        with core.lock:
+            check(job["origin"] == "desktop" and job["project"] == "owner" and not core.offline
+                  and core.desktop_session(actor), "Open clipboard history in Personal on this PC.")
+            version = job["context"].get("chatUtilityVersion")
+            if version is not None:
+                project_spaces.require_current(core, {"id": actor}, "owner", version)
+
+    current()
+    check(action in {"list", "show", "clear", "capture", *kinds} and (not follow or action == "capture" and follow in kinds),
+          "Choose a clipboard history action.")
+    if action == "clear":
+        history.clear(actor)
+        return "Cleared this session's clipboard history.", None
+    rows = history.entries(actor)
+    if action == "list":
+        return (_utility_json([entry.preview() for entry in rows]) if rows else "No captured clipboard or screenshot text."), None
+    if action == "capture":
+        from library_ocr import screenshot_text
+
+        name, raw = _utility_input(core, job, {".png", ".jpg", ".jpeg"}, "Attach one screenshot image.", arguments)
+        stage("Reading the attached screenshot locally")
+        text = screenshot_text(raw, Path(name).suffix.lower(), cancelled)
+        current()
+        entry = history.record(actor, "attached screenshot OCR", text)
+        check(entry, "The screenshot yielded no text suitable for clipboard history.")
+        if not follow:
+            return _utility_json(entry.preview()), None
+        action = follow
+    else:
+        selected = arguments.get("entry")
+        entry = next((row for row in rows if (row.id == selected if selected else
+                                             action == "show" or row.kind == kinds.get(action))), None)
+        check(entry, "No matching recent clipboard entry. Capture it again or choose a listed entry ID.")
+    if action == "show":
+        return _utility_json({"kind": entry.kind, "source": entry.source, "text": entry.text}), None
+    check(entry.kind == kinds[action], "That entry does not contain the requested traceback, dimensions or public link.")
+    current()
+    if action == "diagnose":
+        return _log_utility(core, dict(job, files=[]), {"text": entry.text})
+    if action == "preflight":
+        from bambu_print_studio import preflight_dimensions
+
+        dims = " × ".join(f"{size:g}" for size in entry.value)
+        fit = "fit" if preflight_dimensions(entry.value) else "exceed"
+        return (f"Print Studio preflight: the extracted {dims} mm dimensions {fit} the nominal P1S build bounds. "
+                "Attach the mesh for geometry and slicing checks."), None
+    import web_research
+
+    check(not _NO_WEB.search(job["prompt"]), "Public page reading was excluded from this request.")
+
+    def research_stopped():
+        try:
+            current()
+        except (Stopped, ValueError):
+            return True
+        return False
+
+    results = web_research.gather(entry.value, research_stopped, stage)
+    current()
+    related = [{"title": row.get("title"), "url": row["url"], "excerpt": row.get("snippet", "")}
+               for row in results[:3]]
+    return f"Read <{entry.value}>.\n\n" + _utility_json(related), None
 
 
 def _backup_utility(core, job, arguments):
@@ -2343,6 +2443,7 @@ def _quick_action_deck(core, job, arguments):
 
 _STANDALONE_UTILITIES = {
     "quick_action_deck": _quick_action_deck,
+    "clipboard_history": _clipboard_history,
     "refine_prompt": _refine_utility,
     "google_home_bridge": _bridge_utility("google_home_bridge"),
     "bambu_printer_bridge": _bridge_utility("bambu_printer_bridge"),
@@ -2398,6 +2499,8 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
     if kind in _STANDALONE_UTILITIES:
         if kind == "comfy_ace_studio":
             return _studio_utility(core, job, arguments, cancelled, stage)
+        if kind == "clipboard_history":
+            return _clipboard_history(core, job, arguments, cancelled, stage)
         if kind in _MODEL_UTILITIES:
             from contextlib import nullcontext
             reservation = nullcontext() if model_reserved else core.gpu.reserve(
