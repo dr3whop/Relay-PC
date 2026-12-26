@@ -76,6 +76,10 @@ _WEATHER = re.compile(
     r"(?: (?:(?:in|for|at) (?P<place>.+?)|(?P<zip>[0-9]{5}(?:-[0-9]{4})?)|near me|here))?"
     rf"(?: {_WEATHER_TIME})?[.?!]*", re.I)
 _WEATHER_PLACE = re.compile(r"[\w .,'’-]{1,100}", re.UNICODE)
+_GREETING = re.compile(
+    r"(?:hey|hi|hello|morning|good morning|good afternoon|good evening)"
+    r"(?:[,.! ]+how(?:['’]s it going| (?:are you|are ya)))?[.?!]*", re.I)
+_TABLE_QUESTION = re.compile(r"^(?:how much|what(?:['’]s| is) the (?:total|sum|average))\b", re.I)
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -978,8 +982,7 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
             return UtilityRouting((explicit_music,))
         if steps is not None:
             plan, continued = steps
-            if plan or pass_number == 1:
-                return UtilityRouting(plan, pass_number, continued=continued)
+            return UtilityRouting(plan, pass_number, continued=continued)
         evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
     evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
     return UtilityRouting(pass_number=3, answer=_audit_utility(client, model, prompt, evidence, stopped))
@@ -2744,6 +2747,16 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if kind == "weather":
         weather = _WEATHER.fullmatch(request)
         return Decision(kind, request, parameters={"location": weather["place"] or weather["zip"]})
+    if not research and not data.get("assistantProfile"):
+        if kind == "chat" and not files:
+            if not data.get("topic") and _GREETING.fullmatch(prompt.strip()):
+                return Decision("utility", prompt, utility=_route_message("Hey! I'm here and ready to help."))
+            if core.checked_answer(prompt) is not None:
+                return direct
+        if (kind == "chat" and len(files) == 1 and isinstance(files[0], str)
+                and Path(files[0]).suffix.lower() in (".csv", ".xlsx") and _TABLE_QUESTION.match(text)
+                and not _THEN.search(text)):
+            return Decision("file", prompt)
     if not files and not research and not data.get("assistantProfile") and not _NO_WEB.search(text):
         if (weather := _WEATHER.fullmatch(text)) and not (weather["place"] or weather["zip"]):
             return Decision("weather-location", prompt)
@@ -2759,6 +2772,11 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
         if selected := _semantic_utility(core, actor, data, cancelled):
             if selected.kind != "chat":
+                # Preserve the native image routes if utility selection failed.
+                if (kind in ("image", "image-question") and isinstance(selected.utility, dict)
+                        and selected.utility.get("tool") == "route_message"
+                        and not selected.utility["arguments"].get("pending")):
+                    return direct
                 return selected
             if (kind == "chat" and not (_LOOKUP.search(text) or _SOURCE.search(text)
                                         or model_handoff.PREVIOUS_QUESTION.fullmatch(text)

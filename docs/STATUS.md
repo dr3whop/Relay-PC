@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Personal Auto routing · December 26, 2026
+
+The human-chat baseline found that Auto could return a routing error for a greeting or a local price comparison when plain Chat could answer. The new route handles a standalone greeting and the checked pack comparison before utility selection. It also uses the existing table and image paths for the affected requests. The exact live prompts remain part of the audit retest.
+
 ### Live weather · December 26, 2026
 
 The human-chat audit found two follow-up failures in the initial release. The follow-up handler now accepts an empty classifier location and a city or ZIP change following a completed forecast in the same chat. The regression checks exercise both routes and the conversation boundary.

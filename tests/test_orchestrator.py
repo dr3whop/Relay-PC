@@ -499,6 +499,34 @@ class Jobs(TestCase):
         self.assertIn("SaveImage", context)
         self.assertFalse(tools)
 
+    def test_auto_greeting_and_checked_price_do_not_call_the_router(self):
+        with mock.patch("orchestrator._utility_steps") as select:
+            greeting = self.utility_result(self.submit("hey, how's it going?"), "route_message")
+            self.assertIn("Hey!", greeting["answer"])
+            ticket = self.submit("i need 7 brackets. singles are 13 bucks or packs of 4 are 47. cheapest way to buy em?")
+            self.assertTrue(self.core.process_one())
+            self.assertIn("$86", self.core.job(ticket["id"])["answer"])
+        select.assert_not_called()
+        self.assertFalse(self.studio.requests)
+
+    def test_auto_table_question_uses_the_attached_file(self):
+        name = self.core.upload("costs.csv", b"part,count,unit_price\nwasher,3,2.00\n", "owner")
+        with mock.patch("orchestrator._utility_steps") as select:
+            ticket = self.submit("how much do all these parts cost in total? use the prices in the attached table",
+                                 files=[name])
+        self.assertEqual(self.core.job(ticket["id"])["files"], [name])
+        self.assertNotIn("chatUtility", self.core.job(ticket["id"])["context"])
+        select.assert_not_called()
+
+    def test_auto_image_request_keeps_native_route_when_utility_scan_fails(self):
+        from orchestrator import UtilityRouting, plan_turn
+
+        data = dict(prompt="make me an original picture of a tiny paper boat floating in a rain puddle",
+                    autoRoute=True, mode="chat")
+        with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(answer="Routing failed")):
+            plan = plan_turn(self.core, self.owner, data)
+        self.assertEqual(plan.kind, "image")
+
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
         self.select_utility(("vectorize", {"format": "svg"}), ("vectorize", {"format": "stl"}),
