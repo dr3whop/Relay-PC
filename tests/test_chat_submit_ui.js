@@ -21,6 +21,7 @@ const musicJob = {
 async function browser() {
   const ids = new Map(), listeners = new Map(), timers = new Map();
   const requests = [];
+  const storage = new Map([['relay.device','test-session']]);
   let focus;
   function element(id='') {
     let html = '', parent;
@@ -58,7 +59,8 @@ async function browser() {
       querySelectorAll:()=>[], querySelector:()=>null,
       addEventListener:(name, handler)=>listeners.set(name,handler)
     },
-    localStorage:{getItem:key=>key==='relay.device'?'test-session':null},
+    localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),
+      removeItem:key=>storage.delete(key)},
     location:{hostname:'127.0.0.1',hash:''}, navigator:{},
     addEventListener(){}, matchMedia:()=>({matches:true}), glyphs:{}, URLSearchParams, AbortController,
     crypto:webcrypto, requestAnimationFrame(){}, cancelAnimationFrame(){},
@@ -187,4 +189,25 @@ test('Code capability sends the draft to the dedicated repository workflow',asyn
   assert.equal(ui.server.codeOnly,true);
   assert.equal(ui.byId('prompt').value,'Make invoice rounding easier to read.');
   assert.ok(ui.requests.every(({route})=>route!=='submit'));
+});
+
+test('Plain Chat stays scoped to its conversation and sends without automatic routing',async()=>{
+  const ui=await browser();
+  ui.server.thread=[{...musicJob,mode:'chat',state:'done',answer:'Ready.'}];
+  assert.match(ui.byId('mode').innerHTML,/Auto/);
+
+  await ui.click('choose','plain-chat');
+  assert.match(ui.byId('mode').innerHTML,/Chat/);
+  ui.byId('prompt').value='Explain how a paper boat floats.';
+  await ui.click('send');
+  const {body}=ui.requests.find(({route})=>route==='submit');
+  assert.equal(body.mode,'chat');
+  assert.equal(body.autoRoute,undefined);
+
+  await ui.click('new');
+  assert.match(ui.byId('mode').innerHTML,/Auto/);
+  await ui.click('chat',ticket.topic);
+  assert.match(ui.byId('mode').innerHTML,/Chat/);
+  await ui.click('choose','chat');
+  assert.match(ui.byId('mode').innerHTML,/Auto/);
 });
