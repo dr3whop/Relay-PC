@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Audio, visual and printer-file intent
+
+Ora distinguishes a standalone recording from a recording with visuals, and it uses the checked local inspection tools for slicer files, mesh placement, attached recordings and workshop photos. It omits absent tray assignments. Slicer or audio advisory results still depend on the supplied file and its actual measurements.
+
 ### Cold local routing and measured CAD requests
 
 Auto gives the first decision up to ten seconds on a fresh Ora prefix and keeps a five-second recovery window. Two failed calls return an actionable response without another inference. The tool catalog separates new downloadable CAD solids from mesh repair and slicer settings. Relay Help still handles explicit usage questions while Wi-Fi requests can name a network that contains Relay.

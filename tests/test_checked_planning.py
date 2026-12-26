@@ -174,6 +174,23 @@ class SemanticRoutingTests(TestCase):
         self.assertNotIn("observed", json.loads(first["messages"][1]["content"]))
         self.assertIn("observed", json.loads(second["messages"][1]["content"]))
 
+    def test_tpu_preflight_recovery_keeps_the_mapping_typed(self):
+        from orchestrator import _route_utility
+
+        tool = "bambu_print_studio"
+        self.infer.side_effect = [
+            self.completion({"t": tool, "a": {"action": "preflight", "ams_mapping": "first-generation"}}),
+            self.completion({"t": tool, "a": {"action": "preflight"}}),
+        ]
+        result = _route_utility(self.client, self.ora,
+                                "Will the first-gen AMS handle this 95A TPU plate?",
+                                "plate.3mf: a slicer project", (tool,), lambda: False)
+
+        self.assertEqual(result.pass_number, 2)
+        self.assertEqual(result.steps, (dict(tool=tool, arguments={"action": "preflight"}),))
+        for call in self.infer.call_args_list:
+            self.assertIn("explicit filament IDs to slots or external", call.args[1]["messages"][0]["content"])
+
     def test_cold_timeout_budget_allows_prefill_and_skips_another_unavailable_call(self):
         from orchestrator import _route_utility
 

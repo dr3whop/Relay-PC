@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Clearer creation and analysis requests
+
+Auto distinguishes an original audio recording from a multimedia bundle, a new workbook from an ordinary answer, and printer-file preflight from live printer status. Diagram selection uses a short connection sequence the exporter can render.
+
 ## December 26, 2026 · Cold local routing
 
 Auto allows more time for an uncached Ora decision and reports repeated request failures directly. The catalog distinguishes new measured STL models from repairs, and follow-up instructions about supplied Wi-Fi settings stay eligible for QR generation.
