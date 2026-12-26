@@ -1,4 +1,5 @@
 """Offline simulations. No external DNS, provider, page, model or desktop."""
+from datetime import date
 import os
 from unittest import TestCase, mock
 
@@ -26,6 +27,35 @@ class ResearchTests(TestCase):
 
     def gather(self, query="Hubble telescope", **opts):
         return web_research.gather(query, lambda: False, self.status, **opts)
+
+    def test_amtrak_generic_and_direct_cite_the_exact_publisher_preview(self):
+        url = web_research._AMTRAK_TIMETABLE
+        preview = dict(url=url, title="Amtrak Schedules and Timetables", snippet="Choose travel dates and two stations.")
+        wrong = dict(preview, url="https://en.wikipedia.org/wiki/Amtrak")
+        self.search.return_value = [wrong, preview]
+        for query in ("Find current public sources about the latest Amtrak timetable.", url):
+            with self.subTest(query=query):
+                self.read.reset_mock()
+                rows = self.gather(query)
+                self.assertEqual(self.read.call_args.args[0], [url])
+                self.assertEqual([(row["url"], row["kind"], row["snippet"]) for row in rows],
+                                 [(url, "preview", preview["snippet"])])
+        self.search.reset_mock()
+        with self.assertRaisesRegex(ValueError, "browser-rendered"):
+            self.gather(url, question="Read the rendered page.")
+        self.search.assert_not_called()
+
+    def test_direct_and_natural_meteor_questions_read_the_dated_calendar(self):
+        url = web_research.web_pages.METEOR_CALENDAR
+        page = dict(title="Calendar", snippet="An upcoming dated shower.")
+        self.read.return_value = {url: page}
+        question = "Can you check the web for the next visible meteor shower over New York?"
+        self.assertEqual(self.gather(question, question=question)[0]["url"], url)
+        self.assertEqual(self.read.call_args.kwargs["meteor_since"], date.today())
+        direct = f"Read {url} and tell me the next major meteor shower after December 26, 2026."
+        self.assertEqual(self.gather(url, question=direct)[0]["kind"], "page")
+        self.assertEqual(self.read.call_args.kwargs["meteor_since"], date(2026, 12, 27))
+        self.search.assert_not_called()
 
     def test_distinct_searches_diverse_hosts_and_page_provenance(self):
         same = result("science.nasa.gov", "images")

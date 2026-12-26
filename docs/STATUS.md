@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Publisher timetable and meteor citations
+
+General Amtrak timetable requests use the official timetable URL. When the reader cannot open it, Relay can cite the exact URL as a search preview. Upcoming meteor requests use the dated publisher calendar and exclude expired peak windows. Local visibility depends on the publisher evidence.
+
 ### Tough PLA nozzle advice
 
 The nozzle advisor accepts Tough PLA and PLA Tough and returns the standard PLA starting points for the requested nozzle size. Use the exact spool preset for printing.

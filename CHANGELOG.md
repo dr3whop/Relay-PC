@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Publisher timetable and meteor citations
+
+General Amtrak timetable searches prioritize its timetable page and can show a labeled publisher search preview if the page is unavailable. Upcoming meteor questions select the first relevant dated entry on the American Meteor Society calendar.
+
 ## December 26, 2026 · Tough PLA nozzle advice
 
 Tough PLA and PLA Tough use the existing PLA starting points with the requested nozzle diameter.

@@ -1,4 +1,5 @@
 """Read simulated publisher pages without public network or a model."""
+from datetime import date
 from io import BytesIO
 import socket
 import ssl
@@ -25,6 +26,29 @@ def address(ip):
 
 
 class PageTests(TestCase):
+
+    def test_meteor_calendar_selects_the_first_dated_peak_at_or_after_cutoff(self):
+        def card(name, peak, description):
+            return (f'<article class="shower-card"><h2>{name}</h2>'
+                    f'<p class="shower-description">{description}</p>'
+                    f'<div>on peak night ({peak}).</div></article>')
+
+        html = ("<title>Example meteor calendar</title>"
+                + card("Past shower", "Dec 21–22, 2026", "An earlier December result.")
+                + card("Spring shower", "Apr 21–22, 2027", "A later result.")
+                + card("New Year shower", "Dec 31–Jan 1, 2027", "Timing favors western Europe.")
+                + card("Winter shower", "Jan 3–4, 2027", "Visible in the northern hemisphere."))
+        url = pages.METEOR_CALENDAR
+        self.reply(html.encode())
+        row = pages.read([url], "", self.cancel.is_set, meteor_since=date(2026, 12, 26))[url]
+        self.assertIn("New Year shower. peak night (Dec 31–Jan 1, 2027)", row["snippet"])
+        self.assertIn("Timing favors western Europe.", row["snippet"])
+        self.assertNotIn("Past shower", row["snippet"])
+        self.reply(html.encode())
+        row = pages.read([url], "", self.cancel.is_set, meteor_since=date(2027, 1, 2))[url]
+        self.assertIn("Winter shower. peak night (Jan 3–4, 2027)", row["snippet"])
+        self.reply(html.encode())
+        self.assertEqual(pages.read([url], "", self.cancel.is_set, meteor_since=date(2028, 1, 1)), {})
 
     def test_render_only_does_not_use_the_static_page(self):
         url = "https://example.org/dynamic"
