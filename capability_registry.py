@@ -87,7 +87,7 @@ TOOLS = {
         flow_cap=("number", "Maximum volumetric flow in mm³/s."),
         fan_percent=("number", "Replacement nonzero fan speed in percent."),
         variables=("object", "Replacement values for named OpenSCAD variables."),
-        application=("string", "Slicer to open: auto, bambu, orca or connect."),
+        application=("string", "Only for action open: auto, bambu, orca or connect."),
         material=("string", "User-specified filament for geometry-only preflight."),
         feed_route=("string", "Explicit geometry-preflight feed route: ams or external."),
         output="Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch.", scope="Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval.",

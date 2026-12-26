@@ -1478,7 +1478,8 @@ def _clipboard_preflight_followup(steps, entry_id):
         return steps
     step, = steps
     tool, args = step["tool"], step["arguments"]
-    if tool == "bambu_print_studio" and args == {"action": "preflight"}:
+    if (tool == "bambu_print_studio" and args.get("action") == "preflight"
+            and args.keys() <= {"action", "application"}):
         return (dict(tool="clipboard_history", arguments=dict(action="preflight", entry=entry_id)),)
     if tool == "clipboard_history" and args == {"action": "preflight"}:
         return (dict(tool=tool, arguments=args | {"entry": entry_id}),)
