@@ -25,6 +25,12 @@ from tests.test_comfy_jobs import PNG
 
 
 class HelpRetrieval(TestCase):
+    def test_one_off_reminder_help_reads_the_bundled_schedule_guide(self):
+        sections = help_sections("show me how you would set up a one-off reminder to check a pretend workshop "
+                                 "order tomorrow. no schedule changes yet")
+        self.assertEqual(sections[0].heading, "Documents and scheduled work")
+        self.assertIn("calendar icon", sections[0].text)
+
     def test_natural_help_questions_find_the_bundled_procedures(self):
         for prompt, heading, fact in (
             ("how do i connect you to my phone", "Pair an iPhone", "Phone.cmd"),
@@ -518,6 +524,16 @@ class Jobs(TestCase):
         self.assertNotIn("chatUtility", self.core.job(ticket["id"])["context"])
         select.assert_not_called()
 
+    def test_explicit_duplicate_question_reads_only_the_quoted_folder(self):
+        result = dict(duplicate_groups=[{}], large_files=[], stale_files=[], errors=[])
+        prompt = 'search the sample folder "C:\\AuditFixture" for duplicate files. just show what you find'
+        with (mock.patch("orchestrator._utility_steps") as select,
+              mock.patch("file_organizer.scan_directory_health", return_value=result) as scan):
+            row = self.utility_result(self.submit(prompt), "folder_scan")
+        self.assertIn("1 duplicate group,", row["answer"])
+        scan.assert_called_once_with("C:\\AuditFixture")
+        select.assert_not_called()
+
     def test_named_library_chat_query_returns_the_indexed_passage_and_source(self):
         name = self.core.upload("workshop-guide.txt", b"BLUE ACORN FIELD GUIDE\n"
                                 b"The Blue Acorn sample cabinet is painted violet.\n", "owner")
@@ -600,7 +616,7 @@ class Jobs(TestCase):
         self.assertFalse(self.studio.requests)
 
     def test_folder_commands_are_read_only_and_service_probes_never_opt_into_remote(self):
-        self.select_utility("folder_plan", "folder_scan", "service_probe", "service_probe")
+        self.select_utility("folder_plan", "service_probe", "service_probe")
         folder = r"C:\My Downloads"
         plan = dict(moves=[{}], errors=[])
         scan = dict(duplicate_groups=[{}], large_files=[], stale_files=[], errors=[])
@@ -616,7 +632,7 @@ class Jobs(TestCase):
             organize.assert_called_once_with(folder, apply=False)
 
             row = self.utility_result(self.submit(f'Find duplicates in "{folder}"'), "folder_scan")
-            self.assertIn("1 duplicate groups", row["answer"])
+            self.assertIn("1 duplicate group,", row["answer"])
             inspect.assert_called_once_with(folder)
 
             self.utility_result(self.submit("Check LM Studio and ComfyUI"), "service_probe")

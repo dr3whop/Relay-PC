@@ -108,6 +108,7 @@ _HELP_ALIASES = {
     "handoff": "handoff handoffs hand delegate delegation delegating transfer transferring specialist specialists",
     "media": "media comfyui image images video videos music render",
     "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
+    "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",
     "capabilities": "capability capabilities features tools skills",
 }
 _HELP_TERMS = {alias: topic for topic, aliases in _HELP_ALIASES.items() for alias in aliases.split()}
@@ -178,6 +179,10 @@ def help_sections(prompt, *, root=None):
                 heading.add("github")
             score = (4 * len(query & heading) + 3 * len(words & heading_words)
                      + len(query & body) + len(words & body_words))
+            if "schedule" in query and "schedule" in heading:
+                score += 8
+                if ("reminder" in words or {"one", "off"} <= words) and section.heading == "Documents and scheduled work":
+                    score += 12
             if overview and section.heading == "What Relay can do":
                 score += 10
             if score:

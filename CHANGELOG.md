@@ -6,6 +6,12 @@
 - Use singular wording when a verified backup contains one entry.
 - Keep the existing Studio default if the chat router supplies an unsupported preset and the user did not request a preset.
 
+## Chat response details · December 26, 2026
+
+- Show rounded freezing temperatures without a negative zero and allow Temporary Chat to use harmless fictional names from its current conversation.
+- Include the bundled schedule guide when answering a one-time reminder setup question.
+- Report an unavailable saved fact without making a general claim about memory, and route a quoted-folder duplicate query to the read-only scan.
+
 ## Read-only status and editable charts · December 26, 2026
 
 - Route explicit device, PC and briefing status questions to read-only handlers. Keep Mermaid and editable flowchart requests on the diagram export path.

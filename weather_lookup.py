@@ -305,7 +305,7 @@ def lookup(location, *, cancelled=lambda: False):
 def _temperature(fahrenheit):
     if fahrenheit is None:
         return "unavailable"
-    return f"{fahrenheit:.0f}°F ({(fahrenheit - 32) * 5 / 9:.0f}°C)"
+    return f"{round(fahrenheit)}°F ({round((fahrenheit - 32) * 5 / 9)}°C)"
 
 
 def format_forecast(forecast, request):
