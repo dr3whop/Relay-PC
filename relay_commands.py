@@ -84,6 +84,7 @@ class HelpSection(NamedTuple):
 # Use the shipped user guides, including setup procedures and scope limits.
 # Engineering plans and test reports are not sources for current capabilities.
 WINDOWS_TRAY_SECTION = "Use the Windows command bar"
+LOCAL_API_HELP_SECTION = "Connect through the local Chat API"
 MCP_HELP_SECTION = "Connect local apps with MCP"
 CAPABILITY_REFERENCE = "Personal Auto capability reference"
 CAPABILITY_GUIDE = "README.md"
@@ -97,7 +98,7 @@ _HELP_GUIDES = {
     CAPABILITY_GUIDE: None,
     "FIRST_SESSION.html": None,
     "docs/GITHUB_READER.md": ("Configure a separate online session", "Expiry and recovery"),
-    "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay", MCP_HELP_SECTION),
+    "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay", MCP_HELP_SECTION, LOCAL_API_HELP_SECTION),
     "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Canvas and reusable artifacts", "Search a project library",
                           "Voice and selected media", "Project profiles and schedules"),
     "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),

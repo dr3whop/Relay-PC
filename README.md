@@ -86,6 +86,10 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 
 Use the four-tab **Settings** modal to find model, voice and connection controls. Chat smooths streamed tokens with a `requestAnimationFrame` loop targeting 60 fps, and cached sidebar views render in under 16 ms on the warm path. Use **↻ Restart** in the top bar of the local PC session to restart Relay. In **Pair your phone**, select **Start Phone.cmd** to set up private Tailscale Serve and fill the pairing address. Sign in to the same tailnet on both devices first. [Phone setup](START_HERE.html#pair-an-iphone) The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
 
+## Connect through the local Chat API
+
+In Personal, open **Settings → Connections → Advanced · Local API** and choose **Copy Local API Endpoint & Key**. A compatible local client can discover Relay's model and send text requests through Personal Chat, including indexed Library lookups. Treat the key like a password. See [local API setup and supported fields](docs/APPS.md#connect-through-the-local-chat-api).
+
 ## Connect local apps with MCP
 
 On the signed-in PC, open **Settings → Connections → Advanced · Connect other apps with MCP**. Personal starts with no connected or shared MCP tools. Use the [MCP setup guide](docs/APPS.md#connect-local-apps-with-mcp) to approve a local server or give an external client an access key. Relay keeps the setup file in the private profile.

@@ -381,6 +381,19 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+LOCAL_API_GATEWAY = _tool(
+    "Accept one authenticated OpenAI-compatible local text conversation through Relay Personal.",
+    model=("string", "The local model identifier returned by GET /v1/models."),
+    messages=("array", "Optional leading system or developer text, then alternating user and assistant text messages."),
+    stream=("boolean", "Return the completed reply in server-sent event format."),
+    n=("integer", "Use one completion."),
+    output="An OpenAI-compatible chat completion, or a status requiring review in Relay.",
+    scope="Loopback access using a revocable key from the current signed-in Personal PC session.",
+    downstream=("library", "pc_health", "refine_prompt"),
+)
+LOCAL_API_GATEWAY["parameters"]["required"] = ["model", "messages"]
+
+
 CANVAS_REWRITE = _tool(
     "Rewrite a selected span inside a saved chat response or artifact draft.",
     source=("string", "Completed response identifier in the current project."),
