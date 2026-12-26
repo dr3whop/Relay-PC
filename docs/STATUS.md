@@ -19,7 +19,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Movie handoff and exact-page grounding
 
-Media Studio distinguishes complete silence from narration without music and rechecks an inconclusive GPU release at the end of shot rendering. A direct request for a rendered first author and link can use a visible byline from that exact page. Compact model answers retain the complete verified URL.
+Media Studio distinguishes complete silence from narration without music and rechecks an inconclusive GPU release at the end of shot rendering. A direct request for a rendered first author and link can use a visible byline or a quotation's author label from that exact page. Compact model answers retain the complete verified URL.
 
 ### Workbook analysis browser reports
 
