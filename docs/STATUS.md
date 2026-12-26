@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Recurring movie objects
+
+The local movie planner can keep a recurring object's material, scale, shape and color in its checked shot prompts. It preserves the separate character bindings and the existing export audio settings.
+
 ### First route after an Ora reload
 
 The first general Auto decision after a verified local Ora reload has extra time for cold inference. A completed response restores the normal routing deadlines.

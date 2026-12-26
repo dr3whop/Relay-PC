@@ -13,6 +13,7 @@ _DRAFT = dict(
     style="35mm film, natural light and muted colors.",
     cast=[dict(name="Ada", look="a young sailor with short black hair and a red coat"),
           dict(name="Lee", look="a retired captain with a white beard and navy cap")],
+    props=[],
     shots=[
         dict(camera="Wide establishing shot, slow push in", action="Waves crash over the sleeping harbor wall."),
         dict(camera="Close-up, slow dolly in", action="Ada turns toward the light at the harbor entrance."),
@@ -160,6 +161,26 @@ class MoviePlanTests(TestCase):
                      "A beam of light shines through the mist."])]
         result = self.direct(dict(_DIRECTION, shots=shots, cast=[]))
         self.assertEqual(result["cast"], [[], [], [], [], []])
+
+    def test_recurring_props_keep_their_material_in_isolated_shots(self):
+        shots = [
+            dict(camera="Tight detail shot, shallow focus", action="Rain strikes a blue paper boat on the wet curb."),
+            dict(camera="Low angle tracking shot", action="The boat spins downstream past pebbles and grass."),
+            dict(camera="Wide shot, slow pull back", action="Rain spatters on the reeds beside an empty pond."),
+            dict(camera="Close-up, slow dolly in", action="A current turns the boat toward the deeper pool."),
+            dict(camera="Wide establishing shot, slow push in", action="The boat comes to rest beside a floating leaf."),
+        ]
+        draft = dict(_DIRECTION, title="Blue Boat", premise="A paper boat drifts to a pond.", cast=[],
+                     leadSetting="", shots=shots, props=[dict(name="paper boat", look="a palm-sized folded blue paper boat")])
+        result = self.direct(draft)
+        self.assertEqual(result["cast"], [[], [], [], [], []])
+        for index in (0, 1, 3, 4):
+            self.assertIn("paper boat is a palm-sized folded blue paper boat.", result["plan"]["shots"][index])
+        self.assertNotIn("paper boat", result["plan"]["shots"][2])
+
+    def test_older_drafts_without_props_still_compile(self):
+        previous = {key: value for key, value in _DRAFT.items() if key != "props"}
+        self.assertEqual(movie_plan.compile_plan(previous), movie_plan.compile_plan(_DRAFT))
 
     def test_silent_cast_free_movie_accepts_empty_lead_setting_and_keeps_shot_locations(self):
         self.job["context"] = {"mediaStudio": {"include_music": False, "include_narration": False}}
