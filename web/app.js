@@ -2318,11 +2318,8 @@ function patchAnswerNodes(parent,preview){
   }
 }
 let liveAnswerStream=null;
-const canSmoothAnswer=()=>typeof requestAnimationFrame==='function'&&typeof HTMLTemplateElement==='function';
-function clearLiveAnswer(){
-  if(liveAnswerStream?.frame!=null)cancelAnimationFrame(liveAnswerStream.frame);
-  liveAnswerStream=null;
-}
+const canPatchAnswer=()=>typeof HTMLTemplateElement==='function';
+function clearLiveAnswer(){liveAnswerStream=null}
 function paintLiveAnswer(stream,format=streamingAnswer){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const preview=document.createElement('template');
@@ -2330,60 +2327,20 @@ function paintLiveAnswer(stream,format=streamingAnswer){
   patchAnswerNodes(stream.element,preview.content);
   if(bottom)page.scrollTop=page.scrollHeight;
 }
-function scheduleLiveAnswer(stream){
-  if(stream.frame!=null||stream.answer===stream.target)return;
-  stream.frame=requestAnimationFrame(time=>{
-    stream.frame=null;
-    if(stream.element!==$('liveAnswer')){clearLiveAnswer();return}
-    const remaining=stream.target.length-stream.answer.length;
-    // Aim for a few characters per frame, increasing the rate when updates arrive in bursts.
-    const elapsed=Math.min(34,time-(stream.time??time-1000/60));
-    stream.time=time;
-    stream.credit+=elapsed*(72+Math.max(0,remaining-18)*5)/1000;
-    const count=Math.min(remaining,Math.floor(stream.credit));
-    if(count){
-      let end=stream.answer.length+count;
-      const next=stream.target.charCodeAt(end);
-      if(next>=0xDC00&&next<=0xDFFF)end++; // Keep a UTF-16 surrogate pair together.
-      stream.credit=Math.max(0,stream.credit-(end-stream.answer.length));
-      stream.answer=stream.target.slice(0,end);
-      paintLiveAnswer(stream);
-    }
-    if(stream.answer===stream.target){stream.time=null;stream.credit=0}
-    else scheduleLiveAnswer(stream);
-  });
-}
 function syncLiveAnswer(job){
-  if(!canSmoothAnswer())return;
+  if(!canPatchAnswer())return;
   const element=$('liveAnswer');
   if(!element||!streaming(job)){clearLiveAnswer();return}
-  const target=job.answer||'';
-  if(liveAnswerStream?.id!==job.id){
-    clearLiveAnswer();
-    // A just-submitted job can already have text in its first thread snapshot.
-    const answer=pendingTurn?.id===job.id?'':target;
-    liveAnswerStream={id:job.id,element,answer,target,frame:null,time:null,credit:0};
-    paintLiveAnswer(liveAnswerStream);
-    scheduleLiveAnswer(liveAnswerStream);
-    return;
-  }
-  const stream=liveAnswerStream,remounted=stream.element!==element;
-  stream.element=element;
-  stream.target=target;
-  // Steering may replace the snapshot. Drop the previous response before resuming.
-  if(!target.startsWith(stream.answer)){
-    stream.answer='';
-    paintLiveAnswer(stream);
-  }else if(remounted)paintLiveAnswer(stream);
-  scheduleLiveAnswer(stream);
+  const answer=job.answer||'';
+  const stream=liveAnswerStream;
+  if(stream?.id===job.id&&stream.element===element&&stream.answer===answer)return;
+  liveAnswerStream={id:job.id,element,answer};
+  paintLiveAnswer(liveAnswerStream);
 }
 function flushLiveAnswer(id,answer){
   const stream=liveAnswerStream;
   if(!stream||stream.id!==id||stream.element!==$('liveAnswer'))return;
-  if(stream.frame!=null)cancelAnimationFrame(stream.frame);
-  stream.frame=stream.time=null;
-  stream.credit=0;
-  stream.answer=stream.target=typeof answer==='string'?answer:stream.target;
+  if(typeof answer==='string')stream.answer=answer;
   paintLiveAnswer(stream,rich);
 }
 function desktopStep(job){
@@ -2603,7 +2560,7 @@ function syncMobileRunActions(job){
 function runningResponse(job){
   const desktop=job.mode==='desktop';
   const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
-  return `<div id="liveAnswer" class="prose reply-prose">${canSmoothAnswer()?'':streamingAnswer(job.answer)}</div>
+  return `<div id="liveAnswer" class="prose reply-prose">${canPatchAnswer()?'':streamingAnswer(job.answer)}</div>
     <section class="run-info${job.mode==='chat'?' response-progress':''}" aria-label="Task progress">
       ${liveJob(job)?liveStatus(job):job.mode==='desktop'&&desktopAccess?`<div class="desktop-live"><strong>${entireDesktop(desktopAccess)?'Full access':'Window access'}</strong>
         <bdi class="cut">${esc(desktopAccess.name)}</bdi>
@@ -2638,7 +2595,7 @@ function showProgress(job,update){
   const previousAnswer=job.answer;
   Object.assign(job,update);
   if(job.answer!==previousAnswer){
-    if(canSmoothAnswer())syncLiveAnswer(job);
+    if(canPatchAnswer())syncLiveAnswer(job);
     else $('liveAnswer').innerHTML=streamingAnswer(job.answer);
   }
   text('runStage',stage(job));

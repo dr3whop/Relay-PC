@@ -121,7 +121,7 @@ class SemanticRoutingTests(TestCase):
                               names, lambda: False)
 
     def test_fast_pass_exits_on_chat_and_on_a_match_with_missing_or_complete_arguments(self):
-        from capability_registry import build_capability_manifest
+        from capability_registry import compact_capability_manifest
 
         for output in ({"t": "chat"}, {"t": "video"}, {"t": "music", "a": {"concept": "country living"}}):
             with self.subTest(output=output):
@@ -135,7 +135,7 @@ class SemanticRoutingTests(TestCase):
                 self.assertEqual(payload["model"], self.ora)
                 self.assertEqual(payload["temperature"], 0)
                 self.assertLessEqual(payload["max_tokens"], 160)
-                self.assertTrue(payload["messages"][0]["content"].startswith(build_capability_manifest()))
+                self.assertTrue(payload["messages"][0]["content"].endswith(compact_capability_manifest()))
 
     def test_explicit_recording_survives_a_chat_classification_without_an_extra_pass(self):
         from orchestrator import _route_utility
@@ -166,6 +166,13 @@ class SemanticRoutingTests(TestCase):
         self.assertEqual(result.pass_number, 2)
         self.assertEqual(result.steps[0]["tool"], "weather")
         self.assertEqual(self.infer.call_count, 2)
+        from capability_registry import build_capability_manifest, compact_capability_manifest
+
+        first, second = [call.args[1] for call in self.infer.call_args_list]
+        self.assertIn(compact_capability_manifest(), first["messages"][0]["content"])
+        self.assertIn(build_capability_manifest(), second["messages"][0]["content"])
+        self.assertNotIn("observed", json.loads(first["messages"][1]["content"]))
+        self.assertIn("observed", json.loads(second["messages"][1]["content"]))
 
     def test_second_pass_chat_verdict_does_not_run_audit(self):
         result = self.route({"t": "miss"}, {"t": "chat"})

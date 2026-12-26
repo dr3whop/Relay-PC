@@ -1,5 +1,9 @@
 # Relay change history
 
+## Faster local replies
+
+Auto uses a compact capability catalog on the first pass and keeps the fuller catalog for recovery. Plain one-sentence requests use a smaller text-only prompt. The browser shows each received response snapshot immediately.
+
 ## Compact chat controls
 
 Search quick tools with Ctrl+K, drop local files anywhere in an open chat, return to the latest message, or regenerate an eligible text reply in a fresh chat. Mobile task controls keep the stage and Stop in the bottom dock. Generated Office copies display a file card and a response preview.

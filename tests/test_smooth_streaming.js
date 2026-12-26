@@ -8,17 +8,15 @@ const app=readFileSync(join(__dirname,'..','web','app.js'),'utf8');
 const streamingSource=app.slice(app.indexOf('function rich('),app.indexOf('function desktopStep('));
 const progressSource=app.slice(app.indexOf('async function pollProgress('),app.indexOf('async function pulse('));
 
-function fixture({answer='',pendingTurn=null}={}){
-  const frames=new Map(),paints=[];
-  let time=0,id=0,element={};
+function fixture({answer=''}={}){
+  const paints=[];
+  let element={};
   const job={id:'job',state:'running',answer};
   const context=vm.createContext({
-    job,paints,pendingTurn,HTMLTemplateElement:class{},Node:{TEXT_NODE:3,ELEMENT_NODE:1},
+    job,paints,HTMLTemplateElement:class{},Node:{TEXT_NODE:3,ELEMENT_NODE:1},
     $:()=>element, streaming:job=>job?.state==='running',
     view:'chat',current:'topic',topicData:[job],ticket:'ticket',busy:false,
     talkPanel:null,gameTalk:null,liveDialog:null,relayConnection(){},
-    requestAnimationFrame(callback){frames.set(++id,callback);return id},
-    cancelAnimationFrame(id){frames.delete(id)},
     formatMessage:text=>text
   });
   vm.runInContext(streamingSource+progressSource+`
@@ -26,15 +24,8 @@ function fixture({answer='',pendingTurn=null}={}){
     syncLiveAnswer(job);
   `,context);
   return {
-    context,frames,paints,
+    context,paints,
     update(answer){job.answer=answer;vm.runInContext('syncLiveAnswer(job)',context)},
-    frame(){
-      const callbacks=[...frames.values()];
-      frames.clear();
-      time+=1000/60;
-      callbacks.forEach(callback=>callback(time));
-      return paints.at(-1).answer;
-    },
     remount(){element={};return element},
     async poll(update,refresh=()=>{}){
       context.api=update;
@@ -44,75 +35,55 @@ function fixture({answer='',pendingTurn=null}={}){
   };
 }
 
-test('reply snapshots reveal text across frames and catch up faster with a larger backlog',()=>{
-  const regular=fixture(),burst=fixture();
-  regular.update('😀Hello world!');
-  assert.equal(regular.paints.at(-1).answer,'');
-  assert.equal(regular.frame(),'😀');
-  assert.ok(regular.frame().length<'😀Hello world!'.length);
-
+test('each received reply snapshot is visible immediately, including a complete Unicode character',()=>{
+  const f=fixture();
+  f.update('😀Hello world!');
+  assert.equal(f.paints.at(-1).answer,'😀Hello world!');
   const answer='A longer reply '.repeat(28);
-  burst.update(answer.slice(0,120));
-  burst.update(answer);
-  assert.equal(burst.frames.size,1);
-  const first=burst.frame();
-  assert.ok(first.length>regular.paints.at(-1).answer.length);
-  assert.ok(first.length<answer.length);
-  for(let i=0;i<120&&burst.frames.size;i++)burst.frame();
-  assert.equal(burst.paints.at(-1).answer,answer);
-  assert.equal(burst.frames.size,0);
+  f.update(answer);
+  assert.equal(f.paints.at(-1).answer,answer);
+  const count=f.paints.length;
+  f.update(answer);
+  assert.equal(f.paints.length,count);
 });
 
-test('the first snapshot of a new reply is paced, while reopening shows existing text',()=>{
+test('text already present in the first thread snapshot displays immediately',()=>{
   const answer='Text received before the first thread update';
-  const fresh=fixture({answer,pendingTurn:{id:'job'}});
-  assert.equal(fresh.paints.at(-1).answer,'');
-  assert.ok(fresh.frame().length<answer.length);
-  const reopened=fixture({answer});
-  assert.equal(reopened.paints.at(-1).answer,answer);
-  assert.equal(reopened.frames.size,0);
+  const f=fixture({answer});
+  assert.equal(f.paints.at(-1).answer,answer);
 });
 
 test('completion and failed jobs flush the terminal answer before refreshing',async()=>{
   for(const state of ['done','failed','cancelled']){
     const f=fixture();
     f.update('partial reply');
-    f.frame();
     const answer='partial reply with terminal text';
     await f.poll(async()=>({id:'job',topic:'topic',state,answer}),()=>{
       assert.equal(f.paints.at(-1).answer,answer);
       assert.equal(f.paints.at(-1).final,true);
-      assert.equal(f.frames.size,0);
     });
   }
 });
 
-test('a progress error or Stop flushes all received text and clears the pending frame',async()=>{
+test('a progress error or Stop flushes all received text',async()=>{
   const f=fixture();
   f.update('received before connection dropped');
   await assert.rejects(f.poll(async()=>{throw Error('Disconnected')}),/Disconnected/);
   assert.equal(f.paints.at(-1).answer,'received before connection dropped');
-  assert.equal(f.frames.size,0);
   f.update('received before connection dropped and then recovered');
   vm.runInContext("flushLiveAnswer('job')",f.context);
   assert.equal(f.paints.at(-1).answer,'received before connection dropped and then recovered');
-  assert.equal(f.frames.size,0);
 });
 
-test('remounting preserves the reveal position and a rewritten answer drops old text',()=>{
+test('a remount paints the latest text and a rewritten answer drops the earlier text',()=>{
   const f=fixture();
   f.update('The original response');
-  const visible=f.frame();
   const current=f.remount();
   f.update('The original response is still running');
   assert.equal(f.paints.at(-1).element,current);
-  assert.equal(f.paints.at(-1).answer,visible);
+  assert.equal(f.paints.at(-1).answer,'The original response is still running');
   f.update('Revised response');
-  assert.equal(f.paints.at(-1).answer,'');
-  assert.ok('Revised response'.startsWith(f.frame()));
-  f.remount();
-  f.frame();
-  assert.equal(f.frames.size,0);
+  assert.equal(f.paints.at(-1).answer,'Revised response');
 });
 
 test('open Markdown fences keep a valid preview and unchanged nodes keep their identity',()=>{

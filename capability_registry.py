@@ -218,6 +218,13 @@ def build_capability_manifest():
     return "\n".join(rows)
 
 
+@lru_cache(maxsize=1)
+def compact_capability_manifest():
+    """Keep descriptions and argument names in a stable first-pass prefix."""
+    return "\n".join(f"{name}: {tool['purpose']} | {','.join(tool['parameters']['properties'])}"
+                     for name, tool in sorted(TOOLS.items()))
+
+
 _TEXT_LIMIT = 128 * 1024
 _ARCHIVE_LIMIT = 2 * 1024 * 1024
 _GCODE = re.compile(rb"(?m)^(?:[GM]\d{1,3}(?:[ \t;]|$))")

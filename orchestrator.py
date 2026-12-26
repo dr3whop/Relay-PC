@@ -951,7 +951,7 @@ def _classify_utility(client, model, prompt, context, names, cancelled, deadline
         prompt, context,
         lambda rules, inputs, fmt: client.classify_tool_intent(
             model, (), rules, inputs, fmt, cancelled, deadline,
-            max_tokens=96 if pass_number == 1 else 160),
+            max_tokens=85 if pass_number == 1 else 160),
         names=names, route_pass=pass_number, evidence=evidence, pending=pending,
     )
 
