@@ -745,6 +745,12 @@ Keep the phone sequence aligned with `Phone.cmd` and `phone_check.running_mode`,
 
 Run `python -m unittest tests/test_orchestrator.py tests/test_offline_launchers.py` and `Check.cmd --no-pause` on Windows. The scripted model tests verify that the right excerpts reach the system message, the original question reaches the user message and the local excerpts remain available after a refused connection. To roll back, revert the retrieval and worker changes. No data migration is needed.
 
+## Bambu Print Studio report downloads
+
+Personal Auto routes attached print files to `orchestrator.py` and `_print_studio_utility`. Inspection returns the source filename from `inspect_file`. Preflight reads the same field from its inspection summary. The worker uses `desk.numbered_name` to keep the report filename within Relay's file limit. The report names include the attachment stem, and the existing utility chain bundles ordered results in a ZIP. The JSON payload and preflight validation use the existing Print Studio implementation.
+
+Run the two-attachment regression in `tests/test_orchestrator.py`, then run `Check.cmd --no-pause`. In Personal Auto, attach two sliced 3MF fixtures and request preflight for each. Open the ZIP and match each JSON filename and summary to its source. This requires no printer connection. Revert the naming change to restore the previous generic report labels.
+
 ## Live weather in Personal Chat
 
 The chat forecast rounds temperatures to integers before displaying them. A reading that rounds to zero always displays as zero. In `temporary_chat.SYSTEM`, harmless fictional names are ordinary current-chat context. The same isolated history, model and no-tools policy still applies. Regular Chat distinguishes an unavailable saved fact from a statement about memory settings. Help retrieves the existing schedule guide for reminder questions, and a quoted local folder in a duplicate-search request reaches the existing read-only scan. Run `python -m unittest tests.test_weather_lookup tests.test_temporary_chat tests.test_orchestrator` and `Check.cmd --no-pause`. Test near-freezing weather, use a harmless name in temporary chats, check a one-time reminder question against the guide, and scan duplicates in a synthetic folder. Revert the patch and restart for the previous behavior.
