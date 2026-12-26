@@ -20,7 +20,7 @@ import model_handoff
 import task_planning
 from capability_registry import TOOLS, attachment_context, build_capability_manifest, missing_inputs
 from qwen_runtime import ORA
-from checked_planning import select_tools
+from checked_planning import captured_dimensions_preflight, select_tools
 import document_operations
 import evidence as calculations
 import voice_settings
@@ -1044,7 +1044,22 @@ def _classify_media_revision(client, model, prompt, source, stopped):
     return None, ""
 
 
-def _route_utility(client, model, prompt, context, names, stopped, *, pending=None):
+def _route_utility(client, model, prompt, context, names, stopped, *, pending=None,
+                   previous_dimensions=False):
+    if previous_dimensions and "clipboard_history" in names:
+        started = time.perf_counter()
+        deadline = time.monotonic() + (12 if client.ora_cold_route else 5)
+        try:
+            preflight_requested = captured_dimensions_preflight(
+                prompt, lambda rules, inputs, fmt: client.classify_tool_intent(
+                    model, (), rules, inputs, fmt, stopped, deadline, max_tokens=32))
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            preflight_requested = False
+        if preflight_requested:
+            attempt = Attempt(1, "matched", round(1000 * (time.perf_counter() - started)),
+                              getattr(client, "last_route_prompt_tokens", None))
+            return UtilityRouting((dict(tool="clipboard_history", arguments={"action": "preflight"}),),
+                                  attempts=(attempt,))
     if pending and (source := pending.get("previous_media")):
         try:
             intent, scene = _classify_media_revision(client, model, prompt, source, stopped)
@@ -1106,7 +1121,8 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
                           fallback="pass_3_audit" if received else "routing_unavailable")
 
 
-def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None):
+def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None,
+                   previous_dimensions=False):
     from gpu_queue import Busy, Cancelled
     from model import Studio, Stopped
 
@@ -1118,7 +1134,8 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
             client.ora_cold_route = core.studio.ora_cold_route
             try:
-                return _route_utility(client, ORA, prompt, context, names, lease.cancelled, pending=pending)
+                return _route_utility(client, ORA, prompt, context, names, lease.cancelled,
+                                      pending=pending, previous_dimensions=previous_dimensions)
             finally:
                 core.studio.ora_cold_route = client.ora_cold_route
     except (Cancelled, Stopped):
@@ -1226,6 +1243,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         names += ("web",)
     stop = cancelled or core.stopping.is_set
     options = {"pending": pending} if pending else {}
+    if dimensions:
+        options["previous_dimensions"] = True
     selected = _utility_steps(core, model, prompt, context, names, stop, **options)
     if not isinstance(selected, UtilityRouting):
         plan = _utility_plan(selected)

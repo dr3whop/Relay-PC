@@ -7,7 +7,8 @@ from PIL import Image
 
 from checked_planning import select_tools
 from clipboard_history import ClipboardHistory
-from orchestrator import UtilityRouting, _clipboard_history
+from model import Studio
+from orchestrator import UtilityRouting, _clipboard_history, _clipboard_preflight_followup, _route_utility
 from relay import Relay
 from test_access import ScriptedStudio
 
@@ -93,14 +94,24 @@ class ClipboardHistoryTests(TestCase):
         self.assertFalse(self.core.clipboard_history.entries("unrelated"))
 
         self.core.clipboard_history.record(self.actor, "clipboard", "270 x 1 x 1 mm")
-        question = "Do those captured dimensions fit my P1S?"
+        question = "Will this fit?"
 
-        def followup(core, model, request, context, names, stopped):
+        def followup(core, model, request, context, names, stopped, *, previous_dimensions):
             self.assertEqual(request, question)
+            self.assertTrue(previous_dimensions)
             self.assertIn("Previous tool result", context)
             self.assertNotIn("24 x", context)
-            return UtilityRouting(({"tool": "bambu_print_studio",
-                                    "arguments": {"action": "preflight", "application": "Bambu Studio"}},))
+            client = Studio()
+            completion = {"choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps({"intent": "preflight"})}}]}
+            with mock.patch.object(client, "_intent_response", return_value=completion) as infer:
+                result = _route_utility(client, model, request, context, names, stopped,
+                                        previous_dimensions=previous_dimensions)
+            infer.assert_called_once()
+            payload = infer.call_args.args[1]
+            self.assertEqual(json.loads(payload["messages"][1]["content"]), {"request": question})
+            self.assertNotIn("capability catalog", payload["messages"][0]["content"])
+            return result
 
         with mock.patch("orchestrator._utility_steps", side_effect=followup):
             follow = self.core.dispatch("submit", {"mode": "chat", "autoRoute": True,
@@ -108,3 +119,9 @@ class ClipboardHistoryTests(TestCase):
                                         "desktop", self.owner)
             self.assertTrue(self.core.process_one())
         self.assertIn("24 × 36 × 48 mm dimensions fit", self.core.job(follow["id"])["answer"])
+
+    def test_selected_fileless_slicer_step_still_binds_capture(self):
+        steps = ({"tool": "bambu_print_studio",
+                  "arguments": {"action": "preflight", "application": "Bambu Studio"}},)
+        self.assertEqual(_clipboard_preflight_followup(steps, "capture"),
+                         ({"tool": "clipboard_history", "arguments": {"action": "preflight", "entry": "capture"}},))

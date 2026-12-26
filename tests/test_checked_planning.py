@@ -139,6 +139,19 @@ class SemanticRoutingTests(TestCase):
                 inputs = json.loads(payload["messages"][1]["content"])
                 self.assertEqual(inputs["available"], ["bambu_printer_bridge", "music", "video", "weather"])
 
+    def test_dimensions_followup_abstention_or_timeout_keeps_general_selection(self):
+        from orchestrator import _route_utility
+
+        for first in (self.completion({"intent": "other"}), TimeoutError()):
+            with self.subTest(first=first):
+                self.infer.reset_mock()
+                self.infer.side_effect = [first, self.completion({"t": "media_gallery"})]
+                result = _route_utility(self.client, self.ora, "Show my project media.", "",
+                                        ("clipboard_history", "media_gallery"), lambda: False,
+                                        previous_dimensions=True)
+                self.assertEqual(result.steps, ({"tool": "media_gallery", "arguments": {}},))
+                self.assertEqual(self.infer.call_count, 2)
+
 
     def test_explicit_recording_survives_a_chat_classification_without_an_extra_pass(self):
         from orchestrator import _route_utility
