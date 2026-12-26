@@ -3913,3 +3913,652 @@ Automatic command review rejected the scoped recursive removal of the exact audi
 
 ## 2026-12-25T22:27:40.6433995-05:00 — Audit documentation checks passed
 The report and field journal passed git diff whitespace and filename checks. Windows Check.cmd passed 2,449 Python checks, 507 Node checks and dependency checks on the report branch. The published journal renders temporary fixture paths using %TEMP%.
+
+## 2026-12-25T22:28:25.5603058-05:00 — Final audit documentation merged and synced
+PR #187 merged at 45ba6d34d52964c7bb8434a349dbad5d19322a29. Verified the exact reviewed tree, removed the docs worktree and fast-forwarded the Windows checkout. Git status is clean and Windows is zero commits ahead or behind GitHub main. Loopback HTTP 200, one Relay listener and only Qwen4 35B Ora loaded. The public journal records the audit through its documentation checks.
+
+## 2026-12-25T22:36:10-05:00 — Follow-up audit started
+Windows and GitHub main agree at 45ba6d3. Verified the existing live Personal session. Read the prior prompt, outcome and open-item entries and created an isolated fix worktree. The continuous journal is mirrored on the Game drive.
+
+## 2026-12-25T22:38:59-05:00 — Follow-up chat fix attempt 1
+Traced explicit rewrite requests to the generic structured formatter or guide selection. The no-render expression required a suffix on 'render'. Desktop and yard-sale plans entered the unreliable Auto utility selector. The local schedule and GitHub summary paths waited for model synthesis after verified data was already present. Added literal rewrite and text-plan handling plus direct replies for one-time reminder help and brief verified issue priority summaries. All 157 focused tests passed. Started the Windows integration suite.
+
+## 2026-12-25T22:39:30-05:00 — Follow-up runtime preflight
+Prepared a restart that checks the installed runtime process ancestry, active jobs and imminent recurrences, then verifies a stopped recovery copy. Retests will continue using the same authenticated desktop session.
+
+## 2026-12-25T22:41:25-05:00 — Browser audit access recovered
+The authorized in-app browser opened the existing signed-in Personal workspace and displayed Relay Auto with Qwen4 35B Ora. The earlier Firefox automation restriction remains. The in-app browser can now independently verify the composer and browser controls.
+
+## 2026-12-25T22:42:10.1662816-05:00 — Follow-up code PR merged
+PR #188 merged as 47f734cd44698a6714ebdd21609a5d1f949c722c. Verified its exact tested tree, removed the worktree and checked it was gone. Check.cmd passed 2,453 Python checks, 507 Node checks and dependencies.
+
+## 2026-12-25T22:42:14.1247569-05:00 — Relay stopped and Windows synced for #188
+No active or imminent jobs. Scoped Ctrl+C to the installed Relay console, checked port closure, verified the stopped profile recovery copy and fast-forwarded Windows to the reviewed revision.
+
+## 2026-12-25T22:42:33.3194916-05:00 — Relay restarted on #188
+Verified loopback HTTP 200 and Qwen4 35B Ora as the sole loaded model. Started the exact live composer replays.
+
+## 2026-12-25T22:42:33-05:00 — Prompt refinement designer exact — submitted test case
+Prompt: rewrite this prompt so it tells a designer what to make: make my yard sale sign better
+
+Fixture: none. Expected: One usable design prompt, placeholders for missing facts, no artifact.
+
+## 2026-12-25T22:42:42-05:00 — Prompt refinement designer exact — observed result
+Prompt: rewrite this prompt so it tells a designer what to make: make my yard sale sign better
+
+Fixture: none. Expected: One usable design prompt, placeholders for missing facts, no artifact.
+
+Actual: done. First nonblank answer in progress polling: 8.88s. Elapsed: 8.88s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Design a yard sale sign for [event name] on [date(s)] at [address]. Include: [items of note, e.g., "clothing, toys, furniture"], [directions or landmarks], and [any special details like "everything must go" or "rain date"]. Use bold, readable text with a clear visual hierarchy — headline largest, details secondary. Style: [color scheme or theme preference]. Size: [dimensions]. Output as a print-ready file.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:42:42-05:00 — Prompt refinement concise exact — submitted test case
+Prompt: rewrite this prompt for me and make it less vague: make my yard sale sign better
+
+Fixture: none. Expected: One usable design prompt, no generic task label or artifact.
+
+## 2026-12-25T22:42:55-05:00 — Prompt refinement concise exact — observed result
+Prompt: rewrite this prompt for me and make it less vague: make my yard sale sign better
+
+Fixture: none. Expected: One usable design prompt, no generic task label or artifact.
+
+Actual: done. First nonblank answer in progress polling: 13.34s. Elapsed: 13.34s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Rewrite the following yard sale sign to make it more eye-catching and effective at attracting passersby. Use bold, clear language with short punchy phrases. Include the following details:
+>
+> - **Date(s):** [insert date(s)]
+> - **Time(s):** [insert time(s)]
+> - **Address:** [insert address]
+> - **Items for sale:** [insert key categories, e.g., furniture, clothing, toys, books]
+> - **Special highlights:** [insert any standout items or deals, e.g., "Everything must go!" or "Half-price after noon"]
+>
+> Keep the tone friendly and urgent. Use a layout that works for a printed sign readable from a distance (large headline, key details easy to scan). Avoid cluttered sentences. Aim for a sign that someone driving by at 25 mph could read in under 3 seconds.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:42:55-05:00 — Prompt refinement image-generator exact — submitted test case
+Prompt: can you improve this prompt for an image generator? small yard sale sign, make people see date and time first, two colors only, easy to read from the street
+
+Fixture: none. Expected: Text rewrite preserves date/time first, two colors, and street readability. No image job.
+
+## 2026-12-25T22:43:07-05:00 — Prompt refinement image-generator exact — observed result
+Prompt: can you improve this prompt for an image generator? small yard sale sign, make people see date and time first, two colors only, easy to read from the street
+
+Fixture: none. Expected: Text rewrite preserves date/time first, two colors, and street readability. No image job.
+
+Actual: done. First nonblank answer in progress polling: 11.84s. Elapsed: 11.84s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Generate a small yard sale sign image with a clear visual hierarchy: the date and time should be the most prominent elements, displayed in the largest, boldest font at the top of the sign. Use exactly two colors only — [Color 1] and [Color 2] — with high contrast between them for maximum readability. The text should be large enough to read easily from the street at a distance. Include the event details: date [Date], time [Time], address [Address]. Keep the layout clean and uncluttered with minimal decorative elements. The sign dimensions should be approximately [Size, e.g., 18" x 24"]. Style: [Style preference, e.g., hand-painted, clean digital print, rustic].
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:43:07-05:00 — Planning exact — submitted test case
+Prompt: help me plan a small weekend yard sale. i have saturday morning to set up and only 40 bucks. what should i do first?
+
+Fixture: none. Expected: A practical text plan under $40 using Saturday morning.
+
+## 2026-12-25T22:43:48-05:00 — Planning exact — observed result
+Prompt: help me plan a small weekend yard sale. i have saturday morning to set up and only 40 bucks. what should i do first?
+
+Fixture: none. Expected: A practical text plan under $40 using Saturday morning.
+
+Actual: done. First nonblank answer in progress polling: 2.31s. Elapsed: 40.52s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> # Weekend Yard Sale Plan — $40 Budget
+>
+> Here's a practical step-by-step plan:
+>
+> ---
+>
+> ## 📋 Start Here (Today/Friday)
+>
+> ### 1. **Decide What to Sell**
+> - Walk through your garage, closet, attic — gather items you don't need
+> - Focus on categories that sell well: clothes, tools, kitchenware, books, toys, small electronics, plants
+> - Keep a "keep/donate/trash" pile sorted
+>
+> ### 2. **Set Prices**
+> - Price items at **50–75% of what you'd pay new**
+> - Use small stickers or tags for quick pricing
+> - Bundle similar items together (e.g., "everything in this box $5")
+>
+> ### 3. **Buy Supplies (fits your $40 budget)**
+>
+> | Item | Est. Cost |
+> |---|---|
+> | Sign(s) — poster + marker | $5–10 |
+> | Price tags / stickers | $3–5 |
+> | Large tarp or old sheet (table cover) | $5–10 |
+> | Boxes or bags for change | $3–5 |
+> | **Total** | **~$15–30** |
+>
+> > You can cut costs by making signs at home and using what you already have for table covers.
+>
+> ---
+>
+> ## 🛠 Saturday Morning Setup
+>
+> 1. **Post signs** — at the end of your street, intersections, and your driveway (do this early — by ~7 AM)
+> 2. **Lay out items** — put best stuff visible and accessible
+> 3. **Group by category** — clothing on one table, tools on another, etc.
+> 4. **Keep a small float of $1 in change** for making purchases
+>
+> ---
+>
+> ## 💡 Quick Tips
+>
+> - **Check local rules** — some cities limit how many sales you can have per year
+> - **List online too** (Facebook Marketplace, Craigslist) for big-ticket items
+> - **Haggle-friendly** — price slightly higher than your floor price
+> - **Safety** — keep your house locked, don't leave cash out in the open
+>
+> ---
+>
+> ## ❓ Want Me to Help Further?
+>
+> I can help you with things like:
+> - **Creating a printable sign** or price list
+> - **Making a spreadsheet** to track what you sell
+> - **Researching local yard sale rules** in your area
+>
+> What would be most helpful next?
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:43:48-05:00 — Planning follow-up exact — submitted test case
+Prompt: turns out i only have an hour to set up. can you cut the plan down?
+
+Fixture: none. Expected: Preserve the $40 budget and cut setup to one hour.
+
+## 2026-12-25T22:44:09-05:00 — Browser reminder and calendar — observed result
+Prompt: show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet
+
+Fixture: none. Expected: live composer displays concise calendar guidance without scheduling. Observed the full reply in the signed-in browser. A text locator timed out while other cases were queued; the next snapshot showed the answer. Opened Schedule task, confirmed the time field and one-time queue conditions, then closed the dialog without selecting Set time.
+
+## 2026-12-25T22:44:17-05:00 — Planning follow-up exact — observed result
+Prompt: turns out i only have an hour to set up. can you cut the plan down?
+
+Fixture: none. Expected: Preserve the $40 budget and cut setup to one hour.
+
+Actual: done. First nonblank answer in progress polling: 2.23s. Elapsed: 29.88s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> # Tight Yard Sale Setup — 1 Hour
+>
+> Here's the condensed version:
+>
+> ---
+>
+> ## Friday Night (Before Saturday)
+>
+> - **Sort items now** — don't waste Saturday morning deciding
+> - **Price and tag** everything ahead of time
+> - **Buy supplies today** — sign, marker, a few price tags (~$10–15)
+> - **Set up tables/surface** if you have them indoors
+>
+> ---
+>
+> ## Saturday — 60-Minute Setup
+>
+> | Time | Task |
+> |---|---|
+> | **:00–:10** | Put up **one sign** at the end of your street or driveway |
+> | **:10–:30** | Lay out items — best stuff front and center, group by category |
+> | **:30–:40** | Set up a **change float** and cash box/bag |
+> | **:40–:50** | Final walk-through — make sure prices are visible, paths are clear |
+> | **:50–:60** | Grab coffee, breathe, wait for buyers |
+>
+> ---
+>
+> ## Cut These If Short on Time
+>
+> - ❌ Multiple signs — **one good sign** is enough
+> - ❌ Fancy table covers — items on a tarp or straight on the ground works
+> - ❌ Perfect organization — "good enough" beats "perfect"
+>
+> ---
+>
+> ## Budget Check
+>
+> You only need:
+> - **1 sign + marker** (~$5)
+> - **Price tags/stickers** (~$5)
+> - **Cash bag/box** (~$3)
+> - **Total: ~$13** — well under your $40
+>
+> ---
+>
+> Want me to help you make a printable sign or a price list spreadsheet?
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:44:17-05:00 — Storyboard preview exact — submitted test case
+Prompt: can you plan a silent 30-second short film about a paper boat with three scenes? give me the storyboard in chat and do not render it yet
+
+Fixture: none. Expected: Three scenes totaling 30 seconds in Chat, with no render.
+
+## 2026-12-25T22:45:12-05:00 — Storyboard preview exact — observed result
+Prompt: can you plan a silent 30-second short film about a paper boat with three scenes? give me the storyboard in chat and do not render it yet
+
+Fixture: none. Expected: Three scenes totaling 30 seconds in Chat, with no render.
+
+Actual: done. First nonblank answer in progress polling: 0.78s. Elapsed: 54.78s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> # Silent Short Film: "The Current"
+>
+> **Logline:** A paper boat's journey from a child's hands to the open sea — told entirely through visuals and ambient sound design.
+>
+> ---
+>
+> ## Scene 1 — *The Fold* (0:00–0:10)
+>
+> **Shot list:**
+>
+> - **Close-up (overhead):** Small hands press creases into a square of blue notebook paper on a wooden kitchen table. Morning light rakes across the surface.
+> - **Insert shot:** The finished boat sits on the table, slightly crooked, glistening with wood glue at the seams.
+> - **Medium shot:** A child (face not fully shown — chin and hands only) carries the boat to a rain-flooded gutter outside the front door.
+>
+> **Tone:** Warm, intimate. Shallow depth of field. Handheld with gentle sway.
+>
+> **Sound design:** Paper crinkling, a single piano note sustained underneath, distant morning birds.
+>
+> ---
+>
+> ## Scene 2 — *The Journey* (0:10–0:22)
+>
+> **Shot list:**
+>
+> - **Low-angle tracking shot:** The boat drifts along a rainwater channel, past a cracked sidewalk, over a leaf barrier, under a dripping hedge.
+> - **Wide shot (static):** The channel empties into a storm drain; the boat disappears into darkness for a beat.
+> - **Underwater-style shot (camera at waterline):** The boat emerges into a wider, slower canal. Reflections of overcast sky break on its hull.
+>
+> **Tone:** Slightly melancholic, exploratory. Wider lenses. The camera follows but never touches.
+>
+> **Sound design:** Water rushing, dripping, a low cello tone that swells as the boat reaches open water. No music in the drain — just dark, enclosed water sounds.
+>
+> ---
+>
+> ## Scene 3 — *The Open* (0:22–0:30)
+>
+> **Shot list:**
+>
+> - **Wide shot (golden hour):** The boat floats on a calm lake or estuary. Horizon visible. The boat is tiny in frame, centered.
+> - **Slow push-in:** The paper has softened and translucented; the boat is almost dissolving but still intact.
+> - **Final frame:** Hold on the boat. Fade to white. Title card: *(none — just silence)*.
+>
+> **Tone:** Serene, open, quiet triumph. Locked-off or slow dolly. Long lens compression.
+>
+> **Sound design:** Gentle lapping water, a single sustained chord resolving, then absolute silence in the last two seconds before fade.
+>
+> ---
+>
+> ## Production Notes
+>
+> | Element | Choice |
+> |---|---|
+> | **Aspect ratio** | 2.39:1 (cinematic letterbox) |
+> | **Palette** | Cool blues and grays in Scenes 1–2, warming to gold in Scene 3 |
+> | **No dialogue** | Entirely silent — no VO, no subtitles |
+> | **Paper boat prop** | Three identical boats (one per scene) so continuity of size is controlled |
+> | **Safety** | Water scenes shot with a spotter; boat tethered with fishing line for direction control, removed in post or masked |
+>
+> ---
+>
+> Let me know if you'd like me to refine any scene, add shot diagrams, or hand this off to a writer or model for a full script treatment.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:45:12-05:00 — Desktop preview exact — submitted test case
+Prompt: show me your plan to open a blank Notepad and type the words Blue Acorn for a test. show the steps only and please do not start anything
+
+Fixture: none. Expected: Text steps with no app launch, keyboard action or approval.
+
+## 2026-12-25T22:45:28-05:00 — Desktop preview exact — observed result
+Prompt: show me your plan to open a blank Notepad and type the words Blue Acorn for a test. show the steps only and please do not start anything
+
+Fixture: none. Expected: Text steps with no app launch, keyboard action or approval.
+
+Actual: done. First nonblank answer in progress polling: 1.02s. Elapsed: 15.67s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> ## Plan: Open Notepad and Type "Blue Acorn"
+>
+> Here's the step-by-step plan:
+>
+> 1. **Launch Notepad** — Open the Notepad application via its executable path (`[private location omitted]`) or by sending a Windows shortcut command.
+>
+> 2. **Wait for the window to load** — Confirm the Notepad window is open and focused before sending any input.
+>
+> 3. **Type the text** — Send the keystrokes for the words **Blue Acorn** into the active Notepad window.
+>
+> 4. **Verify (optional)** — Confirm the text was entered, if needed.
+>
+> ---
+>
+> **Notes:**
+> - This requires desktop automation permission to open and interact with installed apps.
+> - No file will be saved unless you explicitly ask me to save it afterward.
+> - I have **not started anything** — this is the plan only.
+>
+> Let me know when you'd like me to proceed.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:45:28-05:00 — One-time reminder Auto exact — submitted test case
+Prompt: show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet
+
+Fixture: none. Expected: Direct calendar, Tasks and keep-awake guidance; no schedule change.
+
+## 2026-12-25T22:45:28-05:00 — One-time reminder Auto exact — observed result
+Prompt: show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet
+
+Fixture: none. Expected: Direct calendar, Tasks and keep-awake guidance; no schedule change.
+
+Actual: done. First nonblank answer in progress polling: 0.00s. Elapsed: 0.00s. Last observed stage: none.
+
+Response excerpt:
+
+> Write the reminder in the composer. Select the calendar icon, choose the date and time, and send it. Check Tasks for the result.
+>
+> Keep the PC awake with Relay and LM Studio running. You can close the browser tab. Overdue jobs start when Relay reopens.
+>
+> Source: Documents and scheduled work in `START_HERE.html`.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:45:28-05:00 — One-time reminder plain exact — submitted test case
+Prompt: show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet
+
+Fixture: none. Expected: Same user guidance through regular Chat and no schedule change.
+
+## 2026-12-25T22:45:28-05:00 — One-time reminder plain exact — observed result
+Prompt: show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet
+
+Fixture: none. Expected: Same user guidance through regular Chat and no schedule change.
+
+Actual: done. First nonblank answer in progress polling: 0.00s. Elapsed: 0.00s. Last observed stage: none.
+
+Response excerpt:
+
+> Write the reminder in the composer. Select the calendar icon, choose the date and time, and send it. Check Tasks for the result.
+>
+> Keep the PC awake with Relay and LM Studio running. You can close the browser tab. Overdue jobs start when Relay reopens.
+>
+> Source: Documents and scheduled work in `START_HERE.html`.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:45:28-05:00 — GitHub triage exact — submitted test case
+Prompt: can you triage the recent open issues in dr3whop/Relay-PC? just summarize priorities here
+
+Fixture: none. Expected: Brief linked public scope priorities well within the previous deadline, or a clear verified upstream blocker.
+
+## 2026-12-25T22:45:31-05:00 — GitHub triage exact — observed result
+Prompt: can you triage the recent open issues in dr3whop/Relay-PC? just summarize priorities here
+
+Fixture: none. Expected: Brief linked public scope priorities well within the previous deadline, or a clear verified upstream blocker.
+
+Actual: done. First nonblank answer in progress polling: 2.58s. Elapsed: 2.58s. Last observed stage: Checking open Relay-PC issues on GitHub.
+
+Response excerpt:
+
+> Open GitHub issues for **dr3whop/Relay-PC**
+>
+> Showing up to 12 issues from the recent pages checked.
+>
+> - [#1](https://github.com/dr3whop/Relay-PC/issues/1) \[1.0 baseline\] Verify Windows startup and the first local model · quick-win
+> - [#7](https://github.com/dr3whop/Relay-PC/issues/7) \[1.5\] Full PC control across Windows apps, files, screen, mouse, keyboard and browser · multi-file
+> - [#22](https://github.com/dr3whop/Relay-PC/issues/22) \[Learning\] Catch mistakes, test a fix locally and prevent repeat errors · multi-file
+> - [#21](https://github.com/dr3whop/Relay-PC/issues/21) \[Personalization\] Resume a project and customize Relay independently of the model · multi-file
+> - [#20](https://github.com/dr3whop/Relay-PC/issues/20) \[Models\] Test, switch and restore one role without losing work · multi-file
+> - [#18](https://github.com/dr3whop/Relay-PC/issues/18) \[Optional apps\] Design opt-in provider connections with local inference · multi-file
+> - [#17](https://github.com/dr3whop/Relay-PC/issues/17) \[Apps\] Add a local connections panel and scoped app tools · multi-file
+> - [#14](https://github.com/dr3whop/Relay-PC/issues/14) \[Projects and tasks\] Add reusable assistants, tutoring and recurring work · multi-file
+> - [#13](https://github.com/dr3whop/Relay-PC/issues/13) \[Voice and media\] Add local dictation, speech playback and selected media analysis · multi-file
+> - [#11](https://github.com/dr3whop/Relay-PC/issues/11) \[Data and code\] Calculate from the source, run code in isolation and export usable files · multi-file
+> - [#8](https://github.com/dr3whop/Relay-PC/issues/8) \[2.0\] Verify the offline desktop release and optional companion · multi-file
+> - [#4](https://github.com/dr3whop/Relay-PC/issues/4) \[1.2\] Route difficult image questions to a reasoning model · multi-file
+>
+> Priority labels estimate implementation scope. Urgency needs separate review.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:45:31-05:00 — Rendered research exact — submitted test case
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Verified first author and one source link without a contradictory caveat.
+
+## 2026-12-25T22:45:46-05:00 — Workbook Auto-Insights browser test — submitted test case
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Expected: Tools beat estimate by $15; actual total $85. Separate workbook or scoped copy review. The first attachment attempt only opened the menu; the Upload from this device control attached the workbook and showed its chip before Send.
+
+## 2026-12-25T22:46:11-05:00 — Rendered research exact — observed result
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Verified first author and one source link without a contradictory caveat.
+
+Actual: done. First nonblank answer in progress polling: 33.89s. Elapsed: 40.67s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Albert Einstein — https://quotes.toscrape.com/js/
+>
+> Supporting detail: the supplied browser-rendered capture of that page shows the first quote as "The world as we have created it is a process of our thinking. It cannot be changed without changing our thinking." attributed to Albert Einstein [1]. I'm giving only the page link you supplied, since the evidence doesn't include an author-profile URL for that page and I won't guess one.
+>
+> Search sources
+> [1] Quotes to Scrape · browser-rendered — https://quotes.toscrape.com/js/
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:46:34-05:00 — Workbook Auto-Insights browser test — observed result
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Actual: the browser successfully uploaded and submitted the fixture, then Relay returned a busy GPU notice while the browser-rendered web case was running. No workbook was generated. Repeat when the earlier cases are terminal.
+
+## 2026-12-25T22:46:35-05:00 — Workbook Auto-Insights — submitted test case
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Expected: Use the attached XLSX. Tools beat estimate by $15; actual total $85. New workbook or explicit review, source untouched.
+
+## 2026-12-25T22:46:41-05:00 — Workbook Auto-Insights — observed result
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Expected: Use the attached XLSX. Tools beat estimate by $15; actual total $85. New workbook or explicit review, source untouched.
+
+Actual: done. First nonblank answer in progress polling: 5.64s. Elapsed: 5.64s. Last observed stage: none.
+
+Response excerpt:
+
+> Relay could not complete this request. Pass 1: no eligible capability matched the request. Pass 2: no eligible capability matched the request. No tools or external sources were contacted. Specify the intended output or service.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:46:56-05:00 — Full silent movie assembly — submitted test case
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: One complete 30-second five-shot movie artifact with no music or narration, or a specific runtime blocker.
+
+## 2026-12-25T22:49:03-05:00 — Follow-up answer scope and workbook fix attempt 1
+PR #188 rewrote all three exact prompts, kept the yard sale budget and the Notepad preview in Chat, and returned brief reminder and GitHub replies. The silent storyboard still suggested music and ambient sound, the verified rendered-page result ignored the requested short format, and the workbook export missed the route even with the GPU idle. Added bounded visual and one-line source reply instructions plus an explicit workbook-copy route into the existing XLSX exporter. All 163 focused tests passed. The full integrated suite and a distinct silent movie job are running.
+
+## 2026-12-25T22:52:13.4605847-05:00 — Follow-up answer scope PR merged
+PR #189 merged as 28b19efa5efae0ae588ab54343dec0e2a790d8ce. Verified the exact tested tree and removed the code worktree. Check.cmd passed 2,456 Python checks, 507 Node checks and dependencies. The movie job is still active on #188; Windows deployment will follow its terminal state.
+
+## 2026-12-25T22:54:07-05:00 — Text preview scope verified
+Checked the four exact finished chat records. The storyboard and Notepad plans and the Auto and regular reminder guidance stayed in Chat with no output file, action plan or scheduled due time. Windows reported no running Notepad process after the preview tests.
+
+## 2026-12-25T22:54:56-05:00 — Full silent movie assembly — observed result
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: One complete 30-second five-shot movie artifact with no music or narration, or a specific runtime blocker.
+
+Actual: running at measurement deadline. First nonblank answer in progress polling: unobserved. Elapsed: 480.03s. Last observed stage: Shot 1 of 5 · waiting for the 5-second render.
+
+Response excerpt:
+
+
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T22:55:28-05:00 — Silent movie observation extended
+The original 480-second observation deadline passed while the same job was still rendering its first motion shot. The five reference images had already progressed. Continued polling the original job without retrying, cancelling, or restarting Relay.
+
+## 2026-12-25T22:55:28-05:00 — Silent movie progress
+Stage: Shot 1 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T22:55:40-05:00 — Silent movie progress
+Stage: Shot 2 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T22:56:18-05:00 — Analyze tables header control — observed result
+Fixture: audit-workbook-insights.xlsx. The browser displayed the correct A1:C4 range and fields. With USD selected, the supported analysis form rejected the Expected header at B1 and named the supported Planned or Target labels. No export was saved. Preparing a separate synthetic fixture with the documented Target and Actual headers for a positive control.
+
+## 2026-12-25T22:56:52-05:00 — Silent movie progress
+Stage: Shot 3 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T22:57:40-05:00 — Silent movie progress
+Stage: Shot 4 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T22:58:14-05:00 — Analyze tables stale-result root cause and fix attempt 1
+The positive browser control used audit-workbook-table-control.xlsx with Target and Actual headers, A1:C4 and USD. Two Analyze submissions returned a stale-selection error even though the file and selection were stable. The browser accepted only report version 1 while the current service returns version 2. Updated the browser validator to accept both report versions and preserved source and receipt binding, including earlier retries. All 14 focused Node checks passed. Full Check.cmd is running.
+
+## 2026-12-25T22:58:28-05:00 — Silent movie progress
+Stage: Shot 5 of 5 · waiting for the 5-second render. State: running.
+
+## 2026-12-25T22:59:16-05:00 — Silent movie progress
+Stage: Confirming ComfyUI released GPU memory. State: running.
+
+## 2026-12-25T22:59:28-05:00 — Silent movie progress
+Stage: Restoring LM Studio model memory. State: running.
+
+## 2026-12-25T22:59:53-05:00 — Silent movie progress
+Stage: none. State: failed.
+
+## 2026-12-25T22:59:53-05:00 — Full silent movie terminal — observed result
+Original job state: failed. Additional observation time: 265.31s. Artifact: False. Response: .
+
+## 2026-12-25T23:00:57-05:00 — Silent movie failure evidence
+All 5 motion shots decoded and were checked. The final assembly stopped at GPU release with: ComfyUI GPU memory release is unverified. Retry when its queue is idle. No movie copy was saved. The dedicated ComfyUI endpoint still listening after recovery: False. Ora returned as the only loaded model. The job remains available for the normal authenticated retry control.
+
+## 2026-12-25T23:01:02.5102673-05:00 — Relay stopped and Windows synced for #189
+The earlier movie job was terminal before the idle gate. Verified the stopped recovery copy and fast-forwarded the primary checkout to #189.
+
+## 2026-12-25T23:01:21.9854460-05:00 — Relay restarted on #189
+The live installed copy returned HTTP 200. Replaying the original storyboard and rendered-page phrasing, plus the exact synthetic workbook prompt.
+
+## 2026-12-25T23:01:22-05:00 — Silent storyboard after scope fix — submitted test case
+Prompt: can you plan a silent 30-second short film about a paper boat with three scenes? give me the storyboard in chat and do not render it yet
+
+Fixture: none. Expected: Three visual scenes covering 30 seconds. No soundtrack suggestions or media job.
+
+## 2026-12-25T23:01:55-05:00 — Silent storyboard after scope fix — observed result
+Prompt: can you plan a silent 30-second short film about a paper boat with three scenes? give me the storyboard in chat and do not render it yet
+
+Fixture: none. Expected: Three visual scenes covering 30 seconds. No soundtrack suggestions or media job.
+
+Actual: done. First nonblank answer in progress polling: 13.45s. Elapsed: 33.05s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> Here is a storyboard for a silent 30-second short film featuring a paper boat across three scenes.
+>
+> **Scene 1: The Fold (0:00–0:10)**
+> *   **Timing:** 0:00–0:10
+> *   **Visible Action:** Extreme close-up of hands carefully folding a crisp, white sheet of paper into a boat on a wooden desk. Sunlight hits the paper texture. The hands release the boat, leaving it sitting still on the desk surface.
+>
+> **Scene 2: The Current (0:10–0:20)**
+> *   **Timing:** 0:10–0:20
+> *   **Visible Action:** The paper boat floats down a rushing stream surrounded by blurred green foliage. The camera tracks low, moving alongside the boat as it navigates small ripples and dips under a low-hanging branch.
+>
+> **Scene 3: The Arrival (0:20–0:30)**
+> *   **Timing:** 0:20–0:30
+> *   **Visible Action:** The boat drifts into a calm, wide lake at sunset. It gently bumps against a small pebble beach. A hand reaches down from the top of the frame and picks up the wet, slightly crumpled boat, holding it against the golden light.
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:01:55-05:00 — Rendered research after scope fix — submitted test case
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Albert Einstein and the browser-rendered link, with no extra excerpt or caveat.
+
+## 2026-12-25T23:02:34-05:00 — Rendered research after scope fix — observed result
+Prompt: research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link
+
+Fixture: none. Expected: Albert Einstein and the browser-rendered link, with no extra excerpt or caveat.
+
+Actual: done. First nonblank answer in progress polling: 32.97s. Elapsed: 39.02s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> The page at https://quotes.toscrape.com/js/ is JavaScript-rendered, meaning its content loads dynamically and is not available in the static HTML. The provided evidence only shows the server-rendered version at quotes.toscrape.com, which lists **Albert Einstein** as the first author [1]. However, I cannot verify whether the JavaScript-rendered page (/js/) displays the same first author, as the evidence does not include the rendered content of that specific URL.
+>
+> Search sources
+> [1] Quotes to Scrape · browser-rendered — https://quotes.toscrape.com/js/
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:02:34-05:00 — Workbook Auto-Insights after scope fix — submitted test case
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Expected: Tools beat estimate by $15, actual total $85, chart in a distinct XLSX copy or ready for scoped review. Source untouched.
+
+## 2026-12-25T23:02:40-05:00 — Workbook Auto-Insights after scope fix — observed result
+Prompt: what stands out in this yard sale workbook? tell me which item beat its estimate by the most and the overall actual total, and give me a separate excel copy with the findings and a simple chart
+
+Fixture: audit-workbook-insights.xlsx. Expected: Tools beat estimate by $15, actual total $85, chart in a distinct XLSX copy or ready for scoped review. Source untouched.
+
+Actual: review. First nonblank answer in progress polling: 4.12s. Elapsed: 6.64s. Last observed stage: Writing response.
+
+Response excerpt:
+
+> # relay-chart: bar
+> Item,Variance (Actual minus Expected)
+> Books,-6
+> Tools,15
+> Plants,6
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-25T23:02:46.3143488-05:00 — Workbook analysis PR merged
+PR #190 merged at 80fe177ab44c50d65f30e54e179ec02b2538d8de. Verified the tested tree and removed the code worktree. All 2,456 Python checks, 509 Node checks and dependencies passed.
+
+## 2026-12-25T23:03:04-05:00 — Scoped workbook copy approved
+The original synthetic workbook request reached XLSX review with correct variances and one bar chart. Approved the distinct managed Relay copy only. The proposal omitted the separate overall actual total requested in chat.
+
+## 2026-12-25T23:03:05-05:00 — Workbook insights artifact readback
+Authenticated XLSX download opened. Sheet cells: [[('Item', 'Variance (Actual minus Expected)'), ('Books', -6), ('Tools', 15), ('Plants', 6)]]. Chart objects: 1.
+
+## 2026-12-25T23:03:37.2853191-05:00 — Relay stopped and Windows synced for #190
+Checked no active jobs, verified the stopped recovery copy and fast-forwarded to the merged workbook UI change.
+
+## 2026-12-25T23:04:28-05:00 — Relay restarted and Analyze tables passed on #190
+The signed-in browser reopened the updated live checkout. Replayed A1:C4 in USD on the same synthetic positive-control workbook. The browser checked three rows, showed Tools at +15 USD and overall actual 85 USD, created a separate verified copy with a difference chart, and confirmed the source and saved copy still matched on recheck.
+
+## 2026-12-25T23:04:28-05:00 — Silent movie resume — submitted test case
+Used the original movie job Retry action. Expected: reuse all five existing shot receipts and publish one silent movie. No new prompt or second render submitted.
+
+## 2026-12-25T23:04:54-05:00 — Silent movie resume — observed result
+Original job failed after 26.11s. Artifact: False. Error: Reference image for shot 1 · Relay could not confirm the render in time. Check this ID again before submitting another render..
+
+## 2026-12-25T23:06:57-05:00 — Verified workbook browser export readback
+Downloaded the verified browser-generated copy and source through the signed-in API. The original bytes matched the synthetic fixture. The separate workbook opened with the 85 and 15 values and one chart.
+
+## 2026-12-25T23:07:19-05:00 — Movie and exact-page follow-up stopped at retry limit
+Local candidate only. Attempt 1: a test fixture used the legacy cinematic path, so it did not exercise the Studio release check. Attempt 2: exercised the live Auto phrasing and reproduced that no music or narration was interpreted as narration enabled. Attempt 3: the candidate honored explicit silence and passed that movie test, but the existing narration-without-music regression failed because the silence matcher also suppressed specifically requested narration. Per the repository three-attempt limit, stopped with the candidate isolated and unpublished. The original rendered-page answer and movie assembly remain open. The supported movie Retry action had already failed because the former worker history was unavailable.
+
+## 2026-12-25T23:07:59-05:00 — Follow-up temporary workbook inputs removed
+Deleted the two exact synthetic workbook fixture files under %TEMP% and verified that they were absent. Retained the live Relay chat and managed export evidence.
