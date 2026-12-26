@@ -65,6 +65,12 @@ For rollback, finish or cancel jobs, stop Relay and restore the prior app with t
 
 ## Cinematic clips
 
+### Returning GPU memory after a render
+
+The Windows chat audit produced a playable clip, then the dedicated ComfyUI worker retained small CUDA allocations after `/free` with an empty queue. The required release check prevented Ora from restoring. In [comfy_runtime.py](../comfy_runtime.py), `release_render` still requires the regular cache-release proof first. If allocated memory remains, verify the exact dedicated worker arguments, its live process handle, and an idle queue. Stop only that Relay-started worker, wait for it to exit, and verify a refused loopback connection before restoring Ora. A busy, externally started, or unverified process retains the existing blocked recovery state. There is no new dependency or storage change.
+
+Run `python -m unittest tests.test_comfy_runtime` and `Check.cmd --no-pause`. On Windows, render a one-second clip through Personal Auto, download it, and send a fresh text-chat question while checking that only the original Ora instance is restored. Then attempt another render to verify the dedicated worker can start again. Revert the change and restart Relay to use the original release behavior.
+
 For [#16](https://github.com/dr3whop/Relay-PC/issues/16), [#5](https://github.com/dr3whop/Relay-PC/issues/5) and [#13](https://github.com/dr3whop/Relay-PC/issues/13), [the Personal clip workflow](../README.md#make-a-cinematic-clip) turns a direct request for a trailer or movie into a premise and a 30-second MP4. The old automatic path sent one description to one video graph. Its receipt checked the saved file without looking at the action.
 
 ### Build and recover the workflow

@@ -326,6 +326,45 @@ class MediaVRAMTests(TestCase):
                          ["/system_stats","/prompt","/free","/system_stats","/system_stats","/prompt"])
         self.assertEqual(dial.return_value.auto_open,0)
 
+    def test_persistent_allocation_stops_only_the_verified_idle_managed_worker(self):
+        queue = {"exec_info":{"queue_remaining":0}}
+        retained = {"devices":[{"type":"cuda","torch_vram_total":64,"torch_vram_free":55}]}
+        args = ["main.py","--listen","127.0.0.1","--disable-all-custom-nodes","--offline","--disable-metadata"]
+        stats = {"system":{"comfyui_version":"test","argv":args}}
+        for managed, outcome in ((True, True), (False, False)):
+            with self.subTest(managed=managed):
+                child = mock.Mock()
+                child.poll.return_value = None
+                children = {8197:child} if managed else {}
+                with (mock.patch.dict(os.environ,RELAY_OFFLINE="0",RELAY_COMFY_AUTO_PORT="8197"),
+                      mock.patch.object(runtime,"_CHILDREN",children),
+                      mock.patch.object(runtime,"_runtime_args",return_value=args),
+                      mock.patch.object(runtime,"HTTPConnection"),
+                      mock.patch.object(runtime,"_exchange",side_effect=[stats,queue,{},retained,queue]),
+                      mock.patch.object(runtime.time,"monotonic",side_effect=[0,6]),
+                      mock.patch.object(runtime,"_probe",side_effect=ConnectionRefusedError) as probe):
+                    self.assertIs(runtime.release_render(8197), outcome)
+                self.assertEqual(child.terminate.call_count, int(managed))
+                self.assertEqual(child.wait.call_count, int(managed))
+                self.assertEqual(probe.call_count, int(managed))
+
+    def test_managed_worker_is_preserved_if_the_queue_stops_being_idle(self):
+        child = mock.Mock()
+        child.poll.return_value = None
+        args = ["main.py","--listen","127.0.0.1","--disable-all-custom-nodes","--offline","--disable-metadata"]
+        stats = {"system":{"comfyui_version":"test","argv":args}}
+        queue = {"exec_info":{"queue_remaining":0}}
+        busy = {"exec_info":{"queue_remaining":1}}
+        retained = {"devices":[{"type":"cuda","torch_vram_total":64,"torch_vram_free":55}]}
+        with (mock.patch.dict(os.environ,RELAY_OFFLINE="0",RELAY_COMFY_AUTO_PORT="8197"),
+              mock.patch.object(runtime,"_CHILDREN",{8197:child}),
+              mock.patch.object(runtime,"_runtime_args",return_value=args),
+              mock.patch.object(runtime,"HTTPConnection"),
+              mock.patch.object(runtime,"_exchange",side_effect=[stats,queue,{},retained,busy]),
+              mock.patch.object(runtime.time,"monotonic",side_effect=[0,6])):
+            self.assertFalse(runtime.release_render(8197))
+        child.terminate.assert_not_called()
+
 
 class AutomaticComfyTests(TestCase):
     def setUp(self):

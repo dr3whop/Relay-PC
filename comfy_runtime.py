@@ -150,7 +150,7 @@ def release_render(number):
     """Confirm that a completed ComfyUI job has released its CUDA allocations."""
     if os.getenv("RELAY_OFFLINE")=="1":
         return False
-    conn = HTTPConnection("127.0.0.1",number,timeout=2)
+    conn = HTTPConnection("127.0.0.1",number,timeout=_PROBE_SECONDS)
     try:
         try:
             conn.connect()
@@ -162,8 +162,12 @@ def release_render(number):
         system = stats.get("system")
         if not isinstance(system,dict) or not isinstance(system.get("comfyui_version"),str):
             return False
+        owned = None
         if number==port():
-            _worker_args(stats)
+            args = _worker_args(stats)
+            child = _CHILDREN.get(number)
+            if child is not None and child.poll() is None and args == _runtime_args(number, create=False):
+                owned = child
         def idle():
             queue = _exchange(conn,"/prompt").get("exec_info")
             return isinstance(queue,dict) and type(queue.get("queue_remaining")) is int and queue["queue_remaining"]==0
@@ -182,9 +186,23 @@ def release_render(number):
             ):
                 return idle()
             if time.monotonic()>=deadline:
-                return False
+                break
             time.sleep(.15)
-    except (OSError, HTTPException, ValueError):
+        # Some backends retain live CUDA allocations after unloading models.
+        # Close only the dedicated worker we started, and still require a
+        # refused connection before restoring the language model.
+        if owned is not None:
+            with _STARTING:
+                if _CHILDREN.get(number) is not owned or owned.poll() is not None or not idle():
+                    return False
+                owned.terminate()
+                owned.wait(timeout=_PROBE_SECONDS)
+                try:
+                    _probe(_PROBE_SECONDS)
+                except ConnectionRefusedError:
+                    return True
+        return False
+    except (OSError, HTTPException, ValueError, subprocess.TimeoutExpired):
         return False
     finally:
         conn.close()
