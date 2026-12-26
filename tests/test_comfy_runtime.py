@@ -14,7 +14,7 @@ import comfy_receipts
 import comfy_runtime as runtime
 from comfy_auto import FILES, enrich_video_prompt
 from gpu_queue import GPUQueue
-from model import Studio
+from model import ORA, Studio
 from relay import Relay
 from test_access import ScriptedStudio
 from test_vision_images import raster
@@ -245,7 +245,7 @@ class MediaVRAMTests(TestCase):
         self.studio = Studio()
         self.studio.offline = False
         self.manage = self.enterContext(mock.patch.object(self.studio,"_model_management"))
-        self.name = "qwen/qwen4-35b"
+        self.name = ORA
         self.config = {"context_length":8192, "flash_attention":True}
         self.loaded = True
         self.events = []

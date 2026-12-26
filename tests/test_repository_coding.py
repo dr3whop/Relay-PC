@@ -86,12 +86,10 @@ class CodingTests(TestCase):
         job = self.submit(prompt="Fix addition. DON’T switch   models.")
         self.core.persist("model", "changed")
         reply = dict(role="assistant", content=CORRECT.decode())
-        with mock.patch("model_handoff.borrow", side_effect=AssertionError("Unexpected handoff")) as borrow, \
-                mock.patch.object(self.core.studio, "generate", return_value=(reply, "stop")) as generate:
+        with mock.patch.object(self.core.studio, "generate", return_value=(reply, "stop")) as generate:
             result = self.process(job, [], [FAIL, PASS])
         self.assertNotIn("handoff", result["context"])
-        borrow.assert_not_called()
-        self.assertEqual(generate.call_args.args[0], "local")
+        self.assertEqual(generate.call_args.args[0], "qwen4-35b-a3b-ora")
         self.assertEqual(result["state"], "review", result["error"])
         self.assertEqual(self.source.read_bytes(), ORIGINAL)
 

@@ -140,54 +140,7 @@ class SavedPresetTests(TestCase):
         self.enterContext(mock.patch.dict(os.environ, LOCALAPPDATA=root))
         self.path = Path(root) / "RelayPC" / "relay.sqlite3"
 
-    def test_missing_profile_or_unreadable_data_does_not_create_a_database(self):
-        self.assertEqual(bootstrap.startup_preset(), bootstrap.LEGACY)
-        self.assertFalse(self.path.parent.exists())
-        self.path.parent.mkdir()
-        self.path.write_bytes(b"unreadable")
-        self.assertEqual(bootstrap.startup_preset(), bootstrap.MANUAL)
-        self.assertEqual(self.path.read_bytes(), b"unreadable")
-        with mock.patch.dict(os.environ, LOCALAPPDATA=""):
-            self.assertEqual(bootstrap.startup_preset(), bootstrap.MANUAL)
-
-    def test_launcher_reads_wal_preference_without_modifying_the_profile(self):
-        self.path.parent.mkdir()
-        def snapshot():
-            return {p.name:p.read_bytes() for p in self.path.parent.iterdir()}
-        with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("CREATE TABLE prefs (k TEXT PRIMARY KEY, v TEXT)")
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            db.execute("INSERT INTO prefs VALUES('model', 'qwen3.5-9b')")
-            before=snapshot()
-            self.assertEqual(bootstrap.startup_preset(), bootstrap.COMPACT)
-            self.assertEqual(snapshot(),before)
-        before=snapshot()
-        self.assertEqual(bootstrap.startup_preset(), bootstrap.COMPACT)
-        self.assertEqual(snapshot(),before)
-
-    def test_only_exact_chat_preference_selects_compact(self):
-        self.path.parent.mkdir()
-        with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
-            db.execute("CREATE TABLE prefs (k TEXT PRIMARY KEY, v TEXT)")
-            db.execute("INSERT INTO prefs VALUES('offline.model', 'qwen3.5-9b')")
-            self.assertEqual(bootstrap.startup_preset(), bootstrap.LEGACY)
-            for value, expected in (
-                ("qwen3.5-9b", bootstrap.COMPACT),
-                ("qwen4-35b-a3b-ora", bootstrap.ORA_PRESET),
-                ("qwen4-35b-a3b-ora-extra", bootstrap.MANUAL),
-                ("qwen4-35b-a3b-ora & echo unexpected", bootstrap.MANUAL),
-                ("qwen4-35b-a3b-uncensored-heretic-v3", bootstrap.LEGACY),
-                ("ora", bootstrap.MANUAL),
-                ("qwen3.5-9b & echo unexpected", bootstrap.MANUAL),
-                ("qwen4-35b-a3b-uncensored-heretic-v3-alt", bootstrap.MANUAL),
-                ("", bootstrap.MANUAL),
-            ):
-                db.execute("INSERT OR REPLACE INTO prefs VALUES('model', ?)", (value,))
-                self.assertEqual(bootstrap.startup_preset(), expected, value)
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
-
-    def simulate_ora(self, replies, expected, loads):
+    def simulate_ora(self, replies, expected, loads, unloads=()):
         responses = []
         for item in replies:
             if isinstance(item, BaseException):
@@ -201,51 +154,49 @@ class SavedPresetTests(TestCase):
             self.assertEqual(bootstrap.preload_ora(["stub.exe"]), expected)
         self.assertEqual(run.call_count, len(replies))
         calls = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(calls[:2], [["stub.exe","ls","--json"],["stub.exe","ps","--json"]][:len(calls)])
+        self.assertEqual(calls[0], ["stub.exe","ps","--json"])
         self.assertEqual([cmd for cmd in calls if cmd[1]=="load"], [
-            ["stub.exe","load",key,"--context-length","8192","--gpu","max","--parallel","1","--yes"]
+            ["stub.exe","load",key,"--context-length","8192","--gpu","0.18","--parallel","1","--yes"]
             for key in loads])
-        self.assertTrue(all(cmd[1] in ("ls","ps","load") for cmd in calls))
+        self.assertEqual([cmd for cmd in calls if cmd[1]=="unload"],
+                         [["stub.exe", "unload", name] for name in unloads])
+        self.assertTrue(all(cmd[1] in ("ls","ps","load","unload") for cmd in calls))
         return " ".join(c.args[0] for c in output.call_args_list)
 
-    def test_ora_loads_once_or_uses_the_local_9b(self):
+    def test_startup_loads_ora_once_and_never_loads_9b(self):
         installed = [model(ORA), model(NINE)]
-        ora, nine = [model(ORA, identifier=ORA)], [model(NINE, identifier=NINE)]
-        self.simulate_ora([installed, ora], 0, [])
-        self.simulate_ora([installed, [], 0, ora], 0, [ORA])
-        for replies, loads in (
-                ([installed, nine], []),
-                ([[model(ORA+"-extra"), model(NINE)], [], 0, nine], [NINE]),
-                ([installed, [], 1, [], 0, nine], [ORA,NINE]),
-                ([installed, [], 1, nine], [ORA])):
-            with self.subTest(loads=loads):
-                self.assertIn("9B fallback", self.simulate_ora(replies, 0, loads))
+        ora = [model(ORA, identifier=ORA, status="idle")]
+        nine = [model(NINE, identifier=NINE, status="idle")]
+        self.simulate_ora([ora], 0, [])
+        self.simulate_ora([ora + nine, 0, ora], 0, [], [NINE])
+        self.simulate_ora([[], installed, 0, ora], 0, [ORA])
+        self.simulate_ora([[], [model(NINE)]], 1, [])
+        self.simulate_ora([nine, installed, 0, 0, ora], 0, [ORA], [NINE])
+        self.simulate_ora([nine, [model(NINE)]], 1, [])
+        self.simulate_ora([ora + nine, 0, ora + nine], 1, [], [NINE])
 
     def test_ora_stops_on_ambiguous_busy_or_uncertain_state(self):
         installed = [model(ORA), model(NINE)]
         other = [model("other", identifier="other")]
         for replies, loads in (
                 ([[], []], []),
-                ([installed, other], []),
-                ([installed, [model("other", identifier=ORA)]], []),
-                ([installed, [model(ORA, identifier=ORA+"-extra")]], []),
-                ([installed, [model(NINE, identifier=NINE), *other]], []),
-                ([installed, {"models":[]}], []),
-                ([installed + [model(ORA)], []], []),
-                ([[dict(model(ORA), deviceIdentifier="remote"), model(NINE)], []], []),
-                ([installed, [], 1, other], [ORA]),
-                ([installed, [], 0, []], [ORA]),
-                ([installed, [], 130, []], [ORA]),
-                ([installed, [], subprocess.TimeoutExpired("load", 180)], [ORA]),
-                ([installed, [], 1, subprocess.CalledProcessError(1,"ps")], [ORA]),
-                ([installed, [], 1, [], 1, []], [ORA,NINE])):
+                ([other, installed], []),
+                ([[model("other", identifier=ORA)]], []),
+                ([[model(ORA, identifier=ORA+"-extra")]], []),
+                ([{"models":[]}], []),
+                ([[], installed + [model(ORA)]], []),
+                ([[], [dict(model(ORA), deviceIdentifier="remote")]], []),
+                ([[], installed, 0, []], [ORA]),
+                ([[], installed, 0, other], [ORA]),
+                ([[], installed, subprocess.TimeoutExpired("load", 180)], [ORA]),
+                ([[], installed, subprocess.CalledProcessError(1,"load")], [ORA])):
             with self.subTest(replies=replies):
                 self.simulate_ora(replies, 1, loads)
         with mock.patch.dict(os.environ, RELAY_OFFLINE="1"), mock.patch("bootstrap.subprocess.run") as run:
             self.assertEqual(bootstrap.preload_ora(["stub.exe"]), 1)
             run.assert_not_called()
 
-    def test_windows_shortcut_uses_fixed_presets_and_skips_custom_models(self):
+    def test_windows_shortcut_starts_only_ora_and_keeps_offline_launch(self):
         if os.name != "nt":
             self.skipTest("Requires the Windows batch launcher")
         root = self.path.parent.parent
@@ -297,24 +248,14 @@ class SavedPresetTests(TestCase):
             self.assertIn("relay stub", result.stdout)
             return result.stdout
 
-        self.assertIn('helper load qwen4-35b-a3b-uncensored-heretic-v3 --context-length 32768 '
-                      '--gpu 0.28 --parallel 1 --yes', run())
-        self.assertNotIn("helper server start", run(server="ready"))
-        self.assertIn("Open LM Studio and start its local server", run(server="closed"))
         with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
             db.execute("CREATE TABLE prefs (k TEXT PRIMARY KEY, v TEXT)")
             db.execute("INSERT INTO prefs VALUES('model', 'qwen3.5-9b')")
-            self.assertIn("helper load qwen3.5-9b --context-length 8192 --gpu max --parallel 1 --yes", run())
-            db.execute("UPDATE prefs SET v=? WHERE k='model'", (ORA,))
-            self.assertIn("helper load qwen4-35b-a3b-ora --context-length 8192 --gpu max --parallel 1 --yes", run())
-            self.assertNotIn("helper load", run())
-            for value, venv in (("ora", True), ("ora & echo unexpected", False)):
-                db.execute("UPDATE prefs SET v=? WHERE k='model'", (value,))
-                output = run(venv=venv)
-                self.assertIn("helper server start --bind 127.0.0.1 --port 1234", output)
-                self.assertIn("load your saved Chat model in LM Studio", output)
-                self.assertNotIn("helper load", output)
-                self.assertNotIn("unexpected", output)
+            output = run()
+            self.assertIn(f"helper load {ORA} --context-length 8192 --gpu 0.18 --parallel 1 --yes", output)
+            self.assertNotIn("qwen3.5-9b", output)
+            self.assertNotIn("helper load", run(server="ready"))
+            self.assertIn("Open LM Studio and start its local server", run(server="closed"))
         for flag in ("--offline", "--check-offline"):
             output = run(flag)
             self.assertIn("relay stub " + flag, output)

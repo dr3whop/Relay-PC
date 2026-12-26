@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from desk import check
 from gpu_queue import Cancelled
 from model import Studio, visible
+from qwen_runtime import ORA, resident
 import projects
 from vision_models import _records
 
@@ -84,6 +85,8 @@ def controls(core, row, meta):
     """Expose only usable review choices to the original PC session."""
     if not eligible(core, row, meta):
         return {}
+    if not core.offline:
+        return dict(canReview=True, reviewDigest=source_digest(row), reviewChatModel=ORA)
     original = _original_chat(row, meta)
     chat = original if original == core.pref("model") else ""
     other = core.pref("reasoning_model")
@@ -105,6 +108,9 @@ def _capture(core, session, data):
         row = core.job(data["id"])
         check(eligible(core, row, row["context"]), "Choose a finished text-only Chat exchange up to 12,000 characters.")
         check(source_digest(row) == data["digest"], "The answer changed. Refresh this chat before reviewing.")
+        if not core.offline:
+            check(data.get("role", "chat") == "chat", "Ora is the only available review model.")
+            return ORA, {"question":row["prompt"], "answer":row["answer"]}
         if data.get("role", "chat") == "chat":
             selected = core.pref("model")
             check(selected and selected == _original_chat(row, row["context"]),
@@ -121,6 +127,11 @@ def _loaded(client, selected):
         rows = _records(client, "/api/v1/models", "models")
     except Exception:
         raise ValueError("Could not check loaded models. Refresh LM Studio in Settings.") from None
+    if not client.offline:
+        try:
+            return resident(rows)
+        except ValueError:
+            raise ValueError("Load one local Qwen4 Ora instance in LM Studio and try again.") from None
     candidates, all_ids = [], []
     for row in rows:
         loaded = row.get("loaded_instances")

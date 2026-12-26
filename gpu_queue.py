@@ -6,39 +6,12 @@ process and cannot detect other programs using the same GPU.
 """
 from collections import deque
 from contextlib import contextmanager, nullcontext
-import ctypes
 from dataclasses import dataclass, field
 from math import isfinite
-import os
-import subprocess
 from threading import Condition, Event
 from time import monotonic
 from typing import Callable
 from weakref import WeakSet
-
-
-def model_load_headroom(gpu_mib, host_mib):
-    """Check physical memory just before an optional LM Studio model load."""
-    if os.name != "nt" or not all(isfinite(value) and value >= 0 for value in (gpu_mib, host_mib)):
-        return False
-    try:
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, check=True, timeout=2,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        # LM Studio chooses the device for this load. Require one unambiguous GPU.
-        total, free = map(int, result.stdout.strip().split(","))
-        # MEMORYSTATUSEX has two DWORD fields followed by seven DWORDLONG fields.
-        status = (ctypes.c_ulonglong * 8)()
-        status[0] = ctypes.sizeof(status)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return False
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-    available = min(total, 16 * 1024) - (total - free)
-    return (0 < free <= total and gpu_mib + 2048 <= available
-            and host_mib + 2048 <= status[2] // (1024 * 1024))
 
 
 # Dictation is shared by the process, including callers without a Relay core.

@@ -4,6 +4,7 @@ import io
 import json
 from unittest import TestCase, mock
 
+from qwen_runtime import ORA
 from tests import test_project_boundaries as boundaries
 from tests.test_evidence import CSV, SHARE
 
@@ -155,18 +156,22 @@ class RoleRoutesTests(TestCase):
         self.assertEqual(self.sent, [])
         self.assertTrue(row["canReview"])
         self.assertRegex(row["reviewDigest"], "^[a-f0-9]{64}$")
-        self.assertEqual(row["reasoningModel"], "reason")
+        self.assertEqual(row["reviewChatModel"], ORA)
+        self.assertNotIn("reasoningModel", row)
+        self.rows.append(dict(type="llm", key=ORA, format="gguf", loaded_instances=[{"id":ORA}]))
         before = self.core.db.total_changes
-        for role, model in (("chat", "simulated-loaded"), ("reasoning", "reason-loaded")):
-            result = self.review(row, **({"role":role} if role == "reasoning" else {}))
-            self.assertEqual((result["role"], result["model"]), (role, model))
-            self.assertEqual(result["digest"], row["reviewDigest"])
-            self.assertFalse(result["verified"])
-            self.assertEqual(result["text"], "Independent assessment.")
-            self.assertNotIn("PRIVATE", json.dumps(result))
-            self.assertNotIn("tools", self.sent[-1])
-            self.assertEqual(self.sent[-1]["model"], model)
-        self.assertEqual(len(self.sent), 2)
+        self.review(row, role="reasoning", expected=400)
+        self.assertEqual(self.sent, [])
+
+        result = self.review(row)
+        self.assertEqual((result["role"], result["model"]), ("chat", ORA))
+        self.assertEqual(result["digest"], row["reviewDigest"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["text"], "Independent assessment.")
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        payload, = self.sent
+        self.assertNotIn("tools", payload)
+        self.assertEqual(payload["model"], ORA)
         self.assertEqual(self.core.db.total_changes, before)
         self.assertEqual(self.api("pc", "thread", topic=row["topic"])["messages"], [row])
 

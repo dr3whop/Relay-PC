@@ -264,7 +264,7 @@ def _ask(client, model, turns, cancelled):
         catalog = json.loads(res.read(2_000_000))["models"]
     finally:
         conn.close()
-    if model==qwen_runtime.ORA and not client.offline:
+    if not client.offline:
         active=qwen_runtime.resident(catalog)
     else:
         active = next((instance["id"] for row in catalog if row.get("type")=="llm"
@@ -272,7 +272,7 @@ def _ask(client, model, turns, cancelled):
                        if instance.get("id") and model in (row.get("key"),instance["id"])),None)
     check(active and not cancelled(),_GONE)
     payload = dict(model=active,messages=turns,stream=False,temperature=.2,max_tokens=110)
-    if re.search(r"qwen[-_]?(?:4|3[.]5)|gemma[-_]?4",model,re.I):
+    if re.search(r"qwen[-_]?(?:4|3[.]5)|gemma[-_]?4",active,re.I):
         payload["reasoning_effort"] = "none"
     conn,res = client.http("/v1/chat/completions",payload,timeout=5,cancelled=cancelled)
     try:

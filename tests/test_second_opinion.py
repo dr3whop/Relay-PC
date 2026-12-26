@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest import TestCase, mock
 
-from model import Studio
+from model import ORA, Studio
 from relay import Relay
 import second_opinion as review
 
@@ -26,7 +26,7 @@ class ReviewTests(TestCase):
         self.core = r = Relay(root, Studio())
         self.addCleanup(r.close)
         self.session = r.auth("desktop", r.login("desktop", r.pin)["token"])
-        r.persist("model", "qwen3.5")
+        r.persist("model", ORA)
         r.persist("reasoning_model", "alternate")
         r.sql("INSERT INTO notes(id,value,project) VALUES(?,?,?)", "note", "PRIVATE NOTE", "owner")
         r.submit(dict(prompt="PRIVATE OTHER CHAT"), self.session)
@@ -36,7 +36,7 @@ class ReviewTests(TestCase):
         self.jid = r.submit(dict(topic=first["topic"], prompt=self.source["question"]), self.session)["id"]
         r.update(self.jid, state="done", answer=self.source["answer"])
         self.data = dict(id=self.jid, digest=review.source_digest(r.job(self.jid)))
-        self.rows = [loaded("qwen3.5", "qwen3.5-1"), loaded("alternate", "alt-2")]
+        self.rows = [loaded(ORA, ORA), loaded("alternate", "alt-2")]
         self.choice = dict(message=dict(role="assistant", content="<think>PRIVATE</think>Looks sound.",
                                         reasoning_content="PRIVATE TRACE"), finish_reason="stop")
         self.sent = []
@@ -75,7 +75,7 @@ class ReviewTests(TestCase):
         self.assertFalse(result["verified"])
         self.assertGreaterEqual(result["elapsedMs"], 0)
         payload, = self.sent
-        self.assertEqual(payload["model"], "qwen3.5-1")
+        self.assertEqual(payload["model"], ORA)
         self.assertEqual(payload["model"], result["model"])
         self.assertEqual(payload["max_tokens"], 512)
         self.assertNotIn("tools", payload)
@@ -147,66 +147,39 @@ class ReviewTests(TestCase):
 
     def test_reasoning_requires_explicit_choice_and_never_falls_back(self):
         self.core.persist("model", "alternate")
-        with self.assertRaisesRegex(ValueError, "original Chat model"):
-            self.ask()
-        self.core.persist("reasoning_model", "")
-        with self.assertRaisesRegex(ValueError, "Reasoning model"):
+        self.core.persist("reasoning_model", "alternate")
+        with self.assertRaisesRegex(ValueError, "Ora is the only"):
             self.ask(role="reasoning")
         self.http.assert_not_called()
-        self.core.persist("reasoning_model", "alternate")
-        self.assertEqual(self.ask(role="reasoning")["model"], "alt-2")
+        self.assertEqual(self.ask()["model"], ORA)
         self.assertEqual(len(self.sent), 1)
 
     def test_automatic_handoff_reviews_with_original_chat_while_it_remains_selected(self):
         r = self.core
         r.sql("UPDATE jobs SET state='cancelled' WHERE state='queued'")
-        r.persist("reasoning_model", "")
-        for row, size in zip(self.rows, (9, 35)):
-            row.update(size_bytes=size, capabilities={"reasoning":True})
+        r.persist("reasoning_model", "alternate")
         prompt = "Compare and contrast two common database designs."
-        abstain = json.dumps(dict(intent="none", confidence=1, steps=[]))
-        with mock.patch.object(Studio, "classify_tool_intent", return_value=abstain) as classify:
+        with mock.patch.object(Studio, "classify_tool_intent", return_value='{"t":"chat"}') as classify:
             job = r.dispatch("submit", dict(prompt=prompt, mode="chat", autoRoute=True), "desktop", self.session)
         classify.assert_called_once()
         with mock.patch.object(Studio, "generate", return_value=({"content":"Two designs."}, "stop")):
             self.assertTrue(r.process_one())
-
-        def message():
-            return r.thread_data(job["topic"], self.session)[0]
-
-        turn = message()
-        self.assertEqual(turn["model"], "alt-2")
+        turn = r.thread_data(job["topic"], self.session)[0]
+        self.assertEqual(turn["model"], ORA)
         self.assertTrue(turn["canReview"])
         self.assertNotIn("reasoningModel", turn)
+        self.assertFalse(self.sent)
         self.data = dict(id=turn["id"], digest=turn["reviewDigest"])
-        self.assertEqual(self.ask()["model"], "qwen3.5-1")
-        self.assertEqual(turn["reviewChatModel"], "qwen3.5")
-        self.assertEqual(message(), turn)
+        self.assertEqual(self.ask()["model"], ORA)
+        self.assertEqual(turn["reviewChatModel"], ORA)
         self.assertEqual(json.loads(self.sent[0]["messages"][1]["content"]),
                          dict(question=prompt, answer="Two designs."))
-        r.persist("model", "alt-2")
-        self.assertFalse(message().get("canReview"))
-        with self.assertRaisesRegex(ValueError, "original Chat model"):
-            self.ask()
-        self.assertEqual(len(self.sent), 1)
-        r.persist("model", "qwen3.5")
-
-        def change_chat(route, *args, **kwargs):
-            if route == "/v1/chat/completions":
-                r.persist("model", "changed")
-            return self.transport(route, *args, **kwargs)
-
-        self.http.side_effect = change_chat
-        with self.assertRaisesRegex(ValueError, "original Chat model"):
-            self.ask()
-        self.assertFalse(r.gpu.status()["busy"])
-        self.assertEqual(len(self.sent), 2)
 
     def test_unloaded_ambiguous_and_wrong_profile_fail_closed(self):
-        for rows in [[], [loaded("qwen3.5")], [loaded("qwen3.5", "a", "b")],
-                     [loaded("qwen3.5", "x"), loaded("ambiguous", "x")],
-                     [loaded("qwen3.5", " "), loaded("qwen3.5", 3)],
-                     [loaded("other", "x")], [dict(loaded("qwen3.5", "a"), type="embedding")]]:
+        for rows in [[], [loaded(ORA)], [loaded(ORA, "a", "b")],
+                     [loaded(ORA, "x"), loaded("ambiguous", "x")],
+                     [loaded(ORA, " "), loaded(ORA, 3)],
+                     [loaded("other", "x")], [dict(loaded(ORA, "a"), type="embedding")]]:
             self.rows = rows
             with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "Load one"):
                 self.ask()
@@ -214,30 +187,27 @@ class ReviewTests(TestCase):
         with self.assertRaises(ValueError):
             self.ask()
         self.core.update(self.jid, context='{"offline":true}')
-        self.core.persist("model", "qwen3.5")
+        self.core.persist("model", ORA)
+        self.core.persist("reasoning_model", "")
         with self.assertRaisesRegex(ValueError, "Reasoning model"):
             self.ask(role="reasoning")
-        self.rows = [loaded("qwen3.5", "a")]
+        self.rows = [loaded(ORA, "a")]
         with mock.patch.dict("os.environ", RELAY_OFFLINE_MODELS='["unrelated"]'), self.assertRaises(ValueError):
             self.ask()
         self.assertFalse(self.sent)
-        with mock.patch.dict("os.environ", RELAY_OFFLINE_MODELS='["qwen3.5"]'):
+        with mock.patch.dict("os.environ", RELAY_OFFLINE_MODELS=json.dumps([ORA])):
             self.assertEqual(self.ask()["model"], "a")
 
     def test_model_change_or_revocation_during_review_discards_the_result(self):
-        for revoke in (False, True):
-            def interfere(route, *args, **kwargs):
-                if route == "/v1/chat/completions":
-                    if revoke:
-                        self.core.sql("DELETE FROM sessions")
-                    else:
-                        self.core.persist("reasoning_model", "changed")
-                return self.transport(route, *args, **kwargs)
-            self.http.side_effect = interfere
-            with self.assertRaisesRegex(ValueError, "Unlock Relay" if revoke else "model changed"):
-                self.ask(role="reasoning")
-            self.core.persist("reasoning_model", "alternate")
-        self.assertEqual(len(self.sent), 2)
+        def interfere(route, *args, **kwargs):
+            if route == "/v1/chat/completions":
+                self.core.sql("DELETE FROM sessions")
+            return self.transport(route, *args, **kwargs)
+
+        self.http.side_effect = interfere
+        with self.assertRaisesRegex(ValueError, "Unlock Relay"):
+            self.ask()
+        self.assertEqual(len(self.sent), 1)
         self.assertFalse(self.core.gpu.status()["busy"])
 
     def test_recheck_after_discovery_and_after_inference(self):

@@ -8,16 +8,17 @@ const app = ['drafts.js','project-spaces.js','temporary-chat.js','connections.js
 const voiceModes = readFileSync(join(__dirname, 'web', 'voice-modes.js'), 'utf8');
 const dictation = readFileSync(join(__dirname, 'web', 'dictation.js'), 'utf8');
 const profiles = readFileSync(join(__dirname, 'web', 'assistant-profiles.js'), 'utf8');
+const oraModel = 'qwen4-35b-a3b-ora';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('PC header shows live telemetry, opens diagnostics, and clears unavailable readings',async()=>{
   const {el,click,server,poll,calls}=await browser(new Map(),[],false,true,
-    {telemetry:true,home:{...projectHome('owner'),sourceImprovements:true}});
+    {telemetry:true,models:{models:[oraModel]},home:{...projectHome('owner'),sourceImprovements:true}});
   assert.equal(el('telemetry').hidden,false);
   assert.equal(el('telemetryVram').textContent,'VRAM 6.2 / 16 GB');
-  assert.equal(el('telemetryModel').textContent,'test');
+  assert.equal(el('telemetryModel').textContent,oraModel);
   assert.equal(el('telemetryWorker').textContent,'Improving');
-  assert.match(el('telemetry')['aria-label'],/PC status.*Loaded in LM Studio: test.*worker active/);
+  assert.match(el('telemetry')['aria-label'],/PC status.*Loaded in LM Studio: qwen4-35b-a3b-ora.*worker active/);
   assert.deepEqual(calls.filter(({path})=>['/api/gpu','/api/improvements'].includes(path)),[
     {path:'/api/gpu',body:{op:'status'}},{path:'/api/improvements',body:{op:'status'}}
   ]);
@@ -229,7 +230,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       body={text:await server.formatted};
     }
     else if (path === '/api/models' && server.modelError) return {ok:false,json:async()=>({error:server.modelError})};
-    else if (path === '/api/models') body = server.models||{ models: ['test'], vision_models:['local-vision'] };
+    else if (path === '/api/models') body = server.models||launch.models||{ models: ['test'], vision_models:['local-vision'] };
     else if (launch.telemetry&&path==='/api/pc_status') body={Memory:'Available'};
     else if (launch.telemetry&&path==='/api/gpu'){
       if(server.telemetryOffline)throw TypeError('fetch failed');
@@ -736,7 +737,7 @@ test('drafts follow the selected project and signing out clears only this sessio
   assert.match(JSON.stringify([...store]),/Unrelated note/);
 });
 
-test('PC draft survives a Vision change, offline reload, role restore and lost acknowledgement',async()=>{
+test('PC draft survives offline model settings, reload and a lost acknowledgement',async()=>{
   const store=new Map();
   const launch={home:{offline:true,draftScope:'pc-session-12345678',model:'test',agent_model:'',vision_model:'',
     displayName:'Maker',workbookCopies:true,files:[{name:'parts.xlsx',size:1024,ts:11}]}};
@@ -750,10 +751,9 @@ test('PC draft survives a Vision change, offline reload, role restore and lost a
   p.setSelectionRange(10,21,'forward');p.oninput();
   await first.click('settings');await settle();
   first.el('choice').value='test';
-  first.el('visionchoice').value='local-vision';
-  first.el('responseSpeed').value='quick';
+  first.el('responseSpeed').value='default';
   await first.click('saveSettings');
-  assert.equal(first.home.vision_model,'local-vision');
+  assert.equal(first.home.fast,false);
   assert.equal(first.sent.length,0);
   launch.home=first.home;
   async function resume(){
@@ -772,10 +772,7 @@ test('PC draft survives a Vision change, offline reload, role restore and lost a
     return page;
   }
   const second=await resume();
-  second.server.models={models:['test'],vision_models:['local-vision'],previous:{vision_model:''}};
-  await second.click('settings');await settle();
-  await second.click('restoreModel','vision_model');await second.click('close');
-  assert.equal(second.home.vision_model,'');
+  assert.equal(second.home.fast,false);
   assert.equal(second.home.displayName,'Maker');
   assert.equal(second.home.model,'test');
   assert.equal(second.el('prompt').value,p.value);
@@ -3990,7 +3987,7 @@ test('offline profile suggests the local kit when the server or loaded model is 
 });
 
 test('offline Settings reconnects without submitting a typed API token or resetting choices', async () => {
-  const {el,click,calls,server,poll}=await browser();
+  const {el,click,calls,server,poll}=await browser(new Map(),[],false,true,{models:{models:[oraModel]}});
   server.modelError='Could not reach LM Studio. Start its local server in Developer, then retry.';
   await click('settings');
   await new Promise(resolve=>setImmediate(resolve));
@@ -4004,108 +4001,58 @@ test('offline Settings reconnects without submitting a typed API token or resett
   el('lmkey').value='';
   await poll().run();
   assert.equal(count(),before+1);
-  assert.match(el('modelList').innerHTML,/local-vision/);
+  assert.match(el('modelList').innerHTML,/Qwen4 35B Ora/);
   await poll().run();
   assert.equal(count(),before+1);
 });
 
-test('review depth is accessible and persists independently of local model speed',async()=>{
-  const {el,click,calls,home}=await browser(new Map(),[],false,true,{home:{offline:true}});
-  const open=async()=>{
-    await click('settings');await settle();
-    const html=el('modelList').innerHTML;
-    assert.match(html,/<label for="reviewDepth">Review depth<\/label>/);
-    assert.match(html,/id="reviewDepth" aria-describedby="reviewHint"/);
-    assert.match(html,/id="reviewHint"[^>]*>[^<]*source checks/i);
-    return html.match(/<select id="reviewDepth"[^>]*>([\s\S]*?)<\/select>/)[1];
-  };
-  assert.match(await open(),/value="standard" selected>Standard/);
-  for(const depth of ['deep','quick','standard']){
-    el('choice').value='test';
-    el('reviewDepth').value=depth;
-    el('responseSpeed').value='default';
-    await click('saveSettings');
-    assert.deepEqual(calls.filter(c=>c.path==='/api/configure').at(-1).body,
-      {model:'test',agent_model:'',vision_model:'',fast:false,reviewDepth:depth});
-    assert.equal(home.reviewDepth,depth);
-    assert.match(await open(),new RegExp('value="'+depth+'" selected'));
-  }
-  el('reviewDepth').value='bad';
-  await click('saveSettings');
-  assert.equal(home.reviewDepth,'standard');
-  assert.equal(calls.filter(c=>c.path==='/api/submit').length,0);
-});
-
-test('only Settings requests model details and saves vision and response speed choices', async () => {
-  const { el, click, calls } = await browser();
-  const modelRequests=()=>calls.filter(c=>c.path==='/api/models');
-  assert.deepEqual(modelRequests()[0].body,{});
-  await click('settings');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(modelRequests().at(-1).body,{details:true});
-  assert.match(el('modelList').innerHTML,/value="quick" selected/);
-  assert.match(el('modelList').innerHTML,/value="">Automatic/);
-  assert.match(el('modelList').innerHTML,/local-vision/);
-  el('choice').value='test';
-  el('agentchoice').value='';
-  el('visionchoice').value='local-vision';
+test('regular Settings offers Ora and one response speed control',async()=>{
+  const {el,click,calls,home}=await browser(new Map(),[],false,true,{models:{models:[oraModel]}});
+  await click('settings');await settle();
+  const html=el('modelList').innerHTML;
+  assert.match(html,/<label for="responseSpeed">Response speed<\/label>/);
+  assert.match(html,/Qwen4 35B Ora/);
+  assert.doesNotMatch(html,/reviewDepth|agentchoice|reasoningchoice|visionchoice/);
   el('responseSpeed').value='default';
   await click('saveSettings');
   assert.deepEqual(calls.find(c=>c.path==='/api/configure').body,
-    {model:'test',agent_model:'',vision_model:'local-vision',fast:false});
-  await click('settings');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.match(el('modelList').innerHTML,/value="local-vision" selected/);
+    {model:oraModel,agent_model:'',vision_model:'',reasoning_model:'',fast:false});
+  assert.equal(home.fast,false);
+  await click('settings');await settle();
   assert.match(el('modelList').innerHTML,/value="default" selected/);
 });
 
-test('local comparisons are escaped and restoring one model keeps the other roles',async()=>{
-  const {el,click,server,calls,home}=await browser();
-  server.models={models:['test','old'],vision_models:['vision'],previous:{model:'old',vision_model:''},
-    comparisons:[{text:'test<sample>',vision:'vision',date:'2026-12-23',peak:10240,matched:7,
-      medians:{'01':1.21,'04':2.34,'07':3.45}}]};
-  await click('settings');
-  await settle();
-  assert.match(el('modelList').innerHTML,/Restore old/);
-  assert.match(el('modelList').innerHTML,/Restore Automatic/);
-  assert.match(el('modelList').innerHTML,/test&lt;sample&gt;/);
-  assert.match(el('modelList').innerHTML,/7\/8 sample/);
-  assert.match(el('modelList').innerHTML,/2.34 s/);
-  await click('restoreModel','model');
-  assert.deepEqual(calls.find(c=>c.path==='/api/restore_model').body,{role:'model'});
-  assert.equal(home.model,'old');
-  assert.doesNotMatch(el('modelList').innerHTML,/Restore old/);
-  assert.match(el('modelList').innerHTML,/Restore Automatic/);
+test('only Settings requests model details and verifies Ora is available before saving',async()=>{
+  const {el,click,calls,server}=await browser();
+  const models=()=>calls.filter(c=>c.path==='/api/models');
+  assert.deepEqual(models()[0].body,{});
+  await click('settings');await settle();
+  assert.deepEqual(models().at(-1).body,{details:true});
+  assert.match(el('modelList').innerHTML,/Load Qwen4 35B Ora in LM Studio/);
+  assert.doesNotMatch(el('modelList').innerHTML,/data-do="saveSettings"/);
+  server.models={models:[oraModel]};
+  await click('scan');
+  assert.match(el('modelList').innerHTML,/data-do="saveSettings"/);
 });
 
-test('top picks and model descriptions update on selection without saving or injecting HTML', async () => {
-  const { el, click, server, calls }=await browser();
-  server.models={
-    models:['test','tools'],vision_models:['vision'],
-    guide:{
-      test:{description:'Draft <reports>',badges:['Loaded'],detail:'6 GB'},
-      tools:{description:'Calls tools',badges:['Tools'],detail:'32k context'},
-      vision:{description:'Analyze images',badges:['Images'],detail:'8 GB'}
-    },
-    recommended:{model:'test',agent_model:'tools',vision_model:'vision'}
-  };
-  el('choice').value='test';
-  await click('settings');
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(el('modelList').innerHTML.split('>Top pick<').length,4);
-  assert.match(el('choiceGuide').innerHTML,/Draft &lt;reports&gt;/);
-  assert.match(el('agentchoiceGuide').innerHTML,/Loaded/);
-  assert.match(el('visionchoiceGuide').innerHTML,/Automatic/);
-  assert.match(el('visionchoiceGuide').innerHTML,/Images/);
-  el('choice').value='tools';el('choice').onchange();
-  assert.match(el('agentchoiceGuide').innerHTML,/Calls tools/);
-  el('agentchoicePick').onclick();el('choicePick').onclick();
-  assert.equal(el('choice').value,'test');
-  assert.equal(el('agentchoice').value,'tools');
-  assert.match(el('agentchoiceGuide').innerHTML,/32k context/);
-  el('visionchoicePick').onclick();
-  assert.equal(el('visionchoice').value,'vision');
-  assert.doesNotMatch(el('visionchoiceGuide').innerHTML,/Automatic/);
+test('regular model settings ignore retired model roles and comparison records',async()=>{
+  const {el,click,server,calls}=await browser();
+  server.models={models:[oraModel,'old'],vision_models:['vision'],previous:{model:'old'},
+    comparisons:[{text:'test<sample>',vision:'vision',date:'2026-12-23',matched:7}]};
+  await click('settings');await settle();
+  assert.doesNotMatch(el('modelList').innerHTML,/Restore old|test&lt;sample&gt;|data-do="restoreModel"/);
+  assert.match(el('modelList').innerHTML,/Qwen4 35B Ora/);
+  assert.ok(!calls.some(c=>c.path==='/api/configure'));
+});
+
+test('Ora model description is escaped and opening settings does not save',async()=>{
+  const {el,click,server,calls}=await browser();
+  server.models={models:[oraModel,'tools'],guide:{
+    [oraModel]:{description:'Draft <reports>'},tools:{description:'Calls tools'}
+  }};
+  await click('settings');await settle();
+  assert.match(el('modelList').innerHTML,/Draft &lt;reports&gt;/);
+  assert.doesNotMatch(el('modelList').innerHTML,/<reports>|Calls tools/);
   assert.ok(!calls.some(c=>c.path==='/api/configure'));
 });
 

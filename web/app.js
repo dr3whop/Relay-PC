@@ -64,7 +64,6 @@ const gameTalk=typeof setupGameTalk==='function'?setupGameTalk():null;
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance({defaultTheme:'midnight'}):null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
-const opinions=typeof setupSecondOpinion==='function'?setupSecondOpinion():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
 // Only authenticated read views use these tab-local caches.
 const viewPayloads=new Map(), homeViews=new Map();
@@ -246,7 +245,6 @@ function clearWorkspace(){
   learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
-  opinions?.cleanup();
   readAloud?.stop();
   workPanel?.cleanup();
   homeRequest++;threadRequest++;modelRequest++;pageGeneration++;
@@ -422,10 +420,11 @@ function relayConnection(connected){
   status.textContent=connected?'Connected to Relay':'Reconnecting to Relay…';
   if(!connected)clearTelemetry();
 }
+const ORA_MODEL='qwen4-35b-a3b-ora';
+const activeModel=()=>data.offline?data.model:ORA_MODEL;
 function shortModel(){
   if(desktopMode())return data.vision_model||'Automatic vision';
-  let id=(mode==='agent'&&data.agent_model)||data.model||'';
-  return id.replace(/^.*\//,'').replace(/-uncensored-heretic-v3(-gguf)?/i,' · Heretic').replace(/\.gguf$/,'')||'Choose model'
+  return data.offline?(data.model||'Choose model'):'Qwen4 35B Ora';
 }
 const telemetryPill=document.querySelector?.('#telemetry');
 let telemetryRequest=null,telemetryCheckedAt=null,telemetryModels=null;
@@ -453,8 +452,8 @@ function telemetryModel(){
   const list=desktopMode()?telemetryModels?.vision_models:telemetryModels?.models;
   if(!Array.isArray(list))return ['LM Studio —','LM Studio status unavailable'];
   const models=list.filter(id=>typeof id==='string'&&id.trim());
-  const selected=desktopMode()?data.vision_model:(mode==='agent'&&data.agent_model)||data.model;
-  const model=models.includes(selected)?selected:models.length===1?models[0]:'';
+  const selected=desktopMode()?data.vision_model:activeModel();
+  const model=models.includes(selected)?selected:desktopMode()&&models.length===1?models[0]:'';
   if(model)return [model.replace(/^.*\//,''),'Loaded in LM Studio: '+model];
   if(models.length>1)return [models.length+' models loaded',models.length+' models loaded in LM Studio'];
   return ['No model loaded','No model loaded in LM Studio'];
@@ -582,7 +581,7 @@ function renderSidebar(){
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
   $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||desktopMode())&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
-  $('model').title=desktopMode()?shortModel():data.model||'Connect to LM Studio';
+  $('model').title=shortModel();
   syncSidebarSelection();
   renderTelemetry();
 }
@@ -2834,7 +2833,7 @@ function renderChat(){
       [5,10].includes(j.videoSeconds)?' · '+j.videoSeconds+' seconds':
       (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
-    const secondary=(!running?conversations?.actions(j)||'':'')+(opinions?.slot(j)||'');
+    const secondary=(!running?conversations?.actions(j)||'':'');
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
@@ -2864,7 +2863,6 @@ function renderChat(){
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   syncLiveAnswer(last);
   paintPendingTurn();
-  opinions?.sync();
   readAloud?.sync();
   workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
@@ -2941,7 +2939,6 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   learning?.cleanup();
   library?.cleanup();
   temporaryChat?.cleanup();
-  opinions?.cleanup();
   readAloud?.stop();
   workPanel?.close(false);
   pageGeneration++;
@@ -3086,7 +3083,7 @@ async function probe(){
   try{
     const r=await api('models');
     if(ticket!==session||!data)return;
-    online=!data.model||Array.isArray(r?.models)&&r.models.includes(data.model);
+    online=!data.model||Array.isArray(r?.models)&&r.models.includes(activeModel());
     telemetryModels=r;
   }catch{
     if(ticket!==session||!data)return;
@@ -3165,82 +3162,19 @@ function tick(delay){
 function opts(ids,selected){
   return ids.map(k=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(k)}</option>`).join('')
 }
-function modelComparison(results){
-  if(!results.length)return '';
-  const rows=results.map(({text,vision,matched,medians,date,peak})=>{
-    const speed=key=>Number(medians[key]).toFixed(2)+' s';
-    return `<div class="card"><b>${esc(text)}</b>${vision!==text?`<p class="small">Vision · ${esc(vision)}</p>`:''}
-      <p class="small">${esc(date)} · ${esc(matched)}/8 sample answers matched</p>
-      <p>Parts cost · ${speed('01')}<br>Screenshot · ${speed('04')}<br>CSV calculation · ${speed('07')}</p>
-      <p class="small">Peak GPU memory · ${peak==null?'Unavailable':(peak/1024).toFixed(1)+' GiB'}</p></div>`;
-  }).join('');
-  return `<details><summary>Results on this PC</summary><div class="stack">
-    <p class="small">Each time is the median of three runs with the model loaded. Memory includes other GPU activity. These sample checks are automated and settings may differ.</p>
-    ${rows}</div></details>`;
-}
-function modelPicker(panel,{models,vision_models=[],guide={},recommended={},previous={},comparisons=[],roleMap}){
-  const preferred=data.model||recommended.model||models[0];
-  const fields=[
-    {id:'choice',label:'Chat & documents',models,value:preferred,pick:recommended.model},
-    {id:'agentchoice',label:'Agent',models,value:data.agent_model,pick:recommended.agent_model,inherit:'Same as chat'},
-    {id:'visionchoice',label:'Vision',models:vision_models,value:data.vision_model,pick:recommended.vision_model,inherit:'Automatic'}
-  ];
-  function field({id,label,models,value,pick,inherit}){
-    const role={choice:'model',agentchoice:'agent_model',visionchoice:'vision_model'}[id];
-    const restore=typeof previous[role]==='string'
-      ?btn('restoreModel','Restore '+(previous[role]||inherit||'previous model'),'RefreshCw','secondary mini cut',role):'';
-    const use=esc('Use '+pick+' for '+label);
-    return `<div class="model-field">
-      <div class="model-heading">
-        <label for="${id}">${esc(label)}</label>
-        ${models.includes(pick)?`<button type="button" id="${id}Pick" class="model-pick" title="${use}" aria-label="${use}">
-          <strong>Top pick</strong><span class="cut">${esc(pick)}</span></button>`:''}
-      </div>
-      <select id="${id}" aria-describedby="${id}Guide">${inherit?`<option value="">${inherit}</option>`:''}${opts(models,value)}</select>
-      <div id="${id}Guide" class="model-guide" aria-live="polite"></div>${restore}
-    </div>`;
-  }
-  function update(){
-    for(const {id,pick,models} of fields){
-      const automatic=id==='visionchoice'&&!$(id).value;
-      const selected=$(id).value||(automatic?pick:$('choice').value);
-      const info=guide[selected]||{};
-      const guidance=automatic?(models.length?'Automatic chooses an available local vision model.':'Load a vision model in LM Studio to analyze images.'):'';
-      const description=info.description||(!guidance?'No model details available.':'');
-      $(id+'Guide').innerHTML=`<p>${guidance}${automatic&&description?' <b>Top pick</b> · ':''}${esc(description)}</p>
-        <div class="model-facts">${(info.badges||[]).map(b=>`<span>${esc(b)}</span>`).join('')}${esc(info.detail)}</div>`;
-    }
-  }
-  const depth=['quick','deep'].includes(data.reviewDepth)?data.reviewDepth:'standard';
-  panel.innerHTML=`${fields.map(field).join('')}
-    ${typeof modelRolesHTML==='function'?modelRolesHTML({registry:roleMap,models}):''}
-    <p class="small model-estimate">Top picks are estimates based on local model size and reported capabilities. Saved changes apply to future requests.</p>
-    ${modelComparison(comparisons)}
-    <div class="speed-field">
-      <label for="responseSpeed">Response speed</label>
-      <select id="responseSpeed" aria-describedby="quickHint">
-        <option value="quick" ${data.fast!==false?'selected':''}>Quick</option>
-        <option value="default" ${data.fast===false?'selected':''}>Model default</option>
-      </select>
-      <p id="quickHint" class="small">Quick reduces reasoning on supported models.</p>
-    </div>
-    <div class="model-field">
-      <div class="model-heading"><label for="reviewDepth">Review depth</label></div>
-      <select id="reviewDepth" aria-describedby="reviewHint">
-        <option value="quick" ${depth==='quick'?'selected':''}>Quick</option>
-        <option value="standard" ${depth==='standard'?'selected':''}>Standard</option>
-        <option value="deep" ${depth==='deep'?'selected':''}>Deep</option>
-      </select>
-      <p id="reviewHint" class="model-guide">Quick skips extra model passes. Standard tries once to fix a detected format error. Deep also reviews plain text drafts. Both use at most one extra local pass. Source checks stay on at every level.</p>
-    </div>
-    ${btn('saveSettings','Save model selection','Check','primary')}`;
-  for(const {id,pick,models} of fields){
-    $(id).addEventListener('change',update);
-    if(models.includes(pick))$(id+'Pick').addEventListener('click',()=>{
-      $(id).value=pick;update();$(id).focus();
-    });
-  }
-  update();
+function modelPicker(panel,{models,guide={}}){
+  const model=data.offline?(data.model||models[0]):ORA_MODEL;
+  const details=guide[model]?.description||'';
+  panel.innerHTML=(data.offline?'<label for="choice">Offline kit model</label><select id="choice">'+
+    opts(models,model)+'</select>':'<p><strong>Qwen4 35B Ora</strong></p>')+
+    (models.includes(model)?'<p class="small">'+esc(details)+'</p>':
+      '<p class="hint">Load Qwen4 35B Ora in LM Studio, then refresh.</p>')+
+    '<div class="speed-field"><label for="responseSpeed">Response speed</label>'+
+      '<select id="responseSpeed">'+
+      '<option value="quick" '+(data.fast!==false?'selected':'')+'>Quick</option>'+
+      '<option value="default" '+(data.fast===false?'selected':'')+'>Model default</option>'+
+      '</select></div>'+
+    (models.includes(model)?btn('saveSettings','Save model settings','Check','primary'):'');
 }
 async function loadModels(reconnecting=false){
   const panel=$('modelList'),seq=++modelRequest;
@@ -3273,7 +3207,7 @@ async function loadModels(reconnecting=false){
 }
 function settings(selected='models'){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(data.model||'Choose a model on your PC')}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject();
@@ -3911,11 +3845,6 @@ async function handleActionClick(ev){
       await api('logout');lock();location.reload()
     }
     if(a==='scan')await loadModels();
-    if(a==='restoreModel'){
-      await api('restore_model',{role:id});
-      await refresh(true);
-      if(liveDialog==='settings')await loadModels();
-    }
     if(a==='saveGreeting'){
       const result=await api('display_name',{value:$('displayName').value});
       data.displayName=result.displayName;
@@ -3923,11 +3852,8 @@ async function handleActionClick(ev){
       notify('Greeting saved.')
     }
     if(a==='saveSettings'){
-      const reasoning=$('reasoningchoice'),reviewDepth=$('reviewDepth')?.value;
-      await api('configure',{model:$('choice').value,agent_model:$('agentchoice').value,
-        ...(reasoning?.selectedOptions?.[0]&&!reasoning.selectedOptions[0].disabled?{reasoning_model:reasoning.value}:{}),
-        ...(['quick','standard','deep'].includes(reviewDepth)?{reviewDepth}:{}),
-        vision_model:$('visionchoice').value,fast:$('responseSpeed').value==='quick'});
+      await api('configure',{model:data.offline?$('choice').value:ORA_MODEL,agent_model:'',vision_model:'',reasoning_model:'',
+        fast:$('responseSpeed').value==='quick'});
       online=true;closePop();await refresh(true);notify('Local model connected.')
     }
     if(a==='remember'){

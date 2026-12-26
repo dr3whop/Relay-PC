@@ -56,7 +56,7 @@ class VoiceServiceTests(TestCase):
                                           model="client-override", topic=earlier["topic"], tools=["write_file"])
                 self.assertEqual((status, reply), (200, {"text": "Result ready."}))
                 request = self.model.records[-1]
-                self.assertEqual(request["model"], "local-editor")
+                self.assertEqual(request["model"], "qwen4-35b-a3b-ora")
                 self.assertNotIn("tools", request)
                 self.assertNotIn("PRIVATE", json.dumps(request))
                 self.assertEqual([m["role"] for m in request["messages"]], ["system", "user"])

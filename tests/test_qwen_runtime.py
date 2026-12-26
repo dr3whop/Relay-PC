@@ -22,13 +22,14 @@ def response(data):
 
 
 class RuntimeTests(TestCase):
-    def test_ora_has_priority_and_9b_is_a_resident_fallback(self):
+    def test_resident_ora_is_required_even_with_9b_loaded(self):
         self.assertEqual(resident([entry(NINE),entry(ORA)]),ORA)
-        self.assertEqual(resident([entry(ORA,False),entry(NINE)]),NINE)
-        self.assertEqual(resident([entry(NINE)],tools=True),NINE)
+        with self.assertRaisesRegex(ValueError, "Load Qwen4 35B Ora"):
+            resident([entry(ORA,False),entry(NINE)])
+        self.assertEqual(resident([entry(ORA)],tools=True),ORA)
         for capabilities in ({},None,"yes",{"trained_for_tool_use":1}):
             with self.assertRaises(ValueError):
-                resident([entry(NINE,capabilities=capabilities)],tools=True)
+                resident([entry(ORA,capabilities=capabilities)],tools=True)
 
     def test_ambiguous_or_unavailable_models_never_trigger_load_or_substitution(self):
         for rows in ([],None,[entry(NINE,False)],[entry("another")],[entry(ORA,False),entry(ORA)],
@@ -68,12 +69,15 @@ class RuntimeTests(TestCase):
                 content="Water changes into vapor."
             return response(dict(choices=[dict(finish_reason="stop",message=dict(content=content))]))
         with mock.patch.object(Studio,"http",side_effect=send):
-            for current in (NINE,ORA):
-                if current==ORA:
-                    state[:]=[entry(ORA)]
-                self.assertEqual(task_planning.decide(core,ORA,inputs,lambda:False).result,"answer")
-                self.assertIn("vapor",desktop_talk._ask(client,ORA,[],lambda:False))
-        self.assertEqual(calls,[NINE,NINE,ORA,ORA])
+            with self.assertRaises(task_planning.PlannerUnavailable):
+                task_planning.decide(core,ORA,inputs,lambda:False)
+            with self.assertRaisesRegex(ValueError, "Load Qwen4 35B Ora"):
+                desktop_talk._ask(client,NINE,[],lambda:False)
+            self.assertFalse(calls)
+            state[:] = [entry(ORA), entry(NINE)]
+            self.assertEqual(task_planning.decide(core,ORA,inputs,lambda:False).result,"answer")
+            self.assertIn("vapor",desktop_talk._ask(client,NINE,[],lambda:False))
+        self.assertEqual(calls,[ORA,ORA])
 
     def test_transport_failure_does_not_retry_a_completion(self):
         client=Studio()

@@ -590,49 +590,74 @@ class Jobs(TestCase):
         with self.assertRaisesRegex(ValueError, "missing|workspace"):
             self.submit("How much is needed?", files=["missing.gcode"])
 
-    def test_country_song_reaches_the_studio_through_the_constrained_selector(self):
-        from orchestrator import _classify_utility
+    def test_country_song_queues_ace_music_on_pass_one(self):
+        from orchestrator import UtilityRouting
 
-        prompt = "make me a song about country living"
-        selection = {"tool": "comfy_ace_studio", "arguments": {"concept": "A song about country living"}}
-        client = mock.Mock()
-        client.embed_tool_intent.side_effect = OSError
-        client.classify_tool_intent.return_value = json.dumps(
-            dict(intent="tools", confidence=0.99, steps=[selection]))
+        selected = UtilityRouting((dict(tool="music", arguments={"concept": "country living"}),))
+        with (mock.patch("orchestrator._utility_steps", return_value=selected) as route,
+              mock.patch("music_jobs.ready", return_value=True, create=True)):
+            with mock.patch.object(self.core, "submit", wraps=self.core.submit) as enqueue:
+                try:
+                    self.submit("Make a song about country living")
+                except ValueError as error:
+                    # The disposable profile does not install ACE Music.
+                    self.assertIn("ACE Music", str(error))
+        body = enqueue.call_args.args[0]
+        self.assertEqual((body["mode"], body["prompt"], body["musicSeconds"]),
+                         ("music", "country living", 30))
+        route.assert_called_once()
 
-        def select(core, model, text, context, names, stop):
-            return _classify_utility(client, model, text, context, names, stop, 0)
+    def test_video_asks_only_for_missing_inputs_and_resumes_in_the_same_chat(self):
+        from orchestrator import UtilityRouting
 
-        with (mock.patch("orchestrator._utility_steps", side_effect=select),
-              mock.patch("comfy_ace_studio.run_studio") as render):
-            row = self.utility_result(self.submit(prompt), "comfy_ace_studio")
-        _, _, _, inputs, response_format, *_ = client.classify_tool_intent.call_args.args
-        self.assertEqual(len(inputs["tools"]), 5)
-        self.assertIn("comfy_ace_studio", inputs["tools"])
-        self.assertEqual(response_format["type"], "json_schema")
-        self.assertEqual(row["context"]["chatUtility"], selection)
-        self.assertIn("Studio preview", row["answer"])
-        self.assertIn("country living", row["answer"])
-        self.assertFalse(self.studio.requests)
-        render.assert_not_called()
-
-    def test_direct_music_preview_survives_selector_abstention(self):
-        with mock.patch("orchestrator._utility_steps", return_value=()):
-            for prompt in ("make me a song about country living", "create a track", "generate music"):
-                with self.subTest(prompt=prompt):
-                    row = self.utility_result(self.submit(prompt), "comfy_ace_studio")
-                    self.assertIn("Studio preview", row["answer"])
+        initial = UtilityRouting((dict(tool="video", arguments={}),))
+        continued = UtilityRouting((dict(tool="video", arguments={"scene": "a kite above a farm"}),),
+                                   continued=True)
+        with mock.patch("orchestrator._utility_steps", side_effect=[initial, continued]) as route:
+            first = self.utility_result(self.submit("Make a video"), "route_message")
+            self.assertIn("what should happen in the scene", first["answer"])
+            self.assertIn("video length", first["answer"])
+            with mock.patch.object(self.core, "submit", return_value={"queued": True}) as enqueue:
+                self.assertEqual(self.submit("A kite above a farm for five seconds", topic=first["topic"]),
+                                 {"queued": True})
+        self.assertEqual(route.call_args.kwargs["pending"]["request"], "Make a video")
+        body = enqueue.call_args.args[0]
+        self.assertEqual((body["option"], body["prompt"], body["videoSeconds"]),
+                         ("auto-video", "a kite above a farm", 5))
         self.assertFalse(self.studio.requests)
 
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
-        with mock.patch("orchestrator._utility_steps") as select:
+        with mock.patch("orchestrator._utility_steps", return_value=()):
             for prompt in ("what is the weather?", "What's the weather like today?",
                            "What is the weather near me?", "Weather forecast for tomorrow"):
-                with self.subTest(prompt=prompt), self.assertRaisesRegex(ValueError, "What city or ZIP code"):
-                    self.submit(prompt)
-        select.assert_not_called()
+                with self.subTest(prompt=prompt):
+                    row = self.utility_result(self.submit(prompt), "route_message")
+                    self.assertIn("What city or ZIP code", row["answer"])
         self.web.assert_not_called()
         self.assertFalse(self.studio.requests)
+
+    def test_semantic_weather_clarification_uses_current_answer_as_location(self):
+        from orchestrator import UtilityRouting
+
+        select = lambda args, continued=False: UtilityRouting(
+            (dict(tool="weather", arguments=args),), continued=continued)
+        with mock.patch("orchestrator._utility_steps", side_effect=[select({}), select({"location": "Paris"}, True)]):
+            row = self.utility_result(self.submit("Will I need an umbrella?"), "route_message")
+            self.assertIn("city or ZIP code", row["answer"])
+            job = self.core.job(self.submit("Paris", topic=row["topic"])["id"])
+        self.assertIn("Paris", job["context"]["webQuery"])
+
+    def test_missing_hardware_target_exits_without_calling_the_bridge(self):
+        from orchestrator import UtilityRouting
+
+        selection = UtilityRouting((dict(tool="google_home_bridge", arguments={"action": "state",
+                                    "entity_id": "sensor.made_up"}),))
+        with (mock.patch("orchestrator._utility_steps", return_value=selection) as route,
+              mock.patch("orchestrator.bridge_action") as bridge):
+            row = self.utility_result(self.submit("What is the temperature of the hall sensor?"), "route_message")
+        self.assertIn("Home Assistant entity ID", row["answer"])
+        route.assert_called_once()
+        bridge.assert_not_called()
 
     def test_weather_with_city_or_zip_uses_web_lookup(self):
         with mock.patch("orchestrator._utility_steps") as select:
@@ -901,8 +926,8 @@ class Jobs(TestCase):
         phone_pdf = self.core.upload("phone.pdf", b"%PDF-1.4 fixture", project)
         ticket = self.core.dispatch("submit", dict(prompt="I need the text from this", files=[phone_pdf]), scope, phone)
         self.core.studio = Studio()
-        with (mock.patch("orchestrator._classify_utility", return_value=(
-                    dict(tool="pdf_markdown", arguments={}),)) as classify,
+        with (mock.patch("orchestrator._classify_utility", return_value=((
+                    dict(tool="pdf_markdown", arguments={}),), False)) as classify,
               mock.patch("media_ingest.extract_fast_pdf_markdown", return_value="# Paired text")):
             self.assertTrue(self.core.process_one())
         row = self.core.job(ticket["id"])
@@ -1607,32 +1632,28 @@ class Jobs(TestCase):
         self.assertFalse(tools)
         self.assertIn("$450 − $420 = $30.00",retry[0]["content"])
         self.assertEqual(len(self.studio.requests),2)
-        self.assertEqual(len(self.plans),1)
+        self.assertEqual(self.plans, [])
 
     def test_multi_part_reply_keeps_verification_private_and_honors_no_switch(self):
         prompt="Which option fits a $600 budget? What risks would change the choice? Stay on the current model."
         ticket=self.submit(prompt)
         row=self.finish(ticket,"Choose A if it includes installation. Confirm the warranty.")
-        [(model,messages,tools)]=self.plans
-        self.assertEqual(model,"synthetic")
-        self.assertEqual(tools,[])
-        self.assertIn(prompt,messages[-1]["content"])
+        self.assertEqual(self.plans, [])
         self.assertNotIn("handoff",row["context"])
-        final,_=self.studio.requests[-1]
+        final,tools=self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertIn(prompt,final[-1]["content"])
         self.assertIn(FINAL_INSTRUCTION,final[0]["content"])
-        self.assertIn("Check the budget.",final[0]["content"])
         self.assertNotIn("hidden reasoning",str(final))
         self.assertEqual(row["answer"],"Choose A if it includes installation. Confirm the warranty.")
-        self.assertNotIn("private streaming text",str(row))
-        self.assertNotIn("Check the budget.",str(row))
 
-    def test_incomplete_plan_still_requests_a_checked_final_response(self):
-        self.plan_reply=({"role":"assistant","content":"Discard this incomplete checklist."},"length")
+    def test_complex_chat_checks_its_answer_in_the_first_generation(self):
         row=self.finish(self.submit("Which option fits? What would change the choice?"),"Both fit.")
+        self.assertEqual(row["answer"],"Both fit.")
+        self.assertEqual(len(self.studio.requests),1)
         final,_=self.studio.requests[-1]
         self.assertIn(FINAL_INSTRUCTION,final[0]["content"])
-        self.assertNotIn("Discard this incomplete checklist.",str(final))
-        self.assertIn("Planning pass unavailable",str(row["events"]))
+        self.assertFalse(self.plans)
 
     def test_requested_source_count_limits_the_file_and_requires_enough_results(self):
         pages=[dict(kind="page",url=f"https://example.org/{i}",title="Mars",snippet="Mars is red.") for i in range(3)]

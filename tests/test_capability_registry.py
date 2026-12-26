@@ -79,19 +79,15 @@ class SemanticSelectionTests(TestCase):
         embed.side_effect = OSError
         self.assertEqual(shortlist(self.prompt, self.context, embed=embed), shortlist(self.prompt, self.context))
 
-    def test_original_music_stays_in_the_top_five_with_or_without_embeddings(self):
-        names = tuple(TOOLS)
-        vectors = [[1, 0], *([0, 1] if name == "comfy_ace_studio" else [1, 0] for name in names)]
-        for prompt in ("make me a song about country living", "create a track", "generate music"):
-            for embed in (None, mock.Mock(return_value=vectors)):
-                with self.subTest(prompt=prompt, embed=bool(embed)):
-                    options = shortlist(prompt, embed=embed, names=names)
-                    self.assertEqual(len(options), 5)
-                    self.assertEqual(options[0], "comfy_ace_studio")
-        for prompt in ("create a track list", "generate song lyrics", "make a song, lyrics only",
-                       "make a music video", "how do I make a song?"):
-            with self.subTest(prompt=prompt):
-                self.assertNotIn("comfy_ace_studio", shortlist(prompt, embed=lambda _: vectors, names=names))
+    def test_catalog_distinguishes_tracks_bundles_and_required_concepts(self):
+        from capability_registry import build_capability_manifest, missing_inputs
+
+        manifest = build_capability_manifest()
+        self.assertIn("music: Generate an original audio track with ACE Music", manifest)
+        self.assertIn("comfy_ace_studio:", manifest)
+        self.assertIn("ComfyUI cover art", manifest)
+        self.assertEqual(missing_inputs("music", {}), ("the theme or style",))
+        self.assertFalse(missing_inputs("music", {"concept": "country living"}))
 
     def test_validated_order_and_structured_fallback(self):
         steps = [

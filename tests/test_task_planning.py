@@ -567,35 +567,6 @@ class PlanningTests(TestCase):
                 self.assertEqual(self.core.job(jid)["state"],"review")
             self.assertFalse(self.core.desk.listing())
 
-    def test_talk_accepts_a_new_direction_while_the_reasoning_model_is_loading(self):
-        from contextlib import contextmanager
-        from talk_session import Session
-        s=self.core.talk_session=Session(self.core,self.actor)
-        self.core.studio=Studio()
-        jid=s.handle(self.actor,"Do some deep research on Mars.",False,lambda:False)["job"]
-        self.plan.return_value=planning.Plan("paper","saved_sources","",True,False)
-        seen=[]
-        @contextmanager
-        def loading(studio,job,log,stage,cancelled):
-            stage("Loading reasoning model")
-            reply=s.handle(self.actor,"Turn those findings into a paper with citations.",False,lambda:False)
-            seen.append(reply["message"])
-            yield "alternate"
-        with mock.patch("model_handoff.borrow",loading), \
-             mock.patch.object(self.core.studio,"generate",side_effect=AssertionError("obsolete task")), \
-             mock.patch.object(self.core,"interrupt") as interrupted:
-            self.assertTrue(self.core.process_one())
-            interrupted.assert_not_called()
-        row=self.core.job(jid)
-        self.assertEqual((row["mode"],row["state"]),("docx","queued"),seen)
-        self.assertIn("apply",seen[0])
-        self.core.studio=self.studio
-        row=self.finish(row,"# Mars\nThere is polar frost [1].")
-        self.assertEqual(row["context"]["researchUpdates"],1)
-        self.gather.assert_called_once()
-        self.assertEqual(s.result(jid)["output"],row["output"])
-        s.close()
-
     def test_schema_busy_timeout_and_cancellation_fail_safely(self):
         self.core.planner=planning.decide
         sample=dict(result="answer",basis="current",topic="",reasoning=True,preview=False)

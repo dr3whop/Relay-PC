@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from model_choices import pick_loaded
 from test_relay import Base
+from qwen_runtime import ORA
 
 
 class LoadedModelRoutingTests(TestCase):
@@ -126,14 +127,30 @@ class ModelChoiceTests(Base):
         self.assertEqual(self.r.pref("model"), "beta")
         self.assertEqual(self.previous(), {"model":"alpha"})
 
-    def test_queue_uses_original_model_and_vision(self):
+    def test_queue_uses_ora_and_preserves_existing_desktop_preferences(self):
         self.pc("configure", model="alpha", agent_model="beta", vision_model="eye-a")
         task = self.pc("submit", prompt="Hello", mode="agent")
         self.pc("configure", model="gamma", agent_model="gamma", vision_model="eye-b")
         self.pc("restore_model", role="model")
         original = self.r.job(task["id"])
-        self.assertEqual(original["model"], "beta")
+        self.assertEqual(original["model"], ORA)
         self.assertEqual(original["context"]["vision_model"], "eye-a")
+
+    def test_configuring_ora_syncs_models_before_saving(self):
+        self.models.append(ORA)
+        with patch.object(self.r.studio, "sync_ora") as sync:
+            self.pc("configure", model=ORA)
+        sync.assert_called_once()
+        self.assertEqual(self.r.pref("model"), ORA)
+
+    def test_configuring_ora_does_not_unload_while_relay_has_gpu_work(self):
+        self.models.append(ORA)
+        with (self.r.gpu.reserve("busy", "chat"),
+              patch.object(self.r.studio, "sync_ora") as sync,
+              self.assertRaisesRegex(ValueError, "current Relay tasks")):
+            self.pc("configure", model=ORA)
+        sync.assert_not_called()
+        self.assertNotEqual(self.r.pref("model"), ORA)
 
     def test_failed_write_rolls_back_current_and_history(self):
         self.pc("configure", model="alpha")

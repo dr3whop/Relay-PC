@@ -92,6 +92,7 @@ from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audi
                     recent_pairing_events, revoke_paired_session, save_paired_session)
 from security import PairingCooldown
 from model import Studio, Stopped, run_job, visible
+from qwen_runtime import ORA
 from vision_images import IMAGE_TYPES, image_url
 from vision_models import select_vision, vision_models, model_guide
 
@@ -743,6 +744,8 @@ class Relay:
                     if image_edit:
                         image_edit["inputs"].append(dict(name=name,sha256=hashlib.sha256(raw).hexdigest()))
             model=(self.pref("agent_model") if mode=="agent" else "") or self.pref("model")
+            if model and isinstance(self.studio, Studio) and not self.offline:
+                model=ORA
             calculation=(mode in ("chat","agent") and len(files)==1 and not links and not targets
                          and Path(files[0]).suffix.lower() in (".csv",".xlsx") and evidence.parse_question(prompt))
             report=evidence.report_question(prompt) if mode=="docx" else None
@@ -877,6 +880,9 @@ class Relay:
                 meta["labelVersion"]=label_version
             if origin=="desktop" and mode in ("chat","agent") and not d.get("ignoreStyle"):
                 meta["replyStyle"]=preferences.get(self,project)
+            routed_capability = orchestrator.capability_route(d)
+            if routed_capability:
+                meta["capabilityRoute"] = dict(routed_capability, version=session.get("_version", 0))
             if self.offline:
                 meta["offline"]=True
             access=None
@@ -1327,9 +1333,6 @@ class Relay:
             if job["mode"]=="desktop" and m.startswith("Rechecking ·"):
                 learning.friction(job,"desktop verification retry",
                                   "live_desktop.py" if job["context"].get("desktopLive") else "desktop_navigation.py")
-            if m.startswith(("Ora is not loaded ·", "Reasoning model handoff unavailable",
-                             "Reasoning model unavailable ·")):
-                learning.friction(job,"local model fallback","relay.py")
             events.append(m)
             if job["mode"]=="desktop":
                 del events[:-80]
@@ -1660,37 +1663,19 @@ class Relay:
             linked.extend(conversations.branch_context(self,job))
             if linked:
                 log("Using linked chats · "+", ".join(item["title"] for item in linked))
-            if job["mode"]!="launch" and vision:
+            if (job["mode"]!="launch" and isinstance(self.studio, Studio) and not self.offline):
+                if cancelled():
+                    raise Stopped()
+                if job["model"] != ORA:
+                    job["model"]=ORA
+                    self.update(jid,model=ORA)
+            elif job["mode"]!="launch" and vision:
                 chosen=select_vision(self.studio,job["model"],job["context"].get("vision_model",""),live.status)
                 if cancelled():
                     raise Stopped()
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
-            elif (project==projects.OWNER and job["origin"]=="desktop" and not self.offline
-                  and "recurrence" not in meta and isinstance(self.studio,Studio)):
-                import qwen_runtime
-                roles=meta.get("roleMap",{}).get("roles",{})
-                handoff=meta.get("handoff") and self.desktop_session(job["actor"])
-                selected=roles["reasoning"]["selected"] if handoff else ""
-                def borrow():
-                    return reservation.enter_context(model_handoff.borrow(self.studio,job,log,live.status,cancelled))
-                # An explicit handoff can run even when neither Chat model is resident.
-                chosen=borrow() if selected else job["model"]
-                agent=job["mode"]=="agent"
-                if (chosen==job["model"]==qwen_runtime.ORA and selected!=chosen and not meta.get("printLogSha256")
-                        and (job["mode"] in ("chat","docx","pptx","xlsx") or agent and roles.get("tools",{}).get("auto"))):
-                    chosen=qwen_runtime.resolve(self.studio,chosen,cancelled,tools=agent)
-                    if chosen==qwen_runtime.NINE:
-                        log("Ora is not loaded · Using the local fallback "+chosen)
-                # Never use the fallback as a starting point for an automatic upgrade.
-                if handoff and not selected and chosen==job["model"]:
-                    chosen=borrow()
-                if cancelled():
-                    raise Stopped()
-                if chosen!=job["model"]:
-                    job["model"]=chosen
-                    self.update(jid,model=chosen)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
             direct = None
             if job["context"].get("reviewDepth") in review.DEPTHS:
@@ -1738,6 +1723,20 @@ class Relay:
         except (Stopped,GPUCancelled):
             pass
         except Exception as e:
+            if (route := job["context"].get("capabilityRoute")) and isinstance(e, (ValueError, OSError)):
+                reservation.close()
+
+                def authorize():
+                    if cancelled():
+                        raise Stopped()
+                    with self.lock:
+                        project_spaces.require_current(self, {"id": job["actor"]}, projects.OWNER, route["version"])
+
+                try:
+                    e = ValueError(orchestrator.audit_dispatched_failure(
+                        self, job, route, e, cancelled, live.status, authorize))
+                except (Stopped, GPUCancelled, OSError, ValueError):
+                    pass
             with self.lock:
                 if not cancelled():
                     approved_code.check_result(self,job,log,failed=True)
@@ -1804,8 +1803,6 @@ class Relay:
                 live.revisions+=1
                 live.accepting=False
                 live.stage="Applying your instruction"
-                # Let an in-flight model load return its instance ID so borrow
-                # can release it. run_job checks for pending changes before use.
                 if not live.preparing_research:
                     self.interrupt()
                 return {}

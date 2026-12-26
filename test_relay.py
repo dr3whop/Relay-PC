@@ -137,7 +137,7 @@ class HTTPTests(Base):
             self.assertEqual(item["answer"],"Result 21")
             self.assertIn('Use metric sizes.',svc.records[0]["messages"][0]["content"])
             self.assertIn('"sum": "12"',svc.records[0]["messages"][-1]["content"])
-            self.assertEqual(svc.records[0]["model"],"Tools-test")
+            self.assertEqual(svc.records[0]["model"],"qwen4-35b-a3b-ora")
             self.assertEqual(len(svc.records),2)
             self.assertEqual(self.post("pc_status",{},self.pc)[0],200)
 
