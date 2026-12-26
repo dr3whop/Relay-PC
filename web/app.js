@@ -2826,6 +2826,15 @@ function syncMobileRunActions(job){
   $('mobileSteerJob').hidden=!canSteer(job);
   $('mobileRunStage').textContent=stage(job);
 }
+function movieProgress(job){
+  const shot=job.shotProgress;
+  if(!job.movieDraft&&!shot)return '';
+  const eta=shot?.eta>0?' · About '+elapsed(shot.eta)+' for the remaining shots':'';
+  return `<div class="stack movie-progress">${job.movieDraft?
+    btn('playRender','Play 15-second storyboard','Play','secondary mini',job.movieDraft):''}
+    ${shot?`<label>Shots checked · ${shot.complete} of ${shot.total}${eta}
+      <progress value="${shot.complete}" max="${shot.total}"></progress></label>`:''}</div>`;
+}
 function runningResponse(job){
   const desktop=job.mode==='desktop';
   const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
@@ -2835,6 +2844,7 @@ function runningResponse(job){
         <bdi class="cut">${esc(desktopAccess.name)}</bdi>
         <span>Stop or <kbd>${desktopStopKey}</kbd> ends the task and turns off automatic control.</span></div>`:''}
       ${desktop?talkStatus(job):''}
+      ${movieProgress(job)}
       <div class="run-summary">
         <span id="runTime" aria-label="Elapsed time" ${job.state==='running'?'':'hidden'}>${elapsed(job.elapsed)}</span>
         <div class="run-actions">
@@ -2856,7 +2866,9 @@ function runningResponse(job){
 function showProgress(job,update){
   // A pause is transient. An omitted flag on the next heartbeat clears it.
   if(job.mode==='desktop')job.desktopPaused=update.desktopPaused===true;
-  if(update.comfyReceipt&&JSON.stringify(update.comfyReceipt)!==JSON.stringify(job.comfyReceipt)){
+  if((update.comfyReceipt&&JSON.stringify(update.comfyReceipt)!==JSON.stringify(job.comfyReceipt))||
+     (update.movieDraft&&update.movieDraft!==job.movieDraft)||
+     (update.shotProgress&&JSON.stringify(update.shotProgress)!==JSON.stringify(job.shotProgress))){
     Object.assign(job,update);renderChat();return;
   }
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
@@ -3253,6 +3265,7 @@ function renderChat(){
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${pipelineTimeline(j)}
+     ${!running&&j.movieDraft?movieProgress({...j,shotProgress:null}):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.filter(e=>!/^Step \d+ of \d+ · /.test(e)).map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
@@ -4640,12 +4653,14 @@ async function handleActionClick(ev){
       renderName=id;
       $('renderAudio').src=renderURL;
     }
-    if(a==='playRender'&&personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(id)){
+    if(a==='playRender'&&personalPC()&&/^Relay-(?:render|storyboard)-[a-f0-9]{24}\.mp4$/.test(id)){
       const session=ticket,page=pageGeneration;
+      const draft=topicData.some(job=>job.movieDraft===id);
+      if(id.startsWith('Relay-storyboard-')&&!draft)return;
       const clip=await api('download',{name:id});
       if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open)return;
       const movie=topicData.find(j=>j.mode==='comfy'&&j.option==='auto-movie'&&j.state==='done'&&j.output===id);
-      popup(movie?'Cinematic clip':'Video preview','<video class="render-video" id="renderVideo" controls playsinline'+
+      popup(draft?'15-second storyboard':movie?'Cinematic clip':'Video preview','<video class="render-video" id="renderVideo" controls playsinline'+
         (movie?'':' muted loop')+'></video>'+(movie?.movieAce?`<p>Score by ${aceLink}</p>`:'')+
         btn('download','Download video','Download','secondary',id),'renderVideo');
       renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));

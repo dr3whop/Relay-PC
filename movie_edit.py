@@ -78,9 +78,9 @@ def _late_frames(fps):
     return range(15*fps//4, 19*fps//4+1)
 
 
-def _lengths(count, fps=_FPS):
+def _lengths(count, fps=_FPS, *, draft=False):
     """With six sources, split the last five seconds between the two closing shots."""
-    frames = 5*fps
+    frames = (2 if draft else 5)*fps
     if count == 6:
         return (frames,)*4 + (frames//2,)*2
     return (frames,)*count
@@ -130,7 +130,7 @@ def _run(python, request, stopped):
         value = report.get("motion")
         _require(isinstance(value, float) and math.isfinite(value) and value > 0, _CHECK)
     else:
-        total = sum(_lengths(request["count"], fps)) + 5*fps
+        total = sum(_lengths(request["count"], fps, draft=request.get("draft", False))) + 5*fps
         moving_shots = 0 if "storyboard" in request else request["count"]
         _require(report.get("shots") == request["count"] and report.get("audio") is request["audio"]
                  and report.get("frames") == total and report.get("seconds") == total//fps
@@ -174,13 +174,15 @@ def assemble(python, shots, title, target, *, soundtrack=None, fps=_FPS, stopped
     return _stage(python, request, target, "cut.mp4", stopped)
 
 
-def assemble_animatic(python, plan, target, *, soundtrack=None, fps=_FPS, stopped=lambda:False):
+def assemble_animatic(python, plan, target, *, soundtrack=None, fps=_FPS, stopped=lambda:False, draft=False):
     """Encode the checked storyboard as a timed preview when ComfyUI cannot render."""
     import movie_plan
     plan = movie_plan.validate(plan)
     request = dict(title=plan["title"], storyboard=plan["shots"], count=len(plan["shots"]),
                    fps=fps, audio=soundtrack is not None,
                    wav=_source(soundtrack) if soundtrack is not None else None)
+    if draft:
+        request["draft"] = True
     return _stage(python, request, target, "animatic.mp4", stopped)
 
 
@@ -318,10 +320,10 @@ def _motion(samples, number):
     return round(float(max(d.mean() for d in changes)), 3)
 
 
-def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native=False, animatic=False):
+def _read(path, count=0, audio=False, number=None, motion=None, fps=_FPS, native=False, animatic=False, draft=False):
     """Yield source frames or check the final cut in presentation order."""
     # For a single source (count=0) there is no title, only one full-length shot.
-    lengths = _lengths(count, fps) + (5*fps,)
+    lengths = _lengths(count, fps, draft=draft) + (5*fps,)
     total = sum(lengths)
     with open(_source(path,shot=not count), "rb") as stream, av.open(stream, format="mov") as movie:
         _require(len(movie.streams) == 1+int(audio) and len(movie.streams.video) == 1
@@ -458,8 +460,8 @@ def _fade(i, cut, fps):
     return min(1, (i-cut)/(fps*14/16), (cut+5*fps-1-i)/(fps*15/16))
 
 
-def _storyboard_frames(shots, title, fps):
-    for number, (shot, length) in enumerate(zip(shots, _lengths(len(shots), fps)), 1):
+def _storyboard_frames(shots, title, fps, *, draft=False):
+    for number, (shot, length) in enumerate(zip(shots, _lengths(len(shots), fps, draft=draft)), 1):
         card = Image.new("RGB", _SIZE, (12, 21, 33))
         _line(card, f"STORYBOARD   /   SHOT {number}", 130, 34, 3, (218, 178, 129))
         rows = wrap(shot, width=58)[:12]
@@ -470,8 +472,8 @@ def _storyboard_frames(shots, title, fps):
     yield from _title(title, fps)
 
 
-def _edit(path, shots, title, wav, fps, *, animatic=False):
-    cut = sum(_lengths(len(shots), fps))
+def _edit(path, shots, title, wav, fps, *, animatic=False, draft=False):
+    cut = sum(_lengths(len(shots), fps, draft=draft))
     step = _RATE//fps
     mix = _sound(wav, (cut+5*fps)*step) if wav else None
     black = Image.new("RGB", _SIZE)
@@ -480,12 +482,12 @@ def _edit(path, shots, title, wav, fps, *, animatic=False):
         video.width, video.height = _SIZE
         video.pix_fmt = "yuv420p"
         # Reserve space for the moving title, AAC, mux overhead and encoder buffer.
-        video.options = {"crf":"16", "preset":"medium", "maxrate":str(55_000//(cut//fps))+"k",
+        video.options = {"crf":"16", "preset":"ultrafast" if draft else "medium", "maxrate":str(55_000//(cut//fps))+"k",
                          "bufsize":"1900k", "threads":"4"}
         if wav:
             audio = movie.add_stream("aac", rate=_RATE)
             audio.layout, audio.bit_rate = "stereo", 160000
-        pictures = _storyboard_frames(shots, title, fps) if animatic else _pictures(shots, title, fps)
+        pictures = _storyboard_frames(shots, title, fps, draft=draft) if animatic else _pictures(shots, title, fps)
         for i, picture in enumerate(pictures):
             factor = _fade(i, cut, fps)
             if factor < 1:
@@ -519,12 +521,14 @@ def _worker(request):
             pass
         return {"motion":motion[0]}
     path, count, audio = request["path"], request["count"], request["audio"]
+    draft = request.get("draft", False)
     if "shots" in request:
         _edit(path, request["shots"], request["title"], request["wav"], fps)
     if "storyboard" in request:
-        _edit(path, request["storyboard"], request["title"], request["wav"], fps, animatic=True)
+        _edit(path, request["storyboard"], request["title"], request["wav"], fps, animatic=True, draft=draft)
     motion = []
-    frames = sum(1 for _ in _read(path, count, audio, motion=motion, fps=fps, animatic="storyboard" in request))
+    frames = sum(1 for _ in _read(path, count, audio, motion=motion, fps=fps,
+                                 animatic="storyboard" in request, draft=draft))
     return dict(shots=count, frames=frames, seconds=frames//fps, width=_SIZE[0], height=_SIZE[1],
                 audio=audio, motion=motion)
 

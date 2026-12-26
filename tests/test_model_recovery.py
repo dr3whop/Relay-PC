@@ -28,6 +28,26 @@ ANSWER=delta("stop",content="Completed.")
 
 
 class GenerationRecoveryTests(Base):
+    def test_rejected_route_schema_retries_the_same_pass_and_caches_the_runtime_limit(self):
+        import model
+
+        studio = model.Studio()
+        schema = {"type":"json_schema","json_schema":{"name":"relay_route","schema":{"type":"object"}}}
+        payloads = []
+
+        def complete(route, payload, *args):
+            payloads.append(dict(payload))
+            if "response_format" in payload:
+                raise model._GenerationError({"message":"Unsupported response format"}, 400)
+            return {"choices":[{"finish_reason":"stop","message":{"content":'{"t":"chat"}'}}]}
+
+        with mock.patch.object(studio, "_intent_response", side_effect=complete):
+            for _ in range(2):
+                reply = studio.classify_tool_intent(studio.primary_model, (), "Return JSON.", {}, schema,
+                                                   lambda: False, 999999999)
+                self.assertEqual(reply, '{"t":"chat"}')
+        self.assertEqual(["response_format" in payload for payload in payloads], [True, False, False])
+
     def setUp(self):
         super().setUp()
         self.client=self.r.studio

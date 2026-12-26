@@ -4,6 +4,12 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Routing and staged media
+
+`conversations.routing_excerpt` limits first-pass source and prior-turn text. `Studio.classify_tool_intent` requests a native schema and retries the same pass without it if the runtime rejects the format. Existing route validation checks the result before execution. `gpu_queue.has_vram_headroom` reads the local GPU counters. `comfy_runtime.media_vram` keeps a model resident when the measured headroom covers the requested render and otherwise uses the existing verified restore path.
+
+`movie_jobs._parallel_audio` starts CPU narration and can start the score worker when the GPU has headroom. Its parent lease remains held until both tasks stop. `movie_edit.assemble_animatic` checks a 15-second draft before publication. The main job saves checked-shot counts and elapsed-based estimates while it prepares the final cut. Missing worker support retains the existing animatic fallback. Run the affected model, queue, ComfyUI and movie tests, then `Check.cmd --no-pause`. Replay a long-topic request in Personal Auto and an installed Media Studio movie. Revert this staged pipeline to restore the earlier serial render workflow. [LM Studio structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output)
+
 ## Calibrate a loaded LM Studio model
 
 `qwen_runtime.loaded_primary` verifies a loaded local instance and reads its context. `model_choices.calibrate` takes an idle GPU lease and checks a synthetic JSON response, reasoning format, advertised vision and two-tool routing. Relay saves a verified result and model choice together. Failed checks preserve the current model. `Studio.primary_model` supplies replies and tool selection. Start Relay.cmd opens the regular launcher. Run the matching model choice and recovery tests and `Check.cmd --no-pause`. On Windows, calibrate a resident model, send a fresh Auto request, then select Ora again to restore the default. [LM Studio REST API](https://lmstudio.ai/docs/developer/rest) · [Structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output)

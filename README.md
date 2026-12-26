@@ -40,6 +40,10 @@ For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle ex
 
 For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
 
+## Preview a Media Studio movie
+
+For a Media Studio movie, choose **Play 15-second storyboard** when it appears. Follow the shot counter while Relay checks the full footage. The final export includes the selected audio once its local workers finish.
+
 ## Choose a local model
 
 Open **Settings → Advanced → Models & Reasoning**. To switch from Qwen4 35B Ora, load the candidate in LM Studio, select it under **Loaded model**, and choose **Calibrate & Verify Model**. Use **Start Relay.cmd** for your regular configuration or **Start with Qwen.cmd** for the Ora setup.

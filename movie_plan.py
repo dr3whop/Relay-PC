@@ -238,6 +238,11 @@ def storyboard(text):
     return validate(dict(title=title, premise=premise, shots=shots))
 
 
+def shot_eta(started, complete, total, now):
+    """Estimate remaining shot time from verified footage on this run."""
+    return round((now - started) / complete * (total - complete)) if 0 < complete <= total else None
+
+
 def formatted(plan):
     return "\n".join([f"Title: {plan['title']}", f"Premise: {plan['premise']}",
                       *(f"Shot {i}: {shot}" for i, shot in enumerate(plan["shots"], 1))])

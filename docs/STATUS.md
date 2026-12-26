@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Routing and staged media
+
+Personal Auto uses constrained routing where the installed runtime supports it. Media Studio can publish a 15-second storyboard before the final cut, show checked shots and estimate the remaining render time. Worker overlap depends on local VRAM and available audio services.
+
 ### Loaded model calibration
 
 Personal can verify a loaded local model from Advanced Models before selecting it. Relay records usable JSON, reasoning, vision and context information. Ora is the regular default.

@@ -15,6 +15,7 @@ from desk import NAME_LIMIT, SIZES, check, numbered_name, safe_name
 import maker_assistant
 import projects
 import project_spaces
+from conversations import routing_excerpt
 import relay_commands
 import model_handoff
 import task_planning
@@ -962,7 +963,7 @@ class UtilityRouting:
 def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
                       pass_number=1, evidence=(), pending=None, additional=None):
     return select_tools(
-        prompt, context,
+        prompt, routing_excerpt(context or "", 3400) if pass_number == 1 else context,
         lambda rules, inputs, fmt: client.classify_tool_intent(
             model, (), rules, inputs, fmt, cancelled, deadline,
             max_tokens=85 if pass_number == 1 else 160),
@@ -1136,6 +1137,7 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
             client.ora_cold_route = core.studio.ora_cold_route
             client.primary_model = core.studio.primary_model
             client.primary_profile = core.studio.primary_profile
+            client.route_schema_models = core.studio.route_schema_models
             if client.primary_model != ORA:
                 notes = project_spaces.context_notes(core, projects.OWNER)
                 context += ("\nRelay Personal workspace on this PC. Execute approved steps in order."
@@ -1227,6 +1229,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if kind in ("animate", "movie") and not media:
         return None
     context = attachment_context(prompt, inputs)
+    if previous and previous["state"] == "done":
+        context += "\nEarlier request for reference only: " + routing_excerpt(" ".join(previous["prompt"].split()), 520)
     dimensions = None
     if not files and not inputs and previous and previous["state"] == "done":
         entry_id = previous["context"].get("chatUtility", {})

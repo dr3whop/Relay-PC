@@ -17,8 +17,8 @@ from PIL import Image, ImageOps
 import comfy_auto
 import comfy_assets
 from desk import check
-from gpu_queue import Cancelled
-from model import Studio
+from gpu_queue import Cancelled, has_vram_headroom
+from model import ORA, Studio
 import projects
 from vision_images import IMAGE_TYPES, validate_image
 
@@ -233,14 +233,15 @@ def resume_model(studio, stage, *, lease=None):
         report = stage or (lambda message: None)
         if studio.media_cleanup:
             studio.media_cleanup(report)
-        if studio.manage_ora and lease and lease.kind in ("chat", "agent", "vision", "document", "desktop", "movie"):
+        if (studio.manage_ora and studio.primary_model == ORA and lease
+                and lease.kind in ("chat", "agent", "vision", "document", "desktop", "movie")):
             from qwen_runtime import ensure_resident
             ensure_resident(studio, lease.cancelled, report)
     yield
 
 
 @contextmanager
-def media_vram(studio, cancelled, stage, *, release=None):
+def media_vram(studio, cancelled, stage, *, release=None, required_mib=None):
     """Make room for a media backend while its caller owns the GPU queue."""
     if not isinstance(studio,Studio):
         yield
@@ -268,7 +269,8 @@ def media_vram(studio, cancelled, stage, *, release=None):
         if cancelled():
             raise Cancelled()
         check(studio.active is None, "Wait for the LM Studio request to finish before rendering.")
-        loaded = studio.loaded_instances()
+        keep_loaded = required_mib is not None and has_vram_headroom(required_mib)
+        loaded = {} if keep_loaded else studio.loaded_instances()
         check(all(name==settings["model"] for name, settings in loaded.items()),
               "Unload LM Studio models with custom instance names before rendering.")
         if loaded:

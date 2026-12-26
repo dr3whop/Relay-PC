@@ -6,6 +6,8 @@ import comfy_auto
 
 CHECKPOINT = "ltx-2.3-22b-distilled-fp8.safetensors"
 ENCODER = "gemma_3_12B_it_fp4_mixed.safetensors"
+# Allow the render worker room for the video latent, VAE and transient buffers.
+LEASE_MIB = 12288
 # Byte counts of the two pinned downloads in the build guide. The UI only
 # inspects metadata. The render worker still checks the live node inventory.
 DEFAULT_FILES = (("checkpoints", CHECKPOINT, 29_531_884_062),

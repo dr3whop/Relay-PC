@@ -8,6 +8,7 @@ from collections import deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from math import isfinite
+from shutil import which
 from threading import Condition, Event
 from time import monotonic
 from typing import Callable
@@ -20,6 +21,18 @@ _changed = Condition()
 _jobs = 0
 _dictation_since = None
 _paused_queues = WeakSet()
+
+
+def has_vram_headroom(required_mib):
+    """Only permit concurrent residency with verified headroom on one adapter."""
+    from system_watchdog import _collect_gpus
+
+    adapters = _collect_gpus(which("nvidia-smi"))
+    if len(adapters) != 1:
+        return False
+    gpu = adapters[0]
+    total, used = gpu["vram_total_mib"], gpu["vram_used_mib"]
+    return type(total) is int and type(used) is int and total - used >= required_mib
 
 
 @contextmanager

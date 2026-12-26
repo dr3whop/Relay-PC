@@ -381,6 +381,17 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+MEDIA_PIPELINE = _tool(
+    "Stage a reviewed Media Studio movie with an early storyboard and checked shot progress.",
+    premise=("string", "The user's original movie premise."),
+    narration=("boolean", "Whether to render narration with a configured local voice."),
+    score=("boolean", "Whether to render an original score with the configured local worker."),
+    output="A short playable storyboard, checked shot count, remaining shot estimate, and verified final film.",
+    scope="Personal Media Studio. GPU concurrency depends on measured local headroom and installed workers.",
+    downstream=("comfy_ace_studio", "music", "pc_health"),
+)
+
+
 MODEL_CALIBRATION = _tool(
     "Probe and select one loaded local LM Studio model from Personal Settings.",
     model=("string", "Exact loaded model instance identifier."),
