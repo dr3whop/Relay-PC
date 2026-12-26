@@ -241,6 +241,29 @@ class IdleComfyReleaseTests(TestCase):
 
 
 class MediaVRAMTests(TestCase):
+    def test_verified_high_end_worker_stays_warm_until_memory_is_tight(self):
+        self.studio.hardware_limits = {"warm":True,"reserve":4096}
+        with mock.patch.object(runtime,"has_vram_headroom",return_value=True):
+            with runtime.media_vram(self.studio,lambda:False,lambda _:None,release=self.release,
+                                    required_mib=7168,kind="comfy"):
+                pass
+            with runtime.resume_model(self.studio,None):
+                self.release.assert_not_called()
+        with mock.patch.object(runtime,"has_vram_headroom",return_value=False):
+            with runtime.resume_model(self.studio,None):
+                self.release.assert_called_once()
+        self.assertTrue(self.loaded)
+
+    def test_next_chat_waits_for_pending_media_release(self):
+        self.release.side_effect = [False,False,True]
+        with self.queue.reserve("render","comfy"):
+            self.assertFalse(self.loaded)
+        queue = GPUQueue(preflight=lambda lease,stage:runtime.resume_model(self.studio,stage,lease=lease))
+        with mock.patch.object(runtime.time,"sleep"):
+            with queue.reserve("chat","chat"):
+                self.assertTrue(self.loaded)
+        self.assertEqual(self.release.call_count,3)
+
     def test_render_keeps_resident_model_with_verified_headroom(self):
         with mock.patch.object(runtime,"has_vram_headroom",return_value=True):
             with runtime.media_vram(self.studio,lambda:False,lambda _:None,required_mib=7168,release=self.release):

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Adaptive hardware tiers
+
+Relay adjusts the context ceiling, media worker count and default video staging to the local hardware. Advanced Models offers an override. After stopping media, a pending GPU release is checked before the next model request.
+
 ## December 26, 2026 · Faster routing and staged media
 
 Auto bounds first-pass source context and falls back when a server declines its routing schema. Media Studio adds an early storyboard and reports checked shots while the final movie renders. CPU narration overlaps rendering, and ACE Music can overlap rendering when VRAM allows.

@@ -37,6 +37,13 @@ def _ltx():
 
 
 class LtxGraphTests(TestCase):
+    def test_compact_graph_reduces_latent_and_preserves_export_size(self):
+        graph = build(_ltx(),"A paper boat crosses a puddle.",128,_IMAGE,compact=True)
+        latent = next(node["inputs"] for node in graph.values() if node["class_type"]=="EmptyLTXVLatentVideo")
+        scales = [node["inputs"] for node in graph.values() if node["class_type"]=="ImageScale"]
+        self.assertEqual((latent["width"],latent["height"]),(960,544))
+        self.assertEqual((scales[-1]["width"],scales[-1]["height"]),(1280,704))
+
     def test_distilled_eight_step_video_only_path_to_one_five_second_file(self):
         info = _ltx()
         before = deepcopy(info)
