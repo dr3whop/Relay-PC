@@ -2695,8 +2695,10 @@ def pending_weather_request(context):
     utility = context.get("chatUtility")
     if isinstance(utility, dict) and utility.get("tool") == "route_message":
         pending = utility["arguments"].get("pending")
-        if pending and pending["steps"] == [dict(tool="weather", arguments={})]:
-            return pending["request"]
+        if pending and len(pending["steps"]) == 1:
+            step = pending["steps"][0]
+            if step["tool"] == "weather" and step["arguments"].get("location") in (None, ""):
+                return pending["request"]
     return ""
 
 
@@ -2706,7 +2708,9 @@ def _weather_followup(core, actor, data, anchor, text):
     topic = data.get("topic")
     if not topic or (anchor is not None and not anchor):
         return None
-    location = location_reply(text.rstrip(".!?"))
+    reply = text.rstrip(".!?")
+    change = re.fullmatch(r"(?:how|what) about (.+)", reply, re.I)
+    location = location_reply(change[1] if change else reply)
     if not location or not _weather_place(location) or not _standalone_public(text):
         return None
     with core.lock:
@@ -2714,7 +2718,13 @@ def _weather_followup(core, actor, data, anchor, text):
         previous = _previous_turn(core, actor["id"], topic, anchor, immediate=True)
     if not previous or previous["state"] != "done":
         return None
-    if request := pending_weather_request(previous["context"]):
+    context = previous["context"]
+    request = pending_weather_request(context)
+    if change and not request:
+        utility = context.get("chatUtility") or {}
+        if utility.get("tool") == "weather":
+            request = utility["arguments"].get("request")
+    if request:
         return Decision("weather", request, prior=previous["id"], parameters={"location": location})
     return None
 

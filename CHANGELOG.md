@@ -3,6 +3,7 @@
 ## Live weather · December 26, 2026
 
 - Personal Auto and Talk use Open-Meteo for live weather with US National Weather Service fallback. Results include current conditions, a three-day outlook, both unit systems and a provider link. Weekend requests highlight the requested dates.
+- Personal Auto accepts a ZIP after a weather clarification with an empty location and can switch forecasts to a qualified city in a follow-up.
 
 ## Bambu Print Studio Chat integration
 
