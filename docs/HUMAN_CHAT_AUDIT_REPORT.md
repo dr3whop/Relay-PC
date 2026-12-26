@@ -1,0 +1,95 @@
+# Relay human-chat audit report
+
+## Executive summary
+
+Audited the signed-in Windows loopback application from baseline 8c37742 using the real composer and chat APIs, synthetic uploads, and Qwen4 35B Ora as the sole language model. The [field journal](HUMAN_CHAT_AUDIT_NOTES.md) contains the exact prompts, measured observations, fix attempts, restarts and artifact checks. Browser access to the existing Firefox session was blocked by computer-use policy enforcement. The authenticated app APIs still exercised the live Relay server and its normal chat paths.
+
+Verified live weather follow-ups, original image and video rendering, ACE Music generation, cross-chat memory, native PDF extraction, indexed PDF OCR, office exports, local utilities and code review. The field journal contains 170 timestamped test observations, including repeats and controls. The audit left some workflows unverified and some response-quality issues open. The scorecard and remaining-work section identify those limits.
+
+## Fixes and live verification
+
+| PR | Change | Live evidence |
+| --- | --- | --- |
+| [#177](https://github.com/dr3whop/Relay-PC/pull/177) | Weather clarification and location changes | “how about columbus ohio?” returned Columbus in 1.31 s. “45013” after the weekend question returned the sourced Hamilton outlook in 0.52 s. |
+| [#178](https://github.com/dr3whop/Relay-PC/pull/178) | Initial greetings, checked price calculations, table and image paths | Original greeting answered in 0.05 s. Original bracket request returned $86 in 0.02 s. CSV returned $58. Image reading returned BLUE ACORN and 17 units. The original image request produced a decoded 512 × 512 PNG. |
+| [#179](https://github.com/dr3whop/Relay-PC/pull/179) | Restore Ora after an idle renderer retains GPU memory | The one-second video completed and the following plain Chat reply generated successfully. ACE Music completed the original country-living request. An authenticated download verified a non-silent 30-second, 48 kHz stereo PCM WAV. |
+| [#180](https://github.com/dr3whop/Relay-PC/pull/180) | Mastering action, named Python errors and requested dataset email redaction | The downloaded synthetic WAV measured −15.9 LUFS against a −16 LUFS target. Log output named ZeroDivisionError. The ChatML export replaced the fixture email with a redaction marker. |
+| [#181](https://github.com/dr3whop/Relay-PC/pull/181) | Named local Library retrieval with source locators | Exact guide and scan questions returned verified passages. The scan listed page-one OCR first. The semantic paraphrase case passed via the literal title path. |
+| [#182](https://github.com/dr3whop/Relay-PC/pull/182) | Explicit video clarification, attached ZIP verification, print preflight, Word and direct pages | Vague video asked for scene and duration in 0.03 s. TPU preflight blocked the supplied route and included external-feed guidance. Slicer output included the fixture temperatures. Backup verification checked the supplied archive. The original Word request produced a verified DOCX with the intended title. |
+| [#183](https://github.com/dr3whop/Relay-PC/pull/183) | Read-only device and PC status and editable diagrams | The downloaded Mermaid HTML contained checkout, payment and receipt. The watchdog returned a live snapshot. Bluetooth and briefing returned read-only status. P1S and Google Home reached their setup blockers. |
+| [#184](https://github.com/dr3whop/Relay-PC/pull/184) | Require browser evidence for an explicitly rendered page | The original JavaScript page query returned Albert Einstein and the direct URL, with its source labeled browser-rendered. |
+| [#185](https://github.com/dr3whop/Relay-PC/pull/185) | CAD dimensions, STL bed packing and safe Studio preview defaults | The STL measured 20 × 10 × 4 mm. Single-plate 256 × 256 mm packing, the unqueued original Studio preview and singular backup wording passed through the live app. |
+| [#186](https://github.com/dr3whop/Relay-PC/pull/186) | Duplicate scans, reminder guidance and chat wording | One duplicate group in 0.28 s. Reminder instructions used the one-time calendar and the correct runtime requirements in 77.95 s. The forgotten codename stayed absent, Temporary Chat kept the fictional name within the same exchange, and 31 °F displayed as 0 °C. |
+
+Every merged code revision had its tested tree verified against the pull request and passed the Windows integrated Python, Node and dependency checks. The journal records the per-PR totals and any earlier failed attempts. The optional FFmpeg, yt-dlp, psutil and ChromaDB evidence is identified separately from the primary runtime baseline.
+
+## Capability scorecard
+
+Representative phrases below are from live turns. All observed turns and follow-ups are in the journal. Infrastructure checks and simulations do not count as human-chat outcomes.
+
+| Capability | Exact representative prompt | Evidence and remaining work |
+| --- | --- | --- |
+| Casual Auto Chat | hey, how's it going? | Passed after #178. First observed answer 0.05 s. The first baseline attempt failed and a warm retry took 4.02 s. |
+| Price and unit logic | i need 7 brackets. singles are 13 bucks or packs of 4 are 47. cheapest way to buy em? | Passed after #178. One pack and three singles total $86. |
+| Multi-step planning | help me plan a small weekend yard sale. i have saturday morning to set up and only 40 bucks. what should i do first? | Initial Auto reply failed. The one-hour follow-up used the same budget and supplied a usable plan. |
+| Cross-chat facts | remember that the synthetic audit workshop codename is Blue Acorn | Saved, recalled in a fresh chat, explicitly forgotten, and withheld on a fresh recall after forget. |
+| Temporary Chat | for this chat only, call our pretend boat Violet Current. what are we calling it? | Repeated the name and recalled it on a same-chat follow-up after #186. A fresh exchange lacked that context. Ordinary persisted rows for the unique first temporary prompt were zero. |
+| Setup and capability help | can i use this on my iphone without opening it up to the whole internet? what do i need to set up | Returned bundled private pairing guidance. Actual phone pairing requires a real paired device. |
+| ZIP and city weather | weather 45013? / how about columbus ohio? | Live sourced Hamilton forecast, then sourced Columbus forecast after #177. |
+| Missing weather input | will it rain this weekend? / 45013 | Asked for a location, then returned the dated weekend forecast after #177. |
+| Public research and citations | look up the current stable Python release and show me the official source | Correct release family, but the response used weak evidence for the precise version. The official release site verified the version separately. |
+| Academic page reading | read https://arxiv.org/abs/1706.03762 and tell me the paper title, main idea and where I can open the abstract | Returned the right title and URL. The captured excerpt was arXiv boilerplate, which the answer disclosed. The earlier Europe PMC query failed. |
+| Headless public research | research https://quotes.toscrape.com/js/ and verify the first author from the page after its JavaScript loads. only give the author name and the link | Passed browser capture after #184. The reply included an unnecessary caveat about capture provenance despite the labeled URL. |
+| Indexed Library retrieval | search my local library for the Blue Acorn field guide and tell me the cabinet color. show the passage you used | Verified title retrieval and the violet cabinet passage after #181. |
+| Semantic Library retrieval | search my local library for the cupboard paint shade mentioned in the workshop practice record, and show where you got it | Returned the violet cabinet passage at line 3 in 2.72 s after restoring compatible optional dependencies. The focused Library search found one passage with zero conjunctive keyword hits. The shorter query “what hue is the storage cupboard” still missed. |
+| Scanned Library material | look in the library for the scanned Blue Acorn trial sheet. how many units does page one say? cite the scan | Real OCR and indexing returned a labeled page-one passage showing 17 units after #181. |
+| Image reading | what does the heading on this picture say, and how many units are there? | Read the synthetic PNG as BLUE ACORN, 17 units. |
+| Image creation and edit | change the black rectangle in this picture to blue and keep the white background. give me an edited copy | Verified blue center, white corner and unchanged original black center. A separate text-to-image PNG decoded successfully. |
+| Video clarification | make me a video | Explicit fix asks for a scene and supported length without rendering. |
+| Video rendering | make it a one-second clip of a red paper boat drifting in a rain puddle with a static camera | Downloaded a valid 1.062-second MP4. A later exact render also demonstrated Ora recovery. |
+| Movie storyboard | can you plan a silent 30-second short film about a paper boat with three scenes? give me the storyboard in chat and do not render it yet | Plain Chat gave a coherent 30-second storyboard. Auto failed this prompt. Full multi-shot assembly remains separate from the verified short clip. |
+| ACE original music | make me a song about country living | Verified 30-second non-silent 48 kHz stereo WAV. Generation took 204.55 s. |
+| ComfyUI and ACE Studio | can you show me a plan for an original instrumental plus cover art and a visualizer in the studio? keep it as a preview for now. theme: rain on a cabin roof | Returned the original concept, cover and visualizer plan after #185. The preview was left unqueued. |
+| Audio mastering | please normalize this recording to minus 16 LUFS and give me a copy with a tenth-second fade at each end | The live export decoded correctly and measured −15.9 LUFS. FFmpeg was reused from an existing installation for the audit process. |
+| Caption and PDF ingestion | can you export just the captions from this NASA moon tour as markdown? https://www.youtube.com/watch?v=CvjoIVZdAT4 | Verified Markdown captions with the optional adapter. A native PDF produced searchable Markdown. A scanned PDF needed the separately verified Library OCR workflow. |
+| Prompt refinement | rewrite this prompt for me and make it less vague: make my yard sale sign better | Returned a generic task label rather than a usable rewrite. A more structured retry also exceeded the measurement deadline. |
+| Mermaid export | draw me a Mermaid diagram of checkout, then payment, then receipt. give me the diagram as a downloadable file | Verified editable HTML with the three named nodes after #183. |
+| Photo to SVG | can you trace this shape into a downloadable svg outline? | The returned SVG parsed successfully. |
+| G-code and 3MF inspection | can you inspect this g-code and tell me the material and temperatures? do not print it | Verified 225 °C nozzle, 40 °C bed, time and filament estimate. The unsliced synthetic 3MF correctly reported unavailable print estimates. |
+| STL and SCAD inspection | can you inspect this stl and tell me how wide, deep and tall it is? don't have the printer do anything | Returned 12 × 10 × 6 mm. A separate SCAD inspection and editable copy preserved width and changed height to 8 mm. |
+| P1S and AMS preflight | this is 95A TPU in AMS slot one. is it safe in the original AMS? only check the attached file, don't send it to the printer | Verified read-only blocked preflight with external-feed guidance. No print or printer-control approval occurred. |
+| P1S telemetry and slicer readiness | is the Bambu P1S reporting anything right now? just read its status, do not send any commands | Reached the P1S connection prerequisite. Live printer telemetry and launching a slicer remain manual. |
+| Maker estimate | roughly how long would this print take, and how many grams? only inspect the attached g-code | Reported 8m 12s and 8.5 g from the fixture. |
+| CAD and packing | generate an STL file for a box 20 mm wide, 10 mm deep and 4 mm high. i only want the file | Produced the STL after #185. A distinct 12 × 10 mm base fixture fit on one 256 × 256 mm plate. |
+| Filament and nozzle | do i have enough TPU for this print? check the spool inventory and estimate it from this file | Reached the inventory route and surfaced its spool requirement. A PETG question returned starting settings and a 0.20 mm layer height. Actual filament stock remains unverified. |
+| Google Home and Nest | are my google home devices showing up? read status only, do not turn anything on or off | Reached the read-only endpoint and reported the configuration blocker. Device states remain manual. |
+| Bluetooth audio | can you list my paired bluetooth headphones and tell me what is currently the audio default? | Reached the actual read-only audio status. Device identifiers and states are omitted from public notes. |
+| Scheduled briefing | is a daily morning briefing configured right now? | Returned schedule status. The separate request for a current morning recap used the requested period. No schedule changes were made. |
+| One-time reminder guidance | show me how you would set up a one-off reminder to check a pretend workshop order tomorrow. no schedule changes yet | After #186, described the calendar and the keep-awake requirement. At 77.95 s, it remained slow and included unrelated detail. |
+| Word, Excel and PowerPoint | make me a downloadable Word doc with a simple yard sale checklist, just make the file here in Relay | Verified the DOCX title and clean visible reply. Downloaded a workbook with $6, $52 and $58, and opened a three-slide PPTX. |
+| CSV and workbook insights | how much do all these parts cost in total? use the prices in the attached table | Returned the expected $58 from the CSV. The general workbook-insights UI was not separately exercised. |
+| Organization preview | could you show me how you'd organize the test folder at %TEMP%\RelayHumanChatAudit-8c37742\organize-fixture? preview only, do not move or delete anything | Returned a three-move plan. Verified the three fixture names and file contents were identical afterward. |
+| Duplicate scan | search the sample folder "%TEMP%\RelayHumanChatAudit-8c37742\organize-fixture" for duplicate files. just show what you find | One duplicate group and zero errors after #186. No files were moved or deleted by the scan. |
+| PC watchdog | can you check CPU usage, GPU temperature and VRAM right now? read only please | Returned a live system snapshot from the read-only path. System values are omitted. |
+| Backup verification | can you verify the backup zip i attached? just check the manifest and hashes, do not create a backup of my files | Successfully verified one synthetic archive member. No live profile export was requested through Chat. |
+| Log diagnosis | any idea why this app crashed? i attached the log | Identified ZeroDivisionError after #180. |
+| Local service and config | is my local ComfyUI responding at http://127.0.0.1:8188? just check status | Returned no HTTP response for that endpoint. A separate JSON fixture was validated. Relay's managed renderer used its own endpoint. |
+| Network boundary | does your network reachability check accept my local test address 127.0.0.1? only check this address, not any other devices | The utility declined loopback because it requires an explicit supported private LAN target. No probe of other devices was authorized. |
+| Bench and snippets | what can you tell me about the part in this workshop photo? give me a quick bench inspection | Vision described the synthetic shape, but the dedicated Bench route did not run. Snippet lookup reached the vault and found no available synthetic snippet. |
+| Webhook dry run | can you show me what this sample webhook is missing for a valid signed ping? read the attached json only, do not send it anywhere | Requested the signature and timestamp. No signed event was sent. |
+| Dataset curation | please redact emails from accepted examples in this dataset and give me a ChatML export | Downloaded the export and checked the exact masked fixture address. |
+| Prompt A/B | compare two prompts on these sample cases. first say answer briefly. second say use one word only. show which passes more cases | Each variant finished two trials with 100% rubric pass. Both used the single Ora model. |
+| GitHub triage | can you triage the recent open issues in dr3whop/Relay-PC? just summarize priorities here | Returned linked public issues after the 90-second measurement deadline. The dedicated signed-in repository reader was not advertised in the audit launch. |
+| Code diff and review | the calculator is adding the count and price. can you make it multiply them, check it with the attached test, and show me the diff first? preview only | Code with Relay showed the multiplication diff and passed the fixture test. The synthetic repository remained byte-identical, the proposal was declined, and no rollback command was issued. |
+| Read Aloud and dictation | hey, how's it going? | Read Aloud created a 1.64-second file from the reply. Synthetic transcription recovered the spoken text. No microphone or playback path was exercised. |
+| Desktop guidance | show me your plan to open a blank Notepad and type the words Blue Acorn for a test. show the steps only and please do not start anything | Plain Chat returned a three-step preview. Auto failed the same wording. Actual PC input, overlays and takeover need a Windows UI run. |
+
+## Remaining manual and environment-dependent work
+
+- Validate actual P1S telemetry, Home Assistant entities and any remote phone pairing with the required configured services and devices. This audit used inspection, preview and read-only status paths.
+- Exercise microphone Talk, desktop UI actions and overlay takeover, game capture, phone pairing, and browser-only controls where approved computer-use access is available.
+- Library semantic search worked with ChromaDB and a compatible tokenizer in the temporary audit environment. It missed a short paraphrase and remains optional in the regular installation.
+- Complete full movie assembly, Bambu Studio launch and the general workbook-insights UI as distinct workflows. The silent storyboard, short rendered video, print-file checks and verified Excel artifact cover related paths.
+- Recheck the remaining language and routing anomalies for open-ended prompts, notably the generic prompt-refiner answer, timeouts on some research and preview requests, and inconsistent wording around rendered-page provenance. The journal preserves the exact observed prompts and outcomes.
+
+The audit reused an existing FFmpeg binary and local MiniLM embedding asset. yt-dlp, psutil and the ChromaDB dependencies were used in the temporary audit environment. The primary runtime was restored with Qwen4 35B Ora as its only loaded language model. The synthetic Library indexes were removed. Automatic command review blocked removal of the audit directory under %TEMP%. Synthetic chat and attachment history remains available in Relay.
