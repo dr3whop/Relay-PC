@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Chat and Auto in the mode picker
+
+Personal chats default to Auto. Pick **Chat** in the mode picker to send questions or attachments without automatic capability selection. Relay remembers this choice for that conversation in the current browser.
+
 ### Audio, visual and printer-file intent
 
 Ora distinguishes a standalone recording from a recording with visuals, and it uses the checked local inspection tools for slicer files, mesh placement, attached recordings and workshop photos. It omits absent tray assignments. Slicer or audio advisory results still depend on the supplied file and its actual measurements.

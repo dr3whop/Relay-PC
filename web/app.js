@@ -101,7 +101,8 @@ const entireWarning='With full access, Relay can read open windows, launch and s
 const entireLabel='Allow entire desktop for this chat';
 const entireDesktop=choice=>choice?.scope==='entire';
 const desktopStopKey='Esc or Ctrl+Shift+F8';
-const modeKey='relay.mode', workflowKey='relay.workflow';
+const modeKey='relay.mode', workflowKey='relay.workflow', plainChatChoice='plain-chat';
+let plainChat=false;
 function preference(key,value){
   try{
     if(value===undefined)return localStorage.getItem(key);
@@ -758,20 +759,27 @@ function canUsePersonalTools(){
   return personalPC()&&!branchDraft&&!due&&!chatLinks.ids().length&&!pcFiles.request().targets.length;
 }
 function canRoute(){
-  return mode==='chat'&&!capability&&autoRoute()&&canUsePersonalTools();
+  return mode==='chat'&&!plainChat&&!capability&&autoRoute()&&canUsePersonalTools();
 }
 // The normal Personal composer routes each request. A manual choice belongs
 // to its chat and never restores a desktop target or grants access.
 function rememberOverride(topic){
   if(!topic||!autoRoute()||mode==='live')return;
-  preference('relay.override.'+topic,mode==='chat'?null:mode);
+  const choice=mode==='chat'?(plainChat?plainChatChoice:null):mode;
+  preference('relay.override.'+topic,choice);
 }
 function restoreOverride(topic){
   const saved=topic&&preference('relay.override.'+topic);
+  plainChat=saved===plainChatChoice;
   mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
   option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
 }
 function chooseMode(next,workflow,selectedCapability=''){
+  const explicitChat=next===plainChatChoice;
+  if(explicitChat){
+    if(!autoRoute())return;
+    next='chat';
+  }
   if(!modeChoices().includes(next))return;
   if(next==='music'&&(isUploading||files.length||!canUsePersonalTools()))
     throw Error('Finish uploads and remove files, chat links and scheduled times before creating music.');
@@ -783,6 +791,7 @@ function chooseMode(next,workflow,selectedCapability=''){
     else desktopWindow.armed=false;
   }
   mode=next;
+  plainChat=explicitChat;
   capability=selectedCapability;
   option=mode==='comfy'?(workflow===undefined?initialWorkflow(preference(workflowKey)):availableWorkflow(workflow)):'';
   if(!movieRender()){
@@ -1913,7 +1922,7 @@ function fillQuickTool(id){
   const field=$('prompt'),draft=field.value;
   const value=template+(draft?'\n\n'+draft:'');
   if(value.length>field.maxLength)return notify('Shorten your draft before adding a template.');
-  if(mode!=='chat')chooseMode('chat');
+  if(mode!=='chat'||plainChat||capability)chooseMode('chat');
   field.value=value;
   field.dispatchEvent(new Event('input',{bubbles:true}));
   drawer.open=false;
@@ -3501,10 +3510,13 @@ const pickMode=(k,a='choose')=>`<button class="opt" data-do="${a}" data-id="${k}
 function modesDialog(title,ids){
   const repository=ids.includes('chat')&&connections?.coding?.()?pickMode('code','connections'):'';
   if(autoRoute()&&ids.includes('chat')){
-    const label=mode==='chat'?'Automatic routing':'Use Auto';
-    return popup('Tools and voice',`<div>${talkOption()}<button class="opt" data-do="choose" data-id="chat" aria-pressed="${mode==='chat'}">
-      ${tile('Layers3')}<span class="grow">${label}<small>Describe the goal. Relay chooses tools and models for each request.</small></span>
-      ${I(mode==='chat'?'Check':'ChevronRight')}</button>${repository}</div>
+    const automatic=mode==='chat'&&!plainChat&&!capability;
+    return popup('Tools and voice',`<div>${talkOption()}<button class="opt" data-do="choose" data-id="chat" aria-pressed="${automatic}">
+      ${tile('Layers3')}<span class="grow">${automatic?'Automatic routing':'Use Auto'}<small>Relay chooses tools for each request.</small></span>
+      ${I(automatic?'Check':'ChevronRight')}</button>
+      <button class="opt" data-do="choose" data-id="${plainChatChoice}" aria-pressed="${plainChat}">
+      ${tile('MessageSquare')}<span class="grow">Chat<small>Ask questions or work with attachments without automatic tool selection.</small></span>
+      ${I(plainChat?'Check':'ChevronRight')}</button>${repository}</div>
       <details ${mode==='chat'?'':'open'}><summary>Choose a tool for this chat</summary>
       ${ids.filter(k=>k!=='chat').map(k=>pickMode(k)).join('')}</details>`);
   }

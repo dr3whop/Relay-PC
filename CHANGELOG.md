@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Explicit Chat mode
+
+The Personal mode picker offers both Auto and Chat and remembers the selected manual mode for that conversation. Quick-tool templates return the current composer to Auto.
+
 ## December 26, 2026 · Clearer creation and analysis requests
 
 Auto distinguishes an original audio recording from a multimedia bundle, a new workbook from an ordinary answer, and printer-file preflight from live printer status. Diagram selection uses a short connection sequence the exporter can render.
