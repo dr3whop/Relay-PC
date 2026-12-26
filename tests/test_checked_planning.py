@@ -29,6 +29,12 @@ class PackPriceTests(TestCase):
             expected = "$" + str(cents//100) + (f".{cents%100:02d}" if cents%100 else "")
             self.assertEqual(timing.calculate(prompt), expected)
 
+    def test_chat_pack_prices_can_use_dollars_and_bucks(self):
+        prompt = "i need 7 brackets. singles are 13 bucks or packs of 4 are 47. cheapest way to buy em?"
+        self.assertEqual(timing.calculate(prompt), "Lowest cost for exactly 7 brackets is $86. 1 pack of 4 + 3 singles.")
+        self.assertIsNone(timing.calculate(prompt.replace(" bucks", "")))
+        self.assertIsNone(timing.calculate(prompt + " Place the order."))
+
     def test_unsupported_or_additional_instructions(self):
         for bad in (self.prompt + " Save it.", self.prompt.replace("53", "10000"),
                     self.prompt.replace("$19", "$19.001"), self.prompt.replace("5 cost", "8 cost"),
@@ -159,6 +165,13 @@ class SemanticRoutingTests(TestCase):
         result = self.route({"t": "miss"}, {"t": "weather", "a": {"location": "Boston"}})
         self.assertEqual(result.pass_number, 2)
         self.assertEqual(result.steps[0]["tool"], "weather")
+        self.assertEqual(self.infer.call_count, 2)
+
+    def test_second_pass_chat_verdict_does_not_run_audit(self):
+        result = self.route({"t": "miss"}, {"t": "chat"})
+        self.assertEqual(result.pass_number, 2)
+        self.assertEqual(result.steps, ())
+        self.assertEqual(result.answer, "")
         self.assertEqual(self.infer.call_count, 2)
 
     def test_failed_selection_is_bounded_and_reports_only_observed_sources(self):

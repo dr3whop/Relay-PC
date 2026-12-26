@@ -1,5 +1,10 @@
 # Relay change history
 
+## Personal Auto routing · December 26, 2026
+
+- Answer an initial greeting without model routing and send recognized local pack-price comparisons directly to the checked calculator.
+- Preserve native CSV, workbook and image answers in Personal Auto and accept a Chat verdict from either utility routing pass.
+
 ## Live weather · December 26, 2026
 
 - Personal Auto and Talk use Open-Meteo for live weather with US National Weather Service fallback. Results include current conditions, a three-day outlook, both unit systems and a provider link. Weekend requests highlight the requested dates.

@@ -112,11 +112,13 @@ def _valid(plan, workers, jobs):
 
 
 _PACK_REQUEST = re.compile(
-    r"i need (exactly )?([1-9]\d{0,3}) (pieces|parts)\. (.+)\. "
-    r"(?:find the lowest cost\.?|which mix minimi[sz]es the (?:price|cost)\?)"
+    r"i need (exactly )?([1-9]\d{0,3}) ([a-z][a-z-]{0,29}s)\. (.+)\. "
+    r"(?:find the lowest cost\.?|which mix minimi[sz]es the (?:price|cost)\?|"
+    r"(?:(?:what's|what is) the )?cheapest way to buy (?:them|em|'em)\?)"
     r"(?: show the quantities and total\.?| (?:return|give) only the total\.?)?")
 _OFFER = re.compile(r"(?:singles|packs of ([1-9]\d{0,3})|([1-9]\d{0,3})[- ]packs) "
-                    r"cost \$((?:0|[1-9]\d{0,5})(?:\.\d{1,2})?)")
+                    r"(?:cost|are) (?P<symbol>\$)?(?P<price>(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?)"
+                    r"(?P<currency> bucks| dollars)?")
 
 
 def _pack_price(text):
@@ -125,17 +127,19 @@ def _pack_price(text):
         return None
     exact, amount, unit, offers = request.groups()
     prices = {}
-    for offer in re.split(r", (?:and )?| and ", offers):
+    has_dollars = False
+    for offer in re.split(r", (?:and |or )?| (?:and|or) ", offers):
         match = _OFFER.fullmatch(offer)
         if not match:
             return None
+        has_dollars |= bool(match["symbol"] or match["currency"])
         size = int(match[1] or match[2] or 1)
-        dollars, _, cents = match[3].partition(".")
+        dollars, _, cents = match["price"].partition(".")
         price = int(dollars) * 100 + int(cents.ljust(2, "0"))
         if not price or size in prices:
             return None
         prices[size] = price
-    if not 2 <= len(prices) <= 8:
+    if not has_dollars or not 2 <= len(prices) <= 8:
         return None
 
     # Unbounded whole packs. For every quantity, try every possible last purchase.
