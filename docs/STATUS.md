@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Arithmetic log diagnosis
+
+Log Doctor describes a zero divisor in an attached Python traceback and identifies the value to inspect.
+
 ### Shore 95A TPU advice
 
 The nozzle advisor recognizes common Shore 95A TPU names and returns the existing TPU starting points and spool-preset guidance.

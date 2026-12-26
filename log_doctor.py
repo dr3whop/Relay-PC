@@ -319,6 +319,8 @@ def diagnose_log(log):
     if not findings:
         kind = "python_exception" if traces else "unclassified"
         summary = "Review the last Python exception and its frames." if traces else "No recognized failure signature was found."
+        if traces and traces[-1].exception_type == "ZeroDivisionError":
+            summary = "Python attempted division by zero. Check the divisor before dividing or taking a remainder."
         evidence = traces[-1].message if traces else ""
         findings.append(Finding(kind, summary, evidence))
     return Diagnosis(env.python, traces, findings)
