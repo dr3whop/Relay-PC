@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Folder wording in Auto
+
+A Windows path that contains Relay no longer turns a dry-run folder request into a guide lookup. Explicit questions about using the app still reach Help.
+
 ## December 26, 2026 · Dataset redaction
 
 Natural requests to anonymize or remove personal values can activate the existing email masking pass before JSONL export. Explicit instructions to retain email addresses are honored.

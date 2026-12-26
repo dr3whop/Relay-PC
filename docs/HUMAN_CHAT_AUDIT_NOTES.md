@@ -5067,3 +5067,11 @@ PR #209 passed 2,489 Python checks, 516 Node checks and dependencies. It was mer
 The public web replay confirmed a separate routing miss. The indirect request to look online for Python's stable release said no search tool was available. The explicit control read the official homepage but received no release version in its excerpt. The publisher's downloads page separately listed 3.15.3. The test conversation was removed.
 
 A broad redaction prompt exported a dummy email from an otherwise accepted fixture before this change. The candidate adds a typed masking flag, preserves explicit instructions to retain addresses and confirms masking when applied. The focused tests cover broad masking, exact email requests, explicit retention and an ordinary export.
+
+## 2026-12-26T03:00:53-05:00 — Dataset readback and folder Help diagnosis
+
+PR #210 passed 2,489 Python checks, 516 Node checks and dependencies, merged and deployed on the clean synchronized Windows checkout. The exact broad redaction request ran from the browser uploader. The explicit retention control used the same already-managed source through Relay Files. Both exported one accepted row and excluded the unaccepted row. The first export masked the synthetic address and the second retained it. The source matched its upload. All three managed files, the local source and the synthetic chat were removed.
+
+The earlier indirect folder request said dry run in a guide response but did not produce a plan. The folder name contained Relay. The old Help classifier interpreted that path component as a reference to the app and treated the surrounding how clause as a guide question. The candidate masks quoted or bare Windows paths during the Help decision only. The initial focused regression caught an escape error that matched forward slashes alone. The corrected test uses real Windows separators and also verifies an explicit Relay setup question.
+
+The media compatibility wheel archives were removed. Automatic command review blocked removal of the isolated extraction directory. The test files and all managed user-facing audit artifacts from those checks were cleaned independently.

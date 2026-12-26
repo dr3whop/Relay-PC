@@ -76,6 +76,15 @@ class Routes(TestCase):
         self.assertEqual(route(help_question), ("capabilities", help_question))
 
 
+    def test_relay_in_a_folder_path_does_not_trigger_help(self):
+        paths = (r'"C:\Temp\relay-overnight-sample\preview-docs"', r"C:\Temp\Relay-Sample")
+        for folder in paths:
+            with self.subTest(folder=folder):
+                prompt = f"Show how you would organize {folder} by file type. Preview only and keep both files where they are."
+                self.assertEqual(route(prompt), ("chat", prompt))
+        help_question = r'How do I use Relay to preview the organization of "C:\Temp\relay-overnight-sample"?'
+        self.assertEqual(route(help_question), ("capabilities", help_question))
+
     def test_literal_route_does_not_select_standalone_utilities(self):
         self.assertNotEqual(route("Check my GPU temperature")[0], "pc_health")
         self.assertNotEqual(route("Inspect this 3D print", ["plate.3mf"])[0], "maker")

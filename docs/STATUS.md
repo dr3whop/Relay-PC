@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Temporary folder and Help requests
+
+Help uses the surrounding question to identify a request about Relay. Windows paths no longer act as Help references, so an Auto request can plan organization for a local folder with Relay in its name.
+
 ### Dataset redaction requests
 
 Personal Auto can apply email masking when asked to anonymize accepted examples or remove personal values. A request to retain addresses takes precedence. The export still filters out records without the accepted flag and leaves the source unchanged.
