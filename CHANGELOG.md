@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Chat tool results and composer alignment
+
+Align the toolbar and welcome actions, attach one screenshot from the browser picker, show readable structured results and result download cards, and offer editable follow-ups after tool replies.
+
 ## December 26, 2026 · Domain tools and test layout
 
 Group print, media and diagnostics under their domain tools and keep older imports and saved operations working. Move internal helpers under tools and collect all Python and Node checks under tests.

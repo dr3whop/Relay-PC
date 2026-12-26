@@ -1,5 +1,4 @@
 from io import BytesIO
-import json
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
@@ -66,8 +65,8 @@ class LocalBarcodeTests(TestCase):
         self.assertTrue(relay.process_one())
         job = relay.job(ticket["id"])
         self.assertEqual(job["state"], "done", job["error"])
-        self.assertEqual(json.loads(job["answer"].split("\n", 1)[1].rsplit("\n", 1)[0]),
-                         [{"format": "QR Code", "text": payload}])
+        self.assertIn("**Format** · QR Code", job["answer"])
+        self.assertIn(f"**Text** · {payload}", job["answer"])
         self.assertFalse(job["output"])
         self.assertEqual(relay.desk.read("Relay-qr-code.png"), original)
 

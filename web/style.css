@@ -731,3 +731,26 @@ dialog:has(#galleryGrid){margin:0 0 0 auto;width:min(720px,100%);max-width:100%;
   .starter-grid{grid-template-columns:1fr;gap:8px;margin-top:16px}
   .starter-card{min-height:60px}
 }
+
+/* Chat toolbar and welcome shortcuts */
+html #shell #mainView #box #promptTools{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px 12px
+}
+html #shell #mainView #box #promptTools .grow{display:none}
+html #shell #mainView #box #promptTools :is(button,select){
+  height:36px;min-height:36px;min-width:36px;line-height:1;box-sizing:border-box
+}
+html #shell #mainView #box #promptTools button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0
+}
+html #shell #mainView #box #promptTools :is(.icon,#send){width:36px;padding:0;flex:0 0 36px}
+html #shell #mainView #box #promptTools #mode{max-width:none;padding-inline:8px;overflow:visible}
+html #shell #mainView #box #promptTools .voice-picker select{width:auto;max-width:125px;padding:0 4px}
+html #shell #mainView #box #promptTools :is(svg,.voice-picker){flex-shrink:0}
+html #shell #mainView #box #promptTools :is(#send,#startLive){margin-inline-start:auto}
+.starter-footer button{
+  height:36px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;
+  gap:8px;border:1px solid var(--line);line-height:1
+}
+.starter-footer button svg{display:block;width:16px;height:16px;flex-shrink:0}
+.follow-up-pill{border:1px solid var(--line);border-radius:999px}

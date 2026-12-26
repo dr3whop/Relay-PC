@@ -60,6 +60,10 @@ Open **Settings → Advanced → Models & Reasoning**. To switch from Qwen4 35B 
 
 Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.
 
+### Chat tool results
+
+Select **Attach a screenshot** to choose a screen, window or tab and attach a single frame. Browsers without screen sharing can paste or upload a screenshot. Read measurements in Chat and download generated files from their result cards. Ask for raw JSON or source code in Chat when you need the exact inline result. Click a suggested follow-up or press **Tab** or **Enter** in the empty composer to draft it. Send when ready.
+
 ## Set up more capabilities
 
 Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-172) tracks the PRs and verification.
@@ -134,12 +138,12 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
 | `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
 | `quick_action_deck` | Pending quick-action review count and the location of the drawer. Available in Personal on the PC. Chat reads review status; the drawer handles confirmations. | bluetooth_audio_switcher, google_home_bridge, bambu_printer_bridge |
-| `pc_health` | CPU, GPU and process measurements available on this PC. Reports local system telemetry without changing settings. | — |
+| `pc_health` | A readable PC snapshot with CPU, RAM, GPU and process measurements. Raw JSON is available on request. Reports local system telemetry without changing settings. | — |
 | `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
 | `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
 | `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
-| `validate_config` | Parsed or formatted JSON or YAML and validation findings. Reads supplied configuration without applying it. | — |
-| `service_probe` | Reachability and service status. Probes an explicitly supplied local service. | — |
+| `validate_config` | Validation findings in Chat and a downloadable formatted JSON or YAML file for valid configuration. Reads supplied configuration without applying it. | — |
+| `service_probe` | A plain-English summary of the local service response and its HTTP status when available. Probes an explicitly supplied local service. | — |
 
 ### Files, analysis and diagnostics
 

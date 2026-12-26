@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
-from desk import NAME_LIMIT, SIZES, check, numbered_name, safe_name
+from desk import NAME_LIMIT, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
 from bambu_print_studio import (
     _print_result,
     _filament_utility,
@@ -1449,10 +1449,6 @@ def _utility_input(core, job, extensions, message, arguments=None):
     return name, projects.read(core, name, job["project"])
 
 
-def _utility_json(value):
-    return "```json\n" + json.dumps(value, indent=2, ensure_ascii=False).replace("`", "\\u0060") + "\n```"
-
-
 def _utility_payload(prompt):
     fenced = re.search(r"```(?:json|yaml|yml)?[ \t]*\r?\n(.*?)```", prompt, re.I | re.S)
     if fenced:
@@ -1721,9 +1717,14 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
             else:
                 raise ValueError(f"{label}: {error}") from error
         previous_tool, previous_answer = kind, answer
+        display_artifact = None
+        if kind != "route_message":
+            answer, display_artifact = present_tool_result(answer, job.get("prompt", ""))
         answers.append(f"## {label}\n\n{answer}" if len(steps) > 1 else answer)
         if artifact:
             artifacts.append(artifact)
+        if display_artifact:
+            artifacts.append(display_artifact)
     if len(artifacts) > 1:
         bundle = BytesIO()
         with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
@@ -1743,7 +1744,7 @@ def _barcode_utility(core, job, arguments):
     if action == "scan":
         _, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one image containing a QR code or barcode.", arguments)
         codes = local_barcodes.scan(raw)
-        return (_utility_json(codes) if codes else "No readable QR code or barcode was found."), None
+        return (tool_result_markdown(codes, job["prompt"], title="Detected codes") if codes else "No readable QR code or barcode was found."), None
     check(action == "generate" and not job["files"],
           "Generate a code from supplied text or scan a code in one attached image.")
     ssid, literal = arguments.get("ssid"), arguments.get("payload")
@@ -1840,7 +1841,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
         return "Cleared this session's clipboard history.", None
     rows = history.entries(actor)
     if action == "list":
-        return (_utility_json([entry.preview() for entry in rows]) if rows else "No captured clipboard or screenshot text."), None
+        return (tool_result_markdown([entry.preview() for entry in rows], job["prompt"], title="Clipboard history") if rows else "No captured clipboard or screenshot text."), None
     if action == "capture":
         from library_ocr import screenshot_text
 
@@ -1851,7 +1852,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
         entry = history.record(actor, "attached screenshot OCR", text, job_id=job["id"])
         check(entry, "The screenshot yielded no text suitable for clipboard history.")
         if not follow:
-            return _utility_json(entry.preview()), None
+            return tool_result_markdown(entry.preview(), job["prompt"], title="Saved clipboard entry"), None
         action = follow
     else:
         selected = arguments.get("entry")
@@ -1859,7 +1860,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
                                              action == "show" or row.kind == kinds.get(action))), None)
         check(entry, "No matching recent clipboard entry. Capture it again or choose a listed entry ID.")
     if action == "show":
-        return _utility_json({"kind": entry.kind, "source": entry.source, "text": entry.text}), None
+        return tool_result_markdown({"kind": entry.kind, "source": entry.source, "text": entry.text}, job["prompt"], title="Captured text"), None
     check(entry.kind == kinds[action], "That entry does not contain the requested traceback, dimensions or public link.")
     current()
     if action == "diagnose":
@@ -1886,7 +1887,7 @@ def _clipboard_history(core, job, arguments, cancelled, stage):
     current()
     related = [{"title": row.get("title"), "url": row["url"], "excerpt": row.get("snippet", "")}
                for row in results[:3]]
-    return f"Read <{entry.value}>.\n\n" + _utility_json(related), None
+    return f"Read <{entry.value}>.\n\n" + tool_result_markdown(related, job["prompt"], title="Related clipboard entries"), None
 
 
 def _backup_utility(core, job, arguments):
@@ -2176,7 +2177,7 @@ def _bridge_utility(name):
         result = bridge_action(core, name, arguments)
         if name == "scheduled_briefing" and arguments.get("action") == "run":
             return result["markdown"], ("Relay-briefing-voice.md", result["voice_text"].encode("utf-8"))
-        return _utility_json(result), None
+        return tool_result_markdown(result, job["prompt"], title="Tool results"), None
     return run
 
 
@@ -2270,9 +2271,9 @@ def _print_studio_utility(core, job, arguments):
         source = result["file_name"]
         answer = f"Print Studio inspection · {source}"
         if result["dimensions_mm"] is not None:
-            answer += f"\n\nDimensions in mm: {result['dimensions_mm']}."
+            answer += "\n\n" + tool_result_markdown({"dimensions (mm)": result["dimensions_mm"]}, job["prompt"])
         if result["scad_variables"]:
-            answer += "\n\n" + _utility_json(result["scad_variables"])
+            answer += "\n\n" + tool_result_markdown(result["scad_variables"], job["prompt"], title="OpenSCAD variables")
         issues = result["warnings"]
     elif action == "preflight":
         outcome = "passed" if result["can_start"] else "blocked"
@@ -2286,7 +2287,7 @@ def _print_studio_utility(core, job, arguments):
     elif action == "edit":
         return f"Created an edited copy of {result['source']}.", artifact
     else:
-        return _utility_json(result), None
+        return tool_result_markdown(result, job["prompt"], title="Tool results"), None
     answer = "\n\n".join([answer, *(issue["message"] for issue in issues)])
     report = json.dumps(result, indent=2).encode("utf-8")
     check(len(report) <= SIZES, "The Print Studio report exceeds Relay's 8 MB file limit.")
@@ -2318,7 +2319,7 @@ def _studio_utility(core, job, arguments, cancelled, stage):
     plan, visualizer = studio_plan(settings, job["prompt"])
     if not confirmed:
         return ("Studio preview. This bundle is ready for review.\n\n"
-                + _utility_json({"plan": plan, "visualizer": visualizer})), None
+                + tool_result_markdown({"plan": plan, "visualizer": visualizer}, job["prompt"])), None
     with TemporaryDirectory(prefix="relay-studio-", dir=core.desk.root) as folder:
         with core.gpu.reserve(job["id"], "render", cancelled=cancelled, stage=stage) as lease:
             if lease.cancelled():
@@ -2357,8 +2358,9 @@ def _media_gallery_utility(core, job, arguments):
 
     session = {"id": job["actor"], "_version": job["context"].get("chatUtilityVersion", 0)}
     grouped = gallery(core, session, job["project"])
-    return _utility_json({"project": grouped["project"]["name"],
-                          "items": [{"name": item["name"], "kind": item["kind"]} for item in grouped["items"]]}), None
+    return tool_result_markdown({"project": grouped["project"]["name"],
+                                 "items": [{"name": item["name"], "kind": item["kind"]} for item in grouped["items"]]},
+                                job["prompt"], title="Media gallery"), None
 
 
 def _self_utility(core, job, kind, arguments, cancelled):
@@ -2378,7 +2380,7 @@ def _self_utility(core, job, kind, arguments, cancelled):
     else:
         from self_doc_sync import report
         result = report(arguments.get("capability"))
-    return _utility_json(result), None
+    return tool_result_markdown(result, job["prompt"], title="Tool results"), None
 
 
 _STANDALONE_UTILITIES = {
@@ -2493,7 +2495,7 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         return heading, ("Relay-folder-report.json", json.dumps(result, indent=2).encode("utf-8"))
     if kind == "pc_health":
         from system_watchdog import collect_system_health_snapshot
-        return "PC health snapshot\n\n" + _utility_json(collect_system_health_snapshot()), None
+        return tool_result_markdown(collect_system_health_snapshot(), prompt, title="PC health snapshot"), None
     if kind == "service_probe":
         from api_workbench import probe_local_endpoint
         check(not core.offline and not core.desk.offline and os.getenv("RELAY_OFFLINE", "0") == "0",

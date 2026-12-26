@@ -303,6 +303,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  stopScreenCapture();
   releaseTalk();
   voiceVersion++;
   voiceSaving=null;
@@ -2108,6 +2109,11 @@ function renderComposer(){
   const micUnavailable=!data.pc&&(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function');
   $('mic').closest('.voice-picker').hidden=micUnavailable;
   $('micFallback').hidden=!micUnavailable;
+  const screenshot=$('captureScreen');
+  if(screenshot){
+    screenshot.hidden=desktop||mode==='music'||!!branchDraft;
+    screenshot.disabled=busy||isUploading||!!screenCapture;
+  }
   const automatic=canRoute();
   $('mode').innerHTML=automatic?I('Layers3')+'Auto':I(modes[mode][1])+modes[mode][0]+I('ChevronDown');
   $('mode').title=automatic?'Relay chooses tools for each request. Open Talk or choose a tool.':'Choose how Relay handles requests';
@@ -2207,6 +2213,7 @@ function renderComposer(){
     $('prompt').placeholder=desktopWindow&&!entireDesktop(desktopWindow)?'What should Relay do in this window?':'What should Relay do on your desktop?';
   }
   if(desktop)talkComposer();
+  updatePromptSuggestion(true);
   const guidance=$('composeGuidance'),toggle=$('capabilitiesToggle');
   const collapsible=(view==='new'||view==='chat')&&!branchDraft&&(!!capability||
     mode==='chat'&&!pcFiles.auto&&canUsePersonalTools());
@@ -2239,7 +2246,7 @@ function hero(){
     <div id="setup"></div><div class="starter-grid">${starters.map(([key,icon,title,hint])=>
       `<button type="button" data-do="starter" data-id="${key}" class="starter-card">${tile(icon,'blue')}<span><strong>${title}</strong><small>${hint}</small></span></button>`).join('')}</div>
     <div class="starter-footer">${btn('firstTour','What can Relay do?','CircleHelp','secondary mini')}
-      ${btn('commandPalette','Find an action','Search','mini')}</div>
+      ${btn('commandPalette','Find an action','Search','secondary mini')}</div>
     <details class="starter-more"><summary>More ways to start</summary>
       <div class="starter-grid">${shortcuts.map(([action,icon,label,id])=>btn(action,label,icon,'idea',id)).join('')}</div>
     </details></section>`;
@@ -3173,7 +3180,14 @@ function outputButton(job){
     btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
   if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
     ${imagePreview(job.output)}<span class="cut">Download image · ${esc(job.output)}</span>${I('Download')}</button>`;
-  return btn('download',job.output,'Download','secondary cut',job.output);
+  return btn('download',job.toolResult?'Download file':job.output,'Download','secondary cut',job.output);
+}
+function outputCard(job){
+  const actions=outputButton(job);
+  if(!actions||job.state!=='done'||actions.startsWith('<section'))return actions;
+  return `<section class="artifact-card" aria-label="Result file">
+    <div class="artifact-title">Result file</div><bdi class="artifact-filename">${esc(job.output)}</bdi>
+    <footer>${actions}</footer></section>`;
 }
 let pendingTurn=null;
 function visiblePendingTurn(){
@@ -3239,10 +3253,61 @@ function pipelineTimeline(job){
   return `<details class="pipeline"><summary>Task progress · ${steps.at(-1).index} of ${steps.at(-1).total}</summary>
     <ol>${steps.map((step,index)=>`<li>${esc(step.label)}${index===steps.length-1&&streaming(job)?' · Working':''}</li>`).join('')}</ol></details>`;
 }
+const toolFollowups={
+  pc_health:[
+    ['Explain these readings','Explain what the current PC health readings mean in everyday terms.'],
+    ['What should I check first?','Which reading in this PC health snapshot should I check first, and why?']
+  ],
+  service_probe:[
+    ['Explain the status','Explain what this local service status means.'],
+    ['Suggest a read-only check','What is a safe read-only check I can do next for this service?']
+  ],
+  utility:[
+    ['Summarize the result','Summarize the result above and highlight anything I should review.'],
+    ['What can I do next?','Based on this result, what are my next options? Explain them before taking any action.']
+  ],
+  file:[
+    ['Explain the file','Explain what the result file contains and how I can use it.'],
+    ['Review the result','What should I verify before using this result file?']
+  ]
+};
+function followUpOptions(job){
+  if(job?.state!=='done'||job.removedMedia||!job.answer?.trim())return [];
+  const group=job.toolResult==='utility'&&job.output?'file':job.toolResult;
+  return toolFollowups[group]||[];
+}
+function currentFollowUp(){
+  if(view==='chat'&&mode==='chat'&&!branchDraft)return followUpOptions(topicData.at(-1))[0]?.[1]||'';
+  return '';
+}
+let basePromptPlaceholder;
+function updatePromptSuggestion(reset=false){
+  const field=$('prompt'),suggestion=currentFollowUp();
+  if(suggestion){
+    if(reset||basePromptPlaceholder===undefined)basePromptPlaceholder=field.placeholder;
+    field.placeholder=suggestion;
+    field.setAttribute('aria-describedby','promptSuggestionHelp');
+  }else if(basePromptPlaceholder!==undefined){
+    if(!reset)field.placeholder=basePromptPlaceholder;
+    basePromptPlaceholder=undefined;
+    field.removeAttribute('aria-describedby');
+  }
+}
+function acceptFollowUp(prompt){
+  const field=$('prompt');
+  if(!prompt||field.value)return false;
+  field.value=prompt;
+  field.dispatchEvent(new Event('input'));
+  field.focus();
+  return true;
+}
 function responseNextSteps(job){
   if(job.state!=='done'||!job.answer?.trim()||job.removedMedia)return '';
   const draft=data.pc&&data.documentCopies&&job.canExport!==false?'Turn into Word or Slides':'';
-  const next=(workPanel?.button(job,{draft})||'')+(readAloud?.button(job)||'');
+  const options=mode==='chat'&&!branchDraft&&job===topicData.at(-1)?followUpOptions(job):[];
+  const suggested=options.map(([label],index)=>
+    btn('toolFollowUp',label,'','secondary mini follow-up-pill',String(index))).join('');
+  const next=suggested+(workPanel?.button(job,{draft})||'')+(readAloud?.button(job)||'');
   return next?`<div class="response-next" aria-label="Next steps">${next}</div>`:'';
 }
 function renderChat(){
@@ -3270,7 +3335,7 @@ function renderChat(){
      <div class="events">${j.events.filter(e=>!/^Step \d+ of \d+ · /.test(e)).map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
      ${imageEditResult(j)}
-     ${artifactCard(j)}
+     ${artifactCard(j)}${j.state==='done'?outputCard(j):''}
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
@@ -3278,7 +3343,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.state==='done'?'':outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
      ${responseDetails(j)}
      ${secondary?actionDisclosure('More response actions',secondary):''}</div>`;
     return {id:j.id,html};
@@ -3290,6 +3355,7 @@ function renderChat(){
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   syncLiveAnswer(last);
+  updatePromptSuggestion();
   const awaiting=visiblePendingTurn()?.topic;
   paintPendingTurn();
   if(awaiting&&!visiblePendingTurn())renderComposer();
@@ -3415,6 +3481,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   desktopReview=null;
   if(mode==='live'||v!=='chat'||desktopWindow?.topic!==topic)desktopWindow=null;
   if(v!=='chat'||desktopAccess?.topic!==topic)desktopAccess=null;
+  stopScreenCapture();
   stopUpload();
   voice.cancel();voice.choices?.close();
   closePop();setSidebarOverlay(false);
@@ -3999,12 +4066,12 @@ function schedule(){
   const local=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16);
   popup('Schedule this task',`<label>Start time on this device<input type="datetime-local" id="timed" value="${local}"></label><p class="sub">Set a time, then send the request. The PC must be awake with Relay and LM Studio running. Missed tasks start when Relay reopens.</p><p class="hint">One-time schedule. File saves and PC actions still wait for your approval.</p>${btn('setTime','Set time','CalendarClock','primary')}${due?btn('unschedule','Remove schedule','X'):''}`)
 }
-function attach(){
+function attach(screenshot=false){
   const help=movieRender()?`<p class="hint">${movieFileHint} Each file can be up to 8 MB.</p>
     <p class="small">Uploads stay in Relay Files. Images fill empty shots in order. Use Shot references to change them.</p>`:
     `<p class="hint">Paste a screenshot with Ctrl+V, drop files into your message, or choose files below. Relay supports PNG, JPEG, WebP, GIF and BMP. For animations, it reads the first frame.</p>
     <p class="small">Attach up to four trusted files, 8 MB each. Uploads stay in ${namedProject()?'this project':'Relay Files'}. Documents include Word, Excel, PowerPoint, text PDF, CSV, TSV, TXT, MD, LOG and JSON. Text previews share an 18,000-character limit.</p>`;
-  popup('Attach files',`${help}
+  popup(screenshot?'Attach a screenshot':'Attach files',`${screenshot?'<p>Take a screenshot with your device, then paste it into Chat or choose the image file below.</p>':''}${help}
   ${btn('upload','Upload from this device','Upload','primary')}
   ${data.pc&&videoFrame&&['chat','agent'].includes(mode)&&!branchDraft?btn('videoFrame','Choose a video frame','Image'):''}
   <p id="attachProgress" class="small" role="status" hidden></p>
@@ -4253,6 +4320,11 @@ function useFile(name){
 }
 function focusPrompt(){if(matchMedia('(min-width:750px)').matches)$('prompt').focus()}
 $('prompt').addEventListener('keydown',e=>{
+  if(!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
+     (e.key==='Tab'||e.key==='Enter')&&acceptFollowUp(currentFollowUp())){
+    e.preventDefault();
+    return;
+  }
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){
     e.preventDefault();
     if(mode==='live')return $('startLive').focus();
@@ -4345,6 +4417,60 @@ $('pick').addEventListener('change',()=>{
 });
 function composing(){
   return data&&!voice.active&&!$('compose').hidden&&!document.querySelector?.('dialog.voice-editor[open]')&&(!$('dialog').open||liveDialog==='attach');
+}
+let screenCapture=null;
+function stopScreenCapture(){
+  screenCapture?.abort();
+  screenCapture=null;
+}
+async function captureScreenshot(){
+  if(!composing()||desktopMode()||mode==='music'||branchDraft||busy||isUploading||screenCapture)return;
+  if(!data.pc||!navigator.mediaDevices?.getDisplayMedia){
+    attach(true);
+    return;
+  }
+  const controller=screenCapture=new AbortController();
+  const {signal}=controller,session=ticket,page=pageGeneration;
+  let stream,timeout;
+  const video=document.createElement('video');
+  video.muted=true;
+  video.playsInline=true;
+  $('captureScreen').disabled=true;
+  try{
+    stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    if(signal.aborted)return;
+    signal.addEventListener('abort',()=>stream.getTracks().forEach(track=>track.stop()),{once:true});
+    video.srcObject=stream;
+    const frame=new Promise((resolve,reject)=>{
+      video.addEventListener('loadeddata',resolve,{once:true,signal});
+      signal.addEventListener('abort',resolve,{once:true});
+      timeout=setTimeout(()=>reject(Error('The chosen screen did not provide a frame.')),5000);
+    });
+    await Promise.all([frame,video.play()]);
+    if(signal.aborted||!video.videoWidth||!video.videoHeight)return;
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,2400/Math.max(video.videoWidth,video.videoHeight));
+    canvas.width=Math.round(video.videoWidth*scale);
+    canvas.height=Math.round(video.videoHeight*scale);
+    canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+    stream.getTracks().forEach(track=>track.stop());
+    const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!signal.aborted&&session===ticket&&page===pageGeneration&&composing()){
+      if(!image)throw Error('Could not create a screenshot. Paste or upload one instead.');
+      await uploadFiles([new File([image],'Screenshot-'+Date.now()+'.png',{type:'image/png'})]);
+    }
+  }catch(error){
+    if(!signal.aborted&&error.name!=='NotAllowedError'&&error.name!=='AbortError')
+      notify('Could not capture the screen. Paste or upload a screenshot instead.');
+  }finally{
+    clearTimeout(timeout);
+    video.srcObject=null;
+    stream?.getTracks().forEach(track=>track.stop());
+    if(screenCapture===controller){
+      stopScreenCapture();
+      if(ticket===session&&data&&['new','chat'].includes(view))renderComposer();
+    }
+  }
 }
 function transferFiles(transfer){
   // Browsers often expose the same bitmap in both files and items.
@@ -4478,6 +4604,7 @@ async function handleActionClick(ev){
       }));
       list.hidden=false;return;
     }
+    if(a==='captureScreen')return await captureScreenshot();
     if(a==='starter'||a==='seeScreen')return await openStarter(a==='seeScreen'?'screen':id);
     if(a==='workspaceFilter'&&workspaceFilters.some(([key])=>key===id)){
       workspaceFilter=id;renderFilePage();showPreviews();return;
@@ -4513,6 +4640,11 @@ async function handleActionClick(ev){
       if(gameTalk?.active)throw Error('End the voice conversation before using Read aloud.');
       return readAloud?.toggle(id);
     }
+    if(a==='toolFollowUp'){
+      if(!acceptFollowUp(followUpOptions(topicData.at(-1))[Number(id)]?.[1]))
+        notify('Your draft is still here.');
+      return;
+    }
     if(a==='imageMask')return imageMask?.open(id);
     if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();
@@ -4520,7 +4652,7 @@ async function handleActionClick(ev){
     if(a==='canvas')return await workPanel?.openCanvas(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);
     if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}
-    if(branchDraft&&['attach','pc','create','comfy','analyze','choose','taskmode','launch','use','accessPicker','schedule','setTime'].includes(a))
+    if(branchDraft&&['attach','captureScreen','pc','create','comfy','analyze','choose','taskmode','launch','use','accessPicker','schedule','setTime'].includes(a))
       throw Error('Remove the branch history first to use other modes, schedules or files.');
     if(a==='drafts')showDrafts();
     if(a==='resumeDraft')await resumeDraft(id);

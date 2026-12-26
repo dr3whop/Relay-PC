@@ -21,7 +21,7 @@ from vision_images import IMAGE_TYPES, validate_image
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
 TYPES = TEXT | OFFICE | {".pdf", ".wav", ".mp3", ".stl", ".scad", ".zip", ".html", ".yaml", ".yml"} | IMAGE_TYPES | PRINT_TYPES
-UTILITY_TYPES = {".svg", ".stl", ".3mf", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl", ".png"}
+UTILITY_TYPES = {".txt", ".svg", ".stl", ".3mf", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl", ".png"}
 RENDER_TYPES = TYPES | UTILITY_TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE
@@ -31,6 +31,157 @@ CONTROL = re.compile(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069\ud800-\udfff]')
 PUNCTUATION = re.compile(r'[<>"|?*]')
 BAD = re.compile(r'[\\/:]|' + CONTROL.pattern + '|' + PUNCTUATION.pattern)
 RESERVED = re.compile(r'^(?:CON|PRN|NUL|AUX|CLOCK\$|CONIN\$|CONOUT\$|(?:LPT|COM)[0-9¹²³]) *[.]', re.I)
+
+
+# Output preference only. Tool selection and typed inputs stay independent.
+_RAW_RESULT = re.compile(
+    r"\b(?:as|in|return|show|give me|output)\s+(?:me\s+)?(?:the\s+)?(?:raw\s+)?json\b"
+    r"|\braw\s+(?:json|code|script|source)\b"
+    r"|\b(?:show|return|include|give me)\s+(?:me\s+)?(?:the\s+)?(?:source code|code|script)\s+"
+    r"(?:inline|in (?:the )?chat)\b", re.I
+)
+
+
+def wants_raw_tool_result(prompt):
+    request = re.split(r"(?m)^ {0,3}(?:~{3,}|\x60{3,})", prompt, maxsplit=1)[0]
+    return bool(_RAW_RESULT.search(request))
+
+
+def tool_result_markdown(value, prompt="", *, title=""):
+    """Render structured results without changing API data or chained inputs."""
+    if wants_raw_tool_result(prompt):
+        return "~~~json\n" + json.dumps(value, indent=2, ensure_ascii=False) + "\n~~~"
+
+    labels = {"gpus": "GPUs", "rss_bytes": "Resident memory", "pid": "Process ID"}
+    units = (("_bytes", 1000 ** 3, " GB", 2), ("_mib", 1000 ** 3 / 1024 ** 2, " GB", 2),
+             ("_percent", 1, "%", 0), ("_c", 1, " °C", 0))
+    lines = [f"## {title}", ""] if title else []
+
+    def literal(text):
+        text = " ".join(str(text).split())
+        if len(text) > 380:
+            text = text[:377] + "…"
+        return text.translate(str.maketrans({"*": "∗", "\x60": "′", "[": "［", "]": "］"}))
+
+    def append(item, key="", depth=0):
+        key = str(key)
+        suffix = next((spec for spec in units if key.endswith(spec[0])), None)
+        stem = key.removesuffix(suffix[0]) if suffix else key
+        label = labels.get(key) or " ".join(
+            part.upper() if part in {"cpu", "gpu", "ram", "vram", "url", "id"} else part
+            for part in literal(stem).replace("_", " ").split())
+        label = label[:1].upper() + label[1:]
+        prefix = "  " * depth + "- "
+        if isinstance(item, (dict, list, tuple)) and item and depth < 5:
+            if label:
+                lines.append(f"{prefix}**{label}**")
+            children = item.items() if isinstance(item, dict) else (
+                (f"Item {index}" if isinstance(child, (dict, list, tuple)) else "", child)
+                for index, child in enumerate(item, 1))
+            for child_key, child in children:
+                if len(lines) >= 160:
+                    break
+                append(child, child_key, depth + bool(label))
+            return
+        if item is None:
+            detail = "Unavailable"
+        elif isinstance(item, bool):
+            detail = "Yes" if item else "No"
+        elif isinstance(item, (dict, list, tuple)):
+            detail = f"{len(item)} entries" if item else "None reported"
+        elif suffix and isinstance(item, (float, int)):
+            _, scale, unit, precision = suffix
+            detail = f"{item / scale:.{precision}f}".removesuffix(".00") + unit
+        else:
+            detail = literal(item) or "None reported"
+        lines.append(f"{prefix}**{label}** · {detail}" if label else prefix + detail)
+
+    append(value)
+    if len(lines) >= 160:
+        lines.extend(("", "Additional details were omitted from this summary."))
+    return "\n".join(lines)
+
+
+_TOOL_FENCE = re.compile(
+    r"^ {0,3}(?P<fence>\x60{3,}|~{3,})(?P<language>[a-zA-Z0-9_+.#-]*)[ \t]*\r?\n"
+    r"(?P<body>.*?)^ {0,3}(?P=fence)[ \t]*(?:\r?\n|$)", re.M | re.S
+)
+_TOOL_CODE = frozenset(
+    "bash bat c c++ cmd cpp csharp cs go html java javascript js json mermaid php "
+    "powershell ps1 py python rb ruby rust scad sh sql ts typescript xml yaml yml zsh".split()
+)
+_BARE_SCRIPT = re.compile(
+    r"(?m)^\s*(?:#![^\r\n]+|<\?(?:php|xml)\b|<!doctype html\b|"
+    r"(?:const|let|var)\s+[\w$]+\s*=|(?:async\s+)?function\s+[\w$]+\s*\(|"
+    r"\$\w+\s*=|(?:SELECT|INSERT INTO|UPDATE|DELETE FROM)\s+.+;\s*$)", re.I
+)
+
+
+def _structured_tool_text(text):
+    if len(text) > 100_000 or not text.startswith(("{", "[")):
+        return None
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        try:
+            value = ast.literal_eval(text)
+        except (ValueError, SyntaxError, RecursionError):
+            return None
+    return value if isinstance(value, (dict, list)) else None
+
+
+def present_tool_result(answer, prompt):
+    """Translate a tool result at chat delivery, leaving the handoff value intact."""
+    value = getattr(answer, "value", answer)
+    if isinstance(value, (dict, list, tuple)):
+        return tool_result_markdown(value, prompt, title="Tool results"), None
+    if wants_raw_tool_result(prompt):
+        return answer, None
+    source = answer.strip()
+    structured = _structured_tool_text(source)
+    if structured is not None:
+        return tool_result_markdown(structured, title="Tool results"), None
+    scripts = []
+
+    def replace_fence(match):
+        language, body = match["language"].casefold(), match["body"].strip("\r\n")
+        if language in {"", "json"}:
+            structured = _structured_tool_text(body.lstrip())
+            if structured is not None:
+                return tool_result_markdown(structured, title="Tool results") + "\n\n"
+        if body and (language in _TOOL_CODE or _looks_like_script(body)):
+            scripts.append(body)
+            return ""
+        return match[0]
+
+    summary = _TOOL_FENCE.sub(replace_fence, answer).strip()
+    if not scripts and summary == source and _looks_like_script(source):
+        scripts.append(source)
+        summary = ""
+    if not scripts:
+        return (summary if summary != source else answer), None
+    if not summary:
+        summary = "The tool provided source text."
+    content = "\n\n".join(scripts).encode("utf-8")
+    if len(content) > SIZES:
+        return summary + "\n\nThe source text exceeds Relay's file size limit.", None
+    return summary + "\n\nDownload the source as a text file.", ("Relay-tool-source.txt", content)
+
+
+def _looks_like_script(text):
+    if _BARE_SCRIPT.match(text):
+        return True
+    if len(text) > 100_000 or not text:
+        return False
+    try:
+        body = ast.parse(text).body
+    except (ValueError, SyntaxError, RecursionError):
+        return False
+    return any(isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Import, ast.ImportFrom,
+                                 ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.With,
+                                 ast.For, ast.While, ast.Try, ast.If))
+               or isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+               for node in body)
 
 
 def check(condition, message):

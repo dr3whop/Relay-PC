@@ -127,6 +127,7 @@ _HELP_ALIASES = {
     "watchdog": "watchdog monitor monitoring alerts",
     "macro": "macro macros preset presets layout layouts",
     "gallery": "gallery galleries artifacts exports",
+    "tool-results": "followup followups suggestion suggestions ghost raw json results screenshot screenshots",
     "clipboard": "clipboard copied snippet snippets",
     "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
     "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",

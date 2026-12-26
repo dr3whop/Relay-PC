@@ -160,6 +160,7 @@
   </details>
   <div id="chips"></div>
   <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
+  <span id="promptSuggestionHelp" class="sr-only">Press Tab or Enter to insert the suggested follow-up, or type your own message.</span>
   <p id="micFallback" class="small" hidden>Relay dictation is unavailable here. You can type or use the keyboard’s dictation.</p>
   <div class="voice-review" id="voiceReview" hidden>
    <span id="voiceLabel" role="status"></span><button type="button" id="voiceRestore" class="mini">Use original</button>
@@ -175,9 +176,10 @@
    <button id="voiceStop" type="button" class="primary" aria-label="Stop and transcribe" hidden><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/></svg>Stop</button>
   </div>
   <div class="tools" id="promptTools">
-   <button class="icon light" data-do="attach" data-icon="Paperclip" aria-label="Attach files or images" title="Attach files or paste a screenshot (Ctrl+V)"></button>
+   <button class="icon light" type="button" data-do="attach" data-icon="Paperclip" aria-label="Attach files or images" title="Attach files or paste a screenshot (Ctrl+V)"></button>
    <button id="linkChats" type="button" class="icon light" data-icon="Link" aria-label="Link chats" title="Link chats"></button>
-   <button id="clock" class="icon light" data-do="schedule" data-icon="CalendarClock" aria-label="Schedule task" title="Schedule a task"></button>
+   <button id="captureScreen" type="button" class="icon light" data-do="captureScreen" data-icon="ScanLine" aria-label="Attach a screenshot" title="Attach a screenshot"></button>
+   <button id="clock" type="button" class="icon light" data-do="schedule" data-icon="CalendarClock" aria-label="Schedule task" title="Schedule a task"></button>
    <div class="voice-picker">
     <button type="button" id="mic" class="icon light" aria-label="Dictate" title="Dictate in English · transcribed on this PC"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></button>
     <select id="voiceChoice" aria-label="Dictation mode"></select>
@@ -186,9 +188,9 @@
    <button class="icon light" type="button" data-do="commandPalette" data-icon="Plus" aria-label="More actions" title="Find an action (Ctrl+K)"></button>
    <button id="showScreen" type="button" data-do="seeScreen" hidden>See My Screen</button>
    <button id="showVoice" type="button" data-do="talk" hidden>Voice</button>
-   <button id="mode" data-do="modes"></button>
+   <button id="mode" type="button" data-do="modes"></button>
     <button type="button" id="startLive" data-do="startLive" class="primary" hidden>Start guide</button>
-   <button id="send" data-do="send" aria-label="Send" data-icon="ArrowUp" class="primary"></button>
+   <button id="send" type="button" data-do="send" aria-label="Send" data-icon="ArrowUp" class="primary"></button>
   </div>
  </div>
  <div id="composeMeta" class="access-footer">

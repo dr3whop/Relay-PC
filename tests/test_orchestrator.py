@@ -523,6 +523,43 @@ class Jobs(TestCase):
         self.assertEqual(row["state"], state, row["error"])
         return row
 
+    def test_health_result_uses_readable_units_and_supports_explicit_json(self):
+        snapshot = {
+            "ram": {"total_bytes": 32_000_000_000, "used_percent": 43.8},
+            "gpus": [{"temperature_c": 61.4}],
+        }
+        with mock.patch("system_watchdog.collect_system_health_snapshot", return_value=snapshot):
+            ticket = self.submit("Check my CPU usage and GPU temperature right now")
+            row = self.utility_result(ticket, "pc_health")
+            self.assertIn("32 GB", row["answer"])
+            self.assertIn("44%", row["answer"])
+            self.assertIn("61 °C", row["answer"])
+            self.assertNotIn("total_bytes", row["answer"])
+            thread = self.core.thread_data(row["topic"], self.owner)
+            self.assertEqual(thread[-1]["toolResult"], "pc_health")
+
+            raw = self.utility_result(self.submit("Check CPU usage and GPU temperature and return the results as JSON"), "pc_health")
+            self.assertEqual(json.loads(raw["answer"].split("~~~")[1][4:]), snapshot)
+
+    def test_delivery_formats_tool_values_and_publishes_script_as_text(self):
+        prompt = "Check CPU usage and GPU temperature"
+        tool_text = "The tool prepared a report.\n\n~~~python\nprint('checked')\n~~~"
+        with mock.patch("orchestrator.execute_utility", return_value=(tool_text, None)):
+            row = self.utility_result(self.submit(prompt), "pc_health")
+        self.assertIn("prepared a report", row["answer"])
+        self.assertNotIn("print(", row["answer"])
+        self.assertEqual(self.core.desk.read(row["output"]), b"print('checked')")
+
+        with mock.patch("orchestrator.execute_utility", return_value=("{'healthy': True}", None)):
+            row = self.utility_result(self.submit(prompt), "pc_health")
+        self.assertIn("**Healthy** · Yes", row["answer"])
+        self.assertIsNone(row["output"])
+
+        with mock.patch("orchestrator.execute_utility", return_value=(tool_text, None)):
+            row = self.utility_result(self.submit(prompt + " and show the script inline"), "pc_health")
+        self.assertIn("print('checked')", row["answer"])
+        self.assertIsNone(row["output"])
+
     def test_chat_model_receives_attachment_context_and_original_content(self):
         self.core.desk.store("example.json", b'{"9":{"class_type":"SaveImage","inputs":{}}}', upload=True)
         ticket = self.submit("What have I got here?", files=["example.json"])
@@ -1396,7 +1433,7 @@ class Jobs(TestCase):
             sync.assert_called_once()
             status.assert_called_once()
             row = self.utility_result(self.submit("Open this in OrcaSlicer", files=[name]), tool)
-            self.assertIn('"status": "review"', row["answer"])
+            self.assertIn("**Status** · review", row["answer"])
             launch.assert_not_called()
             args = {"action": "open", "file": name, "application": "orca", "confirm": True}
             result = bridge_request(self.core, self.owner, tool, "action", args)

@@ -135,7 +135,7 @@ class SelfToolsTests(unittest.TestCase):
             core = object()
             answer, artifact = orchestrator.execute_utility(core, selected)
             guard.assert_called_once_with(core, {"id": "owner", "_version": 2}, "owner", 2)
-            self.assertIn("fixture", answer)
+            self.assertIn("**Fixture** · ok", answer)
             self.assertIsNone(artifact)
             with self.assertRaisesRegex(ValueError, "Personal"):
                 orchestrator.execute_utility(core, dict(selected, origin="paired"))
