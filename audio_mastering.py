@@ -1,4 +1,4 @@
-"""Analyze PCM WAV files and master WAV tracks with a local FFmpeg installation."""
+"""Analyze and master recordings with local FFmpeg libraries or the executable."""
 
 import json
 import math
@@ -7,6 +7,7 @@ import shutil
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Lock
 import warnings
 import wave
 
@@ -63,6 +64,99 @@ def analyze_wav(path):
     }
 
 
+
+_FFMPEG_LOG_LOCK = Lock()
+_LOUDNESS_GATE = -70.0
+
+
+def _filtered_frames(av, source, stream, filters):
+    codec = stream.codec_context
+    graph = av.filter.Graph()
+    nodes = [graph.add_abuffer(sample_rate=codec.sample_rate, format=codec.format.name,
+                               layout=codec.layout.name, time_base=stream.time_base)]
+    nodes.extend(graph.add(name, arguments) for name, arguments in filters)
+    nodes.append(graph.add("abuffersink"))
+    graph.link_nodes(*nodes)
+    graph.configure()
+
+    def drain():
+        while True:
+            try:
+                yield graph.pull()
+            except (av.error.BlockingIOError, av.error.EOFError):
+                return
+
+    for frame in source.decode(stream):
+        graph.push(frame)
+        yield from drain()
+    graph.push(None)
+    yield from drain()
+
+
+def _loudness_from_log(av, source, stream):
+    # PyAV versions without frame metadata expose FFmpeg's final input reading in the filter log.
+    with _FFMPEG_LOG_LOCK:
+        previous = av.logging.get_level()
+        av.logging.set_level(av.logging.INFO)
+        try:
+            with av.logging.Capture(local=True) as messages:
+                for _ in _filtered_frames(av, source, stream, [("loudnorm", "print_format=json")]):
+                    pass
+        finally:
+            av.logging.set_level(previous)
+    for _, component, message in reversed(messages):
+        if component == "loudnorm" and '"input_i"' in message:
+            return float(json.loads(message)["input_i"])
+    return None
+
+
+def integrated_loudness(path):
+    """Measure the first audio stream in LUFS. Return None below the EBU R128 gate."""
+    import av
+
+    try:
+        with av.open(str(path), format="wav") as source:
+            stream = source.streams.audio[0]
+            if hasattr(av.AudioFrame, "metadata"):
+                value = None
+                for frame in _filtered_frames(av, source, stream, [("ebur128", "metadata=1")]):
+                    if "lavfi.r128.I" in frame.metadata:
+                        value = float(frame.metadata["lavfi.r128.I"])
+            else:
+                value = _loudness_from_log(av, source, stream)
+    except (av.FFmpegError, IndexError, KeyError) as error:
+        raise ValueError("Could not measure integrated loudness for this WAV.") from error
+    return value if value is not None and math.isfinite(value) and value > _LOUDNESS_GATE else None
+
+
+def _write_bundled_wav(input_path, output_path, input_format, filters, codec, *, max_bytes):
+    import av
+
+    try:
+        with av.open(str(input_path), format=input_format) as source:
+            stream = source.streams.audio[0]
+            decoder = stream.codec_context
+            channels = len(decoder.layout.channels)
+            width = 2 if codec == "pcm_s16le" else 3
+            remaining = max_bytes - 128
+            with av.open(str(output_path), "w", format="wav") as target:
+                encoder = target.add_stream(codec, rate=decoder.sample_rate)
+                encoder.codec_context.layout = decoder.layout.name
+                for frame in _filtered_frames(av, source, stream, filters):
+                    remaining -= frame.samples * channels * width
+                    if remaining < 0:
+                        raise ValueError("The decoded WAV exceeds Relay’s 8 MB file limit.")
+                    target.mux(encoder.encode(frame))
+                target.mux(encoder.encode(None))
+    except (av.FFmpegError, IndexError) as error:
+        raise ValueError(f"Could not process the attached {input_format.upper()} audio.") from error
+
+
+def decode_mp3(input_path, output_path, *, max_bytes):
+    """Decode the first local MP3 stream to bounded PCM without a separate executable."""
+    _write_bundled_wav(input_path, output_path, "mp3", [], "pcm_s16le", max_bytes=max_bytes)
+
+
 def _wav_timing(path):
     try:
         with wave.open(str(path), "rb") as source:
@@ -72,7 +166,13 @@ def _wav_timing(path):
         # FFmpeg can read encodings such as float WAV that older wave cannot.
         ffprobe = shutil.which("ffprobe")
         if ffprobe is None:
-            raise ValueError("This WAV encoding requires ffprobe on PATH") from None
+            import av
+
+            with av.open(str(path), format="wav") as source:
+                stream = source.streams.audio[0]
+                if stream.duration is None:
+                    raise ValueError("Could not read WAV duration and sample rate") from None
+                return float(stream.duration * stream.time_base), stream.codec_context.sample_rate
         result = subprocess.run(
             [ffprobe, "-v", "error", "-select_streams", "a:0",
              "-show_entries", "stream=duration,sample_rate", "-of", "json", str(path)],
@@ -88,13 +188,13 @@ def _wav_timing(path):
 
 
 def master_audio(input_path, output_path, target_lufs=-14.0, fade_in_sec=0.0,
-                 fade_out_sec=1.5):
+                 fade_out_sec=1.5, *, bundled_limit=None):
     """Master a WAV to WAV, MP3 or FLAC, returning the output Path.
 
     Fades are capped at the track duration and applied before single-pass
-    loudness normalization. If FFmpeg is unavailable, warn and return None
-    without writing an output. FFmpeg failures raise CalledProcessError and
-    preserve any existing output.
+    loudness normalization. An explicit bundled limit enables local WAV
+    export when the FFmpeg executable is unavailable. Failed exports preserve
+    any existing destination.
     """
     source = Path(input_path).resolve(strict=True)
     destination = Path(output_path).resolve()
@@ -113,7 +213,8 @@ def master_audio(input_path, output_path, target_lufs=-14.0, fade_in_sec=0.0,
         raise ValueError("fade durations must be finite and nonnegative")
 
     ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
+    bundled = ffmpeg is None and bundled_limit is not None and destination.suffix.lower() == ".wav"
+    if ffmpeg is None and not bundled:
         warnings.warn("FFmpeg is unavailable. No mastered audio was exported.", RuntimeWarning,
                       stacklevel=2)
         return None
@@ -132,6 +233,12 @@ def master_audio(input_path, output_path, target_lufs=-14.0, fade_in_sec=0.0,
 
     with TemporaryDirectory(prefix=".relay-master-", dir=destination.parent) as folder:
         temporary = Path(folder) / ("master" + destination.suffix.lower())
+        if bundled:
+            settings = [tuple(item.split("=", 1)) for item in filters]
+            settings.append(("aresample", str(rate)))
+            _write_bundled_wav(source, temporary, "wav", settings, codec, max_bytes=bundled_limit)
+            temporary.replace(destination)
+            return destination
         command = [
             ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
             "-i", str(source), "-map", "0:a:0", "-af", ",".join(filters),
@@ -140,6 +247,6 @@ def master_audio(input_path, output_path, target_lufs=-14.0, fade_in_sec=0.0,
         if codec == "libmp3lame":
             command.extend(["-q:a", "2"])
         command.append(str(temporary))
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=60 if bundled_limit else None)
         temporary.replace(destination)
     return destination
