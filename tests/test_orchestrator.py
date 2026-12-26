@@ -558,7 +558,7 @@ class Jobs(TestCase):
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
         self.select_utility(("vectorize", {"format": "svg"}), ("vectorize", {"format": "stl"}),
-                            "diagram", "validate_config", "refine_prompt", "pc_health")
+                            "validate_config", "refine_prompt", "pc_health")
         from PIL import Image, ImageDraw
 
         image = Image.new("RGB", (32, 32), "white")
@@ -732,6 +732,40 @@ class Jobs(TestCase):
                     result = plan_turn(self.core, self.owner, dict(prompt=prompt, mode="chat", autoRoute=True))
                     self.assertEqual(result.kind, expected)
         route.assert_not_called()
+
+    def test_standalone_readonly_status_requests_do_not_select_a_model_action(self):
+        from orchestrator import plan_turn
+
+        cases = (
+            ("can you check CPU usage, GPU temperature and VRAM right now? read only please", "pc_health", {}),
+            ("can you list my paired bluetooth headphones and tell me what is currently the audio default?",
+             "bluetooth_audio_switcher", {"action":"status"}),
+            ("is the Bambu P1S reporting anything right now? just read its status, do not send any commands",
+             "bambu_printer_bridge", {"action":"status"}),
+            ("are my google home devices showing up? read status only, do not turn anything on or off",
+             "google_home_bridge", {"action":"status"}),
+            ("is a daily morning briefing configured right now?", "scheduled_briefing", {"action":"status"}),
+            ("could you give me my morning briefing now? just the current summary, no changes to the schedule",
+             "scheduled_briefing", {"action":"run", "period":"morning"}),
+        )
+        with mock.patch("orchestrator._utility_steps") as select:
+            for prompt, tool, arguments in cases:
+                with self.subTest(tool=tool):
+                    decision = plan_turn(self.core, self.owner, dict(prompt=prompt, mode="chat", autoRoute=True))
+                    self.assertEqual(decision.utility, {"tool":tool, "arguments":arguments})
+        select.assert_not_called()
+
+    def test_explicit_mermaid_request_exports_editable_diagram_instead_of_an_image(self):
+        prompt = ("draw me a Mermaid diagram of checkout, then payment, then receipt. "
+                  "give me the diagram as a downloadable file")
+        with mock.patch("orchestrator._utility_steps") as select:
+            row = self.utility_result(self.submit(prompt), "diagram")
+        select.assert_not_called()
+        raw = projects.read(self.core, row["output"], projects.OWNER).decode("utf-8")
+        self.assertTrue(row["output"].endswith(".html"))
+        for label in ("checkout","payment","receipt"):
+            self.assertIn(label, raw)
+        self.assertNotIn("give me the diagram", raw)
 
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
         with mock.patch("orchestrator._utility_steps", return_value=()):

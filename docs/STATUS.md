@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Read-only status and editable charts · December 26, 2026
+
+The human-chat audit isolated status requests handled as generic advice and a Mermaid request that incorrectly generated an image. Literal requests now use the registered status-only or editable diagram handlers.
+
 ### Explicit chat requests · December 26, 2026
 
 The human-chat audit reproduced misroutes for attached backup checks, TPU preflight, a direct web page and a downloadable Word document. It also found an intermittent failure asking for video details. Those requests now retain their existing native handlers before Auto utility selection.
