@@ -111,6 +111,7 @@
    <p>Voice Talk, clipboard, and screen capture are available on the PC.</p>
   </section>
   <div id="page"></div>
+  <button id="jumpLatest" type="button" aria-label="Jump to latest message" title="Jump to latest message" data-icon="ArrowDown" hidden></button>
   <div id="dock"></div>
   <div id="talkDock"></div>
  </main>
@@ -119,7 +120,9 @@
  <div id="box">
   <div id="uploadStatus" role="status" hidden></div>
   <details id="toolDrawer" class="tool-drawer" hidden>
-   <summary>Quick tools</summary>
+   <summary title="Quick tools (Ctrl+K)">Quick tools</summary>
+   <input type="search" id="quickSearch" aria-label="Find a quick tool" placeholder="Find a tool…" autocomplete="off">
+   <p class="small" id="quickEmpty" role="status" hidden>No matching tools.</p>
    <fieldset id="quickTools" class="quick-tools" aria-label="Quick tool templates">
     <button type="button" data-do="quickTool" data-id="maker">3D Print Inspector</button>
     <button type="button" data-do="quickTool" data-id="svg">Photo to SVG</button>

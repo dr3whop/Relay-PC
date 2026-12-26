@@ -1887,6 +1887,24 @@ const quickToolPrompts=new Map([
   ['video','Extract the video transcript from [video URL]'],
   ['api','Check the local API for LM Studio.']
 ]);
+function filterQuickTools(){
+  const query=$('quickSearch').value.trim().toLowerCase();
+  let matches=0;
+  for(const button of $('quickTools').querySelectorAll('button')){
+    button.hidden=!button.textContent.toLowerCase().includes(query);
+    if(!button.hidden)matches++;
+  }
+  $('quickEmpty').hidden=matches>0;
+}
+function openQuickTools(){
+  const drawer=$('toolDrawer');
+  if(!composing()||drawer.hidden||busy||isUploading||voice.active||$('dialog').open)return false;
+  $('quickSearch').value='';
+  filterQuickTools();
+  drawer.open=true;
+  $('quickSearch').focus();
+  return true;
+}
 function fillQuickTool(id){
   const template=quickToolPrompts.get(id),drawer=$('toolDrawer');
   if(!template||drawer.hidden||busy||isUploading||voice.active)return;
@@ -1904,6 +1922,13 @@ function fillQuickTool(id){
   if(id==='maker')notify('Attach a .3mf or .gcode file, or quote its filename from Files.');
   if(id==='svg'||id==='stl'||id==='pdf')notify('Attach the source file before sending.');
 }
+$('quickSearch').addEventListener('input',filterQuickTools);
+$('toolDrawer').addEventListener('toggle',()=>{
+  if(!$('toolDrawer').open){
+    $('quickSearch').value='';
+    filterQuickTools();
+  }
+});
 function renderComposer(){
   const desktop=desktopMode(),live=mode==='live';
   const named=namedProject();
@@ -1930,6 +1955,8 @@ function renderComposer(){
   if(mode==='comfy'&&autoComfy())renderOptions();
   if(capability)$('chips').insertAdjacentHTML('afterbegin',
     btn('clearCapability',capabilities[capability].label,'X','chip capability-chip'));
+  if(mode==='music'||mode==='comfy'&&automaticRender())$('chips').insertAdjacentHTML('afterbegin',
+    btn('exitStudio','Exit studio mode','X','chip studio-exit'));
   if(mode==='music')musicOptions();
   $('chips').insertAdjacentHTML('beforeend',chatLinks.chips()+pcFiles.chips()+(assistantProfiles?.badge()||''));
   if(typeof ocrReading==='function')ocrReading();
@@ -2565,12 +2592,13 @@ function syncMobileRunActions(job){
     bar.id='mobileRunActions';
     bar.role='group';
     bar.ariaLabel='Current task actions';
-    bar.innerHTML=`<button type="button" class="secondary mini" id="mobileSteerJob" data-do="steer" data-id="${esc(job.id)}">${I('SlidersHorizontal')}Steer</button>`+
+    bar.innerHTML=`<span class="cut" id="mobileRunStage" aria-hidden="true"></span><button type="button" class="secondary mini" id="mobileSteerJob" data-do="steer" data-id="${esc(job.id)}">${I('SlidersHorizontal')}Steer</button>`+
       btn('cancel','Stop','CircleStop','secondary mini danger',job.id);
     $('dock').appendChild(bar);
     mobileRunActions={id:job.id,bar};
   }
   $('mobileSteerJob').hidden=!canSteer(job);
+  $('mobileRunStage').textContent=stage(job);
 }
 function runningResponse(job){
   const desktop=job.mode==='desktop';
@@ -2614,9 +2642,11 @@ function showProgress(job,update){
     else $('liveAnswer').innerHTML=streamingAnswer(job.answer);
   }
   text('runStage',stage(job));
+  if(mobileRunActions?.id===job.id)text('mobileRunStage',stage(job));
   text('runTime',elapsed(job.elapsed));
   $('runTime').hidden=job.state!=='running';
   text('runModel',job.model||'');
+  updateJumpLatest();
   let event=job.events.at(-1)||'';
   if(job.mode==='desktop'){
     if(!liveJob(job))$('desktopResume').hidden=!desktopPaused(job);
@@ -2682,7 +2712,21 @@ function imageEditResult(job){
       <div><bdi>${esc(job.output)}</bdi>${btn('download','Download edited image','Download','secondary',job.output)}</div>
     </div></section>`;
 }
+const plainRegeneration=job=>job?.canReview===true&&job.state==='done'&&job.mode==='chat'&&
+  !job.profileTurn&&!job.recurring&&!job.branched&&!job.routedCapability&&!job.output&&!job.sources?.length&&!job.events?.length;
+async function regenerateReply(id){
+  const job=topicData.find(item=>item.id===id);
+  if(!plainRegeneration(job)||busy||isUploading||voice.active)return;
+  if($('prompt').value.trim()||files.length||chatLinks.ids().length||pcFiles.request().targets.length)
+    throw Error('Finish your current draft before regenerating a reply.');
+  const session=ticket;
+  await navigate('new');
+  if(session!==ticket||view!=='new')return;
+  await submit({mode:'chat',prompt:job.prompt});
+}
 function retryButton(job,last){
+  if(plainRegeneration(job)&&job===last&&personalPC())
+    return btn('regenerate','Regenerate','RefreshCw','secondary mini',job.id);
   if(['desktop','code'].includes(job.mode)||job.branched||job.recurring||job.profileTurn||job.comfyReceipt||
      !['failed','cancelled'].includes(job.state))return '';
   if(job.removedMedia||(job.imageEdit&&job!==last))return '';
@@ -2694,6 +2738,10 @@ function retryButton(job,last){
 }
 const artifactKind=name=>/^Relay-outline(?: \(\d+\))?\.svg$/i.test(name)?'outline':
   /^Relay-diagram(?: \(\d+\))?\.html$/i.test(name)?'diagram':'';
+function officeArtifact(name){
+  const suffix=typeof name==='string'&&/\.(docx|xlsx|pptx)$/i.exec(name);
+  return suffix&&({docx:'Word document',xlsx:'Excel workbook',pptx:'PowerPoint deck'})[suffix[1].toLowerCase()];
+}
 const svgNamespace='http://www.w3.org/2000/svg';
 function safeOutline(raw){
   if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Invalid SVG');
@@ -2789,7 +2837,15 @@ function diagramSvg(html){
 }
 function artifactCard(job){
   const kind=job.state==='done'&&artifactKind(job.output);
-  if(!kind)return '';
+  if(!kind){
+    const office=job.state==='done'&&officeArtifact(job.output);
+    if(!office)return '';
+    const preview=job.answer?.trim();
+    return `<section class="artifact-card" aria-label="${office} file">
+      <div class="artifact-title">${office}</div><bdi class="artifact-filename">${esc(job.output)}</bdi>
+      ${preview?`<details class="artifact-text"><summary>Preview response</summary><p>${esc(preview.slice(0,600))}</p></details>`:''}
+      <footer>${btn('download','Download '+office,'Download','secondary mini',job.output)}</footer></section>`;
+  }
   const label=kind==='diagram'?'Architecture diagram':'SVG outline';
   return '<section class="artifact-card" aria-label="'+label+'"><div class="artifact-title">'+label+'</div>'+
     '<div class="artifact-preview" tabindex="0" role="region" aria-label="'+label+' preview" data-artifact="'+
@@ -2831,7 +2887,8 @@ async function previewArtifact(node){
   }
 }
 function outputButton(job){
-  if(!job.output||job.comfyReceipt||job.imageEdit||job.state==='done'&&artifactKind(job.output))return '';
+  if(!job.output||job.comfyReceipt||job.imageEdit||
+      job.state==='done'&&(artifactKind(job.output)||officeArtifact(job.output)))return '';
   if(job.mode==='music'){
     if(!personalPC()||!finishedMusic(job))return '';
     return btn('playMusic','Play music','Play','secondary',job.output)+
@@ -2844,7 +2901,9 @@ function outputButton(job){
       (canCopyStoryboard(job)?btn('copyStoryboard','Copy storyboard','Copy','secondary',job.id):'')+
       btn('download','Download video','Download','secondary',job.output)+(job.movieAce?aceLink:'');
   }
-  if(media&&/\.mp4$/i.test(job.output))return btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
+  if(media&&/\.mp4$/i.test(job.output))return (personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(job.output)
+    ?btn('playRender','Play video','Play','secondary',job.output):'')+
+    btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
   if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
     ${imagePreview(job.output)}<span class="cut">Download image · ${esc(job.output)}</span>${I('Download')}</button>`;
   return btn('download',job.output,'Download','secondary cut',job.output);
@@ -2960,7 +3019,20 @@ function renderChat(){
   else desktopReview=null;
   showPreviews();
   if(forcedBottom||bottom){page.scrollTop=page.scrollHeight;forcedBottom=false}
+  updateJumpLatest();
 }
+function updateJumpLatest(){
+  const page=$('page');
+  const jump=$('jumpLatest');
+  jump.hidden=view!=='chat'||!(page.scrollHeight-page.scrollTop-page.clientHeight>=150);
+  if(!jump.hidden&&$('dock').offsetHeight)jump.style.bottom=($('dock').offsetHeight+12)+'px';
+}
+$('page').addEventListener('scroll',updateJumpLatest,{passive:true});
+$('jumpLatest').addEventListener('click',()=>{
+  const page=$('page');
+  page.scrollTop=page.scrollHeight;
+  updateJumpLatest();
+});
 function actionDisclosure(label,content){
   return `<details class="message-actions"><summary>${label}</summary><div class="actions">${content}</div></details>`;
 }
@@ -2988,6 +3060,13 @@ narrowLayout.addEventListener?.('change',()=>{
   if(narrowLayout.matches&&$('sidebar').contains(document.activeElement))$('hamburger').focus();
 });
 globalThis.window?.addEventListener?.('keydown',event=>{
+  if(event.defaultPrevented||event.isComposing)return;
+  const palette=(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k';
+  const slash=event.key==='/'&&!event.target?.closest?.('input,textarea,select,[contenteditable]');
+  if((palette||slash)&&openQuickTools()){
+    event.preventDefault();
+    return;
+  }
   if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented){
     if(talkPanel){
       event.preventDefault();
@@ -3000,6 +3079,21 @@ globalThis.window?.addEventListener?.('keydown',event=>{
       flushLiveAnswer(id);
       gameTalk.stop();
       api('action',{action:'cancel',id}).catch(()=>{}).finally(()=>tick(0));
+      return;
+    }
+  }
+  if(event.key==='Escape'&&!$('dialog').open&&!sidebarOverlay){
+    if($('toolDrawer').open){
+      event.preventDefault();
+      $('toolDrawer').open=false;
+      $('toolDrawer').querySelector('summary')?.focus();
+      return;
+    }
+    const job=topicData.at(-1);
+    if(view==='chat'&&streaming(job)&&!['desktop','code'].includes(job.mode)){
+      event.preventDefault();
+      flushLiveAnswer(job.id);
+      api('action',{action:'cancel',id:job.id}).catch(e=>notify(e.message)).finally(()=>tick(0));
       return;
     }
   }
@@ -3051,6 +3145,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   syncMobileRunActions();
   if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
+  updateJumpLatest();
   $('composeGuidance').open=false;
   syncSidebarSelection();
   if(v==='new')hero();
@@ -3882,6 +3977,25 @@ $('box').addEventListener('drop',event=>{
   url.hash='';
   return uploadFiles([],false,url.href);
 });
+function composerFileDrag(event){
+  return composing()&&!$('box').contains(event.target)&&
+    Array.from(event.dataTransfer?.types||[]).includes('Files');
+}
+document.addEventListener('dragover',event=>{
+  if(!composerFileDrag(event))return;
+  event.preventDefault();
+  $('box').classList.add('file-drop');
+});
+document.addEventListener('dragleave',event=>{
+  if(!event.relatedTarget)$('box').classList.remove('file-drop');
+});
+document.addEventListener('drop',event=>{
+  if(!composerFileDrag(event))return;
+  event.preventDefault();
+  $('box').classList.remove('file-drop');
+  const batch=transferFiles(event.dataTransfer);
+  if(batch.length)return uploadFiles(batch);
+});
 async function download(name){
   const version=data.files.find(f=>f.name===name)?.mediaVersion;
   const blob=await api('download',{name});
@@ -3902,6 +4016,8 @@ async function handleActionClick(ev){
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
+    if(a==='exitStudio')return chooseMode('chat');
+    if(a==='regenerate')return await regenerateReply(id);
     if(a==='freeVram')return await freeVram(el);
     if(a==='talk')return await startTalk();
     if(a==='endTalk'&&talkPanel)return releaseTalk();

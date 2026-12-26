@@ -4957,3 +4957,13 @@ Synthetic song tests exercised one multiline Sound and Lyrics message in Chat, A
 ## 2026-12-26T00:48:31-05:00 — Restored the launcher output in the media handoff candidate
 
 The integrated suite passed 2,467 of 2,468 Python checks and all 509 Node checks. The remaining startup check expected the normal command window to show the noninteractive Ora load. The shared loader now keeps that original launcher output and captures output only for server-side background recovery. The focused startup, model and media checks and a final integrated run are next.
+
+## 2026-12-26T01:00:06-05:00 — Media smoke and compact chat candidate
+
+Windows main was synchronized to PR #198 with one live listener and only Ora. The live Auto song form completed in 159.53 seconds. Relay reported a 29.6-second stereo WAV with lyrics. The returned WAV had a 48 kHz sample rate and nonzero PCM and the synthetic output was removed via Relay. The immediately following plain Chat question about the paper boat reached visible text at 7.06 seconds and completed at 11.58 seconds. Ora was present after the song and after chat. The focused adapter tests checked exact words through Chat, Auto and Create music; the live render verifies the Auto path and a file with signal.
+
+The compact chat candidate reuses the existing tool drawer, upload checks, dock controls and media previews. The four Node regressions cover searchable keyboard access, dropping outside the composer, eligible text regeneration, and a jump to the end of an older chat. All 174 mode tests passed. The full integrated check and live browser replay follow.
+
+## 2026-12-26T01:03:52-05:00 — Kept quick-tool event binding out of the template data block
+
+The first integrated UI check found one accessibility failure because a client snippet loaded a quick-tool event binding without a DOM. Three Node failures came from isolated mobile and sidebar harnesses missing their new status and scroll bindings. Relocated the palette listener, updated the isolated harnesses, and added a mobile-stage text assertion. The next run checks the full suite against the amended tree.

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Compact chat controls
+
+The PC quick-tool drawer supports Ctrl+K and searchable templates. Chat accepts local file drops across the window using its existing file checks. Studio modes have an exit chip. Mobile progress and Stop share the bottom dock.
+
 ### Ora residency and media follow-ups
 
 Production model reservations verify the single configured Ora instance. The Windows loopback server uses the existing launch settings to restore a missing local Ora after media memory is free. Explicit song forms carry lyrics through Chat, Auto and Create music. Auto can request a visual revision of an adjacent generated picture, clip or movie.
