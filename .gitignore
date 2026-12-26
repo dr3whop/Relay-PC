@@ -271,6 +271,8 @@
 !/test_message_list.js
 !/web/conversations.js
 !/web/conversations.css
+!/web/canvas-content.js
+!/tests/test_canvas_rewrite.py
 !/web/workpanel.js
 !/web/workpanel.css
 !/web/message-list.js

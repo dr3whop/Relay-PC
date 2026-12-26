@@ -2344,7 +2344,7 @@ STATIC.update({"/"+name:name for name in ("analysis.js","analysis.css","code-che
 STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
-STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css","/ocr-reading.js":"ocr-reading.js"})
+STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css","/ocr-reading.js":"ocr-reading.js","/canvas-content.js":"canvas-content.js"})
 STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
@@ -2779,6 +2779,10 @@ def make_app(core, request_restart=None):
             if name=="library" and d.get("op")=="ocr":
                 check(scope=="desktop","Use the local library on the PC.")
                 return JSONResponse(await library_ocr.respond(core,session,r,d))
+            if name=="canvas_rewrite":
+                check(scope=="desktop","Rewrite Canvas text on your PC.")
+                project,version,messages=orchestrator.canvas_rewrite(core,session,d)
+                return JSONResponse(await temporary_chat.respond_messages(core,session,r,project,version,messages))
             if name=="temporary_chat":
                 check(scope=="desktop","Use temporary chat on your PC.")
                 return JSONResponse(await temporary_chat.respond(core,session,r,d))

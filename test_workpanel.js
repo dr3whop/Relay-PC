@@ -7,7 +7,7 @@ const {webcrypto}=require('node:crypto');
 const vm=require('node:vm');
 const source=readFileSync(join(__dirname,'web','workpanel.js'),'utf8');
 
-function fixture(){
+function fixture(withCanvas=false){
   const nodes={},calls=[],alerts=[],copies=[],classes=new Set();
   let focus,markup='';
   function element(id){
@@ -25,6 +25,7 @@ function fixture(){
       },
       querySelectorAll(){return this.children},
       focus(){focus=this.id},select(){this.selected=true},
+      setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end},
       setPointerCapture(value){this.pointer=value},
       getBoundingClientRect:()=>({right:1200,width:1200})
     };
@@ -38,13 +39,19 @@ function fixture(){
     navigator:{clipboard:{writeText:async text=>copies.push(text)}},
     btn:(act,title,icon,cls,id)=>'<button data-do="'+act+'" data-id="'+id+'">'+title+'</button>',
     respond:()=>({output:'verified.docx'})};
-  const setup=vm.runInNewContext(source+'\nsetupWorkPanel',live);
-  const panel=setup({exportCopy:req=>{calls.push(structuredClone(req));return live.respond(req)}});
+  const canvasSource=withCanvas?readFileSync(join(__dirname,'web','canvas-content.js'),'utf8')+'\n':'';
+  const setup=vm.runInNewContext(canvasSource+source+'\nsetupWorkPanel',live);
+  const canvasCalls=[];
+  const panel=setup({exportCopy:req=>{calls.push(structuredClone(req));return live.respond(req)},canvas:withCanvas?{
+    rewrite:payload=>{canvasCalls.push(structuredClone(payload));return live.rewrite(payload)},
+    save:(name,value)=>{canvasCalls.push({name,value});return 'Saved '+name},
+    read:()=>live.read()
+  }:undefined});
   panel.mount();
   function edit(value,inputType='insertFromPaste'){
     get('workText').value=value;get('workText').oninput({inputType});
   }
-  return {panel,live,job,get,edit,element,calls,copies,alerts,classes,focus:()=>focus,markup:()=>markup};
+  return {panel,live,job,get,edit,element,calls,canvasCalls,copies,alerts,classes,focus:()=>focus,markup:()=>markup};
 }
 
 test('only a completed current answer can supply the editor and all content remains plain text',async()=>{
@@ -196,4 +203,33 @@ test('recording and task controls remain reachable in a narrow viewport',()=>{
   live.topicData.push({state:'running'});panel.sync();
   assert.ok(get('workPanel').hidden);
   assert.equal(panel.open(job),false);
+});
+
+
+test('Canvas sends only the selected span then saves a reusable copy',async()=>{
+  const {panel,live,job,get,canvasCalls}=fixture(true);
+  job.answer='\x60\x60\x60python\ncolor = "cobalt"\nprint(color)\n\x60\x60\x60';
+  live.rewrite=async()=> 'azure';
+  assert.match(panel.button(job),/Open in Canvas/);
+  assert.ok(await panel.openCanvas(job));
+  const field=get('workText'),from=field.value.indexOf('cobalt');
+  field.setSelectionRange(from,from+6);get('workInstruction').value='Use azure';
+  await get('workRewrite').onclick();
+  assert.equal(field.value,'color = "azure"\nprint(color)\n');
+  assert.deepEqual(canvasCalls[0],{source:job.id,selection:'cobalt',instruction:'Use azure',language:'python'});
+  await get('workKeep').onclick();
+  assert.deepEqual(canvasCalls[1],{name:'Relay Canvas.txt',value:field.value});
+  get('workUndo').onclick();assert.match(field.value,/cobalt/);
+  assert.match(job.answer,/cobalt/);
+});
+
+test('Canvas discards a replacement when the draft is edited during the request',async()=>{
+  const {panel,live,job,get,edit}=fixture(true);
+  let resolved;live.rewrite=()=>new Promise(yes=>{resolved=yes});
+  assert.ok(await panel.openCanvas(job));
+  get('workText').setSelectionRange(3,9);get('workInstruction').value='Change this';
+  const pending=get('workRewrite').onclick();edit('A newer draft');
+  resolved('Late answer');await pending;
+  assert.equal(get('workText').value,'A newer draft');
+  assert.match(get('workStatus').textContent,/draft changed/);
 });

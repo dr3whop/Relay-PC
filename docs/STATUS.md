@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Canvas and reusable artifacts
+
+Completed replies can open a separate Canvas with their text and editable artifacts. Use a local selection rewrite on the PC, then download a copy or save it to Relay Files. See [Canvas and reusable artifacts](WORKSPACE.md#canvas-and-reusable-artifacts).
+
 ### Windows notification area and command bar
 
 The regular Windows launch provides a tray menu and quick draft window. The isolated tray starts with native window controls and Tk, with model, Office and imaging imports outside that startup path. Personal can review a message with explicitly captured window context before sending. Live Desktop checks the accessible control when available and rechecks focus before injecting input. See the [Windows command bar guide](LIVE_DESKTOP.md#use-the-windows-command-bar).
