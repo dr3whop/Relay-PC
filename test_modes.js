@@ -1116,6 +1116,44 @@ test('Create music submits a local instrumental without a chat model and preview
   assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{action:'retry',allowChat:false,id});
 });
 
+test('Inline diagram renders the HTML exporter’s escaped edges and safe handwritten labels',()=>{
+  const escape=app.match(/^const esc=v=>.*$/m)[0];
+  const parse=app.slice(app.indexOf('function diagramSvg('),app.indexOf('function artifactCard('));
+  const diagram=vm.runInNewContext(escape+'\n'+parse+'\ndiagramSvg',{svgNamespace:'http://www.w3.org/2000/svg'});
+  const html=text=>'<pre><code id="source">'+text+'</code></pre>';
+  const generated=diagram(html([
+    '---','title: "Fixture"','---','flowchart LR','node1["Form"]','node2["Database"]','node1 --&gt;|"Save"| node2'
+  ].join('\n')));
+  assert.match(generated,/marker-end="url\(#tip\)"/);
+  assert.match(generated,/>Save<\/text>/);
+  assert.match(generated,/>Database<\/text>/);
+  const handwritten=diagram(html('graph TD\n A["&lt;script&gt;"] --&gt;|Read| B{Safe} --&gt; C[Done]'));
+  assert.match(handwritten,/&lt;script&gt;/);
+  assert.doesNotMatch(handwritten,/<script>/);
+  assert.match(handwritten,/>Done<\/text>/);
+  assert.throws(()=>diagram(html('flowchart LR\n click A "https://example.org/"')),/Unsupported diagram/);
+});
+
+test('Mastered WAV preview authenticates only a completed result in the current conversation',async()=>{
+  const {click,el,server,calls}=await browser(new Map(),[],false,true,{home:{autoRoute:true}});
+  const output='Relay-mastered (2).wav';
+  server.job={id:'a'.repeat(24),mode:'chat',state:'done',output};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/data-do="playAudio"[^]+Download WAV/);
+  await click('playAudio','not-in-this-chat.wav');
+  assert.ok(!calls.some(c=>c.path==='/api/download'));
+  await click('playAudio',output);
+  assert.deepEqual(calls.find(c=>c.path==='/api/download').body,{name:output});
+  assert.match(el('dialogbody').innerHTML,/<audio [^>]*aria-label="Mastered audio"/);
+  assert.doesNotMatch(el('dialogbody').innerHTML,/ACE Music/);
+  assert.equal(el('renderAudio').src,server.urls[0]);
+  await click('close');
+  assert.deepEqual(server.revoked,server.urls);
+  server.job.removedMedia=true;
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/data-do="playAudio"/);
+});
+
 test('Music lyrics stay out of drafts and changed lyrics or duration get a new request ID',async()=>{
   const storage=new Map(),home={...autoHome,aceMusic:true,draftScope:'local-music-abc123'};
   const {el,click,sent,server}=await browser(storage,[],false,true,{home});

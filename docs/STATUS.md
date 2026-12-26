@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Inline diagram and audio previews
+
+Chat renders supported flowcharts from the checked source using a local SVG preview. The HTML remains available for full Mermaid rendering. Mastered WAV results offer audio controls and a WAV download.
+
 ### Local audio analysis and mastering
 
 Personal Auto reports peak and RMS levels and integrated loudness in LUFS for attached audio. The existing PyAV package can decode MP3 and export mastered WAV copies when there is no FFmpeg executable on PATH. Source recordings stay in Relay Files.

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Artifact previews
+
+Inline flowchart previews read escaped arrows and common Mermaid node labels. Mastered WAV results now open an authenticated audio preview from the chat.
+
 ## December 26, 2026 · Bundled audio analysis and mastering
 
 Measure integrated loudness in LUFS. Decode MP3 and export mastered WAV copies through the installed PyAV package when a separate FFmpeg executable is unavailable.
