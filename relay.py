@@ -378,6 +378,8 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if meta.get("visualRevision"):
+                r["renderScene"], r["prompt"] = r["prompt"], meta["visualRevision"]
             if r["mode"]=="code":
                 if not session or r["actor"]!=session["id"] or self.offline:
                     r["plan"]=None
@@ -584,7 +586,8 @@ class Relay:
 
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
-               planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None):
+               planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
+               revision_request=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -892,6 +895,8 @@ class Relay:
             routed_capability = orchestrator.capability_route(d)
             if routed_capability:
                 meta["capabilityRoute"] = dict(routed_capability, version=session.get("_version", 0))
+            if revision_request:
+                meta["visualRevision"] = revision_request
             if self.offline:
                 meta["offline"]=True
             access=None
