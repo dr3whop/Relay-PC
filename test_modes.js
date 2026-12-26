@@ -37,6 +37,65 @@ test('PC header shows live telemetry, opens diagnostics, and clears unavailable 
   assert.ok(paired.calls.every(({path})=>!['/api/gpu','/api/improvements'].includes(path)));
 });
 
+test('Ctrl+K searches visible quick tools and Escape returns focus to the drawer',async()=>{
+  const {el,server,events}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),autoRoute:true}});
+  const pdf={textContent:'PDF to Markdown'}, health={textContent:'System Watchdog'};
+  el('quickTools').querySelectorAll=()=>[pdf,health];
+  el('toolDrawer').querySelector=()=>el('toolSummary');
+  let keys=0;
+  events.windowkeydown({key:'k',ctrlKey:true,preventDefault(){keys++}});
+  assert.equal(keys,1);
+  assert.equal(el('toolDrawer').open,true);
+  assert.equal(server.focus,'quickSearch');
+  el('quickSearch').value='dog';
+  el('quickSearch').oninput();
+  assert.equal(pdf.hidden,true);
+  assert.equal(health.hidden,false);
+  assert.equal(el('quickEmpty').hidden,true);
+  events.windowkeydown({key:'Escape',preventDefault(){keys++}});
+  assert.equal(keys,2);
+  assert.equal(el('toolDrawer').open,false);
+  assert.equal(server.focus,'toolSummary');
+});
+
+test('A local file dropped outside the composer uses the existing attachment pipeline',async()=>{
+  const {el,uploads,events}=await browser();
+  const file={name:'fixture.txt',type:'text/plain',size:20};
+  let accepted=false;
+  await events.drop({target:null,dataTransfer:{types:['Files'],items:[{kind:'file',getAsFile:()=>file}]},
+    preventDefault(){accepted=true}});
+  assert.equal(accepted,true);
+  assert.equal(uploads[0].file,file);
+  assert.match(el('chips').innerHTML,/fixture\.txt/);
+});
+
+test('Only an eligible text reply can regenerate, with its exact prompt in a new chat',async()=>{
+  const {el,click,server,sent}=await browser();
+  server.job={id:'sample',canReview:true,model:'test',prompt:'Read this plain question',answer:'Sample reply'};
+  await click('chat','one');
+  assert.match(el('page').innerHTML,/data-do="regenerate"/);
+  await click('regenerate','sample');
+  assert.deepEqual(sent.map(body=>[body.mode,body.prompt,body.topic,body.autoRoute]),
+                   [['chat','Read this plain question','',undefined]]);
+  server.job={...server.job,output:'sample.xlsx'};
+  await click('chat','one');
+  assert.doesNotMatch(el('page').innerHTML,/data-do="regenerate"/);
+  assert.match(el('page').innerHTML,/Excel workbook.*Download Excel workbook/s);
+});
+
+test('Jump to latest only appears when the chat is scrolled away from the end',async()=>{
+  const {el,click}=await browser();
+  await click('chat','one');
+  Object.assign(el('page'),{scrollTop:200,scrollHeight:1800,clientHeight:800});
+  el('dock').offsetHeight=105;
+  el('page').onscroll();
+  assert.equal(el('jumpLatest').hidden,false);
+  assert.equal(el('jumpLatest').style.bottom,'117px');
+  el('jumpLatest').onclick();
+  assert.equal(el('page').scrollTop,1800);
+  assert.equal(el('jumpLatest').hidden,true);
+});
+
 test('Settings tabs switch by click or keyboard and preserve inactive controls',async()=>{
   const {el,click,server}=await browser();
   await click('settings');

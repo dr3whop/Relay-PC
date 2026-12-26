@@ -1,5 +1,9 @@
 # Relay change history
 
+## Compact chat controls
+
+Search quick tools with Ctrl+K, drop local files anywhere in an open chat, return to the latest message, or regenerate an eligible text reply in a fresh chat. Mobile task controls keep the stage and Stop in the bottom dock. Generated Office copies display a file card and a response preview.
+
 ## Ora residency and media follow-ups
 
 Relay checks for the original local Ora instance before production model work and can restore it with the normal Windows launch settings after media release. Explicit song forms retain the user's lyrics, and Auto can carry forward the scene and export settings from the adjacent generated picture, video or movie.

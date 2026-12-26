@@ -35,7 +35,7 @@ function sidebar(analysisReady){
     talkPanel:null,gameTalk:null,codeCheck:null,recurrences:null,library:null,
     temporaryChat:null,opinions:null,readAloud:null,workPanel:null,drafts:null,
     voice:{cancel:noop},chatLinks:{reset:noop},pcFiles:{reset:noop},
-    stopUpload:noop,closePop:noop,setSidebarOverlay:noop,resetDraft:noop,
+    stopUpload:noop,closePop:noop,setSidebarOverlay:noop,resetDraft:noop,updateJumpLatest:noop,
     autoRoute:()=>false,clearLiveAnswer:noop,syncMobileRunActions:noop,syncSidebarSelection:noop,tick:noop,
     notify:message=>assert.fail(message)
   };

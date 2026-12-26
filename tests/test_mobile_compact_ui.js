@@ -9,12 +9,13 @@ const controls=app.slice(app.indexOf('let mobileRunActions='),app.indexOf('funct
 
 test('mobile dock keeps the current task controls in sync across progress and navigation',()=>{
   let bar;
-  const steer={};
+  const steer={}, status={};
   const dock={appendChild(node){bar=node}};
   const sync=runInNewContext(controls+'\nsyncMobileRunActions',{
-    $:id=>id==='dock'?dock:steer,
+    $:id=>({dock,mobileSteerJob:steer,mobileRunStage:status})[id],
     document:{createElement:()=>({remove(){bar=null}})},
     esc:value=>value,I:()=>'',
+    stage:job=>job.stage||job.state,
     streaming:job=>['running','queued'].includes(job?.state),
     canSteer:job=>job.state==='running'&&job.can_steer,
     btn:(action,label,icon,classes,id)=>`<button data-do="${action}" data-id="${id}">${label}</button>`
@@ -23,11 +24,13 @@ test('mobile dock keeps the current task controls in sync across progress and na
   const queued=bar, markup=bar.innerHTML;
   assert.match(markup,/data-do="cancel" data-id="first">Stop/);
   assert.equal(steer.hidden,true);
+  assert.equal(status.textContent,'queued');
 
-  sync({id:'first',state:'running',can_steer:true});
+  sync({id:'first',state:'running',can_steer:true,stage:'Creating preview'});
   assert.equal(bar,queued);
   assert.equal(bar.innerHTML,markup);
   assert.equal(steer.hidden,false);
+  assert.equal(status.textContent,'Creating preview');
 
   sync({id:'first',state:'running',can_steer:false});
   assert.equal(steer.hidden,true);
