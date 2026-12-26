@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### AMS slot in read-only spool checks
+
+Ask whether a named spool or a numbered AMS slot has enough filament for an attached sliced job. Relay reads its own inventory and reports an unassigned or conflicting slot.
+
 ### Bench checklists in Chat
 
 Attach a workshop photo and ask for a shop checklist. The reply keeps the written checks and distinguishes visible details from measurements or physical checks. Talk uses a short readback.

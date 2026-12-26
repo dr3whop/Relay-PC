@@ -1577,6 +1577,15 @@ def _filament_utility(core, job, arguments):
 
     tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
     spool_id, color, grams = (arguments.get(key) for key in ("spool_id", "color", "grams"))
+    slot = arguments.get("ams_slot")
+    if slot is not None:
+        check(type(slot) is int and 1 <= slot <= 4, "Choose an AMS slot from 1 through 4.")
+        assigned = next((spool for spool in tracker.list_spools() if spool.ams_slot == slot), None)
+        check(assigned is not None, f"Relay's inventory has no spool assigned to AMS slot {slot}.")
+        check((not spool_id or spool_id == assigned.spool_id) and
+              (not color or color.casefold() == assigned.color_name.casefold()),
+              "The requested spool or color does not match the spool assigned to that AMS slot.")
+        spool_id = assigned.spool_id
     if color and not spool_id:
         matches = [spool for spool in tracker.list_spools() if spool.color_name.casefold() == color.casefold()]
         check(len(matches) == 1, "Choose a spool ID. The inventory needs exactly one spool of that color.")
