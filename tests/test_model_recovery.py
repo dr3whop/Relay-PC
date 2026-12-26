@@ -227,6 +227,25 @@ class GenerationRecoveryTests(Base):
         self.assertEqual(one,two)
         self.assertEqual(one["messages"][-1]["content"],"5")
 
+    def test_explicit_one_sentence_answer_uses_a_smaller_text_only_request(self):
+        self.http.getresponse.side_effect = [response(ANSWER), response(ANSWER)]
+        actor = self.r.auth("desktop", self.r.login("desktop", self.r.pin)["token"])
+        prompts = ("In one sentence, why does a paper boat float?", "Explain buoyancy in detail.")
+        with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+            for prompt in prompts:
+                req = self.r.submit(dict(mode="chat", prompt=prompt), actor)
+                self.assertTrue(self.r.process_one())
+                self.assertEqual(self.r.job(req["id"])["state"], "done")
+        short, full = self.payloads()
+        self.assertEqual(short["max_tokens"], 256)
+        self.assertEqual(short["reasoning_effort"], "none")
+        self.assertTrue(short["stream"] and full["stream"])
+        self.assertNotIn("tools", short)
+        self.assertIn("one concise sentence", short["messages"][0]["content"])
+        self.assertNotIn("capability catalog", short["messages"][0]["content"])
+        self.assertIn("capability catalog", full["messages"][0]["content"])
+        self.assertGreater(full["max_tokens"], short["max_tokens"])
+
     def test_queue_compacts_older_chat_and_keeps_the_latest_exchange(self):
         actor=self.r.auth("desktop",self.r.login("desktop",self.r.pin)["token"])
         topic=None

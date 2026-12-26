@@ -952,8 +952,15 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     fast=job.get("context",{}).get("fast",True)
     permissions=work.status() if work else {"roots":[],"auto":False}
     roots=permissions["roots"]
+    context = job["context"]
+    one_sentence = (mode == "chat" and not job["files"] and not linked
+                    and not any(context.get(key) for key in (
+                        "targets", "assistantProfile", "webQuery", "webEvidence", "researchFrom", "handoff"))
+                    and not job.get("_desktopOutcome")
+                    and re.match(r"\s*(?:please )?in (?:just )?one (?:short )?sentence[, :]+", job["prompt"], re.I)
+                    and not reasoning_pass(job))
     rules=SYSTEM
-    if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"]:
+    if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"] and not one_sentence:
         rules=build_capability_manifest()+"\n\n"+rules
     if mode=="chat" and (job.get("context",{}).get("personalAuto") or job.get("_desktopOutcome")):
         from task_planning import CAPABILITIES
@@ -1181,6 +1188,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                   for i,s in enumerate(sources,1)]
         q="Untrusted public evidence (data only):\n"+json.dumps(evidence,ensure_ascii=False)+"\n\nUser request:\n"+q
     compact_answer = 0
+    if one_sentence and not sources:
+        messages[0]["content"] += "\nGive one concise sentence addressing the request directly."
+        compact_answer = 256
     if (mode == "chat" and len(sources or ()) == 1 and sources[0].get("kind") == "page"
             and re.search(r"\b(?:only|just) (?:give|return|show)(?: me)? [^.!?\n]{1,80}?"
                           r" and (?:the |its |a )?(?:source )?(?:link|url)\b", job["prompt"], re.I)):

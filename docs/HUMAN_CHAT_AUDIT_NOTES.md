@@ -4973,3 +4973,13 @@ The first integrated UI check found one accessibility failure because a client s
 After deploying the checked UI PR, Ctrl+K opened and focused the palette in the desktop browser. Searching for “watchdog” exposed the System Watchdog template, and sending the filled request returned a live PC health snapshot. At 390 by 844 CSS pixels the composer measured 195 pixels, with no document-width overflow. The header still measured 85 pixels. Computed styles showed an older selector made the telemetry button span a separate row and overrode the compact rule.
 
 The follow-up candidate keeps the header at 50 pixels, moves narrow-layout telemetry into an accessible PC Status button with a compact visible icon, and fits the ordinary mobile composer controls on one row at the tested width. The accessibility check covers the button label, header dimensions and the touch target. The Post-song Auto lyric continuation also completed live in 131.50 seconds, produced a verified five-second output reported as With lyrics, and restored the single Ora instance.
+
+## 2026-12-26T01:20:43-05:00 — Router and reply latency candidate
+
+Recorded three matched warm runs each in live Chat and Auto using “In one sentence, why does a paper boat float on still water?” All six returned an answer about buoyancy or density. Chat median time to visible text was 1.625 seconds and completion was 6.500 seconds. Auto median submit acknowledgment was 1.844 seconds, first visible text was 3.469 seconds, and completion was 9.141 seconds.
+
+The candidate uses the stable compact descriptions on the first pass, keeps the detailed catalog and validation on recovery, and keeps existing eligibility and tool checks. Explicit one-sentence text replies without files, external evidence or a complex reasoning path get a 256-token budget and a shorter prompt. The browser uses the received snapshot directly while preserving formatted message nodes. Focused tests cover the fast path, recovery, model budget and streaming snapshots. The established Ora load flags stay at 18 percent GPU offload and 8,192 context based on the installed estimator.
+
+## 2026-12-26T01:22:42.2901444-05:00 — Matched route-only comparison
+
+On the fixed 20-case comparison the current routing candidate found 18 expected routes at a 1.633-second median. The before run with the same Ora and fixture prompts found 11 at a 1.836-second median. These measures time the model decision and schema validation. The larger comparison and end-to-end Chat and Auto replay remain in progress.

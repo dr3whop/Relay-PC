@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Faster local replies and checked intent selection
+
+Auto keeps a stable compact first-pass catalog for Ora and restores the full descriptions and validation guidance on a recovery pass. Routine one-sentence requests omit the tool catalog in the final text call. The browser paints streamed text as each snapshot arrives.
+
 ### Compact chat controls
 
 The PC quick-tool drawer supports Ctrl+K and searchable templates. Chat accepts local file drops across the window using its existing file checks. Studio modes have an exit chip. Mobile progress and Stop share the bottom dock.
