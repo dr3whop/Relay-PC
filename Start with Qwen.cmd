@@ -36,38 +36,7 @@ echo Starting the LM Studio server on this PC...
 "%RELAY_PY%" %PY_ARG% -E -s -B -c "import desktop_stop,sys;sys.exit(not desktop_stop.start_lm_studio_server(sys.argv[1:]))" "%LMS%"
 if errorlevel 1 goto server_unavailable
 :preset
-rem Only the exit code is read here. Never pass a profile string to cmd.
-"%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.startup_preset())"
-if errorlevel 13 goto unavailable
-if errorlevel 12 goto ora
-if errorlevel 11 goto legacy
-if errorlevel 10 goto compact
-if errorlevel 1 goto unavailable
-echo Skipping automatic model loading. If needed, load your saved Chat model in LM Studio.
-goto ready
-
-:ora
 "%RELAY_PY%" %PY_ARG% -E -s -B -c "import bootstrap,sys;sys.exit(bootstrap.preload_ora(sys.argv[1:]))" "%LMS%"
-if errorlevel 1 goto unavailable
-goto ready
-
-:compact
-set "MODEL=qwen3.5-9b"
-set "CONTEXT=8192"
-set "GPU=max"
-goto preload
-
-:legacy
-set "MODEL=qwen4-35b-a3b-uncensored-heretic-v3"
-set "CONTEXT=32768"
-set "GPU=0.28"
-
-:preload
-"%LMS%" ps --json | "%SystemRoot%\System32\findstr.exe" /i /l /c:"%MODEL%" >nul
-if not errorlevel 1 goto ready
-
-echo Loading %MODEL% with %CONTEXT% tokens...
-"%LMS%" load "%MODEL%" --context-length %CONTEXT% --gpu %GPU% --parallel 1 --yes
 if errorlevel 1 goto unavailable
 
 :ready

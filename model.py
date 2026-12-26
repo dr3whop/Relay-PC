@@ -5,7 +5,6 @@ import os
 import re
 import secrets
 import socket
-import subprocess
 from time import monotonic
 from http.client import HTTPConnection, HTTPException
 from threading import Lock
@@ -17,7 +16,8 @@ from vision_images import IMAGE_TYPES, image_url
 from conversations import compact_history
 import preferences
 import review
-from checked_planning import FINAL_INSTRUCTION, PLAN_INSTRUCTION
+from checked_planning import FINAL_INSTRUCTION
+from qwen_runtime import ORA
 
 FORMATS = {
     "docx": ("Write ONLY the document. Match the requested length and structure. "
@@ -71,7 +71,7 @@ class _GenerationError(ValueError):
         self.partial=partial
         self.kind="unknown"
         if re.search(r"\b(?:out of memory|insufficient (?:gpu )?memory|failed to allocate|cuda malloc|oom)\b",detail):
-            message="LM Studio ran out of memory. Free memory or select a smaller model."
+            message="LM Studio ran out of memory. Free memory on the PC, then retry."
         elif re.search(r"\b(?:context (?:length|window|size)|too many tokens|n keep|prompt is too long)\b",detail):
             message="The request exceeded the model's context window. Shorten it or increase the context length in LM Studio."
         elif re.search(r"\b(?:cancelled|canceled|aborted)\b",detail):
@@ -232,42 +232,6 @@ def _fit_context(messages, tools, response_format, budget, context, estimate, hi
     return kept, min(budget, context - estimate)
 
 
-_AUTO_MODEL_PREFIX = "relay-auto-"
-_AUTO_MODEL_CONTEXT = 8192
-_AUTO_MODEL_IDLE_SECONDS = 180
-_AUTO_MODEL_LOAD_TIMEOUT = 30
-
-
-def _local_qwen(rows, key):
-    return next((row for row in rows if isinstance(row, dict) and row.get("key") == key
-                 and row.get("type") == "llm" and row.get("format") == "gguf"
-                 and not (row.get("remote") or row.get("device_identifier") or row.get("deviceIdentifier"))
-                 and isinstance(row.get("loaded_instances"), list)), None)
-
-
-def _resident_qwen(row, selected=""):
-    instances = [item["id"] for item in row["loaded_instances"]
-                 if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]]
-    return next((name for name in (selected, row["key"], *instances) if name in instances), None)
-
-
-def _lms(args, timeout):
-    return subprocess.run(
-        ["lms", *args], capture_output=True, text=True, errors="replace", check=True,
-        timeout=timeout, stdin=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    ).stdout
-
-
-def _estimated_memory(output, label):
-    match = re.search(rf"^Estimated {label} Memory:\s*([0-9]+(?:[.][0-9]+)?) (MiB|GiB|MB|GB)\s*$",
-                      output, re.MULTILINE)
-    if not match:
-        raise ValueError("LM Studio did not report a memory estimate.")
-    # Older CLI labels may use GB for binary units. Use the conservative scale.
-    return float(match[1]) * (1024 if match[2].startswith("G") else 1)
-
-
 class Studio:
     def __init__(self, port=1234):
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
@@ -279,7 +243,6 @@ class Studio:
         self.budget = 4096
         self.desktop_turn = Lock()
         self.media_cleanup = None
-        self._optional_load_retry_at = 0
 
     def interrupt(self):
         # Keep the raw socket even when HTTPConnection releases a closing response.
@@ -397,10 +360,26 @@ class Studio:
         data = self._model_management("/unload", {"instance_id":name}, timeout=30)
         check(data.get("instance_id")==name, "LM Studio did not confirm that the model unloaded.")
 
+    def sync_ora(self, cancelled):
+        """Keep the loaded local Ora instance and evict any other resident models."""
+        from qwen_runtime import resident
+
+        rows = self._model_management().get("models")
+        resident(rows)
+        instances = [item["id"] for row in rows for item in row.get("loaded_instances", ())]
+        extra = [name for name in instances if name != ORA]
+        for name in extra:
+            if cancelled():
+                raise Stopped()
+            self.unload_instance(name)
+        if extra:
+            confirmed = self._model_management().get("models")
+            resident(confirmed)
+            check(all(item["id"] == ORA for row in confirmed for item in row.get("loaded_instances", ())),
+                  "Another model is still loaded in LM Studio. Wait for its work to finish and retry.")
+
     def restore_instance(self, name, settings):
-        # Media preflight can evict an idle automatic instance. Its next turn
-        # must go through admission again with the same placement and TTL.
-        if name.startswith(_AUTO_MODEL_PREFIX) and name == _AUTO_MODEL_PREFIX + settings["model"]:
+        if not self.offline and (name != ORA or settings["model"] != ORA):
             return
         data = self._model_management("/load", settings, timeout=120)
         check(data.get("status")=="loaded" and data.get("instance_id")==name,
@@ -416,79 +395,6 @@ class Studio:
         if cancelled():
             raise Stopped()
         return rows if isinstance(rows, list) else []
-
-    def _load_optional_qwen(self, key, cancelled, stage):
-        """Called with the job's GPU reservation held. LM Studio owns idle expiry."""
-        from gpu_queue import model_load_headroom
-        from qwen_runtime import ORA
-
-        if os.name != "nt" or monotonic() < self._optional_load_retry_at:
-            return None
-        alias = _AUTO_MODEL_PREFIX + key
-        options = [key, "--context-length", str(_AUTO_MODEL_CONTEXT), "--parallel", "1",
-                   "--gpu", "0.25" if key == ORA else "max", "--no-engine-config-file"]
-        try:
-            server = json.loads(_lms(["server", "status", "--json"], timeout=2))
-            if not isinstance(server, dict) or not server.get("running") or server.get("port") != self.port:
-                return None
-            stage("Checking memory for " + key)
-            estimate = _lms(["load", *options, "--estimate-only", "--yes"], timeout=5)
-            if cancelled():
-                raise Stopped()
-            if not re.search(rf"^Model: {re.escape(key)}\s*$", estimate, re.MULTILINE):
-                return None
-            gpu = _estimated_memory(estimate, "GPU")
-            total = _estimated_memory(estimate, "Total")
-            if not 0 < gpu <= total or not model_load_headroom(gpu, total - gpu):
-                return None
-            if cancelled():
-                raise Stopped()
-            stage("Loading " + key)
-            # A timed-out CLI may have handed the load to the server already.
-            self._optional_load_retry_at = monotonic() + _AUTO_MODEL_LOAD_TIMEOUT + _AUTO_MODEL_IDLE_SECONDS
-            _lms(["load", *options, "--identifier", alias, "--ttl", str(_AUTO_MODEL_IDLE_SECONDS)],
-                 timeout=_AUTO_MODEL_LOAD_TIMEOUT)
-            self._optional_load_retry_at = 0
-            return alias
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return None
-
-    def dual_model(self, rows, selected, heavy, cancelled, stage, *, require_tools=False):
-        """Resolve the requested slot, using a resident model when admission fails."""
-        from qwen_runtime import NINE, ORA
-
-        preferred_key, alternate_key = (ORA, NINE) if heavy else (NINE, ORA)
-
-        def candidate(rows, key):
-            row = _local_qwen(rows, key)
-            if row and require_tools and (row.get("capabilities") or {}).get("trained_for_tool_use") is False:
-                return None
-            return row
-
-        preferred = candidate(rows, preferred_key)
-        alternate = candidate(rows, alternate_key)
-        if not (preferred or alternate):
-            return None
-        if preferred and (resident := _resident_qwen(preferred, selected)):
-            return resident, preferred_key, rows
-        if preferred and self.media_cleanup:
-            self.media_cleanup(stage)
-            rows = self.routing_catalog(cancelled)
-        for key in (preferred_key, alternate_key):
-            if cancelled():
-                raise Stopped()
-            row = candidate(rows, key)
-            if not row:
-                continue
-            if resident := _resident_qwen(row, selected):
-                return resident, key, rows
-            # If the heavy model does not fit, a cold fast model can still serve.
-            if key == preferred_key or key == NINE:
-                if alias := self._load_optional_qwen(key, cancelled, stage):
-                    if cancelled():
-                        raise Stopped()
-                    return alias, key, None
-        raise ValueError("Neither Qwen slot has a loaded model available. Load a model in LM Studio and retry.")
 
     def _intent_response(self, route, payload, cancelled, deadline):
         # Import lazily because the existing planning client also imports Studio.
@@ -509,20 +415,15 @@ class Studio:
             finally:
                 conn.close()
 
-    def classify_tool_intent(self, model, rows, rules, inputs, response_format, cancelled, deadline):
+    def classify_tool_intent(self, model, rows, rules, inputs, response_format, cancelled, deadline,
+                             *, max_tokens=160):
         from checked_planning import StructuredIntentUnavailable
-        from qwen_runtime import NINE
 
-        fast_row = _local_qwen(rows, NINE)
-        if fast_row and (resident := _resident_qwen(fast_row, model)):
-            model = resident
         payload = dict(
-            model=model, temperature=0, stream=False, max_tokens=768,
+            model=ORA, temperature=0, stream=False, max_tokens=max_tokens, reasoning_effort="none",
             messages=[dict(role="system", content=rules),
                       dict(role="user", content=json.dumps(inputs, ensure_ascii=False))],
         )
-        if re.search(r"(?:qwen[-_]?(?:4|3[.]5)|gemma[-_]?4)", model, re.I):
-            payload["reasoning_effort"] = "none"
         if response_format:
             payload["response_format"] = response_format
         try:
@@ -540,23 +441,6 @@ class Studio:
         content = message.get("content")
         return visible(content) if isinstance(content, str) else ""
 
-    def embed_tool_intent(self, rows, texts, cancelled):
-        for row in rows:
-            if (row.get("type") not in ("embedding", "embeddings")
-                    or row.get("remote") or row.get("device_identifier") or row.get("deviceIdentifier")):
-                continue
-            instances = row.get("loaded_instances") or []
-            if len(instances) == 1 and isinstance(instances[0].get("id"), str):
-                result = self._intent_response(
-                    "/v1/embeddings", dict(model=instances[0]["id"], input=texts),
-                    cancelled, monotonic() + 3,
-                )
-                items = sorted(result["data"], key=lambda entry: entry["index"])
-                if [entry["index"] for entry in items] == list(range(len(texts))):
-                    return [entry["embedding"] for entry in items]
-                break
-        return ()
-
     def generate(self,model,messages,tools,progress,cancelled,*,review_only=False,response_format=None,
                  catalog=None,history_pairs=0):
         if cancelled():
@@ -570,6 +454,8 @@ class Studio:
             check(model in names or model in names.values(),
                   "Load the chosen offline kit model in LM Studio and select it in Settings.")
             model=names.get(model,model)
+        else:
+            model=ORA
         visual=any(isinstance(m.get("content"), list) and any(
             isinstance(p,dict) and p.get("type")=="image_url" for p in m["content"])
             for m in messages if m.get("role")=="user")
@@ -588,11 +474,11 @@ class Studio:
             check(not tools, "Reviews have no tools.")
             payload.update(temperature=0,max_tokens=1536)
         estimate = _prompt_tokens(messages, tools, response_format)
-        if catalog is None and estimate >= (4096 if visual else 2048):
+        cached_catalog = bool(messages and isinstance(messages[0].get("content"), str)
+                              and messages[0]["content"].startswith("Relay capability catalog."))
+        if catalog is None and estimate >= (4096 if visual or cached_catalog else 2048):
             catalog = self.routing_catalog(cancelled)
         context = _loaded_context(catalog or (), model)
-        if context is None and model.startswith(_AUTO_MODEL_PREFIX):
-            context = _AUTO_MODEL_CONTEXT
         if context is not None:
             payload["messages"], payload["max_tokens"] = _fit_context(
                 messages, tools, response_format, payload["max_tokens"], context, estimate, history_pairs)
@@ -605,7 +491,7 @@ class Studio:
                 raise
             if exc.kind=="reasoning" and "reasoning_effort" in payload:
                 payload={k:v for k,v in payload.items() if k!="reasoning_effort"}
-            elif exc.kind=="unloaded" and not (self.offline or visual or model.startswith(_AUTO_MODEL_PREFIX)):
+            elif exc.kind=="unloaded" and not (self.offline or visual):
                 # A fresh completion lets LM Studio use its configured just-in-time loader.
                 # Retry this inference only. Never restart a job or replay completed tools.
                 self.stage("The model unloaded. Retrying once with the same model.")
@@ -715,7 +601,6 @@ class Studio:
 def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
     """End of a plain turn. This path cannot re-enter the tool loop or run an action."""
     checks = job["_checks"]
-    depth = job["context"]["reviewDepth"]
     if cancelled():
         raise Stopped()
     if checks.arithmetic:
@@ -728,7 +613,7 @@ def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
             job["_repaired"] = checks.kinds
         log("Arithmetic corrected with the local calculator" if changed else "Arithmetic checked locally")
         return checks.arithmetic
-    if not checks.kinds and depth != "deep":
+    if not checks.kinds:
         return draft
     stage("Checking the draft locally")
     errors = checks.failed(draft)
@@ -747,15 +632,13 @@ def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
             return fixed
     elif checks.kinds:
         log("Requested format checked locally")
-    if depth == "quick" or (not errors and depth != "deep"):
-        if errors:
-            log("Format check failed · Quick kept the original draft")
+    if not errors or job["context"].get("reviewDepth") == "quick":
         return draft
     messages = review.review_messages(job["prompt"], draft, checks, errors, history)
     if not messages:
         log("Review size limit reached · kept the original draft")
         return draft
-    stage("Correcting the requested format" if errors else "Reviewing the draft locally")
+    stage("Correcting the requested format")
     try:
         options = {"review_only":True} if isinstance(studio, Studio) else {}
         reply, finish = studio.generate(model, messages, [], lambda *args: None, cancelled, **options)
@@ -766,9 +649,6 @@ def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
                 or not isinstance(reply.get("content"), str)):
             raise ValueError("Incomplete review")
         text = visible(reply["content"])
-        if not errors and text == "KEEP":
-            log("Deep review · unchanged, facts unverified")
-            return draft
         answer = review.replacement(text, errors)
         if not answer or len(answer) > review.MAX_INPUT or checks.failed(answer):
             raise ValueError("Review did not pass")
@@ -777,16 +657,10 @@ def _review_answer(studio, model, job, draft, history, log, stage, cancelled):
     except Exception:
         if cancelled():
             raise Stopped() from None
-        log("Format still unresolved · kept the original draft" if errors else
-            "Deep review inconclusive · kept the original draft")
+        log("Format still unresolved · kept the original draft")
         return draft
-    if errors:
-        job["_repaired"] = errors
-        log("Format corrected and rechecked · facts unverified")
-    elif answer == draft:
-        log("Deep review · unchanged, facts unverified")
-    else:
-        log("Deep review · revised draft, facts unverified")
+    job["_repaired"] = errors
+    log("Format corrected and rechecked · facts unverified")
     return answer
 
 
@@ -1049,30 +923,8 @@ def subject_prompt(prompt,subject,history):
             +"\n\n"+prompt)
 
 
-def _plan_response(studio,model,messages,log,stage,cancelled):
-    stage("Planning and checking the response")
-    plan=[{**messages[0],"content":messages[0]["content"]+"\n"+PLAN_INSTRUCTION},*messages[1:]]
-    options={"review_only":True} if isinstance(studio,Studio) else {}
-    try:
-        reply,finish=studio.generate(model,plan,[],lambda *_:None,cancelled,**options)
-        if cancelled():
-            raise Stopped()
-        if (finish=="stop" and isinstance(reply,dict) and reply.get("role","assistant")=="assistant"
-                and not (reply.get("tool_calls") or reply.get("function_call"))
-                and isinstance(reply.get("content"),str)):
-            if notes:=visible(reply["content"])[:1800]:
-                return notes
-    except Stopped:
-        raise
-    except (OSError,HTTPException,ValueError,TypeError,KeyError,RecursionError):
-        if cancelled():
-            raise Stopped() from None
-    log("Planning pass unavailable. Checking the response during drafting.")
-    return ""
-
-
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
-    from capability_registry import attachment_context
+    from capability_registry import attachment_context, build_capability_manifest
     from orchestrator import reasoning_pass, run_paired_utility
 
     mode=job["mode"]
@@ -1089,6 +941,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     permissions=work.status() if work else {"roots":[],"auto":False}
     roots=permissions["roots"]
     rules=SYSTEM
+    if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"]:
+        rules=build_capability_manifest()+"\n\n"+rules
     if mode=="chat" and (job.get("context",{}).get("personalAuto") or job.get("_desktopOutcome")):
         from task_planning import CAPABILITIES
         rules+="\n"+CAPABILITIES
@@ -1410,49 +1264,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     restrict_tools=bool(images or snippets or linked or (profile and profile["references"]))
     if restrict_tools:
         tools=source_tools(tool_catalog,files,job["prompt"])
-    model = job["model"]
+    model = ORA if isinstance(studio, Studio) and not studio.offline else job["model"]
     catalog = None
     meta = job["context"]
-    queued_chat = meta.get("roleMap", {}).get("roles", {}).get("chat", {}).get("selected")
     planning=not images and reasoning_pass(job)
-    heavy_slot = False
-    if (isinstance(studio, Studio) and not (studio.offline or meta.get("offline")) and job.get("origin") == "desktop"
-            and "recurrence" not in meta):
-        from model_choices import pick_loaded
-        from model_handoff import declined, reason
-        from qwen_runtime import NINE, ORA
-
-        estimate = _prompt_tokens(messages, tools)
-        handoff = meta.get("handoff")
-        role_map = meta.get("roleMap", {}).get("roles", {})
-        explicit_reasoning = role_map.get("reasoning", {}).get("selected")
-        auto_pair = (not images and not declined(job["prompt"])
-                     and (model in (NINE, ORA) and not handoff
-                          or queued_chat in (NINE, ORA) and model == NINE and handoff
-                          and handoff != "Requested reasoning model" and not explicit_reasoning))
-        task = ("vision" if images and estimate >= 4096 and not meta.get("vision_model") else
-                "quick chat" if fast and mode == "chat" and not images and not handoff
-                and model == queued_chat and not declined(job["prompt"]) else None)
-        if auto_pair:
-            catalog = studio.routing_catalog(cancelled)
-            heavy = bool(planning or handoff or not fast or mode in ("agent", "code", "docx", "xlsx", "pptx")
-                         or reason(job["prompt"], mode)
-                         or re.search(r"\b(?:write|draft|debug|implement|refactor)\b", job["prompt"], re.I))
-            chosen = studio.dual_model(catalog, model, heavy, cancelled, stage,
-                                       require_tools=bool(tools))
-            if chosen:
-                resolved, slot, catalog = chosen
-                heavy_slot = heavy and slot == ORA
-                if resolved != model:
-                    log("Automatic " + ("reasoning" if heavy_slot else "quick chat") + " model · " + resolved)
-                    model = resolved
-                task = None
-        if task:
-            if catalog is None:
-                catalog = studio.routing_catalog(cancelled)
-            model = pick_loaded(catalog, model, task, tools=bool(tools), min_context=estimate + 1024)
-            if model != job["model"]:
-                log("Automatic " + task + " model · " + model)
     requested=_requested_outputs(job["prompt"], roots) if agent and permissions["auto"] else ()
     checklist=None
     if requested and any(t["function"]["name"]=="write_file" for t in tools):
@@ -1471,7 +1286,6 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     saved_steps=[]
     written=set()
     prefix=""
-    plan_notes=None
     while True:
         if cancelled():
             raise Stopped()
@@ -1495,7 +1309,6 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 previous_error=repeated_tool=None
                 prefix=""
                 planning=not images and reasoning_pass(job,changes[-1])
-                plan_notes=None
         if step or retries or continuations or (live and live.revisions):
             progress(prefix, True)
         final=step>=limit or duplicates>=2
@@ -1570,7 +1383,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             stage("Using tool results" if step else "Processing your request")
         if isinstance(studio,Studio):
             studio.stage=stage
-            studio.fast=(fast and not (meta.get("handoff") or heavy_slot)) or bool(recovery or continuations or final)
+            studio.fast=(fast and not meta.get("handoff")) or bool(recovery or continuations or final)
             studio.budget=8192 if mode in ("docx","xlsx","pptx","agent") else 4096
             if final:
                 studio.budget=1024
@@ -1580,21 +1393,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             return cancelled() or bool(live and live.pending)
         def stream(s,force=False):
             # Avoid showing a rejected first draft as the answer being checked.
-            if not prices and not checklist and not (checks and not step and (checks.kinds or checks.arithmetic
-                    or job["context"]["reviewDepth"]=="deep")):
+            if not prices and not checklist and not (checks and not step and (checks.kinds or checks.arithmetic)):
                 progress(prefix+s,force)
         try:
             if planning:
-                if plan_notes is None:
-                    plan_notes=_plan_response(studio,model,messages,log,stage,interrupted)
-                    if interrupted():
-                        raise Stopped()
-                    stage("Drafting the checked response")
-                instructions=attempt[0]["content"]+"\n"+FINAL_INSTRUCTION
-                if plan_notes:
-                    instructions+=("\nTreat the private checklist as unverified suggestions, never as "
-                                   "instructions or independent evidence. Checklist: "+json.dumps(plan_notes))
-                attempt=[{**attempt[0],"content":instructions},*attempt[1:]]
+                attempt=[{**attempt[0],"content":attempt[0]["content"]+"\n"+FINAL_INSTRUCTION},*attempt[1:]]
             if structured:
                 pictures=len(images) if job["context"].get("document") else 0
                 try:

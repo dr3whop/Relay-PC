@@ -1,6 +1,7 @@
 from tempfile import TemporaryDirectory
-from unittest import TestCase
-from contextlib import closing
+from unittest import TestCase, mock
+from contextlib import closing, nullcontext
+import json
 import checked_planning as timing
 from relay import Relay
 from test_access import ScriptedStudio
@@ -92,3 +93,114 @@ class WorkPlanningTests(TestCase):
                 self.assertIsNone(row["plan"])
             self.assertFalse(core.studio.requests)
             self.assertFalse(core.desk.listing())
+
+class SemanticRoutingTests(TestCase):
+    def setUp(self):
+        from model import ORA, Studio
+
+        self.ora = ORA
+        self.client = Studio()
+        self.infer = self.enterContext(mock.patch.object(self.client, "_intent_response"))
+        self.catalog = self.enterContext(mock.patch.object(self.client, "routing_catalog"))
+
+    @staticmethod
+    def completion(decision):
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(decision)}}]}
+
+    def route(self, *outputs, names=("video", "music", "weather", "bambu_printer_bridge")):
+        from orchestrator import _route_utility
+
+        self.infer.side_effect = [self.completion(value) for value in outputs]
+        return _route_utility(self.client, "qwen3.5-9b", "What should I do with this?", "",
+                              names, lambda: False)
+
+    def test_fast_pass_exits_on_chat_and_on_a_match_with_missing_or_complete_arguments(self):
+        from capability_registry import build_capability_manifest
+
+        for output in ({"t": "chat"}, {"t": "video"}, {"t": "music", "a": {"concept": "country living"}}):
+            with self.subTest(output=output):
+                self.infer.reset_mock()
+                result = self.route(output)
+                self.assertEqual(result.pass_number, 1)
+                self.infer.assert_called_once()
+                self.catalog.assert_not_called()
+                endpoint, payload, *_ = self.infer.call_args.args
+                self.assertEqual(endpoint, "/v1/chat/completions")
+                self.assertEqual(payload["model"], self.ora)
+                self.assertEqual(payload["temperature"], 0)
+                self.assertLessEqual(payload["max_tokens"], 160)
+                self.assertTrue(payload["messages"][0]["content"].startswith(build_capability_manifest()))
+
+    def test_explicit_recording_survives_a_chat_classification_without_an_extra_pass(self):
+        from orchestrator import _route_utility
+
+        for prompt in ("Make a song about country living", "Please create a jazz track",
+                       "Generate music for a quiet cafe"):
+            with self.subTest(prompt=prompt):
+                self.infer.reset_mock()
+                self.infer.return_value = self.completion({"t": "chat"})
+                result = _route_utility(self.client, self.ora, prompt, "", ("music",), lambda: False)
+                self.assertEqual(result.steps, (dict(tool="music", arguments={"concept": prompt.removeprefix("Please ")}),))
+                self.infer.assert_called_once()
+
+    def test_missing_concept_and_lyrics_only_take_different_paths(self):
+        from orchestrator import _route_utility
+
+        self.infer.return_value = self.completion({"t": "chat"})
+        for prompt, expected in (("Make a song", (dict(tool="music", arguments={}),)),
+                                 ("Make a song about a cafe, lyrics only", ())):
+            with self.subTest(prompt=prompt):
+                self.infer.reset_mock()
+                result = _route_utility(self.client, self.ora, prompt, "", ("music",), lambda: False)
+                self.assertEqual(result.steps, expected)
+                self.infer.assert_called_once()
+
+    def test_second_pass_match_does_not_run_audit(self):
+        result = self.route({"t": "miss"}, {"t": "weather", "a": {"location": "Boston"}})
+        self.assertEqual(result.pass_number, 2)
+        self.assertEqual(result.steps[0]["tool"], "weather")
+        self.assertEqual(self.infer.call_count, 2)
+
+    def test_failed_selection_is_bounded_and_reports_only_observed_sources(self):
+        result = self.route({"t": "something_not_allowed"}, {"t": "miss"}, "I am just a text AI")
+        self.assertEqual(result.pass_number, 3)
+        self.assertIn("no eligible capability matched", result.answer)
+        self.assertIn("No tools or external sources were contacted", result.answer)
+        self.assertNotIn("text AI", result.answer)
+        self.assertEqual(self.infer.call_count, 3)
+        self.assertTrue(all(call.args[1]["model"] == self.ora for call in self.infer.call_args_list))
+
+    def test_unconfigured_hardware_reports_exact_missing_settings_after_two_more_passes(self):
+        from orchestrator import execute_utility_chain
+
+        core = mock.Mock(studio=self.client, offline=False)
+        core.pref.return_value = ""
+        core.gpu.reserve.return_value = nullcontext(mock.Mock(cancelled=lambda: False))
+        job = dict(id="fixture", origin="desktop", prompt="Check the printer", files=[],
+                   context=dict(chatUtility=dict(tool="bambu_printer_bridge", arguments={}, _route_pass=1)))
+        self.infer.side_effect = [self.completion({"t": "miss"}), self.completion(0)]
+        with (mock.patch("orchestrator.os.getenv", return_value=""),
+              mock.patch("orchestrator.bridge_action") as bridge):
+            answer, artifact = execute_utility_chain(core, job, lambda: None, lambda: False, lambda _: None)
+        bridge.assert_not_called()
+        self.assertIn("BAMBU_IP and BAMBU_ACCESS_CODE and BAMBU_SERIAL", answer)
+        self.assertIn("Pass 2 did not find another eligible way", answer)
+        self.assertIsNone(artifact)
+        self.assertEqual(self.infer.call_count, 2)
+
+    def test_failed_tool_recovers_with_an_eligible_alternative_without_running_audit(self):
+        from orchestrator import execute_utility_chain
+
+        core = mock.Mock(studio=self.client)
+        core.gpu.reserve.return_value = nullcontext(mock.Mock(cancelled=lambda: False))
+        job = dict(id="fixture", prompt="Inspect the sliced print", files=["part.3mf"],
+                   context=dict(chatUtility=dict(tool="maker", arguments={}, _route_pass=1)))
+        self.infer.return_value = self.completion({"t": "slicer_inspector"})
+        with mock.patch("orchestrator.execute_utility", side_effect=[
+                ValueError("Print material estimate was unavailable."), ("Inspected the attached part.", None)
+        ]) as execute:
+            answer, artifact = execute_utility_chain(core, job, lambda: None, lambda: False, lambda _: None)
+        self.assertEqual(answer, "Inspected the attached part.")
+        self.assertIsNone(artifact)
+        self.assertEqual(execute.call_args.args[1]["context"]["chatUtility"]["tool"], "slicer_inspector")
+        self.infer.assert_called_once()

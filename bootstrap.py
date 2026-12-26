@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -42,34 +41,6 @@ else:
             sys.exit(1)
 """
 
-# Exit codes consumed by Start with Qwen.cmd. Ordinary Python failures (1, 2)
-# must never be mistaken for a request to load a model.
-MANUAL, COMPACT, LEGACY, ORA_PRESET = 0, 10, 11, 12
-
-
-def startup_preset():
-    """Return a fixed launcher code without exporting preference text to cmd."""
-    root = os.getenv("LOCALAPPDATA")
-    if not root:
-        return MANUAL
-    from profile_preflight import read_profile
-    from qwen_runtime import NINE, ORA
-    try:
-        with read_profile(Path(root) / "RelayPC") as conn:
-            if conn is None:
-                return LEGACY
-            row = conn.execute("SELECT v FROM prefs WHERE k='model'").fetchone()
-    except (OSError, ValueError, sqlite3.Error):
-        return MANUAL
-    if row == (ORA,):
-        return ORA_PRESET
-    if row == (NINE,):
-        return COMPACT
-    if row is None or row == ("qwen4-35b-a3b-uncensored-heretic-v3",):
-        return LEGACY
-    return MANUAL
-
-
 def _lms_inventory(lms, command):
     result = subprocess.run([*lms, command, "--json"], stdin=subprocess.DEVNULL,
                             capture_output=True, check=True, timeout=15)
@@ -81,8 +52,8 @@ def _lms_inventory(lms, command):
 
 
 def preload_ora(lms):
-    """Use only fixed local presets. A timeout or an uncertain load must never start a second model."""
-    from qwen_runtime import NINE, ORA
+    """Start Ora and unload only idle, explicitly identified extra models."""
+    from qwen_runtime import ORA
     if os.getenv("RELAY_OFFLINE", "0") != "0":
         return 1
 
@@ -91,46 +62,39 @@ def preload_ora(lms):
                 and row.get("deviceIdentifier") is None and row.get("device_identifier") is None
                 and not row.get("remote"))
 
-    def loaded():
-        rows = _lms_inventory(lms, "ps")
-        if not rows:
-            return None
-        row = rows[0]
-        if (len(rows) != 1 or not local(row) or row["modelKey"] not in (ORA, NINE)
-                or row.get("identifier") != row["modelKey"]):
-            print("Leaving the loaded models alone. Load Ora or Qwen3.5 9B by itself in LM Studio.")
-            raise ValueError("Another model or an ambiguous instance is loaded.")
-        return row["modelKey"]
+    def instances(rows):
+        result = {}
+        for row in rows:
+            name = row.get("identifier")
+            if not isinstance(name, str) or not name or name.startswith("-") or name in result:
+                raise ValueError("Invalid or duplicate instance ID.")
+            if (row["modelKey"] == ORA or name == ORA) and (
+                    row["modelKey"] != ORA or name != ORA or not local(row)):
+                raise ValueError("Ambiguous Ora instance.")
+            result[name] = row
+        return result
 
     try:
-        installed = _lms_inventory(lms, "ls")
-        active = loaded()
-        for key in (ORA, NINE):
-            if active:
-                break
-            matches = [row for row in installed if row["modelKey"] == key]
-            if not matches:
-                print(f"{key} is not installed.", flush=True)
-                continue
+        loaded = instances(_lms_inventory(lms, "ps"))
+        if ORA not in loaded:
+            matches = [row for row in _lms_inventory(lms, "ls") if row["modelKey"] == ORA]
             if len(matches) != 1 or not local(matches[0]):
-                raise ValueError("Cannot identify a unique local model.")
-            print(f"Loading {key} with 8192 tokens...", flush=True)
-            result = subprocess.run([*lms, "load", key, "--context-length", "8192", "--gpu", "max",
-                                     "--parallel", "1", "--yes"], stdin=subprocess.DEVNULL, timeout=180)
-            active = loaded()
-            if not active:
-                # Only a normal CLI failure plus a fresh, empty inventory permits fallback.
-                if result.returncode != 1:
-                    raise ValueError("The load status is uncertain.")
-                print(f"LM Studio could not load {key}.", flush=True)
-        if active == ORA:
-            print("Qwen4 Ora is loaded.")
-            return 0
-        if active == NINE:
-            print("Ora is not loaded. Using the Qwen3.5 9B fallback. Ora remains your saved choice.")
+                raise ValueError("Cannot identify a unique local Ora installation.")
+        extras = {name: row for name, row in loaded.items() if name != ORA}
+        if any(row.get("status") != "idle" for row in extras.values()):
+            print("Wait for the other LM Studio models to finish their current work, then retry.")
+            return 1
+        for name in extras:
+            subprocess.run([*lms, "unload", name], stdin=subprocess.DEVNULL, timeout=30, check=True)
+        if ORA not in loaded:
+            print("Loading Qwen4 Ora with 8192 tokens...", flush=True)
+            subprocess.run([*lms, "load", ORA, "--context-length", "8192", "--gpu", "0.18",
+                            "--parallel", "1", "--yes"], stdin=subprocess.DEVNULL, timeout=180, check=True)
+        if (not extras and ORA in loaded) or set(instances(_lms_inventory(lms, "ps"))) == {ORA}:
+            print("Qwen4 Ora is the only loaded model.")
             return 0
     except (OSError, ValueError, subprocess.SubprocessError):
-        print("Could not verify a safe Ora startup. Check the installed and loaded models in LM Studio.")
+        print("Could not verify Qwen4 Ora startup. Check the installed model and LM Studio server.")
     return 1
 
 

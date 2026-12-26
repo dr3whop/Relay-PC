@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 
 from desk import check
@@ -138,6 +139,22 @@ def configure(core, data):
     check(data.get("reviewDepth", "standard") in review.DEPTHS, "Choose a review depth.")
     choices = {role:data[role] for role in ROLES if role in data}
     _validate(core.studio, choices)
+    if not core.offline:
+        from model import Studio, Stopped
+        from gpu_queue import Busy, Cancelled
+        from qwen_runtime import ORA
+
+        if isinstance(core.studio, Studio) and choices.get("model") == ORA:
+            try:
+                with core.gpu.reserve(secrets.token_hex(12), "model-sync", blocking=False,
+                                      cancelled=core.stopping.is_set) as lease:
+                    with core.lock:
+                        check(not core.running and not core.gpu.status()["waiting"],
+                              "Wait for the current Relay tasks to finish, then save model settings.")
+                    check(core.studio.active is None, "Wait for the active LM Studio request to finish.")
+                    core.studio.sync_ora(lease.cancelled)
+            except (Busy, Cancelled, Stopped) as exc:
+                raise ValueError("Wait for the current Relay tasks to finish, then save model settings.") from exc
     with core.lock, core.db:
         core.sql("BEGIN IMMEDIATE")
         for role, value in choices.items():

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest import TestCase, mock
 
 import desktop_talk as talk
-from model import Studio
+from model import ORA, Studio
 
 
 class ReplyTests(TestCase):
@@ -19,14 +19,14 @@ class ReplyTests(TestCase):
         self.enterContext(self.channel.share_model())
         self.channel.selected = "qwen3.5-local"
         self.payloads = []
-        self.loaded = [{"id":"resident"}]
+        self.loaded = [{"id":ORA}]
         self.reply = dict(finish_reason="stop",message=dict(content="Use Ctrl+D."))
         self.http = self.enterContext(mock.patch.object(Studio,"http",side_effect=self.respond))
 
     def respond(self,path,payload=None,**kwargs):
         if payload is None:
             self.assertEqual(path,"/api/v1/models")
-            body = dict(models=[dict(key=self.channel.selected,type="llm",loaded_instances=self.loaded)])
+            body = dict(models=[dict(key=ORA,type="llm",format="gguf",loaded_instances=self.loaded)])
         else:
             self.assertEqual(path,"/v1/chat/completions")
             self.payloads.append(payload)
@@ -43,7 +43,7 @@ class ReplyTests(TestCase):
             self.channel.history.append((f"Question {i}",f"Reply {i}"))
         self.assertEqual(self.answer(),"Use Ctrl+D.")
         data, = self.payloads
-        self.assertEqual(data["model"],"resident")
+        self.assertEqual(data["model"],ORA)
         self.assertEqual(data["reasoning_effort"],"none")
         self.assertLessEqual(data["max_tokens"],128)
         self.assertNotIn("tools",data)

@@ -215,7 +215,7 @@ class VisionRelayTests(TestCase):
             self.assertNotIn("U0VOU0lUSVZF", result["error"])
             client.request.assert_called_once()
             payload = json.loads(client.request.call_args.args[2])
-            self.assertEqual(payload["model"], "vision-test")
+            self.assertEqual(payload["model"], "qwen4-35b-a3b-ora")
             self.vision_request(payload["messages"], [(8, 4)])
 
     def test_plain_text_uses_the_configured_models_without_vision(self):

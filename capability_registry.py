@@ -4,6 +4,7 @@ import json
 import math
 import re
 from collections import Counter
+from functools import lru_cache
 from io import BytesIO
 from pathlib import PureWindowsPath
 from zipfile import BadZipFile, ZipFile
@@ -74,7 +75,7 @@ TOOLS = {
                               file=_FILE, color=("string", "Spool color supplied by the user."),
                               spool_id=("string", "Known inventory spool identifier."),
                               grams=("number", "Required filament mass in grams.")),
-    "print_bed_packer": _tool("Arrange STL parts on print plates using their mesh dimensions and available bed area.",
+    "print_bed_packer": _tool("Arrange attached STL parts on print plates using their mesh dimensions and available bed area.",
                               bed_width_mm=("number", "Usable bed width in millimeters."),
                               bed_depth_mm=("number", "Usable bed depth in millimeters.")),
     "nozzle_advisor": _tool("Recommend slicer settings for a material and nozzle size given desired strength or detail.",
@@ -105,8 +106,92 @@ TOOLS = {
     "xlsx": _tool("Create an Excel workbook with tabular output such as formulas, data or summaries.", file=_FILE),
     "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE),
+    "video": _tool("Generate a short video clip from a scene description.",
+                   scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds.")),
+    "weather": _tool("Look up the current weather or forecast for a location.",
+                     location=("string", "City or ZIP code explicitly provided by the user.")),
+    "web": _tool("Search public web sources for a current fact or a requested public topic.", query=_TEXT),
+    "music": _tool("Generate an original audio track with ACE Music from a creative concept.",
+                   concept=("string", "Theme, subject, genre or musical direction."),
+                   seconds=("integer", "5 to 600 seconds. Defaults to 30."), lyrics=_TEXT),
     "library": _tool("Retrieve relevant reference passages from the user's indexed local Library.", query=_TEXT),
 }
+
+# Each group requires one value. Alternatives let an attachment stand in for
+# inline content. Action-specific fields apply only after the action is known.
+_INPUTS = {
+    "maker": (("file",),),
+    "slicer_inspector": (("file",),),
+    "vectorize": (("file",),),
+    "folder_scan": (("folder",),),
+    "folder_plan": (("folder",),),
+    "diagram": (("source",),),
+    "video_transcript": (("url",),),
+    "pdf_markdown": (("file",),),
+    "validate_config": (("file", "text"),),
+    "refine_prompt": (("text",),),
+    "stl_cad_generator": (("file", "part"),),
+    "nozzle_advisor": (("material",),),
+    "comfy_workflow_manager": (("file",),),
+    "audio_mastering": (("file",),),
+    "log_doctor": (("file", "text"),),
+    "dataset_curator": (("file",),),
+    "prompt_ab_tester": (("file",), ("variant_a",), ("variant_b",)),
+    "print_bed_packer": (("file",),),
+    "network_scanner": (("target",),),
+    "bench_mode": (("file",),),
+    "snippet_vault": (("query",),),
+    "webhook_bridge": (("file",), ("timestamp",), ("signature",)),
+    "comfy_ace_studio": (("concept",),),
+    "file": (("file",),),
+    "image-question": (("file",),),
+    "video": (("scene",), ("seconds",)),
+    "weather": (("location",),),
+    "web": (("query",),),
+    "library": (("query",),),
+    "music": (("concept",),),
+}
+_ACTION_INPUTS = {
+    ("google_home_bridge", "state"): (("entity_id",),),
+    ("google_home_bridge", "service"): (("service",), ("data",)),
+    ("google_home_bridge", "assistant"): (("command",),),
+    ("bluetooth_audio_switcher", "switch"): (("device",),),
+}
+_INPUT_LABELS = {
+    "file": "an attachment or its filename", "scene": "what should happen in the scene",
+    "seconds": "the video length (1, 5 or 10 seconds)", "location": "the city or ZIP code",
+    "concept": "the theme or style", "entity_id": "the Home Assistant entity ID",
+    "data": "the service target and settings", "device": "the Bluetooth device name",
+    "text": "the text to use", "target": "the target device's private IP address",
+}
+
+
+def missing_inputs(name, arguments, *, attached=False):
+    groups = _INPUTS.get(name, ()) + _ACTION_INPUTS.get((name, arguments.get("action")), ())
+    return tuple(" or ".join(_INPUT_LABELS.get(field, field.replace("_", " ")) for field in group)
+                 for group in groups if not any(
+                     (field == "file" and attached) or arguments.get(field) not in (None, "", {}, [])
+                     for field in group))
+
+
+@lru_cache(maxsize=1)
+def build_capability_manifest():
+    """Stable across users, configuration changes and requests for KV prefix reuse."""
+    rows = ["Relay capability catalog. Parameters are optional unless marked required."]
+    for name, tool in sorted(TOOLS.items()):
+        parameters = ", ".join(tool["parameters"]["properties"])
+        required = ", ".join("/".join(group) for group in _INPUTS.get(name, ()))
+        conditional = "; ".join(f"{action}: {', '.join('/'.join(group) for group in groups)}"
+                                for (tool_name, action), groups in _ACTION_INPUTS.items()
+                                if tool_name == name)
+        details = f" Parameters: {parameters}." if parameters else ""
+        if required:
+            details += f" Required: {required}."
+        if conditional:
+            details += f" Required by action: {conditional}."
+        rows.append(f"{name}: {tool['purpose']}{details}")
+    return "\n".join(rows)
+
 
 _TEXT_LIMIT = 128 * 1024
 _ARCHIVE_LIMIT = 2 * 1024 * 1024
@@ -225,25 +310,6 @@ def _cosine(left, right):
     return math.fsum(a * b for a, b in zip(left, right)) / magnitude if magnitude else 0.0
 
 
-_MUSIC_CREATE = re.compile(
-    r"^(?:(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:can|could|would|will) you |please )*"
-    r"(?:make|create|generate|compose|produce|render) (?:me )?|i (?:want|need) (?:you to )?"
-    r"(?:(?:make|create|generate|compose|produce|render) (?:me )?)?)"
-    r"(?:(?:a|an|some) )?(?:(?:original|new|short|country|rock|pop|jazz|hip[- ]hop|"
-    r"electronic|ambient|instrumental|background|music|audio) )*"
-    r"(?:song|music|track|soundtrack|instrumental|beat)\b"
-    r"(?=$|[.!?,]| (?:about|on|for|with|in|like|from|called|titled|that|as|using|at|and)\b)", re.I)
-_MUSIC_TEXT_ONLY = re.compile(
-    r"\b(?:lyrics only|(?:only|just) (?:the )?lyrics|(?:only|just) (?:in )?text|"
-    r"without (?:any )?audio|no audio|(?:don't|do not) (?:make|create|generate|render) audio)\b", re.I)
-
-
-def original_music_request(prompt):
-    """Recognize a direct request for a new musical recording."""
-    prompt = " ".join(prompt.replace("’", "'").split())
-    return bool(_MUSIC_CREATE.match(prompt) and not _MUSIC_TEXT_ONLY.search(prompt))
-
-
 def shortlist(prompt, context="", *, embed=None, k=5, names=None):
     """Rank eligible tools by local embedding cosine, with lexical cosine as a fallback."""
     names = tuple(TOOLS if names is None else names)
@@ -269,7 +335,4 @@ def shortlist(prompt, context="", *, embed=None, k=5, names=None):
             vocabulary = query_terms.keys() | terms.keys()
             scores.append(_cosine([query_terms[t] for t in vocabulary], [terms[t] for t in vocabulary]))
     ranked = sorted(names, key=dict(zip(names, scores)).__getitem__, reverse=True)
-    if "comfy_ace_studio" in ranked and original_music_request(prompt):
-        ranked.remove("comfy_ace_studio")
-        ranked.insert(0, "comfy_ace_studio")
     return tuple(ranked[:k])

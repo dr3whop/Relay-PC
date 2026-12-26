@@ -4,7 +4,7 @@ import json
 import os
 from unittest import mock
 
-from model import Stopped
+from model import ORA, Stopped
 from test_relay import Base
 
 
@@ -32,7 +32,7 @@ class GenerationRecoveryTests(Base):
         super().setUp()
         self.client=self.r.studio
         self.client.offline=False
-        self.r.persist("model","Qwen4-local")
+        self.r.persist("model",ORA)
         self.http=self.enterContext(mock.patch("model.HTTPConnection")).return_value
         self.stages=[]
         self.client.stage=self.stages.append
@@ -40,7 +40,8 @@ class GenerationRecoveryTests(Base):
 
     def generate(self,*replies,cancelled=lambda:False,messages=(),**options):
         self.http.getresponse.side_effect=replies
-        return self.client.generate("Qwen4-local",messages,[],self.progress.append,cancelled,**options)
+        selected = ORA if self.client.offline else "qwen3.5-9b"
+        return self.client.generate(selected,messages,[],self.progress.append,cancelled,**options)
 
     def payloads(self):
         requests=self.http.request.call_args_list
@@ -48,10 +49,32 @@ class GenerationRecoveryTests(Base):
             self.assertEqual(call.args[:2],("POST","/v1/chat/completions"))
         return [json.loads(call.args[2]) for call in requests]
 
+    def test_sync_ora_unloads_only_extra_instances_and_checks_readback(self):
+        ora = {"key": ORA, "type": "llm", "format": "gguf", "loaded_instances": [{"id": ORA}]}
+        others = [{"key": "qwen3.5-9b", "loaded_instances": [{"id": "qwen3.5-9b"}]},
+                  {"key": "embedding", "loaded_instances": [{"id": "embedding-1"}]}]
+        with mock.patch.object(self.client, "_model_management", side_effect=[
+            {"models": [ora, *others]}, {"instance_id": "qwen3.5-9b"}, {"instance_id": "embedding-1"},
+            {"models": [ora]},
+        ]) as model_api:
+            self.client.sync_ora(lambda: False)
+        self.assertEqual(model_api.call_args_list, [
+            mock.call(), mock.call("/unload", {"instance_id": "qwen3.5-9b"}, timeout=30),
+            mock.call("/unload", {"instance_id": "embedding-1"}, timeout=30), mock.call(),
+        ])
+
+    def test_sync_ora_never_unloads_if_ora_is_absent(self):
+        with mock.patch.object(self.client, "_model_management", return_value={
+                "models": [{"key": "qwen3.5-9b", "loaded_instances": [{"id": "qwen3.5-9b"}]}]
+        }) as model_api:
+            with self.assertRaisesRegex(ValueError, "Load Qwen4 35B Ora"):
+                self.client.sync_ora(lambda: False)
+        model_api.assert_called_once_with()
+
     def test_long_request_scales_reply_to_loaded_context(self):
         messages = [{"role":"system", "content":"System instructions."},
                     {"role":"user", "content":"abcdef " * 1100}]
-        rows = [dict(key="Qwen4-local", max_context_length=32768, loaded_instances=[
+        rows = [dict(key=ORA, max_context_length=32768, loaded_instances=[
             dict(id="resident", config=dict(context_length=4096))])]
         catalog = response(dict(models=rows), stream=False)
         self.assertEqual(self.generate(catalog, response(ANSWER), messages=messages)[1], "stop")
@@ -66,13 +89,13 @@ class GenerationRecoveryTests(Base):
         old = [{"role":"user", "content":"old " * 2400}, {"role":"assistant", "content":"Earlier reply"}]
         latest = {"role":"user", "content":"Keep this request."}
         rows = [dict(key="other-key", loaded_instances=[
-            dict(id="Qwen4-local", config=dict(context_length=4096))])]
+            dict(id=ORA, config=dict(context_length=4096))])]
         self.generate(response(ANSWER), messages=[*old, latest], catalog=rows, history_pairs=1)
         self.assertEqual(self.payloads()[0]["messages"], [latest])
         self.http.reset_mock()
         with self.assertRaisesRegex(ValueError, "too little reply space"):
-            self.generate(messages=[old[0]], catalog=[dict(key="Qwen4-local", loaded_instances=[
-                dict(id="Qwen4-local", config=dict(context_length=2048))])])
+            self.generate(messages=[old[0]], catalog=[dict(key=ORA, loaded_instances=[
+                dict(id=ORA, config=dict(context_length=2048))])])
         self.http.request.assert_not_called()
 
     def test_stream_unload_retries_same_request_and_closes_both_connections(self):
@@ -85,7 +108,7 @@ class GenerationRecoveryTests(Base):
         self.assertNotIn("PRIVATE_DETAIL",str(self.stages))
         one,two=self.payloads()
         self.assertEqual(one,two)
-        self.assertEqual(one["model"],"Qwen4-local")
+        self.assertEqual(one["model"],ORA)
         self.assertTrue(first.closed and second.closed)
         self.assertEqual(self.http.close.call_count,2)
         self.assertIsNone(self.client.active)
@@ -118,7 +141,7 @@ class GenerationRecoveryTests(Base):
             with self.subTest(options=options):
                 self.http.reset_mock()
                 self.client.offline=not options
-                rows=[dict(key="Qwen4-local",loaded_instances=[{"id":"resident"}])]
+                rows=[dict(key=ORA,loaded_instances=[{"id":"resident"}])]
                 with mock.patch.object(self.client,"offline_catalog",return_value=rows), \
                         self.assertRaisesRegex(ValueError,"unloaded"):
                     self.generate(response(UNLOADED),**options)
@@ -126,7 +149,7 @@ class GenerationRecoveryTests(Base):
 
     def test_generation_errors_give_safe_specific_guidance_without_retries(self):
         for detail,expected in (("context_length_exceeded","context window"),
-                                ("CUDA out of memory","smaller model"),
+                                ("CUDA out of memory","ran out of memory"),
                                 ("generation aborted","stopped"),
                                 ("model not found","Settings"),
                                 ("other","server log")):
@@ -144,7 +167,7 @@ class GenerationRecoveryTests(Base):
             with self.subTest(stream=stream):
                 self.http.reset_mock()
                 error={"choices":[{"finish_reason":"error","error":"out of memory PRIVATE_DETAIL"}]}
-                with self.assertRaisesRegex(ValueError,"smaller model") as issue:
+                with self.assertRaisesRegex(ValueError,"ran out of memory") as issue:
                     self.generate(response(error,stream=stream))
                 self.assertNotIn("PRIVATE_DETAIL",str(issue.exception))
                 self.assertEqual(len(self.payloads()),1)

@@ -279,10 +279,10 @@ def decide(core,model,inputs,cancelled):
         with core.gpu.reserve(secrets.token_hex(12),"chat",cancelled=cancelled,
                               timeout=min(PLAN_SECONDS,_QUEUE_SECONDS)) as lease:
             stopped=lease.cancelled
-            if model==qwen_runtime.ORA:
+            if not client.offline and (model == qwen_runtime.ORA or isinstance(core.studio, Studio)):
                 try:
                     with _watch(client,stopped,deadline):
-                        model=qwen_runtime.resolve(client,model,stopped)
+                        model=qwen_runtime.resolve(client,qwen_runtime.ORA,stopped)
                 except (HTTPException,OSError,ValueError):
                     raise _Interrupted("catalog") from None
             if inputs.get("website"):

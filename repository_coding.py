@@ -1,6 +1,5 @@
 """One owner-selected Python edit. Git, scope, tests and publication stay outside the model."""
 import ast
-from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,7 +12,6 @@ from code_worker import preview_patch
 from desk import check
 import git_connection
 from model import Studio, Stopped
-import model_handoff
 import project_spaces
 import projects
 import repository_worker
@@ -300,51 +298,46 @@ def execute(core, job, stage, log, cancelled):
 
     studio = core.studio
     model = job["model"]
-    manager = (model_handoff.borrow(studio, job, log, stage, cancelled)
-               if isinstance(studio, Studio) and job["context"].get("handoff") else nullcontext(model))
-    with manager as chosen:
-        if chosen != model:
-            core.update(job["id"], model=chosen)
-        for attempt in range(1, _ATTEMPTS + 1):
-            guard()
-            label = f"Attempt {attempt} of {_ATTEMPTS}"
-            stage(label + " · Writing " + path)
-            messages = _messages(job, excerpt, files, feedback)
-            if isinstance(studio, Studio):
-                studio.stage, studio.fast, studio.budget = stage, job["context"]["fast"], 4096
-            reply, reason = studio.generate(chosen, messages, [], lambda _: None, cancelled)
-            guard()
-            try:
-                replacement = _replacement(reply, reason, spec["symbol"], excerpt)
-                candidate = _candidate(original, focus, replacement)
-                check(candidate != original, "The proposal was identical. Return the requested change.")
-            except ValueError as exc:
-                feedback = str(exc)
-                log(label + " · " + feedback)
-                continue
-            stage(label + " · " + ("Running " + test if test else "Checking syntax"))
-            result = trial(candidate)
-            if not result["passed"] or result["count"] < baseline_count:
-                excerpt = replacement
-                feedback = (result["output"] if not result["passed"]
-                            else "Fewer tests ran than on the original. Keep every existing case running.")
-                log(label + " · Check failed · " + feedback.strip()[-180:])
-                continue
-            detail = (f"{result['count']} tests passed in {test}." if test
-                      else "Python syntax passed. No behavior tests ran.")
-            log(label + " · " + detail)
-            before = {} if created else {path: original.encode("utf-8")}
-            preview = preview_patch(before, {path: candidate.encode("utf-8")})
-            plan = dict(kind="repository", operation="Create" if created else "Edit", path=path, test=test,
-                        content=candidate, diff=preview.pop("diff"), patchSummary=preview)
-            answer = (f"{path} · {spec['branch']} at {spec['commit'][:12]}\n\n"
-                      f"{detail} {label}. Risk: {preview['risk']}.")
-            with core.lock:
-                root = guard()
-                if spec["save"] and test and result["count"] > 0:
-                    _save(core, job, plan, answer)
-                else:
-                    _snapshot(root, spec)
-                    core.update(job["id"], state="review", answer=answer, plan=json.dumps(plan))
-            return
+    for attempt in range(1, _ATTEMPTS + 1):
+        guard()
+        label = f"Attempt {attempt} of {_ATTEMPTS}"
+        stage(label + " · Writing " + path)
+        messages = _messages(job, excerpt, files, feedback)
+        if isinstance(studio, Studio):
+            studio.stage, studio.fast, studio.budget = stage, job["context"]["fast"], 4096
+        reply, reason = studio.generate(model, messages, [], lambda _: None, cancelled)
+        guard()
+        try:
+            replacement = _replacement(reply, reason, spec["symbol"], excerpt)
+            candidate = _candidate(original, focus, replacement)
+            check(candidate != original, "The proposal was identical. Return the requested change.")
+        except ValueError as exc:
+            feedback = str(exc)
+            log(label + " · " + feedback)
+            continue
+        stage(label + " · " + ("Running " + test if test else "Checking syntax"))
+        result = trial(candidate)
+        if not result["passed"] or result["count"] < baseline_count:
+            excerpt = replacement
+            feedback = (result["output"] if not result["passed"]
+                        else "Fewer tests ran than on the original. Keep every existing case running.")
+            log(label + " · Check failed · " + feedback.strip()[-180:])
+            continue
+        detail = (f"{result['count']} tests passed in {test}." if test
+                  else "Python syntax passed. No behavior tests ran.")
+        log(label + " · " + detail)
+        before = {} if created else {path: original.encode("utf-8")}
+        preview = preview_patch(before, {path: candidate.encode("utf-8")})
+        plan = dict(kind="repository", operation="Create" if created else "Edit", path=path, test=test,
+                    content=candidate, diff=preview.pop("diff"), patchSummary=preview)
+        answer = (f"{path} · {spec['branch']} at {spec['commit'][:12]}\n\n"
+                  f"{detail} {label}. Risk: {preview['risk']}.")
+        with core.lock:
+            root = guard()
+            if spec["save"] and test and result["count"] > 0:
+                _save(core, job, plan, answer)
+            else:
+                _snapshot(root, spec)
+                core.update(job["id"], state="review", answer=answer, plan=json.dumps(plan))
+        return
     raise ValueError("No change saved after three attempts. " + feedback.strip()[-400:])

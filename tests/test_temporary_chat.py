@@ -6,7 +6,7 @@ from threading import Event
 from unittest import TestCase, mock
 
 from gpu_queue import GPUQueue
-from model import Studio
+from model import ORA, Studio
 import project_spaces as spaces
 import temporary_chat as temporary
 from tests.test_project_spaces import Core
@@ -24,8 +24,10 @@ class TemporaryChatTests(TestCase):
         c.pref = mock.Mock(return_value="chat-model")
         self.pc = {"id":"one"}
         self.request = dict(project="owner", version=0, prompt="What comes next?", turns=[])
-        self.rows = [dict(key="chat-model", type="llm", format="gguf",
-                          loaded_instances=[dict(id="chat-instance")])]
+        self.offline_model = dict(key="chat-model", type="llm", format="gguf",
+                                  loaded_instances=[dict(id="chat-instance")])
+        self.rows = [dict(key=ORA, type="llm", format="gguf", loaded_instances=[dict(id=ORA)]),
+                     self.offline_model]
         self.calls = []
         self.message = dict(role="assistant", content="<think>PRIVATE</think>Next step.", reasoning_content="PRIVATE")
         self.finish = "stop"
@@ -62,9 +64,10 @@ class TemporaryChatTests(TestCase):
         self.assertEqual(set(result), {"project", "version", "answer", "model", "elapsedMs"})
         self.assertEqual((result["project"], result["version"]), ("owner", 0))
         self.assertEqual(result["answer"], "Next step.")
-        self.assertEqual(result["model"], "chat-instance")
+        self.assertEqual(result["model"], ORA)
         self.assertGreaterEqual(result["elapsedMs"], 0)
         payload, = self.calls
+        self.assertEqual(payload["model"], ORA)
         self.assertEqual(payload["max_tokens"], 1536)
         self.assertNotIn("tools", payload)
         self.assertNotIn("PRIVATE", json.dumps(result))
@@ -142,10 +145,13 @@ class TemporaryChatTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Select the Chat model"):
             self.ask()
         self.http.assert_not_called()
-        self.core.pref.return_value = "missing"
-        with self.assertRaisesRegex(ValueError, "Load one instance"):
+        inventory = self.rows
+        self.rows = [self.offline_model]
+        self.core.pref.return_value = "chat-model"
+        with self.assertRaisesRegex(ValueError, "Qwen4 Ora"):
             self.ask()
         self.assertFalse(self.calls)
+        self.rows = inventory
         self.core.pref.side_effect = ["chat-model", "chat-model", "alternate"]
         with self.assertRaisesRegex(ValueError, "model changed"):
             self.ask()

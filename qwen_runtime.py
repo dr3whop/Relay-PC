@@ -1,4 +1,4 @@
-"""Select a resident local Qwen model without changing saved preferences or loading weights."""
+"""Identify the resident Qwen4 Ora instance without loading another model."""
 import json
 
 ORA = "qwen4-35b-a3b-ora"
@@ -23,23 +23,21 @@ def resident(rows, *, tools=False):
             name=item.get("id") if isinstance(item,dict) else None
             if not isinstance(name,str) or not name or name in loaded:
                 raise ValueError("Ambiguous local model instance.")
-            if name in (ORA,NINE) and name!=key:
+            if name == ORA and name!=key:
                 raise ValueError("A different model is using the Qwen identifier.")
             loaded[name]=row
-        if key in (ORA,NINE) and instances and (key not in loaded or len(instances)!=1):
+        if key == ORA and instances and (key not in loaded or len(instances)!=1):
             raise ValueError("Load one copy of Qwen with its original model ID.")
-    for name in (ORA,NINE):
-        if name not in loaded:
-            continue
-        row=loaded[name]
-        if (row.get("type")!="llm" or row.get("format")!="gguf" or row.get("device_identifier")
-                or row.get("deviceIdentifier") or row.get("remote")):
-            raise ValueError("Choose a local Qwen GGUF in LM Studio.")
-        capabilities=row.get("capabilities")
-        if tools and (not isinstance(capabilities,dict) or capabilities.get("trained_for_tool_use") is not True):
-            raise ValueError("The active Qwen model does not report tool support.")
-        return name
-    raise ValueError("Load Qwen4 Ora or the Qwen3.5 9B fallback in LM Studio.")
+    row = loaded.get(ORA)
+    if row is None:
+        raise ValueError("Load Qwen4 35B Ora in LM Studio.")
+    if (row.get("type")!="llm" or row.get("format")!="gguf" or row.get("device_identifier")
+            or row.get("deviceIdentifier") or row.get("remote")):
+        raise ValueError("Load the local Qwen4 Ora GGUF in LM Studio.")
+    capabilities=row.get("capabilities")
+    if tools and (not isinstance(capabilities,dict) or capabilities.get("trained_for_tool_use") is not True):
+        raise ValueError("Qwen4 Ora does not report tool support.")
+    return ORA
 
 
 def resolve(client,model,cancelled,*,tools=False):

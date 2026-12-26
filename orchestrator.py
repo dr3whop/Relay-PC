@@ -18,7 +18,8 @@ import project_spaces
 import relay_commands
 import model_handoff
 import task_planning
-from capability_registry import TOOLS, attachment_context, original_music_request
+from capability_registry import TOOLS, attachment_context, build_capability_manifest, missing_inputs
+from qwen_runtime import ORA
 from checked_planning import select_tools
 import document_operations
 import evidence as calculations
@@ -869,23 +870,115 @@ class _UtilitySubmission(dict):
         self.step = step
 
 
+class _RoutedCapabilitySubmission(dict):
+    def __init__(self, data, tool, route_pass):
+        super().__init__(data)
+        self.route = {"tool": tool, "_route_pass": route_pass}
+
+
+def capability_route(data):
+    return data.route if isinstance(data, _RoutedCapabilitySubmission) else None
+
+
 def chat_utility(data):
     # Request JSON is a plain dict and cannot supply this server-side marker.
     return data.step if isinstance(data, _UtilitySubmission) else ""
 
 
-def _classify_utility(client, model, prompt, context, names, cancelled, deadline):
-    rows = client.routing_catalog(cancelled)
+@dataclass(frozen=True)
+class UtilityRouting:
+    steps: tuple = ()
+    pass_number: int = 1
+    answer: str = ""
+    continued: bool = False
+
+
+def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
+                      pass_number=1, evidence=(), pending=None):
     return select_tools(
         prompt, context,
         lambda rules, inputs, fmt: client.classify_tool_intent(
-            model, rows, rules, inputs, fmt, cancelled, deadline),
-        embed=lambda texts: client.embed_tool_intent(rows, texts, cancelled),
-        names=names,
+            model, (), rules, inputs, fmt, cancelled, deadline,
+            max_tokens=96 if pass_number == 1 else 160),
+        names=names, route_pass=pass_number, evidence=evidence, pending=pending,
     )
 
 
-def _utility_steps(core, model, prompt, context, names, stopped):
+def _audit_utility(client, model, prompt, evidence, stopped):
+    """Use the same model to prioritize observations. Report only recorded facts."""
+    answer = "Relay could not complete this request. "
+    try:
+        raw = client.classify_tool_intent(
+            model, (), build_capability_manifest() + "\n\n"
+            "Audit the observed blockers. Return the zero-based index of the most actionable "
+            "observation as a JSON integer. Do not infer facts or report unchecked sources.",
+            dict(request=prompt, observed=evidence), None, stopped, time.monotonic() + 5,
+            max_tokens=12,
+        )
+        index = json.loads(raw)
+    except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        index = None
+    if type(index) is int and 0 <= index < len(evidence):
+        evidence = (evidence[index], *evidence[:index], *evidence[index+1:])
+    return answer + " ".join(evidence)
+
+
+_DIRECT_AUDIO = re.compile(
+    r"^(?:make|create|generate|compose|produce|render) (?:me )?"
+    r"(?:an? |some )?(?P<style>[\w -]*?)"
+    r"(?P<kind>song|music|track|soundtrack|instrumental|beat)"
+    r"(?:[.!?]*$|(?P<detail> (?:about|for|with|in|called|titled|using|inspired by) .+))", re.I)
+_TEXT_AUDIO = re.compile(
+    r"\b(?:lyrics only|(?:only|just) (?:the )?lyrics|without (?:any )?audio|no audio)\b", re.I)
+
+
+def _explicit_music_step(prompt):
+    """Ground an unambiguous recording order even if Ora classifies it as chat."""
+    request = _request(prompt)
+    if (_TEXT_AUDIO.search(request) or _NO_ACTION.search(request) or _CHAT_ONLY.search(request)
+            or not (match := _DIRECT_AUDIO.fullmatch(request))):
+        return None
+    style = (match["style"] or "").strip()
+    detail = (match["detail"] or "").strip()
+    # A request with only a media type or "original" still needs a concept.
+    concept = request if detail or style.casefold() not in ("", "original", "new", "short", "original new") else ""
+    return dict(tool="music", arguments={"concept": concept} if concept else {})
+
+
+def _route_utility(client, model, prompt, context, names, stopped, *, pending=None):
+    explicit_music = _explicit_music_step(prompt) if "music" in names else None
+    evidence = ()
+    for pass_number in (1, 2):
+        try:
+            steps = _classify_utility(client, model, prompt, context, names, stopped,
+                                      time.monotonic() + 5, pass_number=pass_number,
+                                      evidence=evidence, pending=pending)
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            evidence += (f"Pass {pass_number}: Ora did not return a usable routing decision. "
+                         "Check that the LM Studio server is running with Qwen4 35B Ora loaded.",)
+            if pass_number == 1 and explicit_music:
+                return UtilityRouting((explicit_music,))
+            continue
+        if pass_number == 1 and explicit_music:
+            plan = steps[0] if steps is not None else ()
+            if (len(plan) == 1 and plan[0]["tool"] in ("music", "comfy_ace_studio")
+                    and explicit_music["arguments"]):
+                selected = plan[0]
+                arguments = explicit_music["arguments"] | selected["arguments"]
+                if not arguments.get("concept"):
+                    arguments["concept"] = explicit_music["arguments"]["concept"]
+                return UtilityRouting((dict(tool=selected["tool"], arguments=arguments),))
+            return UtilityRouting((explicit_music,))
+        if steps is not None:
+            plan, continued = steps
+            if plan or pass_number == 1:
+                return UtilityRouting(plan, pass_number, continued=continued)
+        evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
+    evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
+    return UtilityRouting(pass_number=3, answer=_audit_utility(client, model, prompt, evidence, stopped))
+
+
+def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None):
     from gpu_queue import Busy, Cancelled
     from model import Studio, Stopped
 
@@ -893,16 +986,34 @@ def _utility_steps(core, model, prompt, context, names, stopped):
         return ()
     client = Studio(core.studio.port)
     client.token = core.studio.token
-    deadline = time.monotonic() + task_planning.PLAN_SECONDS
     try:
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
-            return _classify_utility(client, model, prompt, context, names, lease.cancelled, deadline)
+            return _route_utility(client, ORA, prompt, context, names, lease.cancelled, pending=pending)
     except (Cancelled, Stopped):
         if stopped():
             raise task_planning.PlannerUnavailable("The request stopped.") from None
         return ()
-    except (Busy, HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-        return ()
+    except Busy:
+        return UtilityRouting(answer="Relay's GPU queue is busy. Retry after the current job finishes.")
+
+
+def _route_message(answer, pending=None):
+    return dict(tool="route_message", arguments=dict(answer=answer, pending=pending))
+
+
+def _clarify_utility(steps, *, attached, prompt):
+    missing = []
+    for step in steps:
+        name = step["tool"]
+        needed = missing_inputs(name, step["arguments"], attached=attached)
+        if needed:
+            label = {"video": "generate a video", "weather": "look up the weather",
+                     "music": "create a track", "google_home_bridge": "use the smart home bridge",
+                     "bluetooth_audio_switcher": "switch the audio endpoint"}.get(name)
+            missing.append(f"I can {label}. Please tell me " + " and ".join(needed) + "." if label else
+                           f"I can run {name.replace('_', ' ')}. Please provide " + " and ".join(needed) + ".")
+    if missing:
+        return _route_message(" ".join(missing), dict(steps=steps, request=prompt))
 
 
 def _semantic_utility(core, actor, data, cancelled):
@@ -915,25 +1026,115 @@ def _semantic_utility(core, actor, data, cancelled):
     files = data.get("files", [])
     if not isinstance(files, list) or len(files) > 4 or not all(isinstance(name, str) for name in files):
         return None
-    text = _request(prompt)
-    music = (not files and original_music_request(text)
-             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text)))
     with core.lock:
         project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
         model = core.pref("model")
-        if not model and not music:
-            return None
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
+        previous = _previous_turn(core, actor["id"], data.get("topic", ""), None, immediate=True)
+        pending = None
+        if previous and previous["state"] == "done":
+            step = previous["context"].get("chatUtility")
+            if isinstance(step, dict) and step.get("tool") == "route_message":
+                pending = step["arguments"].get("pending")
+                if pending and not files:
+                    saved_files = json.loads(previous["files"])
+                    inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
     context = attachment_context(prompt, inputs)
-    names = _eligible_utilities()
-    stop = cancelled or (lambda: False)
-    steps = _utility_steps(core, model, prompt, context, names, stop) if model else ()
+    names = (*_eligible_utilities(), "video", "weather", "library")
+    if not files:
+        names += ("music",)
+    if _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
+        names = tuple(name for name in names if name != "weather")
+    elif not files and _WEB.match(_request(prompt)):
+        names += ("web",)
+    stop = cancelled or core.stopping.is_set
+    options = {"pending": pending} if pending else {}
+    selected = _utility_steps(core, model, prompt, context, names, stop, **options)
+    if not isinstance(selected, UtilityRouting):
+        plan = _utility_plan(selected)
+        return Decision("utility", prompt, utility=plan) if plan else None
+    if selected.answer:
+        return Decision("utility", prompt, utility=_route_message(selected.answer))
+    if not selected.steps:
+        return Decision("chat", prompt)
+    steps = selected.steps
+    follow = (pending and selected.continued and len(steps) == len(pending["steps"])
+              and all(a["tool"] == b["tool"] for a, b in zip(steps, pending["steps"])))
+    if follow:
+        steps = tuple(dict(tool=step["tool"], arguments=old["arguments"] | step["arguments"])
+                      for step, old in zip(steps, pending["steps"]))
+        original = pending["request"]
+    else:
+        original = prompt
+    literal = (original + " " + prompt).casefold()
+    for index, step in enumerate(steps):
+        name, args = step["tool"], step["arguments"]
+        literal_fields = {"google_home_bridge": {"entity_id", "service"},
+                          "bluetooth_audio_switcher": {"device"}, "weather": {"location"}}.get(name, ())
+        step["arguments"] = args = {key: value for key, value in args.items()
+                                    if key not in literal_fields or value.casefold() in literal}
+        if name == "video":
+            try:
+                seconds = video_seconds(prompt, data.get("videoSeconds"))
+            except ValueError:
+                seconds = None
+            if seconds is None and follow:
+                seconds = pending["steps"][index]["arguments"].get("seconds")
+            args.pop("seconds", None)
+            if seconds is not None:
+                args["seconds"] = seconds
+    inherited = tuple(name for name, _ in inputs) if follow else ()
+    prior = previous["id"] if follow else ""
+    if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original):
+        return Decision("utility", prompt, prior=prior, utility=step, inherited_files=inherited)
     plan = _utility_plan(steps)
-    if music:
-        check(not stop(), "The request stopped.")
-        if not isinstance(plan, dict) or plan["tool"] != "comfy_ace_studio":
-            return dict(tool="comfy_ace_studio", arguments={})
-    return plan
+    if isinstance(plan, dict):
+        name, args = plan["tool"], plan["arguments"]
+        if name == "video":
+            return Decision("video", original, prior=prior, parameters=args, route_pass=selected.pass_number)
+        if name == "music":
+            return Decision("music", original, prior=prior, parameters=args, route_pass=selected.pass_number)
+        if name in ("weather", "web"):
+            term = args["location"] if name == "weather" else args["query"]
+            # Apply the existing public-query gate to the extracted text and
+            # require it to come from the current request or its clarification.
+            normalized = term.strip().casefold()
+            if (normalized and normalized in (original + " " + prompt).casefold()
+                    and _standalone_public(term) and not web_lookup._PRIVATE.search(term)):
+                query = "Weather forecast for " + term if name == "weather" else "Look up " + term
+                return Decision("web", query, prior=prior, route_pass=selected.pass_number)
+        if name == "library":
+            return _library_route(core, actor, original, args["query"], selected.pass_number, stop)
+    if not plan or any(step["tool"] not in _eligible_utilities() for step in steps):
+        return None
+    steps = tuple(dict(step, _route_pass=selected.pass_number) for step in steps)
+    plan = steps[0] if len(steps) == 1 else steps
+    return Decision("utility", prompt, prior=prior, utility=plan, inherited_files=inherited)
+
+
+def _library_route(core, actor, prompt, query, pass_number, stopped):
+    try:
+        hits = core.dispatch("library", dict(op="search", q=query), "desktop", actor)["hits"]
+        quotes = [hit["quote"] for hit in hits[:5] if hit.get("quote")]
+        if quotes:
+            answer = "Matching passages from your Library:\n\n" + "\n\n".join(quotes)
+            return Decision("utility", prompt, utility=_route_message(answer))
+        observation = "The local Library returned no matching passages."
+    except (ValueError, OSError):
+        observation = "The local Library search was unavailable. Check that the relevant file is indexed."
+    client = core.studio
+    from model import Studio
+
+    if not isinstance(client, Studio):
+        return Decision("utility", prompt, utility=_route_message(observation))
+    # The same failed search cannot be replayed as a recovery attempt.
+    with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
+        evidence = (observation, "No public search was authorized for this Library request.")
+        if pass_number == 1:
+            _classify_utility(client, ORA, prompt, "", (), lease.cancelled, time.monotonic() + 5,
+                              pass_number=2, evidence=evidence)
+        answer = _audit_utility(client, ORA, prompt, evidence, lease.cancelled)
+    return Decision("utility", prompt, utility=_route_message(answer))
 
 
 def run_paired_utility(studio, desk, job, cancelled, stage):
@@ -951,13 +1152,20 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     names = _eligible_utilities(paired=True)
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
     try:
-        steps = _classify_utility(studio, job["model"], prompt, context, names, cancelled, time.monotonic() + 15)
+        routed = _route_utility(studio, ORA, prompt, context, names, cancelled)
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     if cancelled():
         raise Stopped()
+    if routed.answer:
+        return routed.answer
+    steps = routed.steps
     if not (plan := _utility_plan(steps)):
         return None
+    if clarification := _clarify_utility(steps, attached=bool(files), prompt=prompt):
+        return clarification["arguments"]["answer"]
+    steps = tuple(dict(step, _route_pass=routed.pass_number) for step in steps)
+    plan = steps[0] if len(steps) == 1 else steps
     utility_job = dict(job, context=dict(meta, chatUtility=plan))
     # Use the established expiry checks, project artifact registration and save path.
     desk.core._run_chat_utility(utility_job, cancelled, stage, model_reserved=True)
@@ -1043,6 +1251,78 @@ def _utility_plan(steps):
     return None
 
 
+_RECOVERY_ALTERNATIVES = {
+    "maker": ("slicer_inspector",),
+    "slicer_inspector": ("maker",),
+}
+
+
+def _utility_blocker(core, kind, arguments):
+    if kind not in ("google_home_bridge", "bambu_printer_bridge"):
+        return
+    settings = bridge_settings(core, kind)
+    if kind == "bambu_printer_bridge":
+        required = ("ip", "access_code", "serial")
+    elif arguments.get("action") == "assistant":
+        required = ("relay_url",)
+    else:
+        required = ("home_assistant_url", "home_assistant_token")
+    missing = [BRIDGE_SETTINGS[kind][field] for field in required if not settings[field]]
+    if missing:
+        raise ValueError("Configure " + " and ".join(missing) + " in Connections on the PC.")
+
+
+def _recover_utility(core, job, step, error, stopped, stage, model_reserved, authorize, can_retry):
+    from contextlib import nullcontext
+    from gpu_queue import Busy
+    from model import Studio
+
+    client = core.studio
+    kind = step["tool"]
+    detail = str(error)[:320] if type(error) is ValueError else "The backend was unavailable or did not respond."
+    evidence = (f"{kind.replace('_', ' ').capitalize()}: {detail}",)
+    if not isinstance(client, Studio):
+        return "Relay could not complete this request. " + evidence[0], None
+    names = _RECOVERY_ALTERNATIVES.get(kind, ()) if can_retry else ()
+    reservation = nullcontext() if model_reserved else core.gpu.reserve(
+        job["id"], "chat", cancelled=stopped, stage=stage, timeout=12)
+    try:
+        with reservation as lease:
+            cancelled = lease.cancelled if lease else stopped
+            if step["_route_pass"] == 1:
+                stage("Checking alternate capabilities")
+                try:
+                    candidate = _classify_utility(client, ORA, job["prompt"], "", names, cancelled,
+                                                  time.monotonic() + 5, pass_number=2, evidence=evidence)
+                except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                    candidate = None
+                if candidate and len(candidate[0]) == 1:
+                    alternate = candidate[0][0]
+                    if alternate["tool"] in names:
+                        authorize()
+                        try:
+                            selected = dict(job, context=dict(job["context"], chatUtility=alternate))
+                            return execute_utility(core, selected, cancelled=cancelled, stage=stage,
+                                                   model_reserved=True)
+                        except (ValueError, OSError, HTTPException):
+                            evidence += (f"{alternate['tool'].replace('_', ' ').capitalize()}: "
+                                         "the same input could not be processed.",)
+                evidence += ("Pass 2 did not find another eligible way to perform the request.",)
+            evidence += ("Library and web sources cannot verify the failed local action and were not queried.",)
+            stage("Auditing the blocker")
+            return _audit_utility(client, ORA, job["prompt"], evidence, cancelled), None
+    except Busy:
+        return "Relay could not complete this request. " + evidence[0] + " The GPU queue is busy.", None
+
+
+def audit_dispatched_failure(core, job, scope, error, stopped, stage, authorize):
+    """Audit a queued media or web failure without rerunning the dispatched action."""
+    authorize()
+    answer, _ = _recover_utility(core, job, scope, error, stopped, stage, False, authorize, False)
+    authorize()
+    return answer
+
+
 def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reserved=False):
     """Run the validated plan in order and publish outputs only after all steps succeed."""
     plan = job["context"]["chatUtility"]
@@ -1055,14 +1335,25 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
         stage("Running " + label.lower())
         selected = dict(job, context=dict(job["context"], chatUtility=step))
         try:
+            if isinstance(step, dict) and step.get("_route_pass"):
+                _utility_blocker(core, kind, step["arguments"])
             answer, artifact = execute_utility(
                 core, selected, cancelled=cancelled, stage=stage, model_reserved=model_reserved)
         except Exception as error:
             from model import Stopped
             from gpu_queue import Cancelled
-            if len(steps) == 1 or isinstance(error, (Stopped, Cancelled)):
+            if isinstance(error, (Stopped, Cancelled)):
                 raise
-            raise ValueError(f"{label}: {error}") from error
+            if (isinstance(step, dict) and step.get("_route_pass")
+                    and isinstance(error, (ValueError, OSError, HTTPException))):
+                answer, artifact = _recover_utility(core, job, step, error, cancelled, stage,
+                                                    model_reserved, authorize, not answers)
+                if not artifact and answer.startswith("Relay could not complete this request."):
+                    return "\n\n".join((*answers, answer)), None
+            elif len(steps) == 1:
+                raise
+            else:
+                raise ValueError(f"{label}: {error}") from error
         answers.append(f"## {label}\n\n{answer}" if len(steps) > 1 else answer)
         if artifact:
             artifacts.append(artifact)
@@ -1610,6 +1901,8 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         kind, arguments = selected, {}
     else:
         kind, arguments = selected["tool"], selected["arguments"]
+    if kind == "route_message":
+        return arguments["answer"], None
     check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"
@@ -2093,6 +2386,9 @@ class Decision:
     prior: str=""
     grant_revision: int|None=None
     utility: dict|tuple|None=None
+    parameters: dict|None=None
+    inherited_files: tuple=()
+    route_pass: int=0
 
 
 def eligible_question(prompt):
@@ -2282,17 +2578,24 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         if weather := _WEATHER.fullmatch(text):
             if kind == "web" and (weather["place"] or weather["zip"]):
                 return direct
-            if not (weather["place"] or weather["zip"]):
-                return Decision("weather-location", prompt)
     if (len(files)==1 and isinstance(files[0],str) and Path(files[0]).suffix.lower() in (".csv",".xlsx")
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and _FRESH.search(request))
-            and kind in ("chat", "file", "agent", "image", "image-question", "web")):
-        if utility := _semantic_utility(core, actor, data, cancelled):
-            return Decision("utility", prompt, utility=utility)
+            and kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
+            and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
+        if selected := _semantic_utility(core, actor, data, cancelled):
+            if selected.kind != "chat":
+                return selected
+            if (kind == "chat" and not (_WEATHER.fullmatch(text) or _LOOKUP.search(text) or _SOURCE.search(text)
+                                        or model_handoff.PREVIOUS_QUESTION.fullmatch(text)
+                                        or _question_export(text))):
+                return direct
+    if (not files and not research and not data.get("assistantProfile") and not _NO_WEB.search(text)
+            and (weather := _WEATHER.fullmatch(text)) and not (weather["place"] or weather["zip"])):
+        return Decision("weather-location", prompt)
     if not research and files and kind in ("chat", "file", "image", "image-question"):
         with core.lock:
             if image_edits.resolve(core, actor, data):
@@ -2344,7 +2647,7 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return direct
     with core.lock:
         project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
-        model=research["roleMap"]["roles"]["chat"]["selected"] if research else core.pref("model")
+        model=core.pref("model")
         row=_previous_turn(core,actor["id"],data.get("topic",""),anchor,immediate=bool(reuse)) if not files else None
         meta=research or (row["context"] if row and row["state"]=="done" else {})
         evidence=meta.get("webQuery","") if meta.get("webEvidence") else ""
@@ -2580,7 +2883,7 @@ def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
                 return prepared
         decision=plan_turn(core,session,data)
     with core.lock:
-        prepared=_prepare(core,session,data,anchor=anchor,defer_image_edit=decision.kind=="utility")
+        prepared=_prepare(core,session,data,anchor=anchor,defer_image_edit=decision.kind=="utility" or decision.parameters is not None)
         if isinstance(prepared,dict):
             return prepared
         return _submit(core,session,*prepared,anchor,spoken_subject,decision)
@@ -2654,10 +2957,27 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
 def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     prompt,topic=d["prompt"],d.get("topic","")
     kind,request=decision.kind,decision.request
+    if decision.prior and (kind == "utility" or decision.parameters is not None or kind == "web"):
+        latest = _previous_turn(core,session["id"],topic,anchor,immediate=True)
+        check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
+    if decision.inherited_files and not d.get("files"):
+        d["files"] = list(decision.inherited_files)
     if kind == "utility" and decision.utility:
         return core.submit(_UtilitySubmission(d, decision.utility), session, routed_key=routed_key)
+    if kind == "music":
+        args = decision.parameters
+        d.update(mode="music", prompt=args["concept"], musicSeconds=args.get("seconds", 30),
+                 musicLyrics=args.get("lyrics", ""))
+        return core.submit(_RoutedCapabilitySubmission(d, kind, decision.route_pass), session,
+                           routed_key=routed_key)
+    if kind == "video" and decision.parameters:
+        args = decision.parameters
+        d.update(prompt=args["scene"], videoSeconds=args["seconds"])
     if kind == "weather-location":
-        raise ValueError("What city or ZIP code should I use for the weather?")
+        return core.submit(_UtilitySubmission(d, _route_message(
+            "I can look up the weather. What city or ZIP code should I use?",
+            dict(steps=[dict(tool="weather", arguments={})], request=prompt))), session,
+            routed_key=routed_key)
     follow=kind=="chat" and research_followup(_request(prompt)) and not d.get("assistantProfile")
     needs_previous=(kind in ("web","repeat","source","file","docx","pptx","xlsx","revisit")
                     or follow or decision.evidence or decision.prior) and not d.get("files")
@@ -2677,7 +2997,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     elif decision.question and anchor is None:
         check(decision.question==_last_question(prior),"Please repeat the original question.")
     if kind=="revisit":
-        check(decision.question,"What question should I give the reasoning model?")
+        check(decision.question,"Which question should I revisit?")
         return core.submit(dict(mode="chat",prompt="Use the reasoning model to answer this question. "+
                                 decision.question),session,routed_key=routed_key)
     if kind=="missing":
@@ -2869,6 +3189,8 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
             d["saveCopy"]=False
         if kind in ("image","video","animate","movie"):
             d.update(mode="comfy",option="auto-"+kind)
+    if decision.route_pass and kind in ("web", "video"):
+        d = _RoutedCapabilitySubmission(d, kind, decision.route_pass)
     return core.submit(d,session,search=search,routed_key=routed_key,article=article,academic=academic,
                        paper=decision.paper or paper is not None,research_from=research_from,deep=deep,
                        source_request=source,planned_reasoning=decision.reasoning,question=decision.question,

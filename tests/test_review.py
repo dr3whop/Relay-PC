@@ -181,26 +181,22 @@ class ReviewJobs(TestCase):
             self.assertEqual(job['answer'], original, repr(output))
         self.assertEqual(self.call('learning', op='status')['reviewSkills'], [])
 
-    def test_deep_review_is_tool_free_and_model_only_edits_are_not_lessons(self):
+    def test_legacy_deep_preference_skips_second_opinion_on_a_successful_draft(self):
         self.depth('deep')
-        job = self.run_task('Which is larger, 1 or 2?', '1', 'REVISE\n2')
-        self.assertEqual(job['answer'], '2')
-        self.assertIn('unverified', str(job['events']).lower())
-        self.assertEqual(self.model.requests[-1][1], set())
-        same = self.run_task('Name a planet.', 'Earth', 'REVISE\nEarth')
-        self.assertIn('unchanged', str(same['events']))
-        for output in ('KEEP', 'bad protocol', 'REVISE\n', ('open_app', {'app':'calculator'})):
-            self.assertEqual(self.run_task('Name a planet.', 'Earth', output)['answer'], 'Earth')
+        row = self.run_task('Name a planet.', 'Earth')
+        self.assertEqual(row['answer'], 'Earth')
+        self.assertEqual(len(self.model.requests), 1)
+        row = self.run_task('Return only JSON.', '{"ok":true}')
+        self.assertEqual(row['answer'], '{"ok":true}')
+        self.assertEqual(len(self.model.requests), 2)
         self.assertEqual(self.call('learning', op='status')['reviewSkills'], [])
-        job = self.run_task('Return only JSON.', '{"ok":true}', 'REVISE\nwrong format')
-        self.assertEqual(job['answer'], '{"ok":true}')
 
-    def test_review_size_limit_and_ordinary_standard_do_not_add_a_second_request(self):
+    def test_standard_and_legacy_deep_settings_use_one_generation_for_ordinary_chat(self):
         self.assertEqual(self.run_task('Name a planet.', 'Earth')['answer'], 'Earth')
         self.assertEqual(len(self.model.requests), 1)
         self.depth('deep')
         row = self.run_task('Write a long story.', 'example ' * 2000)
-        self.assertIn('size limit', str(row['events']))
+        self.assertEqual(row['answer'], ('example ' * 2000).strip())
         self.assertEqual(len(self.model.requests), 2)
 
     def test_depth_is_profile_scoped_snapshotted_and_ignores_submit_override(self):
