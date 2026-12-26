@@ -2142,6 +2142,10 @@ async function removeProjectFile(id,confirm){
 function memory(){
   if(projectSpaces?.memory()){
     assistantProfiles?.mount();
+    // Keep review count updates while the review panels are hidden in Memory.
+    const panel=$('learningPanel');
+    if(panel)panel.hidden=true;
+    learning?.mount();
     return;
   }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
