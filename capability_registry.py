@@ -85,6 +85,8 @@ TOOLS = {
         fan_percent=("number", "Replacement nonzero fan speed in percent."),
         variables=("object", "Replacement values for named OpenSCAD variables."),
         application=("string", "Slicer to open: auto, bambu, orca or connect."),
+        material=("string", "User-specified filament for geometry-only preflight."),
+        feed_route=("string", "Explicit geometry-preflight feed route: ams or external."),
         output="Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch.", scope="Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval.",
         downstream=('nozzle_advisor', 'filament_tracker')),
     "slicer_inspector": _tool("Inspect an attached 3MF slicer project or G-code print file before printing. Report plate settings, temperatures, print time, materials and warnings for a Bambu P1S and first-generation AMS.",
@@ -128,8 +130,11 @@ TOOLS = {
                                file=_FILE, part=("string", "Supported template name, such as plate, box, cylinder, "
                                                         "mounting_bracket, cable_clip, enclosure, gridfinity_bin, or cylindrical_adapter."),
                                dimensions=("object", "Named real dimensions in millimeters, such as width, depth, height or diameter."),
-        output="A downloadable STL and generation details.", scope="Uses supported solid templates or an attached OpenSCAD design.",
-        downstream=('mesh_repair',)),
+                               preflight=("boolean", "Check the generated STL against Bambu P1S geometry and filament constraints."),
+                               material=("string", "User-specified filament for P1S preflight."),
+                               feed_route=("string", "Explicit P1S feed route: ams or external."),
+        output="A downloadable STL and optional P1S preflight findings.", scope="Uses supported solid templates or an attached OpenSCAD design.",
+        downstream=('mesh_repair', 'bambu_print_studio')),
     "barcode": _tool("Generate a local QR code or barcode from literal supplied text, a link, a supplied "
                       "Tailscale or Relay pairing URL, or explicit Wi-Fi settings. Decode a QR code or barcode "
                       "in an attached image without opening the decoded link. Choose generate or scan. "
@@ -144,10 +149,14 @@ TOOLS = {
         output="A downloadable code image or decoded text.", scope="Uses only supplied data and keeps decoded links unopened.",
         downstream=()),
     "mesh_repair": _tool("Inspect an uploaded STL or 3MF's actual mesh, including holes, non-manifold edges, "
-                         "face winding, watertightness, and dimensions. Repair a bounded geometry defect and save "
-                         "a separate verified STL only when asked. Choose slicer_inspector for print settings.",
+                         "face winding, watertightness, volume and dimensions. Repair a bounded geometry defect "
+                         "on request, exporting 3MF by default. Includes P1S geometry and filament preflight.",
                          file=_FILE, action=("string", "inspect or repair; defaults to inspect."),
-        output="Mesh findings and a verified STL copy when repair succeeds.", scope="Reads attached STL or 3MF. Repairs only on request and preserves the input.",
+                         format=("string", "Repaired geometry format. Defaults to 3mf. Use stl for an explicitly requested STL export."),
+                         material=("string", "User-specified filament for P1S preflight."),
+                         feed_route=("string", "Explicit P1S feed route: ams or external."),
+        output="Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair.",
+        scope="Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing.",
         downstream=('bambu_print_studio',)),
     "filament_tracker": _tool("Check whether a particular spool has enough filament left to finish a sliced print job. "
                               "List inventory or compare available grams by spool ID, color or AMS slot with G-code or 3MF consumption.",

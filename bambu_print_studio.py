@@ -48,6 +48,7 @@ import slicer_inspector as slicer
 from stl_cad_generator import _find_openscad, validate_scad
 
 
+P1S_BUILD_MM = 256
 _LIMIT = 128 * 1024 * 1024
 _CONFIG = "metadata/project_settings.config"
 _STUDIO = "metadata/relay_print_studio.config"
@@ -767,6 +768,10 @@ def _active(plate):
             or row["weight_g"] or row["length_m"]]
 
 
+def _is_tpu_95a(material):
+    return re.search(r"\b95\s*A\b", material, re.I) and re.search(r"\bTPU\b", material, re.I)
+
+
 def _route_errors(plate, raw):
     errors = []
     filaments = _active(plate)
@@ -782,7 +787,7 @@ def _route_errors(plate, raw):
     for filament in filaments:
         material = " ".join(filament[key] or "" for key in ("material", "preset"))
         # Catch a 95A preset even when a generic label claims AMS compatibility.
-        if re.search(r"\b95\s*A\b", material, re.I) and re.search(r"\bTPU\b", material, re.I):
+        if _is_tpu_95a(material):
             if filament["feed_route"] == "ams":
                 errors.append(("tpu_in_ams", "Use the external spool for 95A TPU on the first-generation AMS."))
     return errors
@@ -813,12 +818,56 @@ def _flight(summary, plate):
             for row in warnings]
 
 
-def preflight(path, *, plate=1, ams_mapping=None):
+def preflight(path, *, plate=1, ams_mapping=None, material="", feed_route=""):
     """Return the selected plate and any blocking or advisory P1S findings."""
     summary = inspect_file(path, ams_mapping=ams_mapping)
     issues = _flight(summary, plate)
+    if summary["format"] in {"stl", "3mf"} and not summary["is_sliced"] and summary["dimensions_mm"] is not None:
+        from desk import SIZES
+
+        try:
+            with Path(path).open("rb") as stream:
+                mesh = preflight_mesh(stream.read(SIZES + 1), "." + summary["format"],
+                                      material=material, feed_route=feed_route)
+        except (ImportError, ValueError):
+            issues.append({"code": "mesh_geometry_unavailable", "severity": "error",
+                           "message": "The mesh could not be verified. Inspect a supported STL or 3MF before slicing."})
+        else:
+            summary["mesh_preflight"] = mesh
+            issues.extend(mesh["issues"])
     return {"plate": plate, "can_start": not any(row["severity"] == "error" for row in issues),
             "issues": issues, "summary": summary}
+
+
+def preflight_mesh(raw, extension, *, material="", feed_route=""):
+    """Check a geometry-only model before slicing for the P1S."""
+    from mesh_repair import inspect_mesh
+
+    if feed_route not in {"", "ams", "external"}:
+        raise ValueError("Choose the first-generation AMS or the external spool.")
+    mesh = inspect_mesh(raw, extension)
+    fits = all(0 < size <= P1S_BUILD_MM + 1e-6 for size in mesh["dimensions"])
+    issues = []
+    if not fits:
+        issues.append({"code": "p1s_build_volume", "severity": "error",
+                       "message": "The mesh bounds exceed the 256 × 256 × 256 mm P1S build volume or have an empty axis."})
+    if not mesh["volumes"] or mesh["non_manifold"] or mesh["degenerate"]:
+        issues.append({"code": "mesh_topology", "severity": "error",
+                       "message": "Repair open, non-manifold or inconsistently oriented geometry before slicing."})
+    if _is_tpu_95a(material) and feed_route != "external":
+        code = "tpu_in_ams" if feed_route == "ams" else "tpu_route_unknown"
+        issues.append({"code": code, "severity": "error",
+                       "message": "Use the external rear spool for 95A TPU on a P1S with a first-generation AMS."})
+    return {"geometry": mesh, "fits_build_volume": fits, "issues": issues,
+            "can_slice": not issues, "can_start": False}
+
+
+def describe_mesh_preflight(result):
+    fit = "fit the P1S bounds" if result["fits_build_volume"] else "fail the P1S bounds"
+    findings = [issue["message"] for issue in result["issues"]]
+    next_step = ("Slice this geometry in Bambu Studio before printing." if result["can_slice"]
+                 else "Resolve the preflight findings before slicing this geometry in Bambu Studio.")
+    return "\n\n".join([f"Print Studio preflight: the model dimensions {fit}.", *findings, next_step])
 
 
 class _ImplicitFTPS(ftplib.FTP_TLS):

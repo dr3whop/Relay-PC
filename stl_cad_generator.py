@@ -25,6 +25,16 @@ class CadResult:
     backend: str
     guidance: str = ""
 
+    def print_preflight(self, *, material="", feed_route=""):
+        """Check the generated STL when a P1S preflight was requested."""
+        from bambu_print_studio import preflight_mesh
+        from desk import SIZES
+
+        if self.stl_path is None:
+            raise ValueError("Generate an STL before requesting P1S geometry preflight.")
+        with self.stl_path.open("rb") as stream:
+            return preflight_mesh(stream.read(SIZES + 1), ".stl", material=material, feed_route=feed_route)
+
 
 class CadRenderError(RuntimeError):
     """A render failed. The editable source remains at scad_path."""

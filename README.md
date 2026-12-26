@@ -73,6 +73,7 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 ### Maker, audio and standalone utilities
 
 - **Bambu Print Studio and P1S.** In Personal Auto on the PC, attach `.3mf`, `.gcode`, `.stl` or `.scad` for inspection. Ask for an edited copy of slicer settings or OpenSCAD variables, or preflight a sliced plate for a P1S with a first-generation AMS. Relay flags 95A TPU routed through that AMS and recommends the external spool. Each JSON report includes the source part name in its filename. A multi-file response bundles the reports in one ZIP. Connect the printer over LAN to sync its SD job list over FTPS and read MQTT telemetry. Install Bambu Studio or OrcaSlicer for local slicing and confirm launch through the PC bridge API. [Print Studio setup and examples](START_HERE.html#bambu-p1s)
+- **Mesh repair and P1S preflight.** Attach an STL or 3MF in Personal Auto. Inspect watertightness, winding, volume and P1S fit, or ask for repair to export a verified `<part-name>_repaired.3mf`. Include the filament and intended feed route for a material check. Use the external rear spool for 95A TPU with a first-generation AMS. Slice the repaired geometry before printing.
 - **More 3D printing tools.** Use Slicer Inspector for a quick settings report, Maker Assistant for time and material estimates, STL CAD Generator for parametric designs, Filament Tracker for spool inventory, Print Bed Packer for multi-part plates and Nozzle Advisor for material and nozzle guidance.
 - **Smart home, audio, media and briefings.** Connect Home Assistant for Google Home readings and reviewed commands. Use ComfyUI and ACE Music Studio for local audio, cover art, image or video generation. Use Audio Mastering for WAV or MP3, Bluetooth Audio Switcher for Windows endpoints and Scheduled Briefings for print, inventory and Relay status. [Local service setup](START_HERE.html#smart-home)
 - **Standalone PC, research and office tools.** Use LAN diagnostics, bench voice, Snippet Vault, signed webhooks, backup and log diagnosis, dataset curation and prompt A/B evaluation. The research and office table above covers captions, PDF text, diagrams and exports. The capability catalog also describes ComfyUI workflow inspection, prompt refinement, PC health and folder organization.
@@ -112,9 +113,9 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
 | `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
-| `stl_cad_generator` | A downloadable STL and generation details. Uses supported solid templates or an attached OpenSCAD design. | mesh_repair |
+| `stl_cad_generator` | A downloadable STL and optional P1S preflight findings. Uses supported solid templates or an attached OpenSCAD design. | mesh_repair, bambu_print_studio |
 | `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
-| `mesh_repair` | Mesh findings and a verified STL copy when repair succeeds. Reads attached STL or 3MF. Repairs only on request and preserves the input. | bambu_print_studio |
+| `mesh_repair` | Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair. Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing. | bambu_print_studio |
 | `filament_tracker` | Spool inventory or estimated remaining material and shortfall. Uses local spool records and supplied job estimates. | — |
 | `print_bed_packer` | Proposed layouts with plate count and fit findings. Reads attached STL geometry without sending jobs to a printer. | — |
 | `nozzle_advisor` | Nozzle and baseline settings for the specified filament. Provides recommendations. Applies no settings. | — |

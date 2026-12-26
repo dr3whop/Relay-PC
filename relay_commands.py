@@ -114,6 +114,7 @@ _HELP_ALIASES = {
     "desktop": "desktop screen keyboard mouse click clicks",
     "handoff": "handoff handoffs hand delegate delegation delegating transfer transferring specialist specialists",
     "media": "media comfyui image images video videos music render",
+    "mesh": "mesh geometry triangles watertight manifold stl 3mf",
     "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
     "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",
     "capabilities": "capability capabilities features tools skills",
