@@ -208,6 +208,18 @@ class SemanticRoutingTests(TestCase):
         self.assertIn("Pass 1: Ora reached the routing time limit.", result.answer)
         self.assertIn("Pass 2: Ora reached the routing time limit.", result.answer)
 
+    def test_direct_render_followup_rechecks_chat_with_the_scoped_revision_choice(self):
+        from orchestrator import _route_utility
+
+        self.infer.side_effect = [self.completion({"t": "chat"}), self.completion({"t": "revise_media"})]
+        pending = {"previous_media": {"kind": "image", "request": "A red kite in a field."}, "render_request": True}
+        result = _route_utility(self.client, self.ora, "Make the same image with a blue kite.",
+                                "", ("revise_media", "video"), lambda: False, pending=pending)
+        self.assertEqual(result.steps, (dict(tool="revise_media", arguments={}),))
+        self.assertEqual(result.pass_number, 2)
+        recovery = json.loads(self.infer.call_args.args[1]["messages"][1]["content"])
+        self.assertEqual(recovery["available"], ["revise_media"])
+
     def test_second_pass_chat_verdict_does_not_run_audit(self):
         result = self.route({"t": "miss"}, {"t": "chat"})
         self.assertEqual(result.pass_number, 2)

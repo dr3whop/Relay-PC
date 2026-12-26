@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Local media revision recovery
+
+Auto keeps access to the verified adjacent render across a temporary planner failure. The normal revision path retains the original scene, local-only instruction and export settings.
+
 ## December 26, 2026 · Native workbook drafts
 
 Relay asks for real workbook rows, checks their shape before review and retries malformed drafts. A literal title supplied by the user can name the proposed Excel file.

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Revision source recovery
+
+Personal Auto keeps a scoped receipt for the last generated image, clip or movie when a revision encounters a temporary planning failure. The follow-up still uses that receipt and the original settings. A request that clearly asks for another render can receive a focused routing recheck.
+
 ### Native Excel drafts
 
 Excel mode validates workbook rows before showing the save review. A malformed draft gets one retry, and an explicitly supplied title can name the workbook through the existing file checks.

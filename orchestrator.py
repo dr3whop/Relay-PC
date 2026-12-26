@@ -1008,7 +1008,8 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
     explicit_music = _explicit_music_step(prompt) if "music" in names else None
     evidence = ()
     received = False
-    for pass_number, budget in enumerate((10, 5), start=1):
+    previous_render = pending and pending.get("previous_media")
+    for pass_number, budget in enumerate((15 if previous_render else 10, 5), start=1):
         deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
@@ -1035,6 +1036,10 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
             return UtilityRouting((explicit_music,))
         if steps is not None:
             plan, continued = steps
+            if not plan and pass_number == 1 and previous_render and pending.get("render_request"):
+                names = ("revise_media",)
+                evidence += ("Check whether the user wants a revision of the adjacent completed render.",)
+                continue
             return UtilityRouting(plan, pass_number, continued=continued)
         evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
     evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
@@ -1081,7 +1086,24 @@ def _clarify_utility(steps, *, attached, prompt):
         return _route_message(" ".join(missing), dict(steps=steps, request=prompt))
 
 
-def _semantic_utility(core, actor, data, cancelled):
+def _media_revision_source(core, actor, topic, previous, pending):
+    source_id = (pending or {}).get("render_source") or previous["id"]
+    if source_id == previous["id"] and previous["mode"] != "comfy":
+        return None
+    try:
+        source = core.job(source_id)
+    except ValueError:
+        return None
+    if (source["topic"] == topic and source["actor"] == actor["id"]
+            and source["project"] == projects.OWNER and source["origin"] == "desktop"
+            and source["state"] == "done" and source["mode"] == "comfy"
+            and source["option"] in ("auto-image", "auto-video", "auto-movie")
+            and source["output"] and not source["files"]
+            and not any(source["context"].get(key) for key in ("removedMedia", "movieSource"))):
+        return source
+
+
+def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if (core.offline or data.get("mode", "chat") != "chat"
             or any(data.get(key) for key in ("assistantProfile", "draft", "links", "targets", "due",
                                              "option", "branch", "saveCopy"))
@@ -1095,24 +1117,26 @@ def _semantic_utility(core, actor, data, cancelled):
         project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
         model = core.pref("model")
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
-        previous = _previous_turn(core, actor["id"], data.get("topic", ""), None, immediate=True)
+        topic = data.get("topic", "")
+        previous = _previous_turn(core, actor["id"], topic, None, immediate=True)
         pending = None
         media = ""
+        media_source = None
         if previous and previous["state"] == "done":
-            if not files and previous["mode"] == "comfy":
-                saved = core.job(previous["id"])
-                option = saved["option"]
-                if (option in ("auto-image", "auto-video", "auto-movie") and saved["output"]
-                        and not previous["context"].get("removedMedia") and previous["files"] == "[]"
-                        and not previous["context"].get("movieSource")):
-                    media = option.removeprefix("auto-")
-                    pending = dict(previous_media=dict(kind=media, request=previous["prompt"][:2000]))
             step = previous["context"].get("chatUtility")
             if isinstance(step, dict) and step.get("tool") == "route_message":
                 pending = step["arguments"].get("pending")
-                if pending and not files:
+            if not files:
+                media_source = _media_revision_source(core, actor, topic, previous, pending)
+                if media_source:
+                    media = media_source["option"].removeprefix("auto-")
+                    pending = dict(previous_media=dict(kind=media, request=media_source["prompt"][:2000]),
+                                   render_request=kind in ("image", "video", "animate", "movie"))
+                elif pending and not pending.get("render_source"):
                     saved_files = json.loads(previous["files"])
                     inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
+            if pending and pending.get("render_source"):
+                pending = None
     context = attachment_context(prompt, inputs)
     names = (*_eligible_utilities(), "video", "weather", "library", "xlsx")
     if inputs:
@@ -1134,22 +1158,24 @@ def _semantic_utility(core, actor, data, cancelled):
         plan = _utility_plan(selected)
         return Decision("utility", prompt, utility=plan) if plan else None
     if selected.answer:
-        return Decision("utility", prompt, utility=_route_message(selected.answer))
+        retry = {"render_source": media_source["id"]} if media_source else None
+        return Decision("utility", prompt, prior=previous["id"] if retry else "",
+                        utility=_route_message(selected.answer, retry))
     if not selected.steps:
         return Decision("chat", prompt)
     steps = selected.steps
     if any(step["tool"] == "revise_media" for step in steps):
         if not media or len(steps) != 1:
             return Decision("chat", prompt)
-        revised = previous["prompt"] + "\n\nRequested revision: " + prompt
+        revised = media_source["prompt"] + "\n\nRequested revision: " + prompt
         if len(revised) > 12000:
             return Decision("utility", prompt, utility=_route_message(
                 "Write a shorter revision or describe the new scene in a new chat."))
         args = {"revised_prompt": revised}
         if media == "video":
-            args.update(scene=revised, seconds=video_seconds(prompt) or previous["context"].get("videoSeconds", 5))
+            args.update(scene=revised, seconds=video_seconds(prompt) or media_source["context"].get("videoSeconds", 5))
         if media == "movie":
-            meta = previous["context"]
+            meta = media_source["context"]
             voice, ace = meta.get("movieNarration"), meta.get("movieAce")
             score = ("ace-narrated" if voice else "ace") if ace else (
                 "narrated" if voice else meta.get("movieScore", "silent"))
@@ -3099,7 +3125,7 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and not (kind == "web" and (_FRESH.search(request) or "://" in _subject(request)))
             and kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
-        if selected := _semantic_utility(core, actor, data, cancelled):
+        if selected := _semantic_utility(core, actor, data, cancelled, kind=kind):
             if selected.kind != "chat":
                 # Preserve the native image routes if utility selection failed.
                 if (kind in ("image", "image-question") and isinstance(selected.utility, dict)
