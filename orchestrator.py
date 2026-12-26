@@ -1149,7 +1149,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         names += ("music",)
     if files or _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
         names = tuple(name for name in names if name != "weather")
-    elif not files and _WEB.match(_request(prompt)):
+    elif not inputs and not media and _standalone_public(_request(prompt)):
         names += ("web",)
     stop = cancelled or core.stopping.is_set
     options = {"pending": pending} if pending else {}
@@ -1223,7 +1223,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
             return Decision(name, original, prior=prior, inherited_files=inherited, route_pass=selected.pass_number)
         if name == "weather" and not (files or inherited) and _weather_place(args["location"]):
             return Decision("weather", original, prior=prior, parameters=args, route_pass=selected.pass_number)
-        if name == "web":
+        if name == "web" and "web" in names and not (files or inherited):
             term = args["query"]
             # Accept a literal public query from the current request or its clarification.
             normalized = term.strip().casefold()
