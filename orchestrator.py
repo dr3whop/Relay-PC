@@ -1006,34 +1006,46 @@ def _explicit_music_step(prompt):
 
 
 _MEDIA_ROUTE = (
-    "Choose the intent of the latest request relative to the previous completed Relay render. "
-    "revise means create another version of that same image, video or movie, including requests to change a detail. "
-    "discuss means conversation, critique or questions without an action. other means any independent action or new artifact. "
-    'Return only {"intent":"revise"}, {"intent":"discuss"} or {"intent":"other"}.'
+    "Choose how the new message relates to the previous Relay render. "
+    "revise means create another version of the same image, video or movie. "
+    "discuss means conversation or critique without an action. Other actions and independent new creations are other. "
+    "For revise, return scene as one complete standalone generation prompt. Preserve unchanged composition, "
+    "setting, style, chronology, duration and audio constraints. Apply new instructions wherever they override old ones. "
+    "Remove superseded details entirely. When changing an object's color or attribute, replace the original attribute "
+    "on the same object. Do not add new objects or scene beats unless requested. Keep explicit local-only constraints. "
+    "A silent scene has zero music, narration, dialogue, sound effects, ambient or natural sound. "
+    "Keep the scene to one short paragraph. For discuss or other, omit scene. Return one JSON object."
 )
 _MEDIA_INTENTS = ("revise", "discuss", "other")
 
 
 def _classify_media_revision(client, model, prompt, source, stopped):
-    schema = dict(type="object", properties={"intent": dict(type="string", enum=list(_MEDIA_INTENTS))},
+    schema = dict(type="object", properties={"intent": dict(type="string", enum=list(_MEDIA_INTENTS)),
+                                             "scene": dict(type="string", maxLength=2000)},
                   required=["intent"], additionalProperties=False)
-    response_format = dict(type="json_schema", json_schema=dict(name="relay_media_intent", schema=schema))
+    response_format = dict(type="json_schema", json_schema=dict(name="relay_media_revision", schema=schema))
     inputs = dict(kind=source["kind"], previous_request=source["request"], request=prompt)
     raw = client.classify_tool_intent(model, (), _MEDIA_ROUTE, inputs, response_format, stopped,
-                                     time.monotonic() + 45, max_tokens=18)
+                                     time.monotonic() + 45, max_tokens=240)
     choice = json.loads(raw)
-    if isinstance(choice, dict) and choice.keys() == {"intent"} and choice["intent"] in _MEDIA_INTENTS:
-        return choice["intent"]
+    if not isinstance(choice, dict) or choice.keys() - {"intent", "scene"}:
+        return None, ""
+    intent, scene = choice.get("intent"), choice.get("scene")
+    if intent == "revise" and isinstance(scene, str) and 0 < len(scene.strip()) <= 2000:
+        return intent, scene.strip()
+    if intent in ("discuss", "other") and "scene" not in choice:
+        return intent, ""
+    return None, ""
 
 
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None):
     if pending and (source := pending.get("previous_media")):
         try:
-            intent = _classify_media_revision(client, model, prompt, source, stopped)
+            intent, scene = _classify_media_revision(client, model, prompt, source, stopped)
         except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-            intent = None
+            intent, scene = None, ""
         if intent == "revise":
-            return UtilityRouting((dict(tool="revise_media", arguments={}),))
+            return UtilityRouting((dict(tool="revise_media", arguments=dict(scene=scene)),))
         if intent == "discuss":
             return UtilityRouting(media_discussion=True)
         if intent != "other":
@@ -1198,10 +1210,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if any(step["tool"] == "revise_media" for step in steps):
         if not media or len(steps) != 1:
             return Decision("chat", prompt)
-        revised = media_source["prompt"] + "\n\nRequested revision: " + prompt
-        if len(revised) > 12000:
-            return Decision("utility", prompt, utility=_route_message(
-                "Write a shorter revision or describe the new scene in a new chat."))
+        revised = steps[0]["arguments"]["scene"]
         args = {"revised_prompt": revised}
         if media == "video":
             args.update(scene=revised, seconds=video_seconds(prompt) or media_source["context"].get("videoSeconds", 5))
@@ -3548,6 +3557,7 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
 def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     prompt,topic=d["prompt"],d.get("topic","")
     kind,request=decision.kind,decision.request
+    revision_request = prompt if decision.parameters and "revised_prompt" in decision.parameters else ""
     if decision.prior and (kind == "utility" or decision.parameters is not None or kind == "web"):
         latest = _previous_turn(core,session["id"],topic,anchor,immediate=True)
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
@@ -3797,4 +3807,4 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     return core.submit(d,session,search=search,routed_key=routed_key,article=article,academic=academic,
                        paper=decision.paper or paper is not None,research_from=research_from,deep=deep,
                        source_request=source,planned_reasoning=decision.reasoning,question=decision.question,
-                       related=related)
+                       related=related,revision_request=revision_request)

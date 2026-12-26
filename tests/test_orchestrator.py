@@ -848,7 +848,8 @@ class Jobs(TestCase):
                 job = self.core.job(initial["id"])
                 self.core.update(initial["id"], state="done", output="synthetic.mp4",
                                  context=json.dumps(job["context"] | meta))
-                selection = UtilityRouting((dict(tool="revise_media", arguments={}),))
+                scene = "A kite above a farm under cloudy skies."
+                selection = UtilityRouting((dict(tool="revise_media", arguments={"scene": scene}),))
                 with (mock.patch("orchestrator._utility_steps", return_value=selection) as route,
                       mock.patch.object(self.core, "submit", return_value={"queued": True}) as submit):
                     self.assertEqual(self.submit("This time show it under cloudy skies.", topic=initial["topic"]),
@@ -858,8 +859,8 @@ class Jobs(TestCase):
                                  {"kind": option.removeprefix("auto-"), "request": "A kite above a farm"})
                 data = submit.call_args.args[0]
                 self.assertEqual((data["mode"], data["option"]), ("comfy", option))
-                self.assertIn("A kite above a farm", data["prompt"])
-                self.assertIn("This time show it under cloudy skies.", data["prompt"])
+                self.assertEqual(data["prompt"], scene)
+                self.assertEqual(submit.call_args.kwargs["revision_request"], "This time show it under cloudy skies.")
                 if option == "auto-video":
                     self.assertEqual(data["videoSeconds"], 10)
                 if option == "auto-movie":
@@ -882,15 +883,31 @@ class Jobs(TestCase):
         pending = receipt["context"]["chatUtility"]["arguments"]["pending"]
         self.assertEqual(pending, {"render_source": initial["id"]})
 
-        chosen = UtilityRouting((dict(tool="revise_media", arguments={}),))
+        merged = "A blue paper kite above a pale grassy field. Local only."
+        chosen = UtilityRouting((dict(tool="revise_media", arguments={"scene": merged}),))
         with (mock.patch("orchestrator._utility_steps", return_value=chosen) as route,
               mock.patch.object(self.core, "submit", return_value={"queued": True}) as submit):
             self.assertEqual(self.submit(revision, topic=initial["topic"]), {"queued": True})
         self.assertEqual(route.call_args.kwargs["pending"]["previous_media"]["request"], original)
         data = submit.call_args.args[0]
         self.assertEqual((data["mode"], data["option"]), ("comfy", "auto-image"))
-        self.assertTrue(data["prompt"].startswith(original))
-        self.assertTrue(data["prompt"].endswith(revision))
+        self.assertEqual(data["prompt"], merged)
+        self.assertEqual(submit.call_args.kwargs["revision_request"], revision)
+
+    def test_media_rewrite_keeps_the_user_turn_distinct_from_the_render_scene(self):
+        from orchestrator import UtilityRouting
+
+        original = self.core.submit(dict(mode="comfy", option="auto-image", prompt="Draw a red kite at dusk."), self.owner)
+        self.core.update(original["id"], state="done", output="fixture.png")
+        request = "Make the same picture with a blue kite."
+        scene = "Draw a blue kite at dusk."
+        routing = UtilityRouting((dict(tool="revise_media", arguments={"scene": scene}),))
+        with mock.patch("orchestrator._utility_steps", return_value=routing):
+            revision = self.submit(request, topic=original["topic"])
+        self.assertEqual(self.core.job(revision["id"])["prompt"], scene)
+        rows = self.core.thread_data(original["topic"], self.owner)
+        self.assertEqual([r["prompt"] for r in rows], ["Draw a red kite at dusk.", request])
+        self.assertEqual(rows[1]["renderScene"], scene)
 
     def test_previous_render_uses_one_compact_decision_and_keeps_discussion_local(self):
         from orchestrator import _route_utility
@@ -899,7 +916,8 @@ class Jobs(TestCase):
         pending = {"previous_media": {"kind": "video", "request": "A silent red kite over a field."}}
         names = ("revise_media", "web")
         with mock.patch("orchestrator.time.monotonic", return_value=100):
-            for reply, expected, discussion in (('{"intent":"revise"}', ("revise_media",), False),
+            for reply, expected, discussion in (('{"intent":"revise","scene":"A silent blue kite over a field."}',
+                                                 ("revise_media",), False),
                                                 ('{"intent":"discuss"}', (), True)):
                 with self.subTest(reply=reply):
                     client.reset_mock()
@@ -925,6 +943,11 @@ class Jobs(TestCase):
             self.assertIn("Retry in this chat", failed.answer)
             general.assert_not_called()
             client.classify_tool_intent.side_effect = None
+            for invalid in ('{"intent":"revise"}', '{"intent":"discuss","scene":"An unexpected new scene"}'):
+                client.classify_tool_intent.return_value = invalid
+                result = _route_utility(client, "ora", "Make another version.", "", names, lambda: False, pending=pending)
+                self.assertIn("Retry in this chat", result.answer)
+            general.assert_not_called()
             client.classify_tool_intent.return_value = '{"intent":"other"}'
             selected = _route_utility(client, "ora", "Export a workbook.", "", names, lambda: False, pending=pending)
             self.assertEqual(selected.steps[0]["tool"], "xlsx")

@@ -211,18 +211,19 @@ class SemanticRoutingTests(TestCase):
     def test_direct_render_followup_sends_only_the_scoped_decision(self):
         from orchestrator import _route_utility
 
-        self.infer.return_value = self.completion({"intent": "revise"})
+        scene = "A blue kite in a field."
+        self.infer.return_value = self.completion({"intent": "revise", "scene": scene})
         pending = {"previous_media": {"kind": "image", "request": "A red kite in a field."}}
         result = _route_utility(self.client, self.ora, "Make the same image with a blue kite.",
                                 "", ("revise_media", "video"), lambda: False, pending=pending)
-        self.assertEqual(result.steps, (dict(tool="revise_media", arguments={}),))
+        self.assertEqual(result.steps, (dict(tool="revise_media", arguments={"scene": scene}),))
         self.assertEqual(result.pass_number, 1)
         self.infer.assert_called_once()
         payload = self.infer.call_args.args[1]
         inputs = json.loads(payload["messages"][1]["content"])
         self.assertEqual(inputs, dict(kind="image", previous_request="A red kite in a field.",
                                       request="Make the same image with a blue kite."))
-        self.assertEqual(payload["max_tokens"], 18)
+        self.assertEqual(payload["max_tokens"], 240)
         options = payload["response_format"]["json_schema"]["schema"]["properties"]["intent"]["enum"]
         self.assertEqual(options, ["revise", "discuss", "other"])
 

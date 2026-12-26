@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Reconciled visual revisions
+
+Visual follow-ups send one revised scene to the local renderer. The thread keeps the user's exact follow-up. The existing scope, video duration and movie audio settings still govern the job.
+
 ### Current-version source retrieval
 
 For today's named release or version, public research also tries the literal subject without the opening day qualifier. The page reader preserves a matching visible release row when general prose omits the version.

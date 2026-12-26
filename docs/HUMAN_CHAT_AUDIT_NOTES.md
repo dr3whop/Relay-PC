@@ -5103,3 +5103,19 @@ PR #214 passed 2,496 Python and 516 Node checks with dependencies. Three differe
 The exact image-generator prompt refinement replay at 390 × 844 selected “Rewriting the prompt.” It returned an editable prompt with the date and time most prominent, two colors, and street readability. It created no image job. The normal viewport was restored.
 
 With the unchanged public research worker, “today's Python stable release” produced no sources. Both “Python stable release” and “Python release downloads” read the official Python downloads page. The difference was observed in bounded direct retrieval with no model dispatch. The initial cold visual candidate check failed an earlier test that expected two passes. The revised regression asserts one compact request with only the allowed decisions and the previous render's scoped prompt.
+
+## 2026-12-26T03:52:00-05:00 — Concrete image comparison and verified current release
+
+PR #215 passed 2,498 Python and 516 Node checks with dependencies and deployed on synchronized Windows main. On the exact local watercolor replay, the first PNG decoded at 512 × 512 in 82.41 seconds. The immediate revision reached the native renderer in under 29 seconds and finished in 99.17 seconds with a separate 512 × 512 file. Both pictures were inspected in the app. The revision retained a large red kite and added a smaller blue kite. The persisted render instruction contained both colors. The two exact synthetic images and their chat were removed after readback.
+
+A new short video request made immediately after the completed image revision reached two general routing timeouts without creating an artifact. The exact original video prompt had produced a silent preview when run with Ora already warm. The general cold-route budget remains a separate issue.
+
+PR #216 passed 2,500 Python and 516 Node checks with dependencies. The original source lookup retrieved historical prose and missed the current version. The new query and reader preserved the publisher's release table row. At 1280 × 900 the exact live prompt returned Python 3.15.3 and December 8, 2026. Expanding the citation showed the same version and date. [Python downloads](https://www.python.org/downloads/)
+
+The candidate sends a single reconciled scene to the renderer and preserves the user's exact revision in chat. The direct local Ora probes supplied blue-only image and video prompts while keeping the setting, style and silence instructions. The initial direct movie synthesis exceeded the audit probe's 12-second limit. It has a separate bounded test before live production.
+
+## 2026-12-26T03:56:40-05:00 — Video revision readback and movie draft boundary
+
+On the installed build, the exact red-kite preview and immediate revision both saved silent MP4s. Each decoded 17 frames at 416 × 240 with a duration of 1.0625 seconds. The revision reached native rendering in 30.44 seconds. A representative frame still showed a red kite after the requested color change. Both exact artifacts, the frame comparison and the owned chat were removed.
+
+The bounded direct movie synthesis produced a blue boat and kept the curb, stream, pond and 30-second length. It added natural sound language despite calling the film silent. The candidate now defines silence without ambient or natural sound and asks for a short scene. The existing export score continues to set the audio policy separately from the scene text.

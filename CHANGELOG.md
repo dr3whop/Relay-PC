@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Coherent visual revisions
+
+The local visual follow-up planner combines changed details and retained scene instructions into one render prompt. Chat still displays the exact revision request.
+
 ## December 26, 2026 · Current release evidence
 
 Public research can find current publisher release pages when a day qualifier causes the original search to return no matches. The reader preserves relevant release rows alongside existing page checks.
