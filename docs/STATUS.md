@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Resident model badge
+
+The PC badge reads LM Studio's native resident instance list. The model picker continues to list available models.
+
 ### Recurring movie objects
 
 The local movie planner can keep a recurring object's material, scale, shape and color in its checked shot prompts. It preserves the separate character bindings and the existing export audio settings.

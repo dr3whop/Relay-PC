@@ -503,11 +503,11 @@ function telemetryVram(raw){
 }
 function telemetryModel(){
   if(telemetryModels===false)return ['LM Studio offline','LM Studio offline'];
-  const list=desktopMode()?telemetryModels?.vision_models:telemetryModels?.models;
+  const list=telemetryModels?.loaded_models;
   if(!Array.isArray(list))return ['LM Studio —','LM Studio status unavailable'];
   const models=list.filter(id=>typeof id==='string'&&id.trim());
   const selected=desktopMode()?data.vision_model:activeModel();
-  const model=models.includes(selected)?selected:desktopMode()&&models.length===1?models[0]:'';
+  const model=models.includes(selected)?selected:models.length===1?models[0]:'';
   if(model)return [model.replace(/^.*\//,''),'Loaded in LM Studio: '+model];
   if(models.length>1)return [models.length+' models loaded',models.length+' models loaded in LM Studio'];
   return ['No model loaded','No model loaded in LM Studio'];
@@ -3274,7 +3274,7 @@ async function probe(){
   const session=ticket;
   lastCheck=Date.now();
   try{
-    const r=await api('models');
+    const r=await api('models',{residency:true});
     if(ticket!==session||!data)return;
     online=!data.model||Array.isArray(r?.models)&&r.models.includes(activeModel());
     telemetryModels=r;
@@ -3380,7 +3380,7 @@ async function loadModels(reconnecting=false){
   const token=reconnecting?'':$('lmkey').value.trim();
   if(!reconnecting)panel.innerHTML='<p class="small">Checking LM Studio…</p>';
   try{
-    const result=await api('models',token?{token,details:true}:{details:true});
+    const result=await api('models',token?{token,details:true}:{details:true,residency:true});
     if(!relevant())return;
     if(!token)telemetryModels=result;
     if(!reconnecting)$('lmkey').value='';

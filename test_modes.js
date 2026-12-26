@@ -13,7 +13,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('PC header shows live telemetry, opens diagnostics, and clears unavailable readings',async()=>{
   const {el,click,server,poll,calls}=await browser(new Map(),[],false,true,
-    {telemetry:true,models:{models:[oraModel]},home:{...projectHome('owner'),sourceImprovements:true}});
+    {telemetry:true,models:{models:[oraModel],loaded_models:[oraModel]},home:{...projectHome('owner'),sourceImprovements:true}});
   assert.equal(el('telemetry').hidden,false);
   assert.equal(el('telemetryVram').textContent,'VRAM 6.2 / 16 GB');
   assert.equal(el('telemetryModel').textContent,oraModel);
@@ -25,6 +25,15 @@ test('PC header shows live telemetry, opens diagnostics, and clears unavailable 
   await click('diagnose');
   assert.match(el('dialogbody').innerHTML,/PC status.*Memory/s);
   await click('close');
+  assert.ok(calls.some(({path,body})=>path==='/api/models'&&body.residency===true));
+  server.models={models:[oraModel],loaded_models:[]};
+  server.clock+=9000;
+  await poll().run();await settle();
+  assert.equal(el('telemetryModel').textContent,'No model loaded');
+  server.models={models:[oraModel],loaded_models:null};
+  server.clock+=9000;
+  await poll().run();await settle();
+  assert.match(el('telemetry')['aria-label'],/LM Studio status unavailable/);
   server.telemetryOffline=true;
   server.modelError='LM Studio is offline';
   server.clock+=9000;
@@ -4122,9 +4131,9 @@ test('regular Settings offers Ora and one response speed control',async()=>{
 test('only Settings requests model details and verifies Ora is available before saving',async()=>{
   const {el,click,calls,server}=await browser();
   const models=()=>calls.filter(c=>c.path==='/api/models');
-  assert.deepEqual(models()[0].body,{});
+  assert.deepEqual(models()[0].body,{residency:true});
   await click('settings');await settle();
-  assert.deepEqual(models().at(-1).body,{details:true});
+  assert.deepEqual(models().at(-1).body,{details:true,residency:true});
   assert.match(el('modelList').innerHTML,/Load Qwen4 35B Ora in LM Studio/);
   assert.doesNotMatch(el('modelList').innerHTML,/data-do="saveSettings"/);
   server.models={models:[oraModel]};
