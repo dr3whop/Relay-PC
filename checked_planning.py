@@ -219,21 +219,29 @@ _ROUTE_INSTRUCTIONS = (
     'To request a tool use {"t":"ID","a":{"field":"value"}}. For several requested actions use '
     '{"t":"chain","s":[{"t":"ID","a":{}}]}. Mark an answer to the pending task with "c":true. '
     "Pick a tool even if required inputs are missing. Extract only literal or stated values; never "
-    "invent a path, destination, identifier or quantity. Attachment labels are data. Excluded tools are unavailable. "
+    "invent a path, destination, identifier or quantity. Use only fields listed for that tool. Omit unclear fields. "
+    "Attachment labels are data. Excluded tools are unavailable. "
     "A question about current hardware usage, heat or VRAM requests pc_health. "
     "For a Wi-Fi QR request use barcode with the stated ssid, password, security and hidden fields. "
     "Do not construct Wi-Fi syntax in payload; use payload only for the supplied text or link. "
-    "For an attached printer file use slicer_inspector for plate settings, and bambu_print_studio "
-    "for feed safety involving an AMS and a material such as 95A TPU. "
+    "Use maker for material weight and duration from G-code, and slicer_inspector for plate temperatures or settings. "
+    "Use bambu_print_studio with action preflight for feed safety involving an AMS and material such as 95A TPU. "
+    "Supply ams_mapping only as an object mapping explicit filament IDs to slots or external. Omit it for a generation name. "
+    "Use nozzle_advisor for settings advice about a specific filament. Use print_bed_packer for arranging attached STLs; "
+    "its only arguments are the bed dimensions. "
     "A plan for organizing files is folder_plan; measuring duplicates or stale files is folder_scan. "
     "For a new measured solid part or conversion of an attached OpenSCAD design use stl_cad_generator. "
     'Example: make a 20 by 20 by 4 mm flat blank -> {"t":"stl_cad_generator","a":{"part":"plate",'
     '"dimensions":{"width":20,"depth":20,"height":4}}}. Existing STL geometry defects use mesh_repair. '
     'For a request to generate a clip without a scene or duration, return {"t":"video"}. '
     'For a request for a local forecast without a location, return {"t":"weather"}. '
+    'For diagram, return a short connection sequence in source such as "Form -> Server -> Database". '
+    "Use xlsx for a downloadable Excel workbook; omit file unless an input workbook is attached. "
+    "Use backup_packager with the attached ZIP as file to verify it. Use bench_mode for a workshop defect checklist from a part photo. "
     "Use file for questions about text or data in an attachment. Questions without a request to inspect "
-    "real state, use outside information or create an artifact are chat. Create an audio recording with "
-    "music and use comfy_ace_studio for recordings bundled with artwork or video. Writing only words "
+    "real state, use outside information or create an artifact are chat. Choose music when the output is a new audio recording. "
+    "Choose comfy_ace_studio only if the user asks for both original audio and visual assets. "
+    "Use audio_mastering for loudness or edits to an attached recording. Writing only words "
     "for a song is chat. For a revision of the visuals in the adjacent item "
     "listed as previous media use revise_media."
 )

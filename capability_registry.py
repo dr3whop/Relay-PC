@@ -47,9 +47,9 @@ TOOLS = {
     "scheduled_briefing": _tool("Build a morning or evening briefing with active prints, spool alerts and queued Relay work, or check daily briefing times and the latest scheduled recap.",
                                  action=("string", "Either run for a fresh recap or status for the schedule and last recap."),
                                  period=("string", "Either morning or evening, if specified.")),
-    "comfy_ace_studio": _tool("Make a song, create a track, or generate original music from a theme or genre. "
-                              "Preview ACE Music audio with ComfyUI cover art and an optional MP4 visualizer. "
-                              "Use audio_mastering to edit an attached recording.",
+    "comfy_ace_studio": _tool("Preview a combined production when the user requests both original music and visual media. "
+                              "The bundle pairs a recording with ComfyUI cover art, a visualizer or both. "
+                              "Use music for an audio recording on its own.",
                               concept=("string", "Shared creative concept for music and artwork."),
                               preset=("string", "Named studio mood preset, if specified."),
                               bpm=("integer", "Beats per minute."), seconds=("integer", "Track duration in seconds."),
@@ -109,16 +109,19 @@ TOOLS = {
                               file=_FILE, color=("string", "Spool color supplied by the user."),
                               spool_id=("string", "Known inventory spool identifier."),
                               grams=("number", "Required filament mass in grams.")),
-    "print_bed_packer": _tool("Arrange attached STL parts on print plates using their mesh dimensions and available bed area.",
+    "print_bed_packer": _tool("Lay out all attached STL parts on a print bed or minimize the number of plates. "
+                              "The attachment list already identifies the parts; supply only bed dimensions if given.",
                               bed_width_mm=("number", "Usable bed width in millimeters."),
                               bed_depth_mm=("number", "Usable bed depth in millimeters.")),
-    "nozzle_advisor": _tool("Recommend slicer settings for a material and nozzle size given desired strength or detail.",
+    "nozzle_advisor": _tool("Recommend a nozzle and baseline slicer settings for a named filament material, including detail, "
+                           "strength and flexible materials. A concrete settings recommendation uses this tool.",
                            material=("string", "Filament material."),
                            nozzle_mm=("number", "Nozzle diameter in millimeters.")),
     "comfy_workflow_manager": _tool("Inspect or edit the node graph in a ComfyUI workflow JSON. Review node types, prompts, seeds and model settings.",
                                    file=_FILE, prompt=("string", "Replacement generation prompt."),
                                    seed=("integer", "Replacement seed.")),
-    "audio_mastering": _tool("Analyze or normalize audio loudness and apply fades to an attached WAV or MP3 recording.",
+    "audio_mastering": _tool("Analyze the loudness of an attached WAV or MP3 audio recording, or master its levels and fades into a copy. "
+                             "Use analyze for a loudness question and master for an edit.",
                              file=_FILE, action=("string", "Either analyze or master the attachment."), target_lufs=("number", "Target integrated loudness."),
                              fade_in_sec=("number", "Fade-in duration in seconds."),
                              fade_out_sec=("number", "Fade-out duration in seconds.")),
@@ -130,14 +133,16 @@ TOOLS = {
                              variant_b=("string", "Second prompt variant.")),
     "network_scanner": _tool("Check reachability of owner-specified devices on their private LAN.",
                              target=("string", "An explicitly supplied private IPv4 host address.")),
-    "bench_mode": _tool("Describe a photo of a physical part as a short hands-free workshop inspection.", file=_FILE, text=_TEXT),
+    "bench_mode": _tool("Give a shop-floor fit, finish and visible-defect checklist for an attached photo of a physical part. "
+                        "Use image-question for general descriptions or isolated image details.", file=_FILE, text=_TEXT),
     "snippet_vault": _tool("Find and fill reusable saved snippets or templates by their subject.", query=_TEXT,
                            variables=("object", "Values for named template variables.")),
     "webhook_bridge": _tool("Validate a signed Relay ping webhook and return a receipt. Attach the exact signed webhook JSON bytes.",
                             file=_FILE,
                             timestamp=("string", "Signed event timestamp."),
                             signature=("string", "Signature supplied by the webhook sender.")),
-    "xlsx": _tool("Create an Excel workbook with tabular output such as formulas, data or summaries.", file=_FILE),
+    "xlsx": _tool("Create a native downloadable Excel .xlsx workbook, including tables, formulas or summaries, "
+                  "from user-provided data or a requested blank template.", file=_FILE),
     "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE),
     "revise_media": _tool("Generate a revised version of the adjacent completed local picture, short video or "
@@ -150,7 +155,8 @@ TOOLS = {
                      "Use for current temperature, rain, wind or a weekend forecast. Ask for a location if missing.",
                      location=("string", "Literal city and optional state, or US ZIP code, supplied by the user.")),
     "web": _tool("Search public web sources for a current fact or a requested public topic.", query=_TEXT),
-    "music": _tool("Generate an original audio track with ACE Music from a creative concept.",
+    "music": _tool("Generate an original audio track with ACE Music. Choose this for a song, beat, instrumental or "
+                   "sung lyrics with no accompanying artwork or video requested.",
                    concept=("string", "Theme, subject, genre or musical direction."),
                    seconds=("integer", "5 to 600 seconds. Defaults to 30."), lyrics=_TEXT),
     "library": _tool("Retrieve relevant reference passages from the user's indexed local Library.", query=_TEXT),
