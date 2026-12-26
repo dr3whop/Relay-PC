@@ -89,6 +89,19 @@ class SemanticSelectionTests(TestCase):
         self.assertEqual(missing_inputs("music", {}), ("the theme or style",))
         self.assertFalse(missing_inputs("music", {"concept": "country living"}))
 
+    def test_bambu_print_studio_registered_for_semantic_selection(self):
+        from capability_registry import build_capability_manifest, missing_inputs
+
+        tool = "bambu_print_studio"
+        self.assertIn(f"{tool}: Inspect 3MF", build_capability_manifest())
+        for action in ("inspect", "edit", "preflight", "open"):
+            self.assertEqual(missing_inputs(tool, {"action": action}), ("an attachment or its filename",))
+        self.assertFalse(missing_inputs(tool, {"action": "sync"}))
+        step = {"tool": tool, "arguments": {"action": "edit", "nozzle_temp": 225.5}}
+        classify = mock.Mock(return_value=json.dumps(dict(intent="tools", confidence=0.95, steps=[step])))
+        self.assertEqual(select_tools("Set the hotend to 225.5", self.context, classify), (step,))
+        self.assertIn(tool, classify.call_args.args[1]["tools"])
+
     def test_validated_order_and_structured_fallback(self):
         steps = [
             {"tool": "maker", "arguments": {"file": "part.3mf"}},

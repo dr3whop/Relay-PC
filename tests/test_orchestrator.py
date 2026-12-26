@@ -715,6 +715,78 @@ class Jobs(TestCase):
         with self.assertRaises(ValueError):
             bridge_request(self.core, self.owner, "slicer_inspector", "inspect", {"file": "../plate.gcode"})
 
+    def test_bambu_print_studio_routes_all_four_attachment_types(self):
+        from orchestrator import UtilityRouting
+        from tests.test_bambu_print_studio import GCODE, MODEL, SUBMODEL
+
+        project = io.BytesIO()
+        with ZipFile(project, "w") as archive:
+            archive.writestr("3D/3dmodel.model", MODEL)
+            archive.writestr("3D/Objects/sub.model", SUBMODEL)
+        fixtures = {
+            "plate.3mf": project.getvalue(),
+            "plate.gcode": GCODE.encode(),
+            "part.stl": bytes(80) + (1).to_bytes(4, "little") + bytes(50),
+            "part.scad": b"width = 12;\ncube(width);",
+        }
+        tool = "bambu_print_studio"
+        choice = UtilityRouting(steps=({"tool": tool, "arguments": {"action": "inspect"}},), pass_number=1)
+        with mock.patch("orchestrator._utility_steps", side_effect=lambda *a, **kw: choice) as select:
+            for filename, raw in fixtures.items():
+                with self.subTest(filename=filename):
+                    name = self.core.upload(filename, raw, projects.OWNER)
+                    ticket = self.submit("What can you tell me about this part?", files=[name])
+                    row = self.utility_result(ticket, tool)
+                    self.assertIn("Print Studio inspection", row["answer"])
+                    report = json.loads(projects.read(self.core, row["output"], projects.OWNER))
+                    self.assertEqual(report["format"], Path(filename).suffix[1:])
+                    self.assertIn(name, select.call_args.args[3])
+                    self.assertIn(tool, select.call_args.args[4])
+
+    def test_bambu_print_studio_edit_and_tpu_preflight(self):
+        from tests.test_bambu_print_studio import GCODE
+
+        tool = "bambu_print_studio"
+        raw = GCODE.encode()
+        name = self.core.upload("plate.gcode", raw, projects.OWNER)
+        self.select_utility((tool, {"action": "edit", "nozzle_temp": 230.5}),
+                            (tool, {"action": "preflight", "ams_mapping": {"1": 2}}))
+        row = self.utility_result(self.submit("Set the hotend to 230.5", files=[name]), tool)
+        with ZipFile(io.BytesIO(projects.read(self.core, row["output"], projects.OWNER))) as edited:
+            self.assertIn(b"M109 R230.5", edited.read(edited.namelist()[0]))
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+        row = self.utility_result(self.submit("Can 95A TPU feed from slot 2?", files=[name]), tool)
+        self.assertIn("preflight blocked", row["answer"])
+        report = bridge_request(self.core, self.owner, tool, "inspect",
+                                {"action": "preflight", "file": name, "ams_mapping": {"1": "external"}})
+        self.assertTrue(report["can_start"])
+
+    def test_bambu_print_studio_sync_and_confirmed_slicer_launch(self):
+        tool = "bambu_print_studio"
+        bridge_request(self.core, self.owner, "bambu_printer_bridge", "config",
+                       {"ip": "192.168.1.51", "serial": "TESTP1S", "access_code": "test-code"})
+        name = self.core.upload("part.stl", bytes(134), projects.OWNER)
+        self.select_utility((tool, {"action": "sync"}), (tool, {"action": "open", "application": "orca"}))
+        with (mock.patch("bambu_print_studio.BambuPrintStudio.sync_jobs", return_value=("/plate.gcode",)) as sync,
+              mock.patch("bambu_printer_bridge.BambuPrinterBridge.get_status",
+                         return_value={"print_state": "IDLE"}) as status,
+              mock.patch("bambu_print_studio.open_in_slicer",
+                         return_value={"application": "orca", "manual_import": False}) as launch):
+            row = self.utility_result(self.submit("Refresh my printer's stored jobs"), tool)
+            self.assertIn("/plate.gcode", row["answer"])
+            self.assertIn("IDLE", row["answer"])
+            sync.assert_called_once()
+            status.assert_called_once()
+            row = self.utility_result(self.submit("Open this in OrcaSlicer", files=[name]), tool)
+            self.assertIn('"status": "review"', row["answer"])
+            launch.assert_not_called()
+            args = {"action": "open", "file": name, "application": "orca", "confirm": True}
+            result = bridge_request(self.core, self.owner, tool, "action", args)
+            self.assertEqual(result["file"], name)
+            launch.assert_called_once_with(self.core.desk.files / name, application="orca")
+            with self.assertRaises(ValueError):
+                bridge_request(self.core, self.owner, tool, "action", args | {"file": "../part.stl"})
+
     def test_briefing_runs_once_at_the_configured_local_time(self):
         name = "scheduled_briefing"
         bridge_request(self.core, self.owner, name, "config", {"morning": "08:00"})

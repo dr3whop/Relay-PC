@@ -55,6 +55,21 @@ TOOLS = {
                               bpm=("integer", "Beats per minute."), seconds=("integer", "Track duration in seconds."),
                               lyrics=("string", "Original lyrics supplied by the user."),
                               seed=("integer", "Reproducibility seed."), visualizer=("boolean", "Include an MP4 visualizer.")),
+    "bambu_print_studio": _tool(
+        "Inspect 3MF and G-code print settings and plate geometry, STL mesh dimensions, or OpenSCAD "
+        "(.scad) variables. Edit a copy of print parameters or SCAD variables, preflight a Bambu P1S "
+        "plate for 95A TPU and first-generation AMS feed safety, sync printer jobs and telemetry, "
+        "or prepare a Bambu Studio or OrcaSlicer launch to slice a model. "
+        "Choose inspect, edit, preflight, sync or open. Sync needs no attachment.",
+        file=_FILE, action=("string", "inspect, edit, preflight, sync or open. Defaults to inspect."),
+        plate=("integer", "One-based plate number for preflight. Defaults to 1."),
+        ams_mapping=("object", "Map one-based filament IDs to AMS slots 1–4 or external."),
+        nozzle_temp=("number", "Replacement nozzle temperature in Celsius."),
+        bed_temp=("number", "Replacement bed temperature in Celsius."),
+        flow_cap=("number", "Maximum volumetric flow in mm³/s."),
+        fan_percent=("number", "Replacement nonzero fan speed in percent."),
+        variables=("object", "Replacement values for named OpenSCAD variables."),
+        application=("string", "Slicer to open: auto, bambu, orca or connect.")),
     "slicer_inspector": _tool("Inspect an attached 3MF slicer project or G-code print file before printing. Report plate settings, temperatures, print time, materials and warnings for a Bambu P1S and first-generation AMS.",
                               file=_FILE, ams_mapping=("object", "Map one-based filament IDs to physical AMS slots 1–4 or external.")),
     "vectorize": _tool("Trace an attached image outline and export an SVG or extruded STL.", file=_FILE, format=_FORMAT),
@@ -152,6 +167,10 @@ _INPUTS = {
     "music": (("concept",),),
 }
 _ACTION_INPUTS = {
+    ("bambu_print_studio", "inspect"): (("file",),),
+    ("bambu_print_studio", "edit"): (("file",),),
+    ("bambu_print_studio", "preflight"): (("file",),),
+    ("bambu_print_studio", "open"): (("file",),),
     ("google_home_bridge", "state"): (("entity_id",),),
     ("google_home_bridge", "service"): (("service",), ("data",)),
     ("google_home_bridge", "assistant"): (("command",),),
@@ -167,7 +186,8 @@ _INPUT_LABELS = {
 
 
 def missing_inputs(name, arguments, *, attached=False):
-    groups = _INPUTS.get(name, ()) + _ACTION_INPUTS.get((name, arguments.get("action")), ())
+    action = arguments.get("action", "inspect" if name == "bambu_print_studio" else None)
+    groups = _INPUTS.get(name, ()) + _ACTION_INPUTS.get((name, action), ())
     return tuple(" or ".join(_INPUT_LABELS.get(field, field.replace("_", " ")) for field in group)
                  for group in groups if not any(
                      (field == "file" and attached) or arguments.get(field) not in (None, "", {}, [])
