@@ -237,6 +237,8 @@ _ROUTE_INSTRUCTIONS = (
     'For a request for a local forecast without a location, return {"t":"weather"}. '
     'For diagram, return a short connection sequence in source such as "Form -> Server -> Database". '
     "Use xlsx for a downloadable Excel workbook; omit file unless an input workbook is attached. "
+    "For dataset_curator set redact_emails true when the user asks to remove personal values, anonymize examples or mask email addresses. "
+    "Omit it if the user asks to retain email addresses. "
     "Use backup_packager with the attached ZIP as file to verify it. Use bench_mode for a workshop defect checklist from a part photo. "
     "Use file for questions about text or data in an attachment. Questions without a request to inspect "
     "real state, use outside information or create an artifact are chat. Choose music when the output is a new audio recording. "

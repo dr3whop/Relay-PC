@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Dataset redaction
+
+Natural requests to anonymize or remove personal values can activate the existing email masking pass before JSONL export. Explicit instructions to retain email addresses are honored.
+
 ## December 26, 2026 · Artifact previews
 
 Inline flowchart previews read escaped arrows and common Mermaid node labels. Mastered WAV results now open an authenticated audio preview from the chat.

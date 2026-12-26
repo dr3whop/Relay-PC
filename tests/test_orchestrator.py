@@ -1438,11 +1438,15 @@ class Jobs(TestCase):
         with_email = upload("email-fixture.json", json.dumps([{"accepted": True, "messages": [
             {"role": "user", "content": "Email sample@example.test about the project."},
             {"role": "assistant", "content": "Use the synthetic briefing."}]}]).encode())
-        for prompt, expected in (
-            ("please redact emails from accepted examples and give me a ChatML export", "[REDACTED]"),
-            ("please export this dataset, do not redact emails", "sample@example.test"),
+        for prompt, arguments, expected in (
+            ("please redact emails from accepted examples and give me a ChatML export", {}, "[REDACTED]"),
+            ("Redact personal values in the attached examples and export them as ChatML.",
+             {"redact_emails": True}, "[REDACTED]"),
+            ("please export this dataset, do not redact emails", {"redact_emails": True}, "sample@example.test"),
+            ("Keep email addresses in the dataset export.", {"redact_emails": True}, "sample@example.test"),
+            ("Create a ChatML copy of the accepted examples.", {}, "sample@example.test"),
         ):
-            row = run("dataset_curator", files=[with_email], expected="Kept 1 of 1", prompt=prompt)
+            row = run("dataset_curator", arguments, [with_email], "Kept 1 of 1", prompt=prompt)
             output = projects.read(self.core, row["output"], projects.OWNER)
             record = json.loads(output)
             self.assertEqual(record["messages"][0]["content"], f"Email {expected} about the project.")

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Dataset redaction requests
+
+Personal Auto can apply email masking when asked to anonymize accepted examples or remove personal values. A request to retain addresses takes precedence. The export still filters out records without the accepted flag and leaves the source unchanged.
+
 ### Inline diagram and audio previews
 
 Chat renders supported flowcharts from the checked source using a local SVG preview. The HTML remains available for full Mermaid rendering. Mastered WAV results offer audio controls and a WAV download.
