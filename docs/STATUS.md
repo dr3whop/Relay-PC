@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Chat tool results
+
+Chat presents structured utility results in plain language and shows download cards for generated files. Tool replies offer follow-up drafts in Chat. Desktop and touch-sized layouts use the same toolbar sizing. The screenshot button adds a single browser-approved frame to the current draft. Unsupported browsers open the paste or upload instructions.
+
+An isolated Windows Edge replay checked 1440 × 900 and 390 × 844, including keyboard acceptance, a config file download and screenshot attachment from a simulated screen picker. The release check also verifies result delivery with the existing project download permissions.
+
 ### Domain tools
 
 The Chat catalog groups print, media, and PC diagnostics. Saved jobs still resolve the older contracts. Regression checks live under `tests/`. The installed print chain and the routing timings are in the [Windows chat audit](HUMAN_CHAT_AUDIT_NOTES.md#wave-2--grouped-print-routing-replay).

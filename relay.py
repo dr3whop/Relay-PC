@@ -398,6 +398,8 @@ class Relay:
                     r["plan"]=None
                 elif r["state"]=="done":
                     r["codeDiff"]=meta.get("codeDiff","")
+            if r["state"] == "done" and meta.get("toolResult"):
+                r["toolResult"] = meta["toolResult"]
             if meta.get("removedMedia"):
                 r["removedMedia"]=True
                 r["removedFrame"]=bool(meta.get("removedFrame"))
@@ -1337,7 +1339,15 @@ class Relay:
                 name, content = artifact
                 output = self.desk.store(name, content, utility=True)
                 self.register_artifact(output, job["project"], hashlib.sha256(content).hexdigest())
-            self.update(job["id"], state="done", answer=answer, output=output, plan=None)
+            plan = job["context"]["chatUtility"]
+            last = plan[-1] if isinstance(plan, (tuple, list)) else plan
+            kind = last
+            if isinstance(last, dict):
+                kind, _ = orchestrator.domain_step(last["tool"], last["arguments"])
+            context = self.job(job["id"])["context"]
+            if kind != "route_message":
+                context["toolResult"] = kind if kind in {"pc_health", "service_probe"} else "utility"
+            self.update(job["id"], state="done", answer=answer, output=output, plan=None, context=json.dumps(context))
 
     def process_one(self):
         self.expire_desktop()

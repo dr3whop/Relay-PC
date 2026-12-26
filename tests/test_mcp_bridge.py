@@ -164,7 +164,8 @@ if importlib.util.find_spec("mcp"):
                 job = {"origin": "desktop", "actor": "test", "project": "owner", "files": [],
                        "context": {"chatUtility": steps}}
                 answer, artifact = orchestrator.execute_utility_chain(core, job, lambda: None, lambda: False, lambda _: None)
-                self.assertEqual(answer.count('"label": "Sample A"'), 2)
+                self.assertEqual(answer.count("**Label** · Sample A"), 2)
+                self.assertNotIn('"label":', answer)
                 self.assertIsNone(artifact)
                 bridge.path.write_text("{}")
                 self.assertEqual(bridge.catalog(), {})
