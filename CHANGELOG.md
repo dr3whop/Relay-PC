@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Bundled audio analysis and mastering
+
+Measure integrated loudness in LUFS. Decode MP3 and export mastered WAV copies through the installed PyAV package when a separate FFmpeg executable is unavailable.
+
 ## December 26, 2026 · Live artifact handoffs
 
 Auto routes native workbooks and attached file questions to the existing job paths. Diagram export preserves Mermaid source with a supported header. A bare requested file extension no longer counts as an input filename for an Office draft.

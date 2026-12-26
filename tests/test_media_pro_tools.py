@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 import wave
 
-from audio_mastering import analyze_wav, master_audio
+from audio_mastering import analyze_wav, integrated_loudness, master_audio
 from comfy_workflow_manager import format_workflow_summary, inspect_workflow, patch_workflow
 
 
@@ -134,6 +134,38 @@ class AudioTests(unittest.TestCase):
         result = analyze_wav(self.wav)
         self.assertEqual(result["peak_dbfs"], -math.inf)
         self.assertEqual(result["rms_dbfs"], -math.inf)
+
+    def test_integrated_loudness_reads_bundled_r128_filters(self):
+        rate = 24000
+        samples = (int(4096 * math.sin(2 * math.pi * 440 * frame / rate)) for frame in range(3 * rate))
+        self.write_wav(b"".join(struct.pack("<h", value) for value in samples), rate=rate)
+        self.assertAlmostEqual(integrated_loudness(self.wav), -21.73, delta=0.2)
+
+        self.write_wav(b"\x00\x00" * rate, rate=rate)
+        self.assertIsNone(integrated_loudness(self.wav))
+
+    @patch("audio_mastering.shutil.which", return_value=None)
+    def test_mastering_without_ffmpeg_preserves_timing_and_applies_the_fade(self, which):
+        rate = 24000
+        samples = (int(4096 * math.sin(2 * math.pi * 440 * frame / rate)) for frame in range(3 * rate))
+        self.write_wav(b"".join(struct.pack("<h", value) for value in samples), rate=rate)
+        output = self.root / "mastered.wav"
+        self.assertEqual(master_audio(self.wav, output, fade_out_sec=.5, bundled_limit=1024**2), output)
+        with wave.open(str(output), "rb") as exported:
+            self.assertEqual(exported.getnframes(), 3 * rate)
+            self.assertEqual(exported.getframerate(), rate)
+            first = exported.readframes(rate // 8)
+            exported.setpos(exported.getnframes() - rate // 8)
+            last = exported.readframes(rate // 8)
+        def energy(data):
+            return sum(int.from_bytes(data[i:i+3], "little", signed=True)**2
+                       for i in range(0, len(data), 3))
+        self.assertLess(energy(last), energy(first) / 8)
+
+        verified = output.read_bytes()
+        with self.assertRaisesRegex(ValueError, "file limit"):
+            master_audio(self.wav, output, bundled_limit=256)
+        self.assertEqual(output.read_bytes(), verified)
 
     @patch("audio_mastering.shutil.which", return_value="ffmpeg")
     @patch("audio_mastering.subprocess.run")

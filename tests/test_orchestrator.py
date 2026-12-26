@@ -1418,7 +1418,8 @@ class Jobs(TestCase):
             run("audio_mastering", files=[mp3], expected="8000 Hz")
             self.assertIn("mp3", ffmpeg.call_args.args[0])
         def master(source, destination, **kwargs):
-            self.assertEqual(kwargs, dict(target_lufs=-16, fade_in_sec=.1, fade_out_sec=.1))
+            self.assertEqual(kwargs, dict(target_lufs=-16, fade_in_sec=.1, fade_out_sec=.1,
+                                          bundled_limit=8 * 1024 * 1024))
             destination.write_bytes(source.read_bytes())
             return destination
 
