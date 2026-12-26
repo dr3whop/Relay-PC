@@ -1,0 +1,93 @@
+from io import BytesIO
+import json
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+
+from PIL import Image
+
+from checked_planning import select_tools
+from clipboard_history import ClipboardHistory
+from orchestrator import UtilityRouting, _clipboard_history
+from relay import Relay
+from test_access import ScriptedStudio
+
+
+TRACE = """Traceback (most recent call last):
+  File "fixture.py", line 1, in <module>
+    import example_module
+ModuleNotFoundError: No module named 'example_module'
+"""
+
+
+class ClipboardHistoryTests(TestCase):
+    def test_retention_capacity_and_session_boundaries(self):
+        cache = ClipboardHistory()
+        with mock.patch("clipboard_history.monotonic", return_value=10):
+            self.assertIsNone(cache.record("one", "clipboard", "api_key: a-fake-value"))
+            self.assertIsNone(cache.record("one", "screen", "ordinary visible text", structured=True))
+            for i in range(40):
+                cache.record("one", "clipboard", f"snippet number {i}")
+            self.assertEqual(len(cache.entries("one")), 32)
+            first = cache.record("two", "screen", "2 x 3 x 4 cm", structured=True)
+            self.assertEqual(first.value, (20, 30, 40))
+            self.assertNotIn(first, cache.entries("one"))
+            cache.clear("one")
+            self.assertEqual(cache.entries("two"), (first,))
+        with mock.patch("clipboard_history.monotonic", return_value=3611):
+            self.assertFalse(cache.entries("two"))
+
+    def set_up_relay(self):
+        self.core = Relay(self.enterContext(TemporaryDirectory()), ScriptedStudio())
+        self.addCleanup(self.core.close)
+        self.core.persist("model", "synthetic")
+        self.owner = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
+        self.actor = self.owner["id"]
+        self.job = dict(origin="desktop", project="owner", actor=self.actor, context={}, files=[], prompt="")
+
+    def test_history_chains_into_log_print_and_direct_web_reader(self):
+        self.set_up_relay()
+        trace = self.core.clipboard_history.record(self.actor, "clipboard", TRACE)
+        size = self.core.clipboard_history.record(self.actor, "screen", "257 x 24 x 36 mm")
+        url = self.core.clipboard_history.record(self.actor, "clipboard", "Read this source https://example.org/reference")
+        answer, _ = _clipboard_history(self.core, self.job, {"action": "diagnose", "entry": trace.id},
+                                       lambda: False, lambda message: None)
+        self.assertIn("example_module", answer)
+        answer, _ = _clipboard_history(self.core, self.job, {"action": "preflight", "entry": size.id},
+                                       lambda: False, lambda message: None)
+        self.assertIn("257 × 24 × 36 mm dimensions exceed", answer)
+        with mock.patch("web_research.gather", return_value=[{
+                "url": "https://example.org/reference", "title": "Example", "snippet": "Public excerpt"}]) as gather:
+            answer, _ = _clipboard_history(self.core, self.job, {"action": "research", "entry": url.id},
+                                           lambda: False, lambda message: None)
+        self.assertEqual(gather.call_args.args[0], "https://example.org/reference")
+        self.assertIn("Public excerpt", answer)
+        self.assertNotIn("Read this source", answer)
+
+    def test_chat_captures_attached_screenshot_then_checks_dimensions(self):
+        self.set_up_relay()
+        img = BytesIO()
+        Image.new("RGB", (10, 10)).save(img, format="PNG")
+        filename = self.core.upload("measurement.png", img.getvalue(), "owner")
+        prompt = "Read the measurements in my screenshot and compare those dimensions with my P1S."
+
+        def select(core, model, request, context, names, stopped):
+            def classify(rules, inputs, schema):
+                self.assertEqual(inputs["request"], prompt)
+                self.assertIn("clipboard_history", inputs["available"])
+                return json.dumps({"t": "chain", "s": [
+                    {"t": "clipboard_history", "a": {"action": "capture", "file": filename}},
+                    {"t": "bambu_print_studio", "a": {"action": "preflight", "file": filename}},
+                ]})
+            steps, continued = select_tools(request, context, classify, names=names, route_pass=1)
+            return UtilityRouting(steps, continued=continued)
+
+        with mock.patch("orchestrator._utility_steps", side_effect=select), mock.patch(
+                "library_ocr.screenshot_text", return_value="24 x 36 x 48 mm") as ocr:
+            receipt = self.core.dispatch("submit", {"mode":"chat","autoRoute":True,"prompt":prompt,
+                                                    "files":[filename]}, "desktop", self.owner)
+            self.assertTrue(self.core.process_one())
+            ocr.assert_called_once()
+        result = self.core.job(receipt["id"])
+        self.assertIn("24 × 36 × 48 mm dimensions fit", result["answer"])
+        self.assertEqual(self.core.clipboard_history.entries(self.actor)[0].source, "attached screenshot OCR")
+        self.assertFalse(self.core.clipboard_history.entries("unrelated"))

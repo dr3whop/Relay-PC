@@ -90,12 +90,14 @@ def clipboard_job(core, job, cancelled, stage):
         current()
         if action == "summarize":
             job["_clipboardText"] = read_clipboard(python)
+            core.clipboard_history.record(job["actor"], "clipboard", job["_clipboardText"])
             return False
         row = core.one("""SELECT answer FROM jobs WHERE id=? AND topic=? AND actor=?
                        AND origin='desktop' AND project='owner' AND mode='chat' AND state='done'""",
                        source, job["topic"], job["actor"])
         check(row and row["answer"], "That reply is unavailable. Open the chat and ask again.")
         write_clipboard(python, row["answer"])
+        core.clipboard_history.record(job["actor"], "clipboard", row["answer"])
         core.update(job["id"], state="done", answer="Copied the reply to your clipboard.", plan=None)
         return True
 

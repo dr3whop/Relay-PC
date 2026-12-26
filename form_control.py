@@ -78,7 +78,7 @@ def _windows_lines(text):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda: None):
+def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda: None, remember=None):
     """Paste once into a checked field and verify its complete value independently.
 
     The driver reports the selection as UTF-16 offsets into its observed value.
@@ -123,6 +123,8 @@ def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda
     after = observe()
     check(after.control == before.control and _windows_lines(after.value) == _windows_lines(expected),
           "The paste could not be verified. Check the field before trying again.")
+    if remember is not None:
+        remember(text)
 
 
 def parse(prompt):

@@ -49,6 +49,34 @@ def _clean_ocr_text(text):
     return re.sub(r"\n{3,}", "\n\n", text.replace("\u00ad", "")).strip()
 
 
+def screenshot_text(raw, extension, cancelled):
+    """Use the existing isolated Windows OCR worker on one authorized image."""
+    from io import BytesIO
+    from vision_images import _frame
+
+    output = BytesIO()
+    with _frame(raw, extension, 1600) as image:
+        with image.convert("RGB") as raster:
+            raster.save(output, format="PDF", resolution=144)
+    check(not cancelled(), "Screenshot OCR stopped.")
+    try:
+        return _clean_ocr_text(ocr_worker.recognize_page(output.getvalue(), 1, cancelled=cancelled))
+    except InterruptedError:
+        from model import Stopped
+
+        raise Stopped() from None
+    except TimeoutError:
+        raise ValueError("Screenshot OCR timed out.") from None
+
+
+def remember_live_screenshot(task, context):
+    """Keep only structured text from the approved window's vision extraction."""
+    from clipboard_history import remember_desktop
+
+    for text in context.get("evidence", ()):
+        remember_desktop(task, "Live Desktop screenshot", text, structured=True)
+
+
 def _is_heading(line, *, starts_paragraph):
     if not line:
         return False

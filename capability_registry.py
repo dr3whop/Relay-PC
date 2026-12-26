@@ -105,6 +105,16 @@ TOOLS = {
     "folder_plan": _tool("Preview how to organize files in a local directory without moving them.", folder=_FOLDER,
         output="A proposed local file organization plan.", scope="Reads local paths. Does not move files.",
         downstream=()),
+    "clipboard_history": _tool("Personal PC clipboard and screenshot history. Action list shows recent captures, show reads one, "
+                                "clear forgets them, and capture runs local OCR on an attached screenshot with an optional next action on its extracted text. Diagnose uses a stored "
+                                "traceback, preflight uses stored dimensions, and research reads a stored public HTTPS link.",
+        action=("string", "One of list, show, clear, capture, diagnose, preflight, research. Defaults to list."),
+        entry=("string", "Optional exact entry ID from an earlier clipboard history result."),
+        file=_FILE,
+        next=("string", "For capture only, the explicitly requested next action: diagnose, preflight or research."),
+        output="Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt.",
+        scope="Personal PC session only. Local memory expires. Public pages are read only when requested.",
+        downstream=('log_doctor', 'bambu_print_studio', 'web')),
     "quick_action_deck": _tool("Read the number of pending Quick actions PC reviews for Desktop macros, "
                                 "workspace layouts, audio switches or announcements.",
         output="Pending quick-action review count and the location of the drawer.",
@@ -315,6 +325,7 @@ _ACTION_INPUTS = {
     ("google_home_bridge", "service"): (("service",), ("data",)),
     ("google_home_bridge", "assistant"): (("command",),),
     ("bluetooth_audio_switcher", "switch"): (("device",),),
+    ("clipboard_history", "capture"): (("file",),),
     ("barcode", "scan"): (("file",),),
     ("barcode", "generate"): (("payload", "ssid"),),
 }

@@ -305,8 +305,15 @@ def _quick_paste(task, text, stage, guard, commit):
     stage("Pasting into the focused field and checking the result")
     clipboard_version = api._user32.GetClipboardSequenceNumber
     clipboard_version.restype = wintypes.DWORD
+    def remember(value):
+        from clipboard_history import remember_desktop
+
+        # Do not retain a Windows password edit's clipboard content.
+        if not api._user32.GetWindowLongW(wintypes.HWND(focus()[0]), -16) & 0x20:
+            remember_desktop(task, "verified paste", value)
+
     paste_field(text, observe=observe, paste=paste, guard=guard, commit=commit,
-                clipboard_version=clipboard_version)
+                clipboard_version=clipboard_version, remember=remember)
     return "Pasted and verified the text in the focused field."
 
 

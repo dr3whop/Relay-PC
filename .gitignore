@@ -18,6 +18,8 @@
 !/mesh_repair.py
 !/bambu_print_watchdog.py
 !/quick_actions.py
+!/clipboard_history.py
+!/tests/test_clipboard_history.py
 !/tests/test_quick_actions.py
 !/tests/test_bambu_print_watchdog.py
 !/local_barcodes.py

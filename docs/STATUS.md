@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Clipboard and screenshot history
+
+Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry.
+
 ### Quick actions on PC and paired Safari
 
 The collapsible drawer checks Bluetooth, Google Home and P1S status. Macro, layout, audio switch and announcement requests wait for a current Personal PC review. Desktop drafts still use the existing scope picker and Send action.

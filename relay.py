@@ -83,6 +83,7 @@ import voice_settings
 import assistant_profiles
 import recurrences
 import quick_actions
+from clipboard_history import ClipboardHistory
 from bambu_print_watchdog import PrintWatchdog
 import image_mask
 import image_edits
@@ -252,6 +253,7 @@ class Relay:
         self.print_watchdog=PrintWatchdog()
         self.print_watch_thread=None
         self.quick_reviews={}
+        self.clipboard_history=ClipboardHistory()
 
     def _prepare_profile(self):
         self.db.executescript("""
@@ -2075,6 +2077,7 @@ class Relay:
                 self.expire_desktop(session["id"])
                 if pc:
                     recurrences.revoke(self,session["id"])
+                    self.clipboard_history.clear(session["id"])
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
