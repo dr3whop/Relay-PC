@@ -1,5 +1,9 @@
 # Relay change history
 
+## Local Library questions · December 26, 2026
+
+- Retrieve named local Library passages from conversational queries and label them with their verified source and location.
+
 ## Uploaded utility outputs · December 26, 2026
 
 - Accept audio normalization as a mastering action, display the last named exception for general Python log diagnostics, and honor email masking requested for a Chat dataset export.
