@@ -10,6 +10,9 @@
 
 Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
+
+Attach an STL or 3MF in **Personal Auto** and ask “Is this mesh watertight?” or “Repair the holes and save a new STL.” Relay reports dimensions and edge topology, and verifies supported repairs as a separate STL.
+
 ## What Relay can do
 
 - **Chat and Talk.** Ask questions, draft text, dictate a prompt or hear a reply. Relay uses models running on your PC through LM Studio.

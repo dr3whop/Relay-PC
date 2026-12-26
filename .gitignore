@@ -15,6 +15,8 @@
 !/requirements.txt
 !/bootstrap.py
 !/desk.py
+!/mesh_repair.py
+!/tests/test_mesh_repair.py
 !/paper_export.py
 !/spreadsheet_export.py
 !/workbook_analysis.py

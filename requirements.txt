@@ -10,3 +10,5 @@ numpy>=1.26,<3
 pywhispercpp>=1.5.1,<2
 Pillow>=11,<14
 av>=16,<20
+trimesh>=5.2.6,<6
+networkx>=3.5,<3.6
