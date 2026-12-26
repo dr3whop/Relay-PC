@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Narrow answer and workbook export scope.** [model.py](../model.py) gives a silent storyboard a compact timed-visual format and reserves a short answer for an explicitly requested value and link backed by one verified page. Source links still come from Relay. [orchestrator.py](../orchestrator.py) sends an explicit Excel copy request with one attached workbook through the existing XLSX exporter and its normal review rules. Both paths preserve the source material.
+
+Run `python -m unittest tests.test_orchestrator tests.test_model_recovery` and `Check.cmd --no-pause`. Replay the silent storyboard, rendered-page author and synthetic workbook prompts in the [field journal](HUMAN_CHAT_AUDIT_NOTES.md). Check the timed visual reply, source link and separate copy. Revert and restart Relay to restore the prior behavior.
+
 **Prompt rewrites, text previews, and short help replies.** [prompt_refiner.py](../prompt_refiner.py) separates an explicit rewrite instruction from its pasted draft. In [orchestrator.py](../orchestrator.py), Auto routes that request directly to `_refine_utility`, and regular Personal Chat enters the same utility via [relay.py](../relay.py). The utility asks the selected local model for one concise prompt with no tools or artifact. The structured analysis API remains available for existing callers. Explicit text plans and render denials stay in Chat, and one-time scheduling instructions and explicitly brief Relay-PC GitHub priority summaries use direct grounded replies. GitHub still needs an available network connection and a verified issue response.
 
 Run `python -m unittest tests.test_orchestrator tests.test_prompt_refiner` and `Check.cmd --no-pause`. Replay the exact prompts in the [audit journal](HUMAN_CHAT_AUDIT_NOTES.md), check time to first visible text and terminal state, and verify that previews made no desktop, scheduling, or render jobs. Revert the patch and restart Relay to restore the earlier routing.

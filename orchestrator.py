@@ -2757,6 +2757,8 @@ _CHAT_ONLY = re.compile(r"\b(?:(?:just|only) (?:reply|answer|respond|in chat|cha
                         r"(?:don't|do not|never|without) (?:\w+ ){0,2}(?:export|download)\w*)\b",re.I)
 _TEXT_PLAN = re.compile(r"^(?:help me plan\b|(?:show|give) me (?:your|the|a) (?:plan|steps)\b"
                         r".*\b(?:steps only|do not start|don't start)\b)", re.I)
+_WORKBOOK_COPY = re.compile(
+    r"\b(?:give me|make|create|export|save) (?:an? )?(?:separate |new )?excel copy\b", re.I)
 _INFORMATION = re.compile(r"^(?:(?:why|how|when|what (?:is|are|was|were|would|should)|where|who|which|did|does|is|are|was|were|would i|"
                           r"could i|can i|tell me (?:if|whether|how)|describe how|explain how)\b|"
                           r"(?:tell|give) me (?:a |an )?(?:joke|example|ideas?|tips?)\b)",re.I)
@@ -2922,6 +2924,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if not research and not data.get("assistantProfile"):
         if step := explicit_prompt_rewrite(data):
             return Decision("utility", prompt, utility=step)
+        if (len(files) == 1 and isinstance(files[0], str) and Path(files[0]).suffix.lower() == ".xlsx"
+                and _WORKBOOK_COPY.search(text) and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
+            return Decision("xlsx", prompt)
         if (not files and kind == "chat" and _TEXT_PLAN.match(text)
                 and not (_LOOKUP.search(text) or _SOURCE.search(text) or _THEN.search(text) or _office_step(text))):
             return direct
