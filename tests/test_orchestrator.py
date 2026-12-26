@@ -68,6 +68,14 @@ class HelpRetrieval(TestCase):
 
 
 class Routes(TestCase):
+    def test_supplied_network_named_relay_does_not_turn_a_code_request_into_help(self):
+        request = ("I would like a Wi-Fi QR for network Relay Lab with WPA2 password fixture-demo. "
+                   "The network is hidden. Use those supplied network fields.")
+        self.assertEqual(route(request), ("chat", request))
+        help_question = "How do I set up QR code generation in Relay?"
+        self.assertEqual(route(help_question), ("capabilities", help_question))
+
+
     def test_literal_route_does_not_select_standalone_utilities(self):
         self.assertNotEqual(route("Check my GPU temperature")[0], "pc_health")
         self.assertNotEqual(route("Inspect this 3D print", ["plate.3mf"])[0], "maker")

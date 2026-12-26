@@ -226,6 +226,9 @@ _ROUTE_INSTRUCTIONS = (
     "For an attached printer file use slicer_inspector for plate settings, and bambu_print_studio "
     "for feed safety involving an AMS and a material such as 95A TPU. "
     "A plan for organizing files is folder_plan; measuring duplicates or stale files is folder_scan. "
+    "For a new measured solid part or conversion of an attached OpenSCAD design use stl_cad_generator. "
+    'Example: make a 20 by 20 by 4 mm flat blank -> {"t":"stl_cad_generator","a":{"part":"plate",'
+    '"dimensions":{"width":20,"depth":20,"height":4}}}. Existing STL geometry defects use mesh_repair. '
     'For a request to generate a clip without a scene or duration, return {"t":"video"}. '
     'For a request for a local forecast without a location, return {"t":"weather"}. '
     "Use file for questions about text or data in an attachment. Questions without a request to inspect "

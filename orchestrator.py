@@ -785,8 +785,10 @@ def relay_help_request(prompt):
     if (_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request)
             or (prompt.rstrip().endswith("?") and subject)):
         return bool(self_reference or (specific and _HELP_SETUP.search(request)))
-    return bool(_HELP_SETUP.search(request) or re.search(
-        r"\b(?:features|capabilities|workflows?|code with relay)\b", request, re.I))
+    # A later instruction to use supplied data is not itself a request for setup help.
+    opening = re.split(r"[.!?\n]", request, maxsplit=1)[0]
+    return bool(_HELP_SETUP.search(opening) or re.search(
+        r"\b(?:features|capabilities|workflows?|code with relay)\b", opening, re.I))
 
 
 def github_triage_request(data):
@@ -1001,14 +1003,19 @@ def _explicit_music_step(prompt):
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None):
     explicit_music = _explicit_music_step(prompt) if "music" in names else None
     evidence = ()
-    for pass_number in (1, 2):
+    received = False
+    for pass_number, budget in enumerate((10, 5), start=1):
+        deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
-                                      time.monotonic() + 5, pass_number=pass_number,
-                                      evidence=evidence, pending=pending)
-        except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-            evidence += (f"Pass {pass_number}: Ora did not return a usable routing decision. "
-                         "Check that the LM Studio server is running with Qwen4 35B Ora loaded.",)
+                                      deadline, pass_number=pass_number, evidence=evidence, pending=pending)
+            received = True
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
+            if isinstance(error, TimeoutError) or time.monotonic() >= deadline:
+                evidence += (f"Pass {pass_number}: Ora reached the routing time limit.",)
+            else:
+                evidence += (f"Pass {pass_number}: Ora did not return a usable routing decision. "
+                             "Check that the LM Studio server is running with Qwen4 35B Ora loaded.",)
             if pass_number == 1 and explicit_music:
                 return UtilityRouting((explicit_music,))
             continue
@@ -1027,7 +1034,9 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
             return UtilityRouting(plan, pass_number, continued=continued)
         evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
     evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
-    return UtilityRouting(pass_number=3, answer=_audit_utility(client, model, prompt, evidence, stopped))
+    answer = (_audit_utility(client, model, prompt, evidence, stopped) if received
+              else "Relay could not complete this request. " + " ".join(evidence))
+    return UtilityRouting(pass_number=3, answer=answer)
 
 
 def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None):

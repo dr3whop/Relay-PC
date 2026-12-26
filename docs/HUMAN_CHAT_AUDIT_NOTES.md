@@ -5007,3 +5007,9 @@ The code candidate uses Segno and the Apache-licensed ZXing-C++ Python wheel. Th
 The candidate selected barcode for the synthetic Wi-Fi phrasing but initially put a constructed string in its payload. The runtime correctly requires literal user content. Updated the semantic catalog and routing instructions to extract the Wi-Fi fields separately. The launcher and device paths remain under the existing review gates.
 
 A fresh-prefix probe used the exact mesh repair wording against resident Ora. It reached the former five-second limit with an HTTP read error. With a ten-second ceiling it returned the correct mesh action after 5.281 seconds. Two simpler fresh-prefix requests finished around 4.1 to 4.5 seconds. No tools executed. This reproduces a concrete deadline failure before live model work and gives the next audit cycle a bounded target.
+
+## 2026-12-26T01:59:22-05:00 — Wi-Fi QR diagnosis and bounded local routing
+
+Live Auto produced and read back a sample URL QR and Code 128 label. The separate scan returned the URL as supplied. The Wi-Fi phrase with the fictitious network name Relay Lab initially reached Relay Help. A follow-up instruction to use the supplied fields matched a weak setup cue after the network name had matched a Relay reference. The candidate scopes weak cues to the opening clause and keeps explicit setup questions grounded. The test path still requires literal supplied credentials before publishing a code.
+
+The local routing candidate gives the first Ora selection ten seconds and recovery five seconds, with explicit timeout evidence and no additional inference after two failed calls. It adds a measured plate example and distinguishes new CAD from geometry repair. Live replay is pending deployment.

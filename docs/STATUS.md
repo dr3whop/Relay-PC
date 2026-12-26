@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Cold local routing and measured CAD requests
+
+Auto gives the first decision up to ten seconds on a fresh Ora prefix and keeps a five-second recovery window. Two failed calls return an actionable response without another inference. The tool catalog separates new downloadable CAD solids from mesh repair and slicer settings. Relay Help still handles explicit usage questions while Wi-Fi requests can name a network that contains Relay.
+
 ### Local QR and barcode tools
 
 Generate QR codes for supplied text, links, pairing URLs or Wi-Fi settings and create Code 128, Code 39, EAN-13, Data Matrix or PDF417 symbols. Relay can decode an attached image and display its contents in Personal Auto.
