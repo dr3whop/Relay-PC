@@ -4,6 +4,8 @@
 
 Advanced Settings can calibrate a loaded LM Studio model before selecting it. Relay saves a verified profile locally and keeps the current model if calibration fails. Start Relay.cmd opens the regular launcher.
 
+Calibration allows reasoning models more reply space and verifies whether they accept a shorter reasoning mode. On narrow chat windows, header controls wrap to maintain access to Settings.
+
 ## December 26, 2026 · Chat, Workspace and Settings
 
 Chat has four guided starters. Workspace has media, CAD and document filters. Settings opens with readiness, appearance, voice and device setup. Ctrl+K finds actions and supported tool chains show their steps.

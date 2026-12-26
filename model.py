@@ -440,7 +440,7 @@ class Studio:
             messages=[dict(role="system", content=rules),
                       dict(role="user", content=json.dumps(inputs, ensure_ascii=False))],
         )
-        if self.primary_model == ORA:
+        if self.primary_model == ORA or self.primary_profile.get("quickReasoning"):
             payload["reasoning_effort"] = "none"
         if response_format:
             if self.primary_profile.get("structured") is False:

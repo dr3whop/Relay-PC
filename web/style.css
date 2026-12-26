@@ -689,7 +689,7 @@ dialog:has(#galleryGrid){margin:0 0 0 auto;width:min(720px,100%);max-width:100%;
 /* Primary views and first-run controls */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 #primaryViews,.workspace-filters,.workspace-links,.response-next,.settings-mode,.starter-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#primaryViews{flex-wrap:nowrap;min-width:0}
+#primaryViews{flex-wrap:nowrap;flex:0 0 auto}
 #primaryViews button{padding:7px 10px;white-space:nowrap}
 #primaryViews button[aria-current=page],.workspace-filters [aria-pressed=true],.settings-mode [aria-pressed=true]{background:var(--soft);border-color:var(--green);color:var(--green)}
 #workspaceStatus{white-space:nowrap}
@@ -716,8 +716,12 @@ dialog:has(#galleryGrid){margin:0 0 0 auto;width:min(720px,100%);max-width:100%;
 .settings-simple .split{flex-wrap:wrap}
 .settings-simple li{margin:3px 0}
 #showScreen,#showVoice{white-space:nowrap}
+@media(max-width:760px){
+  #mainView>.top{height:auto;min-height:60px;flex-wrap:wrap;padding-block:6px}
+  #mainView>.top>.grow{flex:1 1 8px}
+}
 @media(max-width:620px){
-  #primaryViews{flex:1;gap:2px}
+  #primaryViews{gap:2px}
   #primaryViews button{padding-inline:6px;font-size:12px}
   #workspaceStatus{font-size:11px;padding-inline:5px}
   #page .first-home{padding-top:30px}

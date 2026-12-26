@@ -5337,3 +5337,7 @@ PRs #255 and #256 passed all 2,565 Python checks, 518 Node checks and dependenci
 ## Wave 2 · Three-view shell installed on Windows
 
 PR #257 passed 2,565 Python checks, 520 Node checks and dependencies. The installed browser opened the tour, added the bundled print-log CSV to an unsent draft, opened the action palette with Ctrl+K and showed four Workspace filters. Simple Settings reported Chat and Workspace readiness. Advanced Settings showed the model, voice and GPU tabs. Resident Ora ran Diagram and Validate config in 5.16 seconds. The installed chat showed both steps in the expandable timeline and offered Office and Canvas follow-ups. [PR #257](https://github.com/dr3whop/Relay-PC/pull/257)
+
+## Wave 2 · Installed model calibration check
+
+PR #258 passed 2,566 Python checks, 520 Node checks and dependencies. The installed Models tab exposed the calibration action. Ora passed the live synthetic checks for JSON schema, separate reasoning, native image input, 8,192 loaded context tokens and ordered routing. The first Qwen3.5 9B check exhausted its reply allowance. Relay kept Ora configured and the test restored Ora as the only resident model. A narrow chat header also allowed Activity to overlap Settings. Both observations informed the follow-up. [PR #258](https://github.com/dr3whop/Relay-PC/pull/258)
