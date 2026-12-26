@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Setup guidance in paired Chat
+
+Paired Chat answers Relay setup questions from the bundled guides, with the iPhone pairing steps first for phone-linking questions.
+
 ## December 26, 2026 · Print Studio report names
 
 Print Studio JSON reports use the attachment stem so the gear and bracket reports from a multi-file preflight are identifiable in the ZIP.

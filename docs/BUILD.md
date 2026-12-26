@@ -735,6 +735,8 @@ Run from the repository root with the existing environment.
 
 ### Grounded answers from the guides
 
+Paired Chat passes recognized help questions without attachments through the same bundled guide reader. The paired worker returns the excerpts directly and ranks the phone pairing guide ahead of unrelated chat-linking instructions for phone questions. Follow the paired chat regression in tests/test_orchestrator.py and ask “How do I link my phone?” in a paired browser. The response must name Tailscale and tell the reader to create a pairing code on the PC. Revert the grounded-help change to restore ordinary model replies in paired Chat.
+
 `orchestrator.relay_help_request` uses topic words and question cues to identify requests for information about Relay. `orchestrator.route` calls it in Windows Personal Auto, and `Relay.submit` calls it in eligible Personal text chats. The result is a capabilities job under the original request ID. Explicit actions, public searches, profile prompts, attachments and personal memory questions follow their usual routes.
 
 `relay_commands.help_sections` accepts the original question and returns up to three excerpts with their relative source paths and headings. It reads the bundled [setup guide](../START_HERE.html), [first session checklist](../FIRST_SESSION.html), [README](../README.md) and selected user-facing sections under `docs/`. It splits Markdown and HTML by headings, ranks terms shared with the question and normalizes related words such as phone, iPhone and iOS. Missing or unreadable guides are skipped. The helper uses the Python standard library and needs no index file or download.

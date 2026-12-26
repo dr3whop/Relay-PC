@@ -1672,6 +1672,21 @@ class Jobs(TestCase):
         self.assertIn("PDF document", classify.call_args.args[3])
         self.assertNotIn("folder_scan", classify.call_args.args[4])
 
+    def test_paired_chat_answers_phone_setup_from_its_bundled_guide(self):
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        ticket = self.core.dispatch("submit", {"prompt": "How do I link my phone?"}, scope, phone)
+        with mock.patch("orchestrator._route_utility") as select:
+            self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        self.assertTrue(row["answer"].startswith("**Pair an iPhone**"))
+        for excerpt in ("Tailscale", "START_HERE.html", "Create pairing code", "Scan the QR"):
+            self.assertIn(excerpt, row["answer"])
+        select.assert_not_called()
+        self.assertFalse(self.studio.requests)
+
     def test_paired_chat_uses_its_own_attachments_and_safe_targets(self):
         scope = "https://relay.example.ts.net"
         self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
