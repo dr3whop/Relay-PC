@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Tough PLA nozzle advice
+
+Tough PLA and PLA Tough use the existing PLA starting points with the requested nozzle diameter.
+
 ## December 26, 2026 · Explicit public checks and clean search topics
 
 Requests to check the web use public evidence. The search keeps the topic and omits instructions about how to show sources. Sourced replies use the current PC date when evaluating upcoming events.

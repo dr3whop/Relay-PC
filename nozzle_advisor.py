@@ -39,6 +39,7 @@ _GEOMETRY = {0.2: (0.10, 0.22), 0.4: (0.20, 0.44), 0.6: (0.28, 0.66), 0.8: (0.36
 _NOZZLES = {"stainless": "stainless steel", "stainless steel": "stainless steel",
             "hardened": "hardened steel", "hardened steel": "hardened steel"}
 _TPU_95A = re.compile(r"(?:TPU-(?:SHORE-)?95-?A|(?:SHORE-)?95-?A-TPU)")
+_TOUGH_PLA = frozenset({"TOUGH-PLA", "PLA-TOUGH"})
 _DEFECTS = {
     "stringing": "Stringing",
     "bed adhesion": "Bed adhesion / warping",
@@ -122,6 +123,8 @@ def recommend_slicer_settings(
     filament = _normalize(filament).upper().replace(" ", "-")
     if _TPU_95A.fullmatch(filament):
         filament = "TPU"
+    elif filament in _TOUGH_PLA:
+        filament = "PLA"
     elif filament == "CF":
         filament = "CF-FILLED"
     profile = _PROFILES.get(filament)

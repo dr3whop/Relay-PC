@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Tough PLA nozzle advice
+
+The nozzle advisor accepts Tough PLA and PLA Tough and returns the standard PLA starting points for the requested nozzle size. Use the exact spool preset for printing.
+
 ### December 26 overnight audit
 
 The [overnight report](OVERNIGHT_6AM_REPORT.md), [human-chat scorecard](HUMAN_CHAT_AUDIT_REPORT.md) and [field journal](HUMAN_CHAT_AUDIT_NOTES.md) document the verified Windows replays, the 43-capability phrasing probe and the remaining device checks.
