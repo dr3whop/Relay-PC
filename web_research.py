@@ -1,5 +1,5 @@
 """Bounded public reading for Personal. Only literal public subjects seed searches."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import zip_longest
 import os
 import re
@@ -18,6 +18,12 @@ _VERSUS = re.compile(r"\s+(?:vs\.?|versus|compared (?:with|to))\s+", re.I)
 _DOCS = re.compile(r"\b(?:how to|how do|docs|documentation|tutorial|software|release|version|update|supported)\b", re.I)
 _FRESH = re.compile(r"\b(?:latest|newest|today|currently|this (?:week|month|year)|recent|right now|current|news)\b", re.I)
 _DATED_RELEASE = re.compile(r"^today['’]s (.+\b(?:release|version)(?: of .+)?)$", re.I)
+_AMTRAK_TIMETABLE = "https://www.amtrak.com/train-schedules-timetables"
+_AMTRAK_TOPIC = re.compile(
+    r"(?:(?:latest|current|official) )*Amtrak(?: train)? (?:timetables?|schedules?(?: and timetables?)?)", re.I)
+_UPCOMING = re.compile(r"\b(?:next|upcoming)\b", re.I)
+_UPCOMING_METEOR = re.compile(r"\b(?:next|upcoming) (?:(?:visible|major|observable|annual) )*meteor showers?\b", re.I)
+_AFTER_DATE = re.compile(r"\bafter (\d{4}-\d{2}-\d{2}|[A-Za-z]+ \d{1,2}, \d{4})\b", re.I)
 _RENDERED_PAGE = re.compile(
     r"\b(?:after (?:its |the )?javascript (?:loads|runs|finishes)|"
     r"rendered (?:page|dom|version)|(?:in|with) (?:a |the )?headless browser)\b", re.I)
@@ -295,6 +301,29 @@ def _index_page(url,row):
                       row["title"]+" "+row["snippet"],re.I))
 
 
+def _publisher_source(url, row, kind):
+    return [dict(row, url=url, kind=kind, accessed=datetime.now(timezone.utc).date().isoformat())]
+
+
+def _timetable_preview(cancelled, status):
+    status("Finding the official Amtrak timetable preview")
+    rows = web_lookup.search("Amtrak train schedules and timetables", cancelled, deadline=monotonic()+5)
+    row = next((row for row in rows if row["url"] == _AMTRAK_TIMETABLE and row.get("snippet")), None)
+    return _publisher_source(_AMTRAK_TIMETABLE, row, "preview") if row else []
+
+
+def _meteor_since(question):
+    match = _AFTER_DATE.search(question)
+    if not match:
+        return date.today()
+    value = match[1]
+    try:
+        start = date.fromisoformat(value) if value[0].isdigit() else datetime.strptime(value, "%B %d, %Y").date()
+        return start + timedelta(days=1)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("Use a valid calendar date for the next meteor shower search.") from exc
+
+
 def gather(query, cancelled, status, *, previous=(), question="", related="", independent=False):
     """Return dated page passages or clearly marked previews. Never execute source text."""
     def check():
@@ -323,6 +352,19 @@ def gather(query, cancelled, status, *, previous=(), question="", related="", in
         topic = _SITE.sub("",topic).strip()
         if not topic:
             raise ValueError("Name a public topic to research on that site.")
+        if not site and not related and _AMTRAK_TOPIC.fullmatch(topic):
+            status("Reading the official Amtrak timetable page")
+            pages = web_pages.read([_AMTRAK_TIMETABLE], "", cancelled)
+            check()
+            page = pages.get(_AMTRAK_TIMETABLE)
+            return _publisher_source(_AMTRAK_TIMETABLE, page, "page") if page else _timetable_preview(cancelled, status)
+        if not site and not related and _UPCOMING_METEOR.search(topic):
+            status("Checking dated entries on the American Meteor Society calendar")
+            url = web_pages.METEOR_CALENDAR
+            pages = web_pages.read([url], "", cancelled, meteor_since=_meteor_since(question or topic))
+            check()
+            page = pages.get(url)
+            return _publisher_source(url, page, "page") if page else []
         queries = _plan(topic,bool(previous))
         independent = independent and not (site or re.search(r'["():]|\bOR\b|(?:^|\s)[+-]',topic))
         if independent:
@@ -362,11 +404,15 @@ def gather(query, cancelled, status, *, previous=(), question="", related="", in
         status("Reading public pages · "+str(len(urls)))
     render_only = direct and bool(_RENDERED_PAGE.search(question))
     options = {"render_only": True} if render_only else {}
+    if direct and not render_only and urls == [web_pages.METEOR_CALENDAR] and _UPCOMING.search(question):
+        options["meteor_since"] = _meteor_since(question)
     pages = web_pages.read(urls,topic+" "+related if related else topic,cancelled,**options) if urls else {}
     check()
     if direct and len(pages)!=len(urls):
         if render_only:
             raise ValueError("I couldn't verify the browser-rendered public page. Paste the rendered text or attach a screenshot.")
+        if urls == [_AMTRAK_TIMETABLE] and (preview := _timetable_preview(cancelled, status)):
+            return preview
         if topic:
             raise ValueError("I couldn't read a matching passage on every requested page. Check the link or paste the text.")
         raise ValueError("I couldn't read every requested public page. Check the links or paste the text. "

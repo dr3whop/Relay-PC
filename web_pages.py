@@ -1,4 +1,5 @@
 """Read public HTTPS passages, using an isolated renderer for sparse pages."""
+from datetime import date
 from html.parser import HTMLParser
 from http.client import HTTPSConnection, HTTPException
 import os
@@ -20,6 +21,12 @@ _LIMIT = 2 * 1024 * 1024
 _SECONDS = 6
 _SLOTS = BoundedSemaphore(5)
 _TYPES = ("text/html","text/plain","application/xhtml+xml")
+METEOR_CALENDAR = "https://www.amsmeteors.org/calendar/"
+_MONTH_NAMES = "January February March April May June July August September October November December".split()
+_MONTHS = {label.lower(): index for index, name in enumerate(_MONTH_NAMES, 1)
+           for label in (name, name[:3])}
+_PEAK_NIGHT = re.compile(
+    r"\bon (peak night \(([A-Za-z]+) (\d{1,2})(?:\s*[-–]\s*(?:([A-Za-z]+) )?(\d{1,2}))?, (\d{4})\))", re.I)
 _RENDER = object()
 _RENDER_SETUP = Lock()
 _RENDER_SLOTS = BoundedSemaphore(2)
@@ -133,6 +140,70 @@ class _Text(HTMLParser):
 
 def _clean(text):
     return " ".join("".join(c if c.isprintable() and c not in "<>" else " " for c in text).split())
+
+
+class _MeteorCards(_Text):
+    """Keep each published name and date in the bounds of its own article."""
+
+    def __init__(self):
+        super().__init__()
+        self.start = self.heading = self.description_start = None
+        self.name = self.description = ""
+        self.cards = []
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if self.hidden:
+            return
+        classes = (dict(attrs).get("class") or "").split()
+        if tag == "article" and "shower-card" in classes:
+            self.start = len(self.body)
+            self.name = self.description = ""
+        elif self.start is not None:
+            if tag == "h2":
+                self.heading = len(self.body)
+            elif tag == "p" and "shower-description" in classes:
+                self.description_start = len(self.body)
+
+    def handle_endtag(self, tag):
+        if not self.hidden and self.start is not None:
+            if tag == "h2" and self.heading is not None:
+                self.name = _clean("".join(self.body[self.heading:]))
+                self.heading = None
+            elif tag == "p" and self.description_start is not None:
+                self.description = _clean("".join(self.body[self.description_start:]))
+                self.description_start = None
+            elif tag == "article":
+                self.cards.append((self.name, self.description, _clean("".join(self.body[self.start:]))))
+                self.start = self.heading = self.description_start = None
+        super().handle_endtag(tag)
+
+
+def _meteor_passage(html, since):
+    parser = _MeteorCards()
+    parser.feed(html)
+    parser.close()
+    upcoming = []
+    for name, description, text in parser.cards:
+        match = _PEAK_NIGHT.search(text)
+        if not name or not match:
+            continue
+        peak, first_month, first_day, last_month, last_day, year = match.groups()
+        try:
+            first = _MONTHS[first_month.lower()]
+            last = _MONTHS[(last_month or first_month).lower()]
+            last_date = date(int(year), last, int(last_day or first_day))
+            first_date = date(int(year) - (first > last), first, int(first_day))
+        except (KeyError, ValueError):
+            continue
+        if first_date <= last_date and last_date >= since:
+            upcoming.append((first_date, last_date, name, peak, description))
+    if upcoming:
+        _, _, name, peak, description = min(upcoming)
+        snippet = f"{name}. {peak}. {description}".strip()
+        title = _clean(" ".join(parser.title))[:180]
+        return dict(title=title or "American Meteor Society Calendar", snippet=snippet[:1250])
+    return None
 
 
 def _paragraphs(text,plain):
@@ -298,11 +369,13 @@ def _get(url,remaining,types,*,user_agent=None):
     return text,mime
 
 
-def _download(url,topic,remaining):
+def _download(url,topic,remaining,*,meteor_since=None):
     try:
         text,mime = _get(url,remaining,_TYPES)
     except _RenderCandidate:
-        return _RENDER
+        return None if meteor_since is not None else _RENDER
+    if meteor_since is not None:
+        return _meteor_passage(text, meteor_since)
     return _extract(text,mime,urlsplit(url).hostname,topic,allow_render=True)
 
 
@@ -438,7 +511,7 @@ def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None, capture_author
         _RENDER_SLOTS.release()
 
 
-def read(urls,topic,cancelled,*,render_only=False):
+def read(urls,topic,cancelled,*,render_only=False,meteor_since=None):
     """Return passages in candidate order. An empty topic requests introductions."""
     def candidates():
         for url in urls:
@@ -449,7 +522,12 @@ def read(urls,topic,cancelled,*,render_only=False):
         rows = {}
         pending = list(candidates())
     else:
-        rows = _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
+        def download(url, remaining):
+            if meteor_since is not None and url == METEOR_CALENDAR:
+                return _download(url, topic, remaining, meteor_since=meteor_since)
+            return _download(url, topic, remaining)
+
+        rows = _bounded(candidates(),download,
                         cancelled,monotonic()+_SECONDS)
         pending = [url for url,row in rows.items() if row is _RENDER]
     if pending and _render_available():
