@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Movie handoff and exact-page grounding
+
+Media Studio distinguishes complete silence from narration without music and rechecks an inconclusive GPU release at the end of shot rendering. A direct request for a rendered first author and link can use a visible byline from that exact page. Compact model answers retain the complete verified URL.
+
 ### Workbook analysis browser reports
 
 Analyze tables accepts the current insights report and still verifies saved copies from earlier report versions. The browser continues to bind each result to the exact workbook, selected ranges, units and receipt.

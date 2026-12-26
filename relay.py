@@ -1554,6 +1554,12 @@ class Relay:
                     redirect=live.research and bool(live.pending)
                     if redirect or one_article:
                         live.end()
+                    if job["mode"] == "chat" and not redirect:
+                        author = web_research.rendered_author_reply(job["prompt"], results)
+                        if author:
+                            live.end()
+                            self.update(jid,state="done",answer=author)
+                            return True
                     if one_article and not redirect:
                         entry=results[0]
                         read=entry.get("kind")=="page"

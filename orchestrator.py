@@ -409,15 +409,19 @@ def media_studio_request(prompt):
         return None
     music = bool(re.search(r"\b(?:music|soundtrack|score)\b", audio[0], re.I))
     narration = bool(re.search(r"\b(?:narration|voice[- ]?over)\b", audio[0], re.I))
-    if re.search(r"\b(?:without|no) (?:background )?(?:music|soundtrack|score)\b", tail, re.I):
+    music_terms = r"(?:background )?(?:music|soundtrack|score)"
+    voice_terms = r"(?:narration|voice[- ]?over)"
+    if re.search(rf"\b(?:without|no) (?:{voice_terms} (?:or|and) )?{music_terms}\b", tail, re.I):
         music = False
-    if re.search(r"\b(?:without|no) (?:narration|voice[- ]?over)\b", tail, re.I):
+    if re.search(rf"\b(?:without|no) (?:{music_terms} (?:or|and) )?{voice_terms}\b", tail, re.I):
         narration = False
-    if music or narration:
+    from movie_jobs import explicit_silence
+    silent = explicit_silence(text)
+    if music or narration or silent:
         durations = re.findall(r"\b(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
                                r"fifteen|twenty|thirty|sixty)[ -]?(?:seconds?|secs?|s)\b", text, re.I)
         return dict(duration_s=30 if all(d.lower() in ("30", "thirty") for d in durations) else 0,
-                    include_music=music, include_narration=narration)
+                    include_music=music and not silent, include_narration=narration and not silent)
     return None
 
 

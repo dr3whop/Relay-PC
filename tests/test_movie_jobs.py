@@ -304,6 +304,17 @@ class MovieJobTests(TestCase):
         self.sound.assert_not_called()
         self.edit.assert_not_called()
 
+    def test_studio_rechecks_the_gpu_release_after_the_last_shot(self):
+        self.submit(mode="chat", option="", autoRoute=True,
+                    prompt="Make a silent short film about a paper boat. Keep it silent with no music or narration.")
+        with mock.patch("comfy_runtime.release_render", side_effect=[False, True]) as release:
+            job = self.run_job()
+        self.assertEqual(self.check.call_count, 5)
+        self.assertEqual(release.call_count, 2)
+        self.assertEqual(job["context"]["movie"]["productionReceipt"]["stems"], {})
+        self.edit.assert_called_once()
+        self.ace.assert_not_called()
+
     def test_adapt_screenplay_instead_of_rendering_text_verbatim(self):
         with mock.patch("comfy_runtime.default_movie_quality",return_value="ltx"):
             self.submit(option="auto-video", prompt="EXT. SEA - DAY\nA boat.\nINT. CABIN - NIGHT\nA clock.")

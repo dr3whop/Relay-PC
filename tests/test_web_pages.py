@@ -31,10 +31,11 @@ class PageTests(TestCase):
         text = "The requested table loaded, with Ada Lovelace listed as its first author."
         with (mock.patch.dict(pages.os.environ, RELAY_DISABLE_TOOL_PROVISIONING="0"),
               mock.patch.object(pages, "_download") as static_read,
-              mock.patch.object(pages, "fetch_rendered_page", return_value=("Example", text)) as render):
+              mock.patch.object(pages, "fetch_rendered_page", return_value=("Example", text, "Ada Lovelace")) as render):
             result = pages.read([url], "", lambda: False, render_only=True)
             self.assertIn("browser-rendered", result[url]["title"])
             self.assertIn("Ada Lovelace", result[url]["snippet"])
+            self.assertEqual(result[url]["renderedAuthor"], "Ada Lovelace")
             render.return_value = None
             self.assertEqual(pages.read([url], "", lambda: False, render_only=True), {})
         static_read.assert_not_called()

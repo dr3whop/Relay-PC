@@ -167,6 +167,13 @@ class Routes(TestCase):
                          media_studio_request(combined))
         self.assertEqual(media_studio_request("Create a trailer with narration but no music"), dict(
             duration_s=30, include_music=False, include_narration=True))
+        self.assertEqual(media_studio_request("Create a trailer with music but no narration"), dict(
+            duration_s=30, include_music=True, include_narration=False))
+        silent = ("make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, "
+                  "show it racing along a little stream after rain, and end with it drifting into a still pond. "
+                  "Keep it silent with no music or narration.")
+        self.assertEqual(media_studio_request(silent), dict(
+            duration_s=30, include_music=False, include_narration=False))
         for prompt in ("Generate a soundtrack for my trailer", "Make a video thumbnail with music notes",
                        "Create a movie poster with a musical theme", "Create a video script with narration",
                        "Explain how to create a video with music", "Create a 5-second video of waves"):
@@ -592,7 +599,23 @@ class Jobs(TestCase):
         messages, tools = self.studio.requests[-1]
         self.assertFalse(tools)
         self.assertIn("only the requested value in one line", messages[0]["content"])
+        self.assertIn('"url": "' + url + '"', messages[-1]["content"])
+        self.assertFalse(self.plans)
         self.assertTrue(self.pages.call_args.kwargs["render_only"])
+
+    def test_explicit_rendered_author_brief_replies_from_the_verified_byline(self):
+        url = "https://quotes.toscrape.com/js/"
+        self.pages.return_value = {url: dict(title="Example · browser-rendered",
+                                            snippet="The rendered page displayed Ada Lovelace.",
+                                            renderedAuthor="Ada Lovelace")}
+        prompt = (f"research {url} and verify the first author from the page after its JavaScript loads. "
+                  "only give the author name and the link")
+        ticket = self.submit(prompt)
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["answer"], f"Ada Lovelace — {url}")
+        self.assertFalse(self.studio.requests)
+        self.assertFalse(self.plans)
 
     def test_explicit_excel_copy_with_workbook_attachment_skips_utility_selection(self):
         from io import BytesIO

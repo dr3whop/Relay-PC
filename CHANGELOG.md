@@ -1,5 +1,10 @@
 # Relay change history
 
+## Movie handoff and exact-page grounding
+
+- Recheck a transient ComfyUI release before movie assembly and preserve narration when only the soundtrack is excluded.
+- Return the captured first author and verified URL for direct rendered-page byline requests that specify that short format.
+
 ## Workbook analysis browser reports
 
 - Accept current insights reports in Analyze tables and retain verification for retried older workbook exports.
