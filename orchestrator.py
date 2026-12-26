@@ -718,6 +718,8 @@ def public_google_query(query):
             and _standalone_public(query))
 
 
+_HELP_FILE_PATH = re.compile(
+    r'''(?P<quote>["'`])[A-Z]:[\\/][^\r\n]*?(?P=quote)|\b[A-Z]:[\\/][^\s"'`]+''', re.I)
 _HELP_REFERENCE = re.compile(r"\b(?:relay(?:[- ]pc)?|this (?:app|assistant))\b", re.I)
 _HELP_PRONOUN = re.compile(r"\b(?:you|your)\b", re.I)
 _HELP_SUBJECT = re.compile(
@@ -757,7 +759,9 @@ _HELP_PERSONAL_STATE = re.compile(r"\bmy\b.{0,60}\b(?:repo(?:sitory)?|output dir
 
 def relay_help_request(prompt):
     """Recognize a request for Relay guidance using intent cues and topic words."""
-    request = _request(prompt)
+    # Use the surrounding prose to determine whether the user is asking for guidance.
+    prose = _HELP_FILE_PATH.sub(" ", prompt)
+    request = _request(prose)
     if (not request or _HELP_EXTERNAL.search(request)
             or (_HELP_PERSONAL_STATE.search(request) and not _HELP_SETUP.search(request))):
         return False
@@ -773,16 +777,16 @@ def relay_help_request(prompt):
             and _HELP_MOBILE_WORKFLOW.search(request)):
         return True
     subject = _HELP_SUBJECT.search(request)
-    relay = _HELP_REFERENCE.search(prompt)
+    relay = _HELP_REFERENCE.search(prose)
     self_reference = relay or (subject and _HELP_PRONOUN.search(
-        request if _HELP_EXPLANATION.match(request) else prompt))
+        request if _HELP_EXPLANATION.match(request) else prose))
     specific = _HELP_SPECIFIC.search(request)
     if not (self_reference or specific):
-        return bool((_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request))
+        return bool((_HELP_QUESTION.search(prose) or _HELP_EXPLANATION.match(request))
                     and _HELP_SETUP.search(request) and any(
                         section.heading in _BRIDGE_GUIDE_HEADINGS
-                        for section in relay_commands.help_sections(prompt)))
-    if (_HELP_QUESTION.search(prompt) or _HELP_EXPLANATION.match(request)
+                        for section in relay_commands.help_sections(prose)))
+    if (_HELP_QUESTION.search(prose) or _HELP_EXPLANATION.match(request)
             or (prompt.rstrip().endswith("?") and subject)):
         return bool(self_reference or (specific and _HELP_SETUP.search(request)))
     # A later instruction to use supplied data is not itself a request for setup help.
