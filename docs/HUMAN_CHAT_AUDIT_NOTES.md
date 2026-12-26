@@ -5311,3 +5311,7 @@ Windows fixture checks exercised a bearer-authenticated Streamable HTTP connecti
 PR #249 passed all 2,554 Python checks, 516 Node checks and dependencies. Five focused tests passed with the optional SDK. Windows matched GitHub after the stopped-profile backup and restart, and the feature worktree was removed. The live Connections card showed no tools and sharing off. A fresh Chat question returned the correct setup path from the bundled guide.
 
 The installed SDK needed a restart before discovery. Personal Auto then looked up a synthetic workshop stock identifier and passed it as typed input to a second connected tool in 7.48 seconds. The loopback MCP endpoint enforced its allowlist, returned a Library result and rejected the revoked key. The synthetic setup, temporary API chat and API sign-in were removed. [PR #249](https://github.com/dr3whop/Relay-PC/pull/249)
+
+## Wave 2 · Windows tray recovery
+
+PR #250 passed all 2,559 Python checks, 516 Node checks and dependencies. The new notification icon initialized and a native fixture verified stable UI Automation button identity. After the Windows checkout matched GitHub and restarted, the real shortcut exposed a Tcl callback crash. The browser service resumed with tray controls disabled while the native message receiver was replaced. The installed shortcut and draft handoff are the release checks for the repair. [PR #250](https://github.com/dr3whop/Relay-PC/pull/250)

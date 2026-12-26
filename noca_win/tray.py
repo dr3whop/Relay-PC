@@ -2,8 +2,12 @@
 from collections import OrderedDict
 import ctypes
 from ctypes import wintypes
+import json
 import secrets
-from threading import Lock, Thread
+import subprocess
+import sys
+from queue import Empty, SimpleQueue
+from threading import Event, Lock, Thread
 from time import monotonic
 import webbrowser
 
@@ -44,65 +48,94 @@ class _NotifyIcon(ctypes.Structure):
 
 
 class _WinTray:
-    def __init__(self, root, summon, menu, hotkey):
+    def __init__(self, root, hotkey):
         self.user = user = ctypes.WinDLL('user32', use_last_error=True)
-        user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                                     ctypes.c_int, ctypes.c_int, wintypes.UINT]
-        user.SetWindowPos.restype = wintypes.BOOL
         self.shell = ctypes.WinDLL('shell32', use_last_error=True)
         self.shell.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NotifyIcon)]
         self.shell.Shell_NotifyIconW.restype = wintypes.BOOL
         user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
         user.GetAncestor.restype = wintypes.HWND
+        user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user.SetWindowPos.restype = wintypes.BOOL
         user.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
         user.LoadIconW.restype = wintypes.HICON
+        user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                        wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p]
+        user.CreateWindowExW.restype = wintypes.HWND
+        user.DestroyWindow.argtypes = [wintypes.HWND]
         user.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
         user.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
-        user.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT,
-                                        wintypes.WPARAM, wintypes.LPARAM]
-        user.CallWindowProcW.restype = ctypes.c_ssize_t
-        self.hwnd = user.GetAncestor(root.winfo_id(), 2)
-        self.root = root
-        self.icon = _NotifyIcon(ctypes.sizeof(_NotifyIcon), self.hwnd, 1, 7, _TRAY_MESSAGE,
-                                user.LoadIconW(None, 32512), 'Relay')
-        self.set_proc = getattr(user, 'SetWindowLongPtrW', None) or user.SetWindowLongW
-        self.set_proc.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
-        self.set_proc.restype = ctypes.c_void_p
-        signature = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
-                                      wintypes.WPARAM, wintypes.LPARAM)
-
-        def window_proc(hwnd, message, wparam, lparam):
-            if message == _HOTKEY and wparam == 1:
-                root.after_idle(summon)
-                return 0
-            if message == _TRAY_MESSAGE:
-                if lparam == _TASKBAR:
-                    point = wintypes.POINT()
-                    user.GetCursorPos(ctypes.byref(point))
-                    root.after_idle(menu, point.x, point.y)
-                elif lparam == 0x0202:
-                    root.after_idle(summon)
-                return 0
-            return user.CallWindowProcW(self.previous, hwnd, message, wparam, lparam)
-
-        self.proc = signature(window_proc)
-        self.previous = self.set_proc(self.hwnd, -4, ctypes.cast(self.proc, ctypes.c_void_p))
-        if not self.previous:
-            raise OSError('Could not start the Windows tray controls.')
-        if not self.shell.Shell_NotifyIconW(0, ctypes.byref(self.icon)):
-            self.set_proc(self.hwnd, -4, self.previous)
+        user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        user.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user.DispatchMessageW.restype = ctypes.c_ssize_t
+        self.panel = user.GetAncestor(root.winfo_id(), 2)
+        self.hotkey = hotkey
+        self.events = SimpleQueue()
+        self.ready = Event()
+        self.exiting = Event()
+        self.window = None
+        self.registered = False
+        self.worker = Thread(target=self._messages, name='Relay notification messages', daemon=True)
+        self.worker.start()
+        if not self.ready.wait(2) or not self.window:
+            self.close()
             raise OSError('Windows did not accept the Relay tray icon.')
-        modifiers, key = _HOTKEYS[hotkey]
-        self.registered = bool(user.RegisterHotKey(self.hwnd, 1, modifiers | 0x4000, key))
+
+    def _messages(self):
+        # A native STATIC window has no Python or Tk window procedure. The OS
+        # posts events to this thread and Tk consumes the queue on its own thread.
+        user = self.user
+        hwnd = user.CreateWindowExW(0, 'STATIC', 'Relay notification icon', 0,
+                                    0, 0, 0, 0, None, None, None, None)
+        if not hwnd:
+            self.ready.set()
+            return
+        icon = _NotifyIcon(ctypes.sizeof(_NotifyIcon), hwnd, 1, 7, _TRAY_MESSAGE,
+                           user.LoadIconW(None, 32512), 'Relay')
+        added = False
+        try:
+            if not self.shell.Shell_NotifyIconW(0, ctypes.byref(icon)):
+                return
+            added = True
+            modifiers, key = _HOTKEYS[self.hotkey]
+            self.registered = bool(user.RegisterHotKey(hwnd, 1, modifiers | 0x4000, key))
+            self.window = hwnd
+            self.ready.set()
+            msg = wintypes.MSG()
+            while not self.exiting.is_set() and user.GetMessageW(ctypes.byref(msg), hwnd, 0, 0) > 0:
+                if msg.message == 0x0010:  # WM_CLOSE wakes this thread during shutdown.
+                    break
+                if msg.message == _HOTKEY and msg.wParam == 1:
+                    self.events.put(('summon',))
+                elif msg.message == _TRAY_MESSAGE:
+                    if msg.lParam == _TASKBAR:
+                        point = wintypes.POINT()
+                        user.GetCursorPos(ctypes.byref(point))
+                        self.events.put(('menu', point.x, point.y))
+                    elif msg.lParam == 0x0202:
+                        self.events.put(('summon',))
+                else:
+                    user.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if self.registered:
+                user.UnregisterHotKey(hwnd, 1)
+            if added:
+                self.shell.Shell_NotifyIconW(2, ctypes.byref(icon))
+            user.DestroyWindow(hwnd)
+            self.window = None
+            self.ready.set()
 
     def place(self, x, y):
-        self.user.SetWindowPos(self.hwnd, wintypes.HWND(-1), x, y, 0, 0, 0x0011)
+        self.user.SetWindowPos(self.panel, wintypes.HWND(-1), x, y, 0, 0, 0x0011)
 
     def close(self):
-        if self.registered:
-            self.user.UnregisterHotKey(self.hwnd, 1)
-        self.shell.Shell_NotifyIconW(2, ctypes.byref(self.icon))
-        self.set_proc(self.hwnd, -4, self.previous)
+        self.exiting.set()
+        if self.window:
+            self.user.PostMessageW(self.window, 0x0010, 0, 0)
+        self.worker.join(2)
 
 
 def _run(endpoint, drafts, stopping, change_server, hotkey):
@@ -114,7 +147,6 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
     root = Tk(className='RelayCommandBar')
     root.withdraw()
     root.title('Relay command bar')
-    root.overrideredirect(True)
     root.attributes('-topmost', True)
     body = Frame(root, bg='#172132', padx=18, pady=16)
     body.pack(fill='both', expand=True)
@@ -149,6 +181,9 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
             return
         payload = text + ('\n\nSelected context from Windows\n' + context if context else '')
         key = drafts.add(payload)
+        if not key:
+            status.set('Relay could not open the draft. Try again when Relay is ready.')
+            return
         close_bar()
         webbrowser.open(endpoint + '/#trayDraft=' + key)
 
@@ -231,15 +266,24 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
     menu.add_command(label='Quit', command=lambda: change(False))
     tray = None
     try:
-        tray = _WinTray(root, summon, menu_at, hotkey)
+        tray = _WinTray(root, hotkey)
 
         def poll():
             if stopping.is_set():
                 root.quit()
             else:
-                root.after(180, poll)
+                try:
+                    kind, *point = tray.events.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    if kind == 'summon':
+                        summon()
+                    else:
+                        menu_at(*point)
+                root.after(75, poll)
 
-        root.after(180, poll)
+        root.after(75, poll)
         root.mainloop()
     finally:
         if tray:
@@ -248,13 +292,89 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
 
 
 def start(endpoint, drafts, stopping, change_server, hotkey):
+    """Keep native UI faults outside the process that owns chats and model jobs."""
     def run():
         try:
-            _run(endpoint, drafts, stopping, change_server, hotkey)
-        except Exception:
-            # An absent desktop, missing Tk or unavailable tray cannot stop Relay.
+            with subprocess.Popen([sys.executable, '-E', '-s', '-B', '-u', '-m', 'noca_win.tray', endpoint, hotkey],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                pipe_lock = Lock()
+
+                def disconnect():
+                    stopping.wait()
+                    with pipe_lock:
+                        child.stdin.close()
+
+                Thread(target=disconnect, name='Relay tray shutdown', daemon=True).start()
+                for raw in child.stdout:
+                    if len(raw) > 12000:
+                        break
+                    try:
+                        message = json.loads(raw)
+                    except ValueError:
+                        break
+                    if not isinstance(message, dict) or stopping.is_set():
+                        break
+                    operation = message.get('operation')
+                    if operation == 'draft' and isinstance(message.get('draft'), str) and len(message['draft']) <= 7000:
+                        answer = drafts.add(message['draft'])
+                    elif operation in ('restart', 'quit'):
+                        answer = change_server(operation == 'restart')
+                    else:
+                        break
+                    with pipe_lock:
+                        if child.stdin.closed:
+                            break
+                        child.stdin.write(json.dumps(answer) + '\n')
+                        child.stdin.flush()
+                with pipe_lock:
+                    child.stdin.close()
+                try:
+                    child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    child.terminate()
+                if child.poll() and not stopping.is_set():
+                    print('Relay command bar closed. The browser workspace still works.')
+        except (OSError, ValueError):
             print('Relay command bar is unavailable. The browser workspace still works.')
 
-    worker = Thread(target=run, name='Relay Windows tray', daemon=True)
+    worker = Thread(target=run, name='Relay tray process', daemon=True)
     worker.start()
     return worker
+
+
+class _TrayLink:
+    def __init__(self, stopping):
+        self.stopping = stopping
+        self.responses = SimpleQueue()
+        Thread(target=self._read, name='Relay tray replies', daemon=True).start()
+
+    def _read(self):
+        try:
+            for line in sys.stdin:
+                self.responses.put(json.loads(line))
+        finally:
+            self.stopping.set()
+
+    def request(self, operation, **data):
+        if self.stopping.is_set():
+            return ''
+        print(json.dumps(dict(operation=operation, **data), ensure_ascii=False), flush=True)
+        try:
+            return self.responses.get(timeout=2)
+        except Empty:
+            return ''
+
+    def add(self, draft):
+        return self.request('draft', draft=draft)
+
+    def change_server(self, restart):
+        return self.request('restart' if restart else 'quit')
+
+
+if __name__ == '__main__':
+    sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    stopping = Event()
+    link = _TrayLink(stopping)
+    _run(sys.argv[1], link, stopping, link.change_server, sys.argv[2])
