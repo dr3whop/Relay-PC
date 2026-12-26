@@ -208,6 +208,17 @@ class SemanticRoutingTests(TestCase):
         self.assertIn("Pass 1: Ora reached the routing time limit.", result.answer)
         self.assertIn("Pass 2: Ora reached the routing time limit.", result.answer)
 
+    def test_confirmed_cold_ora_gets_one_extended_initial_deadline(self):
+        self.client.ora_cold_route = True
+        with mock.patch("orchestrator.time.monotonic", side_effect=[100, 200]):
+            cold = self.route({"t": "chat"})
+            cold_deadline = self.infer.call_args.args[3]
+            warm = self.route({"t": "chat"})
+            warm_deadline = self.infer.call_args.args[3]
+        self.assertEqual((cold_deadline, warm_deadline), (140, 210))
+        self.assertFalse(self.client.ora_cold_route)
+        self.assertEqual((cold.pass_number, warm.pass_number), (1, 1))
+
     def test_direct_render_followup_sends_only_the_scoped_decision(self):
         from orchestrator import _route_utility
 

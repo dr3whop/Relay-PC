@@ -235,6 +235,7 @@ def _fit_context(messages, tools, response_format, budget, context, estimate, hi
 class Studio:
     def __init__(self, port=1234, *, manage_ora=False):
         self.manage_ora = manage_ora
+        self.ora_cold_route = False
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
         self.port = 1234 if self.offline else port
         self.token = os.getenv("LM_API_TOKEN","")
@@ -393,6 +394,8 @@ class Studio:
         instance = data.get("model_instance_id", data.get("instance_id"))
         check(data.get("status")=="loaded" and instance==name,
               "LM Studio did not restore the previous model instance.")
+        if name == ORA and not self.offline:
+            self.ora_cold_route = True
 
     def routing_catalog(self, cancelled):
         """Treat the native model catalog as optional for older local servers."""
@@ -448,7 +451,10 @@ class Studio:
         if choice["finish_reason"] != "stop" or message.get("tool_calls") or message.get("function_call"):
             return ""
         content = message.get("content")
-        return visible(content) if isinstance(content, str) else ""
+        answer = visible(content) if isinstance(content, str) else ""
+        if answer:
+            self.ora_cold_route = False
+        return answer
 
     def generate(self,model,messages,tools,progress,cancelled,*,review_only=False,response_format=None,
                  catalog=None,history_pairs=0):

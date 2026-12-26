@@ -67,6 +67,7 @@ class GenerationRecoveryTests(Base):
             file_path.home.return_value.is_file.return_value = True
             with queue.reserve("cold", "chat", stage=self.stages.append):
                 self.assertTrue(queue.status()["busy"])
+                self.assertTrue(self.client.ora_cold_route)
                 load.assert_called_once()
             with queue.reserve("warm", "chat", stage=self.stages.append):
                 load.assert_called_once()

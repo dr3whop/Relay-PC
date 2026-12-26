@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · First routing decision after model restoration
+
+Relay gives a verified cold Ora instance more time for the first general route after local media work. Later routes use the normal budget.
+
 ## December 26, 2026 · Coherent visual revisions
 
 The local visual follow-up planner combines changed details and retained scene instructions into one render prompt. Chat still displays the exact revision request.

@@ -74,6 +74,7 @@ def ensure_resident(client, cancelled, stage):
     if cancelled():
         raise Stopped()
     resident(client._model_management().get("models"))
+    client.ora_cold_route = True
 
 
 def resolve(client,model,cancelled,*,tools=False):

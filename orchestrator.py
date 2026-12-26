@@ -1055,7 +1055,8 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
     explicit_music = _explicit_music_step(prompt) if "music" in names else None
     evidence = ()
     received = False
-    for pass_number, budget in enumerate((10, 5), start=1):
+    first_budget = 40 if client.ora_cold_route is True else 10
+    for pass_number, budget in enumerate((first_budget, 5), start=1):
         deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
@@ -1100,7 +1101,11 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
     client.token = core.studio.token
     try:
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
-            return _route_utility(client, ORA, prompt, context, names, lease.cancelled, pending=pending)
+            client.ora_cold_route = core.studio.ora_cold_route
+            try:
+                return _route_utility(client, ORA, prompt, context, names, lease.cancelled, pending=pending)
+            finally:
+                core.studio.ora_cold_route = client.ora_cold_route
     except (Cancelled, Stopped):
         if stopped():
             raise task_planning.PlannerUnavailable("The request stopped.") from None
