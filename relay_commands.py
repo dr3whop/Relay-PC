@@ -83,9 +83,16 @@ class HelpSection(NamedTuple):
 
 # Use the shipped user guides, including setup procedures and scope limits.
 # Engineering plans and test reports are not sources for current capabilities.
+CAPABILITY_REFERENCE = "Personal Auto capability reference"
+CAPABILITY_GUIDE = "README.md"
+CAPABILITY_REFERENCE_SECTIONS = frozenset({
+    CAPABILITY_REFERENCE, "Printing, hardware and workspace",
+    "Files, analysis and diagnostics", "Chat, research and media",
+})
+
 _HELP_GUIDES = {
     "START_HERE.html": None,
-    "README.md": None,
+    CAPABILITY_GUIDE: None,
     "FIRST_SESSION.html": None,
     "docs/GITHUB_READER.md": ("Configure a separate online session", "Expiry and recovery"),
     "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay"),
@@ -187,6 +194,9 @@ def help_sections(prompt, *, root=None):
                     score += 12
             if overview and section.heading == "What Relay can do":
                 score += 10
+            if filename == CAPABILITY_GUIDE and section.heading in CAPABILITY_REFERENCE_SECTIONS:
+                # Broad reference tables should follow specific setup and workflow instructions.
+                score = 1 if score else 0
             if score:
                 ranked.append((score, section))
     ranked.sort(key=lambda entry: entry[0], reverse=True)

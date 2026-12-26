@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Personal Auto capability reference
+
+Registered capabilities declare their inputs, outputs, limits and related tools. The bundled help reference and Check.cmd gate track those contracts together.
+
 ## December 26, 2026 · Setup guidance in paired Chat
 
 Paired Chat answers Relay setup questions from the bundled guides, with the iPhone pairing steps first for phone-linking questions.

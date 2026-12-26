@@ -1,5 +1,8 @@
 {
   "python": [
+    "tests.test_capability_knowledge.CapabilityKnowledgeTests.test_registered_contracts_match_bundled_help",
+    "tests.test_capability_knowledge.CapabilityKnowledgeTests.test_catalog_declarations_are_structured_metadata",
+    "tests.test_capability_knowledge.CapabilityKnowledgeTests.test_review_routes_an_independent_two_step_request",
     "test_access.AccessTests.test_attached_document_cannot_trigger_writes_or_launch_under_auto",
     "test_access.AccessTests.test_auto_never_authorizes_opening_an_app_or_running_a_workflow",
     "test_access.AccessTests.test_automatic_document_save_and_disabling_during_a_job",

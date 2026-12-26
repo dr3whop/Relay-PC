@@ -81,6 +81,68 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 
 Use the four-tab **Settings** modal to find model, voice and connection controls. Chat smooths streamed tokens with a `requestAnimationFrame` loop targeting 60 fps, and cached sidebar views render in under 16 ms on the warm path. Use **↻ Restart** in the top bar of the local PC session to restart Relay. In **Pair your phone**, select **Start Phone.cmd** to set up private Tailscale Serve and fill the pairing address. Sign in to the same tailnet on both devices first. [Phone setup](START_HERE.html#pair-an-iphone) The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
 
+## Personal Auto capability reference
+
+Personal Auto chooses capabilities from the task and its inputs. Review any proposed action in Relay before approving it.
+
+### Printing, hardware and workspace
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `maker` | Estimated print duration and material use. Reads an existing sliced job. | slicer_inspector, filament_tracker |
+| `google_home_bridge` | Entity state or a proposed service or announcement. Uses the configured Home Assistant connection. Device changes require approval. | — |
+| `bambu_printer_bridge` | Live print and AMS telemetry or a proposed control action. Uses the configured LAN printer. Physical controls require approval. | scheduled_briefing |
+| `bluetooth_audio_switcher` | Endpoint and connection status or a proposed endpoint change. Uses paired Windows endpoints. Switching requires approval. | — |
+| `scheduled_briefing` | Schedule status, the last recap, or a fresh recap. Reads configured local job and spool sources. | — |
+| `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
+| `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
+| `slicer_inspector` | Sliced plate settings, material estimates and safety findings. Reads existing 3MF or G-code. Does not launch or print. | filament_tracker, nozzle_advisor |
+| `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
+| `folder_scan` | Duplicate, large or stale file findings. Reads an explicitly supplied local directory. | folder_plan |
+| `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
+| `pc_health` | CPU, GPU and process measurements available on this PC. Reports local system telemetry without changing settings. | — |
+| `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
+| `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
+| `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
+| `validate_config` | Parsed or formatted JSON or YAML and validation findings. Reads supplied configuration without applying it. | — |
+| `service_probe` | Reachability and service status. Probes an explicitly supplied local service. | — |
+
+### Files, analysis and diagnostics
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
+| `stl_cad_generator` | A downloadable STL and generation details. Uses supported solid templates or an attached OpenSCAD design. | mesh_repair |
+| `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
+| `mesh_repair` | Mesh findings and a verified STL copy when repair succeeds. Reads attached STL or 3MF. Repairs only on request and preserves the input. | bambu_print_studio |
+| `filament_tracker` | Spool inventory or estimated remaining material and shortfall. Uses local spool records and supplied job estimates. | — |
+| `print_bed_packer` | Proposed layouts with plate count and fit findings. Reads attached STL geometry without sending jobs to a printer. | — |
+| `nozzle_advisor` | Nozzle and baseline settings for the specified filament. Provides recommendations. Applies no settings. | — |
+| `comfy_workflow_manager` | Workflow findings or a separate edited workflow JSON. Inspects a supplied graph without running it. | — |
+| `audio_mastering` | Loudness measurements or a downloadable mastered copy. Uses supplied WAV or MP3 audio and preserves the source. | — |
+| `log_doctor` | Likely exception cause and remediation guidance. Reads the supplied log without executing commands. | — |
+| `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
+| `dataset_curator` | Curated ChatML or ShareGPT JSONL. Processes a supplied example array. Email redaction is optional. | prompt_ab_tester |
+| `prompt_ab_tester` | Quality and latency comparison for two prompt variants. Evaluates supplied cases and variants. Does not change saved model roles. | — |
+| `network_scanner` | Reachability findings for a private IPv4 target. Requires the owner's explicit target address and uses local reachability checks. | — |
+| `bench_mode` | Inspection checklist for a physical part. Uses a supplied photo. Physical fit requires measurement. | — |
+| `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
+| `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
+
+### Chat, research and media
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `xlsx` | A downloadable native Excel workbook. Uses supplied data or requested template and writes a new file. | file |
+| `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |
+| `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
+| `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |
+| `video` | A generated short video artifact. Requires a configured local video service and an allowed duration. | revise_media |
+| `weather` | Live conditions and forecast for the specified location. Requires a location and online weather provider access. | — |
+| `web` | Public research findings with source references. Requires online access and uses public sources. | — |
+| `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
+| `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
+
 ## Check a spreadsheet
 
 Start a fresh **Chat** in **Personal** and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**
