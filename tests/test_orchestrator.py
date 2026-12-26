@@ -515,6 +515,63 @@ class Jobs(TestCase):
         select.assert_not_called()
         self.assertFalse(self.studio.requests)
 
+    def test_explicit_prompt_rewrite_runs_one_text_only_generation(self):
+        prompts = (
+            "rewrite this prompt so it tells a designer what to make: make my yard sale sign better",
+            "rewrite this prompt for me and make it less vague: make my yard sale sign better",
+            "can you improve this prompt for an image generator? small yard sale sign, make people see "
+            "date and time first, two colors only, easy to read from the street",
+        )
+        with mock.patch("orchestrator._utility_steps") as select:
+            for prompt in prompts:
+                with self.subTest(prompt=prompt):
+                    ticket = self.submit(prompt)
+                    row = self.finish(ticket, "Design a two-color yard sale sign with the date and time at the top.")
+                    self.assertTrue(row["answer"].startswith("Design a two-color yard sale sign"))
+                    self.assertFalse(row["output"])
+                    messages, tools = self.studio.requests[-1]
+                    self.assertFalse(tools)
+                    self.assertIn("Do not carry out the task", messages[0]["content"])
+                    self.assertIn("yard sale sign", messages[1]["content"])
+            plain = self.core.dispatch("submit", {"prompt": prompts[2]}, "desktop", self.owner)
+            self.finish(plain, "Design a yard sale sign.")
+            missing = self.utility_result(self.submit("Could you improve this prompt?"), "refine_prompt")
+            self.assertEqual(missing["answer"], "Paste the prompt you want me to rewrite.")
+        self.assertEqual(len(self.studio.requests), 4)
+        select.assert_not_called()
+        self.web.assert_not_called()
+
+    def test_explicit_text_plans_skip_utility_routing(self):
+        prompts = (
+            "help me plan a small weekend yard sale. i have saturday morning to set up and only 40 bucks. "
+            "what should i do first?",
+            "can you plan a silent 30-second short film about a paper boat with three scenes? give me the "
+            "storyboard in chat and do not render it yet",
+            "show me your plan to open a blank Notepad and type the words Blue Acorn for a test. "
+            "show the steps only and please do not start anything",
+        )
+        with mock.patch("orchestrator._utility_steps") as select:
+            for prompt in prompts:
+                with self.subTest(prompt=prompt):
+                    ticket = self.submit(prompt)
+                    job = self.core.job(ticket["id"])
+                    self.assertEqual(job["mode"], "chat")
+                    self.assertNotIn("chatUtility", job["context"])
+                    self.assertFalse(job["plan"])
+        select.assert_not_called()
+        self.web.assert_not_called()
+
+    def test_one_time_reminder_how_to_answers_without_model_or_scheduling(self):
+        prompt = ("show me how you would set up a one-off reminder to check a pretend workshop order "
+                  "tomorrow. no schedule changes yet")
+        for ticket in (self.submit(prompt), self.core.dispatch("submit", {"prompt": prompt}, "desktop", self.owner)):
+            self.assertTrue(self.core.process_one())
+            row = self.core.job(ticket["id"])
+            self.assertIn("calendar icon", row["answer"])
+            self.assertIn("Keep the PC awake", row["answer"])
+            self.assertFalse(row["plan"])
+        self.assertFalse(self.studio.requests)
+
     def test_auto_table_question_uses_the_attached_file(self):
         name = self.core.upload("costs.csv", b"part,count,unit_price\nwasher,3,2.00\n", "owner")
         with mock.patch("orchestrator._utility_steps") as select:
@@ -1422,6 +1479,21 @@ class Jobs(TestCase):
 
         self.core.planner.assert_not_called()
         self.web.assert_not_called()
+
+    def test_brief_github_triage_returns_verified_priorities_without_inference(self):
+        issues = [
+            dict(number=8, title="Large change", triage=dict(priority="multi-file", files=["one.py", "two.py"])),
+            dict(number=9, title="Small change", triage=dict(priority="quick-win", files=["one.py"])),
+        ]
+        with mock.patch("github_service.chat_triage", return_value=dict(issues=issues, truncated=True)):
+            ticket = self.submit("can you triage the recent open issues in dr3whop/Relay-PC? "
+                                 "just summarize priorities here")
+            self.assertTrue(self.core.process_one())
+        answer = self.core.job(ticket["id"])["answer"]
+        self.assertLess(answer.index("[#9]"), answer.index("[#8]"))
+        self.assertIn("Showing up to 12", answer)
+        self.assertIn("implementation scope", answer)
+        self.assertFalse(self.studio.requests)
 
     def test_relay_help_uses_bundled_docs_without_planning_or_inference(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the planner"))

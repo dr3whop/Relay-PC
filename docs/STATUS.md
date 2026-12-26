@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Human-chat follow-up
+
+Explicit prompt rewrites now use one text-only local model request. Text-only previews skip utility selection, and one-time reminder instructions and terse GitHub priority summaries avoid model latency. See the [audit report](HUMAN_CHAT_AUDIT_REPORT.md) and [field journal](HUMAN_CHAT_AUDIT_NOTES.md) for live checks and manual coverage.
+
 ### Maker dimensions and packing previews · December 26, 2026
 
 Accept millimeter-suffixed CAD dimensions and send an explicit print-bed layout request with an attached STL to the existing read-only planner.
