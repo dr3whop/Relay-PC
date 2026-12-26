@@ -174,6 +174,20 @@ class SemanticRoutingTests(TestCase):
         self.assertNotIn("observed", json.loads(first["messages"][1]["content"]))
         self.assertIn("observed", json.loads(second["messages"][1]["content"]))
 
+    def test_cold_timeout_budget_allows_prefill_and_skips_another_unavailable_call(self):
+        from orchestrator import _route_utility
+
+        self.infer.side_effect = [TimeoutError(), TimeoutError()]
+        with mock.patch("orchestrator.time.monotonic", side_effect=[100, 200]):
+            result = _route_utility(self.client, self.ora, "Inspect this print.", "",
+                                    ("slicer_inspector",), lambda: False)
+        self.assertEqual(self.infer.call_count, 2)
+        first, second = self.infer.call_args_list
+        self.assertEqual((first.args[3], second.args[3]), (110, 205))
+        self.assertEqual(result.pass_number, 3)
+        self.assertIn("Pass 1: Ora reached the routing time limit.", result.answer)
+        self.assertIn("Pass 2: Ora reached the routing time limit.", result.answer)
+
     def test_second_pass_chat_verdict_does_not_run_audit(self):
         result = self.route({"t": "miss"}, {"t": "chat"})
         self.assertEqual(result.pass_number, 2)

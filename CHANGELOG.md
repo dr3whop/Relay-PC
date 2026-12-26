@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Cold local routing
+
+Auto allows more time for an uncached Ora decision and reports repeated request failures directly. The catalog distinguishes new measured STL models from repairs, and follow-up instructions about supplied Wi-Fi settings stay eligible for QR generation.
+
 ## Local QR and barcode tools
 
 Personal Auto makes and scans QR codes and barcodes locally. Generated PNGs are verified by readback and have a chat preview. The quick-tool drawer includes QR and mesh templates.

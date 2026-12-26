@@ -82,9 +82,13 @@ TOOLS = {
     "validate_config": _tool("Check and format structured JSON or YAML configuration.", file=_FILE, text=_TEXT),
     "service_probe": _tool("Check whether an explicitly named local service is responding, such as LM Studio or ComfyUI.", url=_URL),
     "refine_prompt": _tool("Clarify a complex or underspecified request and turn it into an actionable prompt.", text=_TEXT),
-    "stl_cad_generator": _tool("Generate a parametric 3D part from measurements or render an OpenSCAD design to STL.",
-                               file=_FILE, part=("string", "Part design requested by the user."),
-                               dimensions=("object", "Named measurements in millimeters.")),
+    "stl_cad_generator": _tool("Build a new downloadable STL from a measured solid shape or render an attached "
+                               "OpenSCAD design to STL. Use plate for a flat blank, cylinder for a round solid, "
+                               "and box for a rectangular solid. Separate this from inspecting printer settings "
+                               "or repairing an existing STL or 3MF.",
+                               file=_FILE, part=("string", "Supported template name, such as plate, box, cylinder, "
+                                                        "mounting_bracket, cable_clip, enclosure, gridfinity_bin, or cylindrical_adapter."),
+                               dimensions=("object", "Named real dimensions in millimeters, such as width, depth, height or diameter.")),
     "barcode": _tool("Generate a local QR code or barcode from literal supplied text, a link, a supplied "
                       "Tailscale or Relay pairing URL, or explicit Wi-Fi settings. Decode a QR code or barcode "
                       "in an attached image without opening the decoded link. Choose generate or scan. "
