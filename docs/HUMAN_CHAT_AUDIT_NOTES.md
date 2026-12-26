@@ -5305,3 +5305,9 @@ PR #247 passed all 2,551 Python checks, 516 Node checks and dependencies. Window
 ## Wave 2 · Core PR 1 MCP bridge
 
 Windows fixture checks exercised a bearer-authenticated Streamable HTTP connection, stdio discovery, typed results across two approved tools, invalid arguments, changed approvals, and Relay's local-only MCP endpoint. The routing fixture supplied an independent Personal request to the same selection contract. The installed Ora and browser replay remains a separate check after merge.
+
+## Wave 2 · MCP bridge installed
+
+PR #249 passed all 2,554 Python checks, 516 Node checks and dependencies. Five focused tests passed with the optional SDK. Windows matched GitHub after the stopped-profile backup and restart, and the feature worktree was removed. The live Connections card showed no tools and sharing off. A fresh Chat question returned the correct setup path from the bundled guide.
+
+The installed SDK needed a restart before discovery. Personal Auto then looked up a synthetic workshop stock identifier and passed it as typed input to a second connected tool in 7.48 seconds. The loopback MCP endpoint enforced its allowlist, returned a Library result and rejected the revoked key. The synthetic setup, temporary API chat and API sign-in were removed. [PR #249](https://github.com/dr3whop/Relay-PC/pull/249)

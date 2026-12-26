@@ -83,6 +83,7 @@ class HelpSection(NamedTuple):
 
 # Use the shipped user guides, including setup procedures and scope limits.
 # Engineering plans and test reports are not sources for current capabilities.
+WINDOWS_TRAY_SECTION = "Use the Windows command bar"
 MCP_HELP_SECTION = "Connect local apps with MCP"
 CAPABILITY_REFERENCE = "Personal Auto capability reference"
 CAPABILITY_GUIDE = "README.md"
@@ -100,7 +101,8 @@ _HELP_GUIDES = {
     "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Search a project library",
                           "Voice and selected media", "Project profiles and schedules"),
     "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),
-    "docs/LIVE_DESKTOP.md": ("Start normally", "Talk during one Desktop task", "Taking control", "Try the preview"),
+    "docs/LIVE_DESKTOP.md": ("Start normally", "Talk during one Desktop task", "Taking control", "Try the preview",
+                             WINDOWS_TRAY_SECTION),
     "docs/OFFLINE.md": ("Prepare a private kit", "Check and start", "Runtime limits"),
 }
 _HELP_WORDS = re.compile(r"[a-z0-9]+")

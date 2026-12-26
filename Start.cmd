@@ -26,6 +26,7 @@ echo Then double-click Start.cmd again.
 pause
 exit /b 1
 :launch
+rem Relay adds its Windows tray controls after startup. Set RELAY_NO_TRAY=1 to hide them.
 "%RELAY_PY%" %PY_ARG% -E -s -B -c "import desktop_stop,sys;sys.exit(not desktop_stop.relay_port_available())"
 if errorlevel 1 (
     echo Relay could not use port 8765. If Relay is already open, visit http://127.0.0.1:8765/ or close its window before restarting.

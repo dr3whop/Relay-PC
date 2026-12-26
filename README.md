@@ -223,6 +223,10 @@ For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface
 - Use the gear to change the voice, speed or wait for silence. Adjust **Reply volume** while Relay speaks. This also changes the voice preview in this browser and leaves your microphone and Windows volume alone. Uncheck **Voice on** for text replies while the microphone keeps listening. **Pause** stops listening and playback while submitted tasks continue. Press **Esc** to end Talk and stop its work.
 - Try “Use Emma” or “Talk slower.” The [optional local voice pack](docs/BUILD.md#voice-choices-and-floating-talk) offers Heart, Michael, Bella, Adam, Nicole, Sarah, Fenrir, Puck, Emma and George. End Talk to compare them in **Local settings → Voice → Preview voice**. [Voice controls and privacy](docs/LIVE_DESKTOP.md#start-a-conversation)
 
+## Use the Windows command bar
+
+On the regular Windows profile, press **Ctrl+/** or click the Relay icon in the notification area. Enter a message and choose **Open draft in Relay** to review it in Personal. **Read active window / selection** adds the title and available selected text from the window you were using. Right-click the tray icon for **Status**, **Open Relay**, **Restart Relay**, and **Quit**. See the [Windows command bar guide](docs/LIVE_DESKTOP.md#use-the-windows-command-bar) for the alternate shortcut.
+
 ## Guide or control the desktop
 
 For one task, choose **Personal → Live Desktop** with a local vision model loaded. Select a single window, choose **Guide me** and ask “Show me the middle of Notepad’s editing area.” Relay points without typing. **Act for me** allows clicks and typing in the selected scope. **Entire desktop** also allows switching apps.

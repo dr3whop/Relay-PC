@@ -127,6 +127,16 @@ def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda
         remember(text)
 
 
+def read_window_context(target, guard):
+    """Read the approved foreground window title and a bounded selection for draft review."""
+    from noca_win.uia import selected_text
+
+    guard()
+    text = selected_text(target.pid, guard)
+    guard()
+    return target.name + ("\n" + text if text else ""), bool(text)
+
+
 def parse(prompt):
     """None for unrelated tasks. Invalid local form commands must stop here."""
     if not isinstance(prompt, str) or not _PREFIX.match(prompt.lstrip()):

@@ -40,6 +40,7 @@ if errorlevel 1 goto server_unavailable
 if errorlevel 1 goto unavailable
 
 :ready
+rem Reuse a running Relay instance, including its existing Windows tray controls.
 rem Relay can outlive LM Studio. Check the server and model before reusing Relay.
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" -E -s phone_check.py >nul 2>&1

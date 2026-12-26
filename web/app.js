@@ -20,6 +20,7 @@ const localRelay=location.hostname==='127.0.0.1';
 const joinParams=new URLSearchParams(location.hash.slice(1));
 const tailnetHost=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net$/;
 let phoneHost=localRelay?joinParams.get('phone'):null;
+let trayDraftKey=localRelay?joinParams.get('trayDraft'):null;
 const namedProject=()=>data?.pc===true&&!!data.workspace&&data.workspace.project!=='owner';
 const liveAvailable=()=>data?.pc===true&&data.liveDesktop===true&&!!data.desktopEpoch&&!data.offline
   &&!namedProject()&&location.hostname==='127.0.0.1';
@@ -418,6 +419,22 @@ async function unlock(code,fromLauncher=false){
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
     await navigate('new');if(data.pc){probe()}
+    if(trayDraftKey&&data.pc&&!data.offline&&!namedProject()){
+      const key=trayDraftKey;
+      trayDraftKey=null;
+      try{
+        const result=await api('tray_draft',{key});
+        if(result.draft){
+          const previous=$('prompt').value;
+          if(!previous.trim())await chooseMode('chat');
+          const combined=previous.trimEnd()+(previous.trim()?'\n\n':'')+result.draft;
+          if(combined.length>12000)throw Error('The existing draft and command bar text exceed the message limit.');
+          $('prompt').value=combined;
+          saveDraft();renderComposer();focusPrompt();
+          notify(previous.trim()?'Command bar text added to your draft.':'Review your command bar draft before sending.');
+        }
+      }catch(error){notify(error.message)}
+    }
     refreshTelemetry();
     if(data?.pc&&!data.offline&&!namedProject()&&tailnetHost.test(phoneHost||'')){
       phones('https://'+phoneHost);phoneHost=null;

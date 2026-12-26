@@ -381,6 +381,16 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+TRAY_DRAFT = _tool(
+    "Carry one Windows command bar draft into Personal Chat for user review.",
+    key=("string", "Opaque, one-use draft ID supplied by the Windows command bar."),
+    output="The draft text and its optional, explicitly captured window context.",
+    scope="Current, signed-in Personal workspace on the Windows PC. No automatic send.",
+    downstream=("file", "library", "refine_prompt"),
+)
+TRAY_DRAFT["parameters"]["required"] = ["key"]
+
+
 MCP_EXPORTS = {
     "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
                                   required=("query",), downstream=("office_export",),
