@@ -109,3 +109,33 @@ In a **regular PC** session, choose Personal and Desktop. Open **Choose desktop 
 2. Send `Fill local print form: Part=Parts tray; Planned_g=240; Used_g=306` in Desktop. Expect the matching window to come forward, followed by the part and both gram values. The local page reads all three fields back to Relay. Windows supplies the window identity. This is not a general website adapter.
 3. Try a changed value or switch to another window during the check. The task must stop before touching another target. Review partial changes. A normal failure keeps an existing full grant. **Esc**, **Stop** or **Ctrl+Shift+F8** revokes authority for that task and chat. An edit already authorized just before Stop may finish.
 4. After Stop, open a fresh draft if disconnected, choose permission again and send a new request. No task resumes on restart. A missing, hidden or renamed field, a blocked popup or ambiguous window ends the attempt. Close the draft to discard it.
+
+## Connect local apps with MCP
+
+Open **Settings → Connections → Advanced · Connect other apps with MCP** in Personal. Choose **Show setup** for your private `mcp-servers.json` path. The bridge starts empty. The regular PC profile and desktop sign-in are required.
+
+To import tools, install the optional client package once from the Relay checkout.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install "mcp>=1.16,<2"
+```
+
+Create the private setup file and approve each tool by its server-assigned name. This example assumes you have a trusted local server exposing `find_stock` and `check_price`.
+
+```json
+{
+  "servers": {
+    "inventory": {
+      "transport": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "tools": ["find_stock", "check_price"],
+      "downstream": {"find_stock": ["mcp_inventory__check_price"]}
+    }
+  },
+  "exports": ["library_search", "desktop_windows", "print_inspect", "office_export", "media_preview"]
+}
+```
+
+For stdio, use `"transport": "stdio"`, `"command"` with an absolute path to a trusted `.exe`, and an `"args"` list with its arguments. Relay runs that program as your Windows user. A loopback HTTP server may also specify `"tokenEnv"` with the name of a token environment variable read by Relay. Keep the setup file, environment values and access keys private. Choose **Find tools** after editing the file. Personal Auto can then select the discovered tools for new chats without attachments and carry a structured result through a declared handoff. The first invocation can take several seconds if a server must start a process.
+
+To let another local app contact Relay, list the Relay tools you want to share in `exports`. Choose **Create access key** and configure the app for Streamable HTTP with the displayed endpoint and `Authorization: Bearer <access key>`. `library_search` retrieves indexed Personal passages, `desktop_windows` lists titles, `print_inspect` inspects or preflights uploaded prints, `office_export` queues a Word or Slides copy under the existing document-copy permission, and `media_preview` prepares a Studio plan for review. The key is held in memory and works during the current Personal sign-in. Choose **Stop sharing** to revoke it. Remove a tool from the file and choose **Find tools** to revoke a connected tool.

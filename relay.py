@@ -94,6 +94,7 @@ import profile_preflight
 from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audit,
                     recent_pairing_events, revoke_paired_session, save_paired_session)
 from security import PairingCooldown
+import mcp_bridge
 from model import Studio, Stopped, run_job, visible
 from qwen_runtime import ORA
 from vision_images import IMAGE_TYPES, image_url
@@ -210,6 +211,7 @@ class Relay:
         original=profile_preflight.check_profile(root,projects.VERSION)
         self.desk=Desk(folder)
         self.offline=self.desk.offline
+        self.mcp=mcp_bridge.Bridge(self.desk.mcp_config())
         self.github=None
         self.webhook_bridge = orchestrator.configured_webhook_bridge()
         if not self.offline and os.getenv("RELAY_ENABLE_GITHUB")=="1" and os.getenv("RELAY_OFFLINE","0")=="0":
@@ -1043,6 +1045,8 @@ class Relay:
             self.print_watch_thread.start()
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
+        if not self.offline and self.mcp.path.is_file():
+            threading.Thread(target=refresh_mcp, args=(self.mcp,), daemon=True).start()
 
     def free_idle_vram(self, session):
         check(not self.offline, "The offline profile keeps its configured models loaded.")
@@ -1946,6 +1950,22 @@ class Relay:
             return repository_coding.submit(self,session,d)
         if name=="crop_source":
             return {"details":crop_sources.lookup(self,project,text(d.get("name"),110))}
+        if name=="mcp_settings":
+            check(pc and not self.offline and not self.stopping.is_set(), "Use Connections in Personal on this PC.")
+            project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
+            operation=d.get("op")
+            if operation=="discover":
+                self.mcp.refresh()
+            elif operation=="stop":
+                self.mcp.set_grant(session,None)
+            elif operation=="share":
+                check(self.mcp.status()["exports"], "Choose Relay tools to share in the private MCP configuration.")
+                token=secrets.token_urlsafe(32)
+                self.mcp.set_grant(session,token)
+                return self.mcp.status() | {"token":token,"endpoint":LOCAL+"/api/mcp"}
+            else:
+                check(operation=="status", "Unknown MCP connection setting.")
+            return self.mcp.status()
         if name=="connections":
             check(pc and self.desktop_session(session.get("id")),"Use Connections on the PC.")
             op=d.get("op")
@@ -2574,6 +2594,65 @@ def system_restart(core, force, request_restart):
                         headers={"Connection": "close"}, background=BackgroundTask(request_restart))
 
 
+def refresh_mcp(bridge):
+    try:
+        bridge.refresh()
+    except (OSError, ValueError):
+        # An invalid optional configuration cannot prevent Relay from starting.
+        pass
+
+
+def call_mcp_export(core, session, name, arguments):
+    with core.lock:
+        check(not core.stopping.is_set() and core.desktop_session(session["id"]), DESKTOP_EXPIRED)
+        project_spaces.require_current(core,session,projects.OWNER,session.get("_version",0))
+    if name=="library_search":
+        return core.dispatch("library",{"op":"search","q":arguments["query"]},"desktop",session)
+    if name=="desktop_windows":
+        # Viewing titles does not create, invalidate or return a browser's window grants.
+        return {"windows":[target.name for target in window_control.list_windows()]}
+    if name=="print_inspect":
+        return bridge_request(core,session,"bambu_print_studio","inspect",arguments)
+    if name=="office_export":
+        return core.submit({"mode":arguments["format"],"prompt":arguments["prompt"],"saveCopy":True,
+                            "requestId":arguments["requestId"]},session)
+    if name=="media_preview":
+        return bridge_request(core,session,"comfy_ace_studio","action",arguments)
+    raise ValueError("Unknown MCP export.")
+
+
+async def mcp_response(core, request):
+    if not local_system_request(request):
+        return Response(status_code=403)
+    if core.offline or core.stopping.is_set():
+        return Response(status_code=503)
+    session=core.mcp.authenticate(request.headers.get("authorization",""))
+    if not session or not core.desktop_session(session["id"]):
+        return Response(status_code=401,headers={"WWW-Authenticate":"Bearer"})
+    project_spaces.require_current(core,session,projects.OWNER,session.get("_version",0))
+    if request.method!="POST":
+        return Response(status_code=405,headers={"Allow":"POST"})
+    if request.headers.get("content-type","").split(";",1)[0]!="application/json":
+        return Response(status_code=415)
+    protocol=request.headers.get("mcp-protocol-version")
+    if protocol and protocol not in mcp_bridge.PROTOCOLS:
+        return Response(status_code=400)
+    raw=await bounded(request,mcp_bridge.MAX_MESSAGE)
+    try:
+        message=json.loads(raw)
+    except (ValueError, RecursionError):
+        return JSONResponse({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Invalid JSON"}},400)
+    exports=core.mcp.status()["exports"]
+
+    def run_export(name,args):
+        check(core.mcp.authenticate(request.headers.get("authorization","")) is session,
+              "The MCP access key changed.")
+        return call_mcp_export(core,session,name,args)
+
+    reply=await run_in_threadpool(mcp_bridge.rpc_response,message,exports,run_export,"1.0")
+    return JSONResponse(reply) if reply is not None else Response(status_code=202)
+
+
 def make_app(core, request_restart=None):
     # Bind the served HTML and scripts to this server version for its lifetime.
     # A working PC can keep using its current client during a source upgrade.
@@ -2583,6 +2662,8 @@ def make_app(core, request_restart=None):
         bound=None
         try:
             path=r.url.path
+            if path=="/api/mcp":
+                return await mcp_response(core,r)
             bridge = _BRIDGE_API.fullmatch(path)
             if (bridge or path in ("/api/health", "/api/system/restart", "/api/system/phone-setup")) and not local_system_request(r):
                 return JSONResponse({"error": "Use Relay on your PC."}, 403)
@@ -2755,7 +2836,8 @@ def make_app(core, request_restart=None):
         if local_media or paired_mic:
             response.headers["Permissions-Policy"]="camera=(), microphone=(self), geolocation=()"
         return response
-    return Starlette(routes=[Route("/{path:path}",safe_response,methods=["GET","POST"])])
+    return Starlette(routes=[Route("/api/mcp",safe_response,methods=["GET","POST","DELETE"]),
+                             Route("/{path:path}",safe_response,methods=["GET","POST"])])
 
 def startup_home(arguments):
     if not arguments:

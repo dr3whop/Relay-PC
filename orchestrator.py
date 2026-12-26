@@ -960,13 +960,13 @@ class UtilityRouting:
 
 
 def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
-                      pass_number=1, evidence=(), pending=None):
+                      pass_number=1, evidence=(), pending=None, additional=None):
     return select_tools(
         prompt, context,
         lambda rules, inputs, fmt: client.classify_tool_intent(
             model, (), rules, inputs, fmt, cancelled, deadline,
             max_tokens=85 if pass_number == 1 else 160),
-        names=names, route_pass=pass_number, evidence=evidence, pending=pending,
+        names=names, route_pass=pass_number, evidence=evidence, pending=pending, additional=additional,
     )
 
 
@@ -1045,7 +1045,7 @@ def _classify_media_revision(client, model, prompt, source, stopped):
 
 
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None,
-                   previous_dimensions=False):
+                   previous_dimensions=False, additional=None):
     if previous_dimensions and "clipboard_history" in names:
         started = time.perf_counter()
         deadline = time.monotonic() + (12 if client.ora_cold_route else 5)
@@ -1083,7 +1083,8 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
         deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
-                                      deadline, pass_number=pass_number, evidence=evidence, pending=pending)
+                                      deadline, pass_number=pass_number, evidence=evidence, pending=pending,
+                                      **({"additional": additional} if additional else {}))
             received = True
         except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
             timed_out = isinstance(error, TimeoutError) or time.monotonic() >= deadline
@@ -1122,7 +1123,7 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
 
 
 def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None,
-                   previous_dimensions=False):
+                   previous_dimensions=False, additional=None):
     from gpu_queue import Busy, Cancelled
     from model import Studio, Stopped
 
@@ -1135,7 +1136,8 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
             client.ora_cold_route = core.studio.ora_cold_route
             try:
                 return _route_utility(client, ORA, prompt, context, names, lease.cancelled,
-                                      pending=pending, previous_dimensions=previous_dimensions)
+                                      pending=pending, previous_dimensions=previous_dimensions,
+                                      **({"additional": additional} if additional else {}))
             finally:
                 core.studio.ora_cold_route = client.ora_cold_route
     except (Cancelled, Stopped):
@@ -1150,11 +1152,11 @@ def _route_message(answer, pending=None):
     return dict(tool="route_message", arguments=dict(answer=answer, pending=pending))
 
 
-def _clarify_utility(steps, *, attached, prompt):
+def _clarify_utility(steps, *, attached, prompt, additional=None):
     missing = []
     for step in steps:
         name = step["tool"]
-        needed = missing_inputs(name, step["arguments"], attached=attached)
+        needed = missing_inputs(name, step["arguments"], attached=attached, additional=additional)
         if needed:
             label = {"video": "generate a video", "weather": "look up the weather",
                      "music": "create a track", "google_home_bridge": "use the smart home bridge",
@@ -1228,7 +1230,9 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                            (entry.job_id == previous["id"] or entry.id == entry_id)), None)
         if dimensions:
             context += "\n[Previous tool result] Captured dimensions available for clipboard_history preflight."
-    names = (*_eligible_utilities(), "video", "weather", "library", "xlsx")
+    bridge = getattr(core, "mcp", None)
+    additional = bridge.catalog() if bridge and not inputs else {}
+    names = (*_eligible_utilities(), *additional, "video", "weather", "library", "xlsx")
     if inputs:
         names += ("file",)
         if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
@@ -1245,6 +1249,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     options = {"pending": pending} if pending else {}
     if dimensions:
         options["previous_dimensions"] = True
+    if additional:
+        options["additional"] = additional
     selected = _utility_steps(core, model, prompt, context, names, stop, **options)
     if not isinstance(selected, UtilityRouting):
         plan = _utility_plan(selected)
@@ -1304,7 +1310,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 args["seconds"] = seconds
     inherited = tuple(name for name, _ in inputs) if follow else ()
     prior = previous["id"] if follow else ""
-    if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original):
+    if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original, additional=additional):
         return Decision("utility", prompt, prior=prior, utility=step, inherited_files=inherited)
     plan = _utility_plan(steps)
     if isinstance(plan, dict):
@@ -1326,7 +1332,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 return Decision("web", "Look up " + term, prior=prior, route_pass=selected.pass_number)
         if name == "library":
             return _library_route(core, actor, original, args["query"], selected.pass_number, stop)
-    if not plan or any(step["tool"] not in _eligible_utilities() for step in steps):
+    if not plan or any(step["tool"] not in (*_eligible_utilities(), *additional) for step in steps):
         return None
     steps = tuple(dict(step, _route_pass=selected.pass_number) for step in steps)
     plan = steps[0] if len(steps) == 1 else steps
@@ -1609,11 +1615,15 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
     plan = job["context"]["chatUtility"]
     steps = plan if isinstance(plan, (tuple, list)) else [plan]
     answers, artifacts = [], []
+    bridge = getattr(core, "mcp", None)
+    previous_tool, previous_answer = None, None
     for step in steps:
         authorize()
         kind = step if isinstance(step, str) else step["tool"]
         label = kind.replace("_", " ").capitalize()
         stage("Running " + label.lower())
+        if isinstance(step, dict) and kind.startswith("mcp_") and bridge:
+            step = dict(step, arguments=bridge.resolve(kind, step["arguments"], previous_tool, previous_answer))
         selected = dict(job, context=dict(job["context"], chatUtility=step))
         try:
             if isinstance(step, dict) and step.get("_route_pass"):
@@ -1635,6 +1645,7 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
                 raise
             else:
                 raise ValueError(f"{label}: {error}") from error
+        previous_tool, previous_answer = kind, answer
         answers.append(f"## {label}\n\n{answer}" if len(steps) > 1 else answer)
         if artifact:
             artifacts.append(artifact)
@@ -2568,6 +2579,11 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         kind, arguments = selected, {}
     else:
         kind, arguments = selected["tool"], selected["arguments"]
+    if kind.startswith("mcp_"):
+        check(job["origin"] == "desktop" and job["project"] == projects.OWNER and not job["files"]
+              and not core.offline and core.desktop_session(job["actor"]),
+              "Use approved connections from Personal on this PC.")
+        return core.mcp.call(kind, arguments, cancelled), None
     if kind == "route_message":
         return arguments["answer"], None
     if kind == "weather":

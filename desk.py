@@ -379,6 +379,12 @@ class Desk:
             d.mkdir(parents=True, exist_ok=True)
             directory(d)
 
+    def mcp_config(self):
+        """The active profile owns the bridge configuration and approved server list."""
+        from mcp_bridge import CONFIG_NAME
+
+        return self.root / CONFIG_NAME
+
     def listing(self, flow=False):
         if flow and self.offline:
             return []
