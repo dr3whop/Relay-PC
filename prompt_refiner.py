@@ -256,6 +256,25 @@ def _analyze_task(goal, hints, use_defaults):
     }
 
 
+_REWRITE_REQUEST = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:can|could|would) you\s+)?"
+    r"(?:rewrite|refine|improve|polish)\s+(?:(?:this|my|the)\s+)?prompt\b"
+    r"(?P<brief>[^:\n?!]*)(?:(?:[:?]\s*|\n+)(?P<source>.*))?$",
+    re.I | re.S,
+)
+
+
+def rewrite_request(prompt):
+    """Separate a request to rewrite a prompt from the quoted task itself."""
+    match = _REWRITE_REQUEST.fullmatch(prompt)
+    if match is None:
+        return None
+    brief = match["brief"].strip(" .")
+    if brief and not re.match(r"^(?:for\b|so\b|to\b|and\b)", brief, re.I):
+        return None
+    return brief, (match["source"] or "").strip()
+
+
 def analyze_prompt_intent(user_text, context_hints=None):
     """Return first-task slots, ordered tasks and the first blocking question.
 

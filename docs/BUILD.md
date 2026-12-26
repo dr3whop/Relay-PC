@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Prompt rewrites, text previews, and short help replies.** [prompt_refiner.py](../prompt_refiner.py) separates an explicit rewrite instruction from its pasted draft. In [orchestrator.py](../orchestrator.py), Auto routes that request directly to `_refine_utility`, and regular Personal Chat enters the same utility via [relay.py](../relay.py). The utility asks the selected local model for one concise prompt with no tools or artifact. The structured analysis API remains available for existing callers. Explicit text plans and render denials stay in Chat, and one-time scheduling instructions and explicitly brief Relay-PC GitHub priority summaries use direct grounded replies. GitHub still needs an available network connection and a verified issue response.
+
+Run `python -m unittest tests.test_orchestrator tests.test_prompt_refiner` and `Check.cmd --no-pause`. Replay the exact prompts in the [audit journal](HUMAN_CHAT_AUDIT_NOTES.md), check time to first visible text and terminal state, and verify that previews made no desktop, scheduling, or render jobs. Revert the patch and restart Relay to restore the earlier routing.
+
 **Maker dimensions and packing previews.** In [orchestrator.py](../orchestrator.py), `_cad_utility` accepts dimension names with an explicit millimeter suffix while rejecting conflicting values and reserved parameters. The existing CAD generator still validates the part and builds the output. `_explicit_file_inspection` routes a layout request with attached STL files to the existing print-bed planner, using explicitly supplied millimeter dimensions when present. The planner reads the mesh sizes without contacting hardware.
 
 Run `python -m unittest tests.test_orchestrator` and `Check.cmd --no-pause`. Generate a 20 × 10 × 4 mm box from natural language, reopen the STL, and ask for a plan on a 256 × 256 mm bed. Verify the output dimensions and one planned placement. Revert the patch and restart Relay to restore prior routing.

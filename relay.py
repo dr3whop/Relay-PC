@@ -665,6 +665,9 @@ class Relay:
             setting=True
         utility = (orchestrator.chat_utility(d) if (paired or session and project==projects.OWNER)
                    and not (retrying or setting or clipboard or search or research_from or image_edit) else "")
+        if (not utility and origin=="desktop" and project==projects.OWNER and routed_key is None
+                and not (self.offline or retrying or setting or clipboard or search or research_from or image_edit)):
+            utility = orchestrator.explicit_prompt_rewrite(d)
         if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files and not utility
                 and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
                 and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
@@ -1374,7 +1377,7 @@ class Relay:
                 if triage:
                     live.status("Checking open Relay-PC issues on GitHub")
                     self._answer_grounded(job,actor,cancelled,live.status,
-                                          lambda: orchestrator.github_triage_context(self,actor),
+                                          lambda: orchestrator.github_triage_context(self,actor,job["prompt"]),
                                           "Answering from GitHub issue triage","Using GitHub issue triage directly")
                 elif capabilities:
                     self._answer_grounded(job,actor,cancelled,live.status,

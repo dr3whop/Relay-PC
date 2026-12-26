@@ -191,6 +191,21 @@ def help_sections(prompt, *, root=None):
     return tuple(section for _, section in ranked[:3])
 
 
+def one_time_schedule_help(prompt):
+    """Answer explicit one-time scheduling guidance from the bundled quick start."""
+    if (not re.search(r"\b(?:one[- ](?:off|time)|single)\s+(?:reminder|job|task)\b", prompt, re.I)
+            or not re.search(r"\b(?:how|steps)\b", prompt, re.I)
+            or not re.search(r"\b(?:set up|schedule|create|queue)\b", prompt, re.I)):
+        return ""
+    return (
+        "Write the reminder in the composer. Select the calendar icon, choose the date and time, "
+        "and send it. Check Tasks for the result.\n\n"
+        "Keep the PC awake with Relay and LM Studio running. You can close the browser tab. "
+        "Overdue jobs start when Relay reopens.\n\n"
+        "Source: Documents and scheduled work in `START_HERE.html`."
+    )
+
+
 _VOICE = r"(?:(?:your|the|relay's) (?:own )?)?(?:(?:speaking|assistant|default) )?voice"
 _CHANGE = r"(?:change|switch|modify|alter|adjust|update|set|replace)"
 _SPEED = r"(?:(?:your|the) )?(?:speaking (?:speed|rate)|speech (?:speed|rate)|voice speed|reading speed)"

@@ -1,5 +1,10 @@
 # Relay change history
 
+## Human-chat follow-up
+
+- Return copy-ready prompt rewrites and keep explicitly text-only plans out of capability routing.
+- Answer one-time reminder guidance and brief Relay-PC issue priority requests from verified sources without a model rewrite.
+
 ## Maker dimensions and packing previews · December 26, 2026
 
 - Accept explicit millimeter dimension names for CAD and route attached-STL bed layout requests to the packing preview.
