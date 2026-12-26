@@ -98,7 +98,7 @@ _HELP_GUIDES = {
     "FIRST_SESSION.html": None,
     "docs/GITHUB_READER.md": ("Configure a separate online session", "Expiry and recovery"),
     "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay", MCP_HELP_SECTION),
-    "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Search a project library",
+    "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Canvas and reusable artifacts", "Search a project library",
                           "Voice and selected media", "Project profiles and schedules"),
     "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),
     "docs/LIVE_DESKTOP.md": ("Start normally", "Talk during one Desktop task", "Taking control", "Try the preview",

@@ -53,3 +53,17 @@
   .work-content{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
   .work-content button{min-height:44px}
 }
+
+/* Canvas uses the existing split panel and keeps a full-size editor on phones. */
+#workCanvasActions:not([hidden]),#workCanvasControls:not([hidden]){display:grid;gap:8px}
+#workCanvasActions input{flex:1 1 11rem;min-width:0;font-size:16px}
+#workPreview{min-width:0;max-height:24rem;overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel,#fff)}
+#workPreview pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#workPreview img{display:block;max-width:100%;height:auto;margin:auto}
+@media (min-width:769px) and (max-width:1060px){
+  #shell.work-open.work-canvas:not(.work-wide) :is(main,#workDivider,#workWide){display:revert}
+  #shell.work-open.work-canvas:not(.work-wide) main{display:flex}
+  #shell.work-open.work-canvas:not(.work-wide) #workDivider{display:grid}
+  #shell.work-open.work-canvas:not(.work-wide) #workPanel{flex-basis:var(--work-width,42%);border-left:1px solid var(--line)}
+}

@@ -381,6 +381,19 @@ def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
     }
 
 
+CANVAS_REWRITE = _tool(
+    "Rewrite a selected span inside a saved chat response or artifact draft.",
+    source=("string", "Completed response identifier in the current project."),
+    selection=("string", "Only the selected text, up to 6,000 characters."),
+    instruction=("string", "The requested edit, up to 1,000 characters."),
+    language=("string", "The draft language or format, if known."),
+    output="Replacement text for the selected range. The rest of the draft stays in the browser.",
+    scope="Signed-in PC in the current project. Uses the local Chat model without tools.",
+    downstream=(),
+)
+CANVAS_REWRITE["parameters"]["required"] = ["source", "selection", "instruction", "language"]
+
+
 TRAY_DRAFT = _tool(
     "Carry one Windows command bar draft into Personal Chat for user review.",
     key=("string", "Opaque, one-use draft ID supplied by the Windows command bar."),

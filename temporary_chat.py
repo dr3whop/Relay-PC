@@ -75,7 +75,11 @@ def _answer(client, instance, messages, cancelled):
 async def respond(core, session, request, data):
     """Call after authenticating a PC request and consuming the JSON body."""
     messages = _messages(data)
-    project, version = data["project"], data["version"]
+    return await respond_messages(core, session, request, data["project"], data["version"], messages)
+
+
+async def respond_messages(core, session, request, project, version, messages):
+    """Generate bounded local text for an already validated, project-scoped request."""
     start = monotonic()
     aborted = Event()
     client = None

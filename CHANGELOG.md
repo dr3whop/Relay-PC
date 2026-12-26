@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Canvas
+
+- Added editable reply and artifact previews, local rewrites of highlighted text, and reusable copies in Relay Files.
+
 ## December 26, 2026 · Tray startup
 
 - Kept the Windows tray startup independent of the desktop planner and its NumPy and Office imports.

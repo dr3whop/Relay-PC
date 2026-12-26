@@ -151,7 +151,19 @@ const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
 let editingDraft=false,pageGeneration=0;
 let branchDraft=null;
 const conversations=typeof setupConversations==='function'?setupConversations({startDraft}):null;
-const workPanel=typeof setupWorkPanel==='function'?setupWorkPanel({exportCopy}):null;
+const workPanel=typeof setupWorkPanel==='function'?setupWorkPanel({exportCopy,canvas:{
+  async read(name){
+    const file=await api('download',{name});
+    if(file.size>512000)throw Error('This artifact is too large to open in Canvas.');
+    return file.text();
+  },
+  async rewrite(payload){return (await api('canvas_rewrite',payload)).answer},
+  async save(name,text){
+    const result=await api('upload?name='+encodeURIComponent(name),{},new Blob([text],{type:'application/octet-stream'}));
+    void refresh(true).catch(()=>{});
+    return result.name;
+  }
+}}):null;
 workPanel?.mount();
 async function startDraft({source,branch,prompt}){
   const session=ticket;
@@ -3140,7 +3152,7 @@ function renderChat(){
   paintPendingTurn();
   if(awaiting&&!visiblePendingTurn())renderComposer();
   readAloud?.sync();
-  workPanel?.sync();
+  workPanel?.sync();workPanel?.observe(last);
   $('compose').hidden=last&&active(last.state);
   syncMobileRunActions(last);
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
@@ -4289,6 +4301,7 @@ async function handleActionClick(ev){
     if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
+    if(a==='canvas')return await workPanel?.openCanvas(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);
     if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}
     if(branchDraft&&['attach','pc','create','comfy','analyze','choose','taskmode','launch','use','accessPicker','schedule','setTime'].includes(a))

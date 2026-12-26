@@ -222,3 +222,9 @@ In Personal, open a finished local render from this PC sign-in. Under **Image fi
 The tool supports still RGB or RGBA PNG renders up to 2,048 pixels per side. The selected rectangle becomes a solid color. Relay checks the original file identity and hash, compares every pixel outside the rectangle and reopens a new PNG. The same request reuses its copy. A mismatched source or changed result stops verification. Review Files after closing during a save.
 
 The operation runs locally without submitting another ComfyUI job. Generative inpainting and GPU model editing remain separate. A saved original may include information hidden in a copy. Review what you share.
+
+## Canvas and reusable artifacts
+
+Choose **Open in Canvas** below a completed reply. On a wider display, a reply with code or a supported file can open Canvas beside Chat. On a narrow display, use **Back to chat** to close the pane. The artifact picker switches between code blocks, a returned text file and the full response. HTML, Markdown and supported local Mermaid flowcharts have previews. HTML previews show document structure and simple inline styling with scripts, external resources and form submissions disabled. OpenSCAD opens as editable source.
+
+To change one passage on the PC, select it in the editor, describe the change and choose **Rewrite selection**. Use **Undo** to go back. **Save as reusable artifact** saves a separate file in the current workspace. Attach that copy to a future chat from Relay Files. Some code formats are stored as text for attachment and use their usual extension when downloaded directly from Canvas. **Edit draft** still provides Word, Slides and PDF copy controls on eligible replies.
