@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -23,6 +25,41 @@ class QuickTrayTest(unittest.TestCase):
         self.assertEqual(core.dispatch('tray_draft', {'key':key}, 'desktop', owner), {'draft':'Review this draft.'})
         with self.assertRaisesRegex(ValueError, 'expired'):
             core.dispatch('tray_draft', {'key':key}, 'desktop', owner)
+
+    def test_tray_startup_does_not_import_desktop_or_image_backends(self):
+        script = r"""
+import builtins
+import sys
+from unittest.mock import patch
+
+blocked = {'numpy', 'openpyxl', 'PIL', 'desk', 'live_desktop', 'form_control'}
+original = builtins.__import__
+
+def guarded(name, *args, **kwargs):
+    if name.split('.')[0] in blocked:
+        raise AssertionError('Heavy tray dependency: ' + name)
+    return original(name, *args, **kwargs)
+
+with patch('builtins.__import__', guarded):
+    from noca_win import native, tray
+    import window_control
+
+    class AtNativeStartup(Exception):
+        pass
+
+    with patch.object(window_control, 'native', side_effect=AtNativeStartup):
+        try:
+            tray._run('', None, None, None, 'Ctrl+/')
+        except AtNativeStartup:
+            pass
+        else:
+            raise AssertionError('Tray did not reach native initialization')
+
+    assert not blocked.intersection(sys.modules)
+"""
+        result = subprocess.run([sys.executable, '-E', '-s', '-B', '-c', script],
+                                capture_output=True, text=True, timeout=12)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_short_lived_draft_expires(self):
         drafts = Drafts()

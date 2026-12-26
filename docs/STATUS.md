@@ -19,7 +19,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Windows notification area and command bar
 
-The regular Windows launch provides a tray menu and quick draft window. Personal can review a message with explicitly captured window context before sending. Live Desktop checks the accessible control when available and rechecks focus before injecting input. See the [Windows command bar guide](LIVE_DESKTOP.md#use-the-windows-command-bar).
+The regular Windows launch provides a tray menu and quick draft window. The isolated tray starts with native window controls and Tk, with model, Office and imaging imports outside that startup path. Personal can review a message with explicitly captured window context before sending. Live Desktop checks the accessible control when available and rechecks focus before injecting input. See the [Windows command bar guide](LIVE_DESKTOP.md#use-the-windows-command-bar).
 
 ### Local MCP connections
 

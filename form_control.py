@@ -16,6 +16,7 @@ import re
 import time
 
 from desk import check
+from noca_win.uia import read_window_context  # Compatibility for existing callers.
 from window_control import Target
 
 
@@ -125,16 +126,6 @@ def paste_field(text, *, observe, paste, guard, commit, clipboard_version=lambda
           "The paste could not be verified. Check the field before trying again.")
     if remember is not None:
         remember(text)
-
-
-def read_window_context(target, guard):
-    """Read the approved foreground window title and a bounded selection for draft review."""
-    from noca_win.uia import selected_text
-
-    guard()
-    text = selected_text(target.pid, guard)
-    guard()
-    return target.name + ("\n" + text if text else ""), bool(text)
 
 
 def parse(prompt):

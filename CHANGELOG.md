@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Tray startup
+
+- Kept the Windows tray startup independent of the desktop planner and its NumPy and Office imports.
+
 ## December 26, 2026 · Windows command bar
 
 - Added a tray menu and shortcut for reviewing a quick draft in Personal. Live Desktop now checks an accessible pointer target when Windows provides one.

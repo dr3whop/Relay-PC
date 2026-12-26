@@ -141,7 +141,6 @@ class _WinTray:
 def _run(endpoint, drafts, stopping, change_server, hotkey):
     from tkinter import Button, Entry, Frame, Label, Menu, StringVar, Tk
     import window_control as windows
-    from live_desktop import command_bar_context
 
     api = windows.native()  # Set Per-Monitor V2 before creating the first control.
     root = Tk(className='RelayCommandBar')
@@ -222,7 +221,7 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
         def observe():
             nonlocal context
             try:
-                context, has_selection = command_bar_context(api, target)
+                context, has_selection = windows.command_bar_context(api, target)
                 status.set('Selection ready for review.' if has_selection else 'Window title ready. No readable selection.')
             except OSError:
                 status.set('The original window changed. Open the command bar again.')

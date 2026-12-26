@@ -14,8 +14,6 @@ import sys
 import time
 from uuid import UUID
 
-from PIL import Image, ImageChops
-
 
 _BLOCKED = {
     "cmd.exe", "conhost.exe", "powershell.exe", "powershell_ise.exe", "pwsh.exe",
@@ -69,6 +67,18 @@ def target(root, *, minimized=False, dialogs=False):
         return None
     return Target(root.surface_handle, root.pid, root.process_generation,
                   root.app_name, root.title)
+
+
+def command_bar_context(api, selected):
+    """Keep one selection read bound to the window that preceded the command bar."""
+    from noca_win.uia import read_window_context
+
+    def guard():
+        current = target(api.window_snapshot(selected.handle))
+        if current != selected or api.active_root_handle() != selected.handle:
+            raise OSError("The original window changed.")
+
+    return read_window_context(selected, guard)
 
 
 def native():
@@ -215,6 +225,7 @@ def client_rect(api, handle):
 
 def _print_window(api, selected, width, height):
     """Print only this HWND's client area. Never fall back to capturing the desktop."""
+    from PIL import Image
     from noca_win.native import _BitmapInfo, _BitmapInfoHeader
     hwnd = wintypes.HWND(selected.handle)
     user, gdi = api._user32, api._gdi32
@@ -253,6 +264,8 @@ def _print_window(api, selected, width, height):
 
 
 def print_client(selected, method):
+    from PIL import Image
+
     api = native()
     verify(api, selected)
     _, _, width, height = client_rect(api, selected.handle)
@@ -387,6 +400,8 @@ def point_for(action, width, height):
 
 
 def check_preview(before, now, action):
+    from PIL import Image, ImageChops
+
     if before.size != now.size:
         raise PreviewChanged(_STALE)
     with Image.open(BytesIO(before.jpeg)) as old, Image.open(BytesIO(now.jpeg)) as new:
