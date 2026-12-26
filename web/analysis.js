@@ -157,7 +157,7 @@ function setupAnalysis({onCheck}={}){
     return {name:s.name,sha256:s.catalog.sha256,selections,unit:$('analysisUnit').value||null};
   }
   function validReport(body,result){
-    return result?.name===body.name&&result.sha256===body.sha256&&result.version===1&&
+    return result?.name===body.name&&result.sha256===body.sha256&&[1,2].includes(result.version)&&
       equal(result.selections,body.selections)&&typeof result.unit==='string'&&(!body.unit||body.unit===result.unit)&&
       Array.isArray(result.rows)&&result.rows.length>0&&result.rows.length<=2000&&
       Array.isArray(result.ranges)&&result.ranges.length===body.selections.length&&
@@ -167,11 +167,16 @@ function setupAnalysis({onCheck}={}){
   }
   function validReceipt(s,r){
     const proof=r?.receipt;
+    const report=r?.report;
+    // An existing request ID can still point to a workbook saved before insights.
+    const checked=s.report.version===2&&report?.version===1
+      ?{...s.report,version:1,ranges:s.report.ranges.map(({insights,...range})=>range)}
+      :s.report;
     return r?.state==='saved'&&r.verified===true&&/^[0-9a-f]{24}$/.test(r.id)&&
-      r.output==='Relay analysis '+r.id+'.xlsx'&&equal(s.report,r.report)&&
+      r.output==='Relay analysis '+r.id+'.xlsx'&&equal(checked,report)&&
       proof?.name===s.name&&proof.sourceSha256===s.body.sha256&&h64(proof.outputSha256)&&h64(proof.reportSha256)&&
-      proof.version===s.report.version&&proof.rowCount===s.report.rows.length&&proof.unit===s.report.unit&&
-      ['selections','ranges','totals','chart'].every(k=>equal(proof[k],s.report[k]))&&
+      proof.version===report.version&&proof.rowCount===report.rows.length&&proof.unit===report.unit&&
+      ['selections','ranges','totals','chart'].every(k=>equal(proof[k],report[k]))&&
       (!s.saved||s.saved.id===r.id&&equal(s.saved.receipt,proof));
   }
   function graph(report){
@@ -283,7 +288,7 @@ function setupAnalysis({onCheck}={}){
         status('Checked '+result.rows.length+' rows against the selected source.');
       }else{
         if(!validReceipt(s,result))throw Error('This receipt does not match the checked source and report.');
-        s.saved=result;s.verified=true;
+        s.saved=result;s.report=result.report;s.verified=true;
         s.outputStamp=stamp(data.files.find(f=>f.name===s.saved.output));
         status(body.op==='export'?'The separate workbook was saved and reopened.':'The saved workbook and source still match.');
       }

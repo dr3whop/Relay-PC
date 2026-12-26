@@ -1,5 +1,9 @@
 # Relay change history
 
+## Workbook analysis browser reports
+
+- Accept current insights reports in Analyze tables and retain verification for retried older workbook exports.
+
 ## Audit answer scope and workbook copies
 
 - Keep silent storyboards visual, shorten explicitly brief single-page answers, and direct attached workbook copy requests to the XLSX exporter.
