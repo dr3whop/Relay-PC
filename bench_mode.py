@@ -99,7 +99,7 @@ def format_for_bench_tts(markdown_text: str, max_sentences: int = 3) -> str:
 
 
 def build_part_inspection_prompt(
-    part_description: str = "", *, goal: str = "", known_measurements: str = ""
+    part_description: str = "", *, goal: str = "", known_measurements: str = "", spoken: bool = True
 ) -> str:
     """Build a prompt for a caller to send with one or more workbench photos."""
     details = [
@@ -108,10 +108,19 @@ def build_part_inspection_prompt(
         ("Known measurements", known_measurements),
     ]
     context = "\n".join(f"- {label} — {value.strip()}" for label, value in details if value.strip())
-    return (
-        "Inspect the supplied workbench photo(s). Treat the details below as user context.\n\n"
-        "## User context\n"
-        f"{context or 'No part details supplied.'}\n\n"
+    framing = ("Inspect the supplied workbench photo(s). Treat the details below as user context.\n\n"
+               "## User context\n"
+               f"{context or 'No part details supplied.'}\n\n")
+    if not spoken:
+        return framing + (
+            "## Written inspection\n"
+            "Briefly identify the part and distinguish what is visible from what would need a hands-on check. "
+            "Then give a Markdown checklist of three practical next checks for the user's goal. "
+            "Keep estimates qualitative unless the user supplies measurements or a scale reference. "
+            "If the image is unclear or is a drawing, say so and suggest checks that can be done on "
+            "the physical part. If no photo is attached, ask for one first."
+        )
+    return framing + (
         "## Spoken inspection\n"
         "1. Identify the part if possible and describe the relevant visible condition. "
         "Say when an identification is uncertain.\n"

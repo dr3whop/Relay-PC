@@ -1903,19 +1903,19 @@ def _network_utility(core, job, arguments):
 
 
 def _bench_utility(core, job, arguments, cancelled, stage):
-    from bench_mode import build_part_inspection_prompt, format_for_bench_tts
+    from bench_mode import build_part_inspection_prompt
     from vision_images import image_url
     from vision_models import select_vision
 
     name, raw = _utility_input(core, job, IMAGE_TYPES, "Choose one attached workbench photo.", arguments)
     model = select_vision(core.studio, job["model"], job["context"].get("vision_model", ""), stage)
-    prompt = build_part_inspection_prompt(goal=arguments.get("text") or job["prompt"])
+    prompt = build_part_inspection_prompt(goal=arguments.get("text") or job["prompt"], spoken=False)
     messages = [{"role": "user", "content": [
         {"type": "text", "text": prompt},
         {"type": "image_url", "image_url": {"url": image_url(raw, Path(name).suffix.lower())}},
     ]}]
     reply = _utility_model_reply(core, model, messages, cancelled, stage)
-    return format_for_bench_tts(reply) or reply, None
+    return reply, None
 
 
 def _snippet_utility(core, job, arguments):

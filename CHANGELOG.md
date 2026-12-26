@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Bench checklists in Chat
+
+Bench photo inspection preserves the written checklist in Chat. Talk reads a short summary.
+
 ## December 26, 2026 · Abstract excerpts in direct page citations
 
 Direct public page overviews can cite a labeled paper abstract when the publisher presents it as a blockquote.

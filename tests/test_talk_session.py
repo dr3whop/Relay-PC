@@ -389,6 +389,19 @@ class ResearchTurnTests(TestCase):
 
 
 class TalkSessionTests(TestCase):
+    def test_bench_result_keeps_its_spoken_readback_short(self):
+        core = mock.Mock()
+        core.one.return_value = {
+            "topic": "fixture", "mode": "chat", "state": "done", "output": "",
+            "prompt": "Check this part", "context": '{"chatUtility":{"tool":"bench_mode"}}',
+            "answer": "The clamp has two jaws.\n\n- Check the pivot.\n- Inspect the jaw tips.\n"
+                      "- Compare the jaw opening against a reference.",
+        }
+        session = talk_session.Session(core, {"id": "fixture-owner"})
+        session.job = "fixture-job"
+        self.assertEqual(session.result("fixture-job")["message"],
+                         "The clamp has two jaws. Check the pivot. Inspect the jaw tips.")
+
     pc = fixtures.DesktopTalkTests.pc
     dispatch = fixtures.DesktopTalkTests.dispatch
     denied = fixtures.DesktopTalkTests.denied
