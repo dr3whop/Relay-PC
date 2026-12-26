@@ -5289,3 +5289,9 @@ PR #243 passed 2,539 Python checks, 516 Node checks and dependencies. Windows ma
 ## December 26, 2026 · Workspace media dashboard
 
 PR #244 passed 2,541 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart. The installed Edge browser decoded a synthetic half-second WAV inline, downloaded matching bytes and attached the same item to a Remix draft. Three warm gallery render and layout samples took 7.1–8.4 ms. Live Chat also listed the Personal project gallery through the new route. The fixture, audit chat and worktree were removed. [PR #244](https://github.com/dr3whop/Relay-PC/pull/244)
+
+## December 26, 2026 · Relay self-diagnostics
+
+PR #245 passed 2,549 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart and the feature worktree was removed. Installed Personal Chat checked the clipboard-to-Print Studio contract in a Windows AppContainer in 3.25 seconds. The audit and docs chain then ran in 3.66 seconds in the same chat. It identified the prior tool and recorded the Pass 1 selection at 1.96 seconds, found the new PR in the saved GitHub main history, and returned the declared downstream link. A longer request about recently merged PRs went to ordinary Chat and was canceled before retrying with the tool names.
+
+The live VRAM report read RTX 5070 Ti counters and Ora's loaded context setting and recent prompt usage. ComfyUI did not return a verified status, and ACE Music was stopped or unreachable. The cleanup request left Ora resident and did not release either worker. Unit checks exercised busy-queue blocking and successful ComfyUI cache release with simulated workers. The source proposal test verified the manual-review queue and disabled automatic application. The disposable chats were removed. [PR #245](https://github.com/dr3whop/Relay-PC/pull/245)
