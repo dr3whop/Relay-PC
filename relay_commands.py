@@ -87,7 +87,7 @@ CAPABILITY_REFERENCE = "Personal Auto capability reference"
 CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
     CAPABILITY_REFERENCE, "Printing, hardware and workspace",
-    "Files, analysis and diagnostics", "Chat, research and media",
+    "Files, analysis and diagnostics", "Chat, research and media", "Relay self-diagnostics",
 })
 
 _HELP_GUIDES = {

@@ -22,6 +22,7 @@ _AUDIO = "ACE Music returned missing, silent or damaged audio. Check the song in
 _STOP = "Stopped working on the music."
 _RATE = 48000
 _probe = (0, False)
+_idle_child = None
 
 
 def _executable():
@@ -208,6 +209,7 @@ def _release(child, sid):
 
 @contextmanager
 def _service(stopped, stage, *, owned=False):
+    global _idle_child
     _guard(stopped)
     child = None
     session = {}
@@ -247,7 +249,45 @@ def _service(stopped, stage, *, owned=False):
         yield session
     finally:
         if child:
-            _release(child, session.get("id"))
+            try:
+                _release(child, session.get("id"))
+            finally:
+                _idle_child = child if child.poll() is None else None
+
+
+def worker_status():
+    """Read readiness and work state from an identified loopback service."""
+    if os.getenv("RELAY_OFFLINE") == "1":
+        return {"state": "unavailable"}
+    try:
+        if not _identity():
+            return {"state": "stopped_or_unreachable"}
+        info = _call("info", timeout=.6)
+        readiness = info.get("readiness")
+        state = ("busy" if info.get("busy") or info.get("queued") else
+                 "idle" if readiness == "ready" else "unavailable")
+        return {"state": state, "retained_relay_worker": bool(_idle_child and _idle_child.poll() is None)}
+    except (OSError, HTTPException, ValueError, AttributeError):
+        return {"state": "unavailable"}
+
+
+def release_idle_owned():
+    """Release a retained Relay child only. Caller holds an idle GPU reservation."""
+    global _idle_child
+    child = _idle_child
+    if not child or child.poll() is not None:
+        _idle_child = None
+        return False
+    if worker_status()["state"] != "idle":
+        return False
+    try:
+        _release(child, None)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if child.poll() is None:
+        return False
+    _idle_child = None
+    return True
 
 
 def _wav(raw, seconds):

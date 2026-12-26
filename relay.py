@@ -230,6 +230,8 @@ class Relay:
         self.practice_pending={}
         self.practice_errors=set()
         self.improvements=None
+        from self_routing_audit import RoutingAudit
+        self.routing_audit = RoutingAudit()
         self.update_probe=""
         self.wake=threading.Event()
         self.stopping=threading.Event()

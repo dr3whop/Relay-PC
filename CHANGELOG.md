@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Relay self-diagnostics
+
+Personal Auto can explain recent routing, check tool chains in a Windows sandbox, check VRAM and idle media workers, and look up installed guides alongside saved GitHub PR history. Routing proposals wait for review in Improve Relay.
+
 ## December 26, 2026 · Workspace media gallery
 
 Open the PC drawer to browse project output, play saved audio, download a file or prepare a Chat draft for the next step.

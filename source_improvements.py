@@ -81,6 +81,7 @@ class Controller:
         self.task = self.proposal = self.handoff = self.owner = None
         self.next_check = 0
         self.overnight_run = None
+        self.routing_review = None
         # A release or checkout switch invalidates a review from the previous process.
         self.boot = _code_stamp(update.tracked(root))
 
@@ -142,6 +143,17 @@ class Controller:
             return
         self._launch("generating","Preparing a patch with the local model.",self._generate,
                      actor, model, goal.strip(), candidate, automatic, self._auto_apply())
+
+    def queue_routing_review(self, actor, goal):
+        """Accept a bounded review request from the active Personal chat."""
+        with self.core.lock:
+            self._current(actor)
+            check(not self.task and not self.proposal and not self.handoff and
+                  not self.pending.exists() and not self.routing_review, _BUSY)
+            check(self.core.pref("model"), "Choose a local chat model first.")
+            self.routing_review = (actor, goal, time.monotonic() + 300)
+            self.next_check = 0
+            self.core.wake.set()
 
     def overnight(self, actor, model, run, finished):
         """Start one review-only proposal while the scheduler holds the core lock."""
@@ -295,8 +307,23 @@ class Controller:
         self.shutdown()
 
     def idle(self):
-        # Only opt-in idle maintenance consumes GPU time in the background.
         with self.core.lock:
+            if self.routing_review:
+                actor, goal, deadline = self.routing_review
+                if time.monotonic() >= deadline:
+                    self.routing_review = None
+                elif self._idle_locked() and not self.proposal:
+                    self.routing_review = None
+                    try:
+                        self._current(actor)
+                        model = self.core.pref("model")
+                        check(model, "Choose a local chat model first.")
+                        self._launch("generating", "Preparing a routing patch for manual review.",
+                                     self._generate, actor, model, goal, None, False, False)
+                    except ValueError:
+                        pass
+                return
+            # Only opt-in idle maintenance consumes GPU time in the background.
             if time.monotonic() < self.next_check:
                 return
             self.next_check = time.monotonic()+_INTERVAL

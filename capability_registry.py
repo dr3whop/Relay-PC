@@ -33,6 +33,34 @@ _FORMAT = ("string", "Requested output format.")
 _TEXT = ("string", "Text supplied by the user.")
 _URL = ("string", "User-supplied URL.")
 TOOLS = {
+    "self_routing_audit": _tool(
+        "Inspect how Ora selected recent Relay tools or fell back in Personal Auto. "
+        "Explain which pass matched, timed out or found no tool. Prepare a review-only registry improvement if explicitly requested.",
+        action=("string", "status for routing evidence or propose for a review-only registry change."),
+        output="Recent tool IDs, routing passes, outcomes, elapsed times and review status.",
+        scope="Current PC session. Stores no prompt text or tool arguments.",
+        downstream=("self_test_runner", "self_doc_sync")),
+    "self_test_runner": _tool(
+        "Run a quick sandboxed contract check for one Relay capability or two linked capabilities.",
+        capability=("string", "Exact catalog tool identifier to test."),
+        downstream_tool=("string", "Optional exact downstream tool identifier for a two-tool chain."),
+        output="Synthetic Pass 1 and Pass 2 selector results and required inputs.",
+        scope="Windows AppContainer. Reads staged tool contracts. No device or tool handler runs.",
+        downstream=("self_doc_sync",)),
+    "self_vram_advisor": _tool(
+        "Inspect local GPU VRAM, the resident Ora context setting and idle ComfyUI or ACE workers. "
+        "Request idle Relay media cleanup only when the user explicitly asks to free media memory.",
+        action=("string", "status for GPU and worker telemetry or cleanup to reclaim verified idle Relay worker memory."),
+        output="GPU counters, Ora context setting, worker state and any cleanup result.",
+        scope="Personal on the PC. Preserves Ora and externally started workers.",
+        downstream=("self_doc_sync",)),
+    "self_doc_sync": _tool(
+        "Report recently merged Relay pull requests from saved origin/main, installed changelog headings, "
+        "shipped guides and the downstream workflows for a Relay capability.",
+        capability=("string", "Optional exact catalog tool identifier for linked workflows."),
+        output="Saved PR history, checkout parity and relevant guide sections.",
+        scope="Reads the installed Relay checkout. No fetch, source edit or publication.",
+        downstream=()),
     "maker": _tool("Quick estimates of print time and material use for a sliced job. For detailed slicer preflight, use slicer_inspector.", file=_FILE,
         output="Estimated print duration and material use.", scope="Reads an existing sliced job.",
         downstream=('slicer_inspector', 'filament_tracker')),
@@ -289,6 +317,7 @@ TOOLS = {
 # Each group requires one value. Alternatives let an attachment stand in for
 # inline content. Action-specific fields apply only after the action is known.
 _INPUTS = {
+    "self_test_runner": (("capability",),),
     "maker": (("file",),),
     "slicer_inspector": (("file",),),
     "vectorize": (("file",),),

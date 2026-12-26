@@ -151,6 +151,17 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
 | `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
 
+### Relay self-diagnostics
+
+In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed check of a capability or declared chain, check VRAM and worker status, or ask which Relay PRs are in the saved GitHub checkout. Request a routing proposal explicitly to queue it for manual review under **Memory → Improve Relay**.
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `self_routing_audit` | Recent tool IDs, routing passes, outcomes, elapsed times and review status. Current PC session. Stores no prompt text or tool arguments. | self_test_runner, self_doc_sync |
+| `self_test_runner` | Synthetic Pass 1 and Pass 2 selector results and required inputs. Windows AppContainer. Reads staged tool contracts. No device or tool handler runs. | self_doc_sync |
+| `self_vram_advisor` | GPU counters, Ora context setting, worker state and any cleanup result. Personal on the PC. Preserves Ora and externally started workers. | self_doc_sync |
+| `self_doc_sync` | Saved PR history, checkout parity and relevant guide sections. Reads the installed Relay checkout. No fetch, source edit or publication. | — |
+
 ## Check a spreadsheet
 
 Start a fresh **Chat** in **Personal** and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**

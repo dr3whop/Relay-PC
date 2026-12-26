@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Relay self-diagnostics
+
+Personal Auto reports Ora routing passes, checks catalog contracts in a Windows AppContainer, reads VRAM and idle worker status, and links the saved GitHub main history to shipped setup guides. Routing changes go to manual review. See the [live Chat audit](HUMAN_CHAT_AUDIT_NOTES.md).
+
 ### Workspace media gallery
 
 The PC drawer shows media and exports from the selected project. Downloads and previews use the existing authenticated file route. Remix prepares a draft with an attachment or opens the video-frame picker.

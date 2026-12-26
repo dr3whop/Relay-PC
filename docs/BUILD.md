@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Relay self-diagnostics.** `orchestrator._route_utility` logs validated Pass 1 and Pass 2 outcomes and elapsed time with `self_routing_audit.RoutingAudit`. A requested registry review uses `source_improvements.Controller.queue_routing_review` and starts only when Relay is idle, with automatic application disabled. `self_test_runner.run` copies the installed contract and selector into the existing Windows AppContainer and feeds fixed JSON into both passes. Invalid links fail before launching the sandbox. `self_vram_advisor.report` reads NVIDIA counters, the loaded Ora configuration and loopback worker queue states. Explicit cleanup needs an idle GPU lease and uses the owned-worker lifecycle. `self_doc_sync.report` combines the saved origin/main ref from `git_connection.merged_pr_summary` with the changelog, shipped guides and catalog links. Missing runtime or Git data is reported as unavailable.
+
+Run `python -m unittest tests.test_self_tools` and `Check.cmd --no-pause`. Replay an audit, linked contract check, VRAM status and docs summary in Personal Auto. Run without active media jobs when testing idle cleanup. Revert the self-tools change and restart Relay to remove the routes and the in-memory audit.
+
 **Private movie shot size.** [movie_jobs.py](../movie_jobs.py) requests a private five-second shot receipt from [comfy_receipts.py](../comfy_receipts.py). That receipt accepts up to 24 MiB after checking the original job ID, save chain, codec and timing. [movie_edit.py](../movie_edit.py) applies the same size only when reading a staged shot for motion checking, a continuity frame or assembly. The finished MP4, audio inputs and ordinary imports retain the existing 8 MiB cap.
 
 Run the matching movie edit and ComfyUI receipt tests and `Check.cmd --no-pause`. Check a five-second shot larger than 8 MiB, then render a complete movie and verify the final size and playback. Revert and restart Relay to restore the former shot cap.
