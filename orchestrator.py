@@ -1110,7 +1110,11 @@ def _semantic_utility(core, actor, data, cancelled):
                     saved_files = json.loads(previous["files"])
                     inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
     context = attachment_context(prompt, inputs)
-    names = (*_eligible_utilities(), "video", "weather", "library")
+    names = (*_eligible_utilities(), "video", "weather", "library", "xlsx")
+    if inputs:
+        names += ("file",)
+        if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
+            names += ("image-question",)
     if media:
         names += ("revise_media",)
     if not files:
@@ -1185,6 +1189,8 @@ def _semantic_utility(core, actor, data, cancelled):
             return Decision("video", original, prior=prior, parameters=args, route_pass=selected.pass_number)
         if name == "music":
             return Decision("music", original, prior=prior, parameters=args, route_pass=selected.pass_number)
+        if name in ("file", "image-question", "xlsx"):
+            return Decision(name, original, prior=prior, inherited_files=inherited, route_pass=selected.pass_number)
         if name == "weather" and not (files or inherited) and _weather_place(args["location"]):
             return Decision("weather", original, prior=prior, parameters=args, route_pass=selected.pass_number)
         if name == "web":
@@ -1292,7 +1298,14 @@ def _utility_payload(prompt):
 
 
 def _utility_diagram(prompt):
-    from diagram_export import build_mermaid_diagram
+    from diagram_export import build_mermaid_diagram, normalize_mermaid_source
+
+    fenced = re.search(r"```mermaid[ \t]*\r?\n(.*?)```", prompt, re.I | re.S)
+    try:
+        return normalize_mermaid_source(fenced[1] if fenced else prompt)
+    except ValueError:
+        if fenced:
+            raise
     request = _request(prompt)
     kind = "architecture" if re.search(r"\barchitecture (?:diagram|map)\b", request, re.I) else "flowchart"
     title = "Architecture diagram" if kind == "architecture" else "Flowchart"
@@ -3683,7 +3696,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                             and not _SOURCE.search(_THEN.split(request,maxsplit=1)[0])
                             and not _RESEARCH_REFERENCE.search(request))
         if (_FILE.match(request) and not local_comparison) or re.search(
-                r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I):
+                r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\w\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I):
             source_kind="file"
     if not (source_kind=="animate" and d.get("generateFrame") is True):
         d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Live artifact selection
+
+Personal Auto offers native workbook creation and attachment-appropriate reads to Ora. It sends eligible choices explicitly and still checks every selection against the same workspace rules. Diagram preview preserves Mermaid returned with a supported header.
+
 ### Chat and Auto in the mode picker
 
 Personal chats default to Auto. Pick **Chat** in the mode picker to send questions or attachments without automatic capability selection. Relay remembers this choice for that conversation in the current browser.
