@@ -115,6 +115,11 @@ TOOLS = {
         output="Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt.",
         scope="Personal PC session only. Local memory expires. Public pages are read only when requested.",
         downstream=('log_doctor', 'bambu_print_studio', 'web')),
+    "media_gallery": _tool("List media and exports in the active Personal project gallery, including audio, "
+                             "images, videos, print artifacts and Office files.",
+        output="Project name and a bounded list of media names and categories.",
+        scope="The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat.",
+        downstream=('audio_mastering', 'image-question', 'bambu_print_studio', 'file')),
     "quick_action_deck": _tool("Read the number of pending Quick actions PC reviews for Desktop macros, "
                                 "workspace layouts, audio switches or announcements.",
         output="Pending quick-action review count and the location of the drawer.",

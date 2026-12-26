@@ -241,6 +241,7 @@ function releasePlayback(){
   }
 }
 function popup(title,body,id='popup'){
+  if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
@@ -258,6 +259,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
@@ -275,6 +277,7 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
   readAloud?.stop();
@@ -303,7 +306,7 @@ function clearWorkspace(){
   homeRequest++;threadRequest++;modelRequest++;pageGeneration++;
   for(const req of pendingApi)req.abort();
   pendingApi.clear();
-  viewPayloads.clear();homeViews.clear();
+  viewPayloads.clear();homeViews.clear();galleryCache=null;
   removePendingTurn();
   for(const url of downloadURLs.keys())URL.revokeObjectURL(url);
   downloadURLs.clear();
@@ -637,6 +640,7 @@ function renderSidebar(){
     ${conversations?btn('conversationSearch','Search chats','Search',''):''}
   </div>`;
   const tools=[
+    data.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3',''):'',
     canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
     library&&data.pc&&data.workspace?btn('library','Library','BookOpen',view==='library'?'active':''):'',
     recurrences&&data.pc&&data.workspace?.project==='owner'?btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''):'',
@@ -2169,6 +2173,101 @@ function fileRows(picking=false){
     ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
+}
+const galleryKinds=[
+  ['images','Images','Image'],['video','Videos and movies','Video'],
+  ['audio','Music and audio','Play'],['printing','Print Studio and meshes','Layers3'],
+  ['office','Office exports','FileText']
+];
+let galleryCache=null,galleryRequest=0;
+const galleryURLs=new Set();
+function closeGallery(){
+  galleryRequest++;
+  for(const player of $('galleryGrid')?.querySelectorAll?.('audio,video')||[]){
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+  for(const url of galleryURLs)URL.revokeObjectURL(url);
+  galleryURLs.clear();
+}
+function galleryRows(items){
+  const groups=new Map(galleryKinds.map(([kind])=>[kind,[]]));
+  for(const [index,item] of items.entries()){
+    const group=groups.get(item.kind);
+    if(!group)continue;
+    const player=item.kind==='audio'||item.kind==='video';
+    const media=item.kind==='images'?imagePreview(item.name):I(galleryKinds.find(row=>row[0]===item.kind)[2]);
+    const download=btn('galleryDownload','Download','Download','secondary mini',String(index));
+    const remix=item.size>8*1024*1024&&item.kind!=='video'?'':btn('galleryRemix','Remix / Chain','ArrowRight','mini',String(index));
+    group.push(`<article class="gallery-card"><div class="gallery-art">${media}</div>
+      <div class="gallery-meta"><bdi class="cut" title="${esc(item.name)}">${esc(item.name)}</bdi>
+      <small>${(item.size/1024).toFixed(0)} KB</small></div>
+      ${player?`<div class="gallery-player">${btn('galleryPreview','Preview','Play','mini',String(index))}</div>`:''}
+      <div class="gallery-actions">${download}${remix}</div></article>`);
+  }
+  return galleryKinds.flatMap(([kind,label])=>{
+    const cards=groups.get(kind);
+    return cards.length?[`<section aria-label="${label}"><h3>${label}</h3><div class="gallery-cards">${cards.join('')}</div></section>`]:[];
+  }).join('')||'<p class="small">No media or exports saved in this project.</p>';
+}
+function drawGallery(snapshot){
+  const switcher=btn('spacePicker','Switch project','ChevronDown','secondary mini');
+  popup('Media gallery',`<div id="galleryGrid"><div class="split"><strong>${esc(snapshot.project.name)}</strong>${switcher}</div>${snapshot.html}</div>`,'mediaGallery');
+  showPreviews();
+}
+async function openGallery(){
+  if(!data?.pc||!data.workspace)return;
+  const scope=data.draftScope,revision=data.workspace.version,project=data.workspace.project;
+  const inventory=data.files.map(f=>[f.name,f.ts,f.size]).join('|');
+  if(galleryCache?.scope===scope&&galleryCache.key===inventory&&Date.now()-galleryCache.at<15000)
+    return drawGallery(galleryCache);
+  popup('Media gallery','<p id="galleryGrid" role="status">Loading project media…</p>','mediaGallery');
+  const seq=++galleryRequest;
+  const snapshot=await api('media_gallery');
+  if(seq!==galleryRequest||liveDialog!=='mediaGallery'||scope!==data.draftScope||
+     snapshot.project.id!==project||snapshot.project.version!==revision)return;
+  galleryCache={...snapshot,scope,key:inventory,at:Date.now(),html:galleryRows(snapshot.items)};
+  drawGallery(galleryCache);
+}
+async function galleryAction(action,index,button){
+  if(liveDialog!=='mediaGallery'||galleryCache?.scope!==data?.draftScope)return;
+  const item=galleryCache.items[Number(index)],scope=data.draftScope,seq=galleryRequest;
+  if(!item)return;
+  if(action==='galleryDownload')return download(item.name);
+  if(action==='galleryPreview'||item.kind==='video'){
+    const blob=await api('download',{name:item.name,id:item.id});
+    if(seq!==galleryRequest||scope!==data?.draftScope||liveDialog!=='mediaGallery')return;
+    const mime=item.kind==='video'?('video/'+(item.name.toLowerCase().endsWith('.webm')?'webm':'mp4')):
+      (item.name.toLowerCase().endsWith('.mp3')?'audio/mpeg':'audio/wav');
+    if(action==='galleryPreview'){
+      const tag=document.createElement(item.kind==='video'?'video':'audio');
+      tag.controls=true;tag.preload='metadata';tag.playsInline=true;
+      tag.setAttribute('aria-label',item.name);
+      const url=URL.createObjectURL(new Blob([blob],{type:mime}));
+      galleryURLs.add(url);
+      tag.src=url;
+      button.parentNode.replaceChildren(tag);
+      return;
+    }
+    await navigate('new');
+    if(scope!==data?.draftScope)return;
+    chooseMode('chat');
+    videoFrame?.open(new File([blob],item.name,{type:mime}));
+    return;
+  }
+  await navigate('new');
+  if(scope!==data?.draftScope)return;
+  chooseMode('chat');
+  if(!files.includes(item.name))useFile(item.name);
+  if(!$('prompt').value.trim()){
+    const draftsByKind={audio:'Analyze the loudness of this track.',images:'Revise this image: ',
+      printing:item.name.endsWith('.json')?'Summarize the findings in the attached report.':'Check this attached model for P1S fit.',
+      office:'Summarize this document.'};
+    $('prompt').value=draftsByKind[item.kind]||'';
+    saveDraft();
+  }
+  focusPrompt();
 }
 function filePage(){
   cachedHomeView('files',[data.files,data.pc,data.folder,namedProject()],renderFilePage);
@@ -4143,6 +4242,8 @@ async function handleActionClick(ev){
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
+    if(a==='mediaGallery')return await openGallery();
+    if(['galleryDownload','galleryPreview','galleryRemix'].includes(a))return await galleryAction(a,id,el);
     if(a==='deckInput')return quickDeckInput(id);
     if(a==='deckStatus')return await quickDeckStatus(id);
     if(a==='deckReview')return await quickDeckReview(el);

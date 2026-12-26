@@ -38,7 +38,7 @@ function setupVideoFrame({attach}){
     }
     return '';
   }
-  function open(){
+  function open(initialFile){
     if(!allowed())return;
     if(full())return notify('Remove an attachment first. Each message can include four files.');
     cleanup();
@@ -161,9 +161,8 @@ function setupVideoFrame({attach}){
         else paint(m);
       }catch{fail(m,decodeError)}
     }
-    picker.onchange=async()=>{
+    async function loadVideo(file){
       if(!active(source)||source?.encoding)return;
-      const file=picker.files?.[0];
       release();
       if(!file)return;
       const m=source={};
@@ -195,7 +194,8 @@ function setupVideoFrame({attach}){
         video.onloadeddata=video.onseeked=()=>paint(m);
         video.src=m.url=URL.createObjectURL(file);
       }catch{fail(m,decodeError)}
-    };
+    }
+    picker.onchange=()=>loadVideo(picker.files?.[0]);
     slider.oninput=()=>{
       seconds.value=String(slider.valueAsNumber/1000);
       select(slider.valueAsNumber);
@@ -227,6 +227,7 @@ function setupVideoFrame({attach}){
     $('frameCancel').onclick=cancel;
     window.addEventListener('pagehide',cancel);
     picker.focus();
+    if(initialFile)void loadVideo(initialFile);
   }
   return {open,cleanup};
 }

@@ -78,6 +78,14 @@ def view(core, session):
         return state
 
 
+def gallery_project(core, session, project):
+    """Describe the selected project without opening any other project inventory."""
+    version = session.get("_version", 0)
+    require_current(core, session, project, version)
+    row = core.one("SELECT name FROM project_spaces WHERE id=?", project)
+    return {"id": project, "name": row["name"], "version": version}
+
+
 def _create(core, name):
     check(isinstance(name, str) and name.isprintable(), _NAME)
     name = " ".join(unicodedata.normalize("NFKC", name).split())
