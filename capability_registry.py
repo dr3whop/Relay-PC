@@ -85,6 +85,17 @@ TOOLS = {
     "stl_cad_generator": _tool("Generate a parametric 3D part from measurements or render an OpenSCAD design to STL.",
                                file=_FILE, part=("string", "Part design requested by the user."),
                                dimensions=("object", "Named measurements in millimeters.")),
+    "barcode": _tool("Generate a local QR code or barcode from literal supplied text, a link, a supplied "
+                      "Tailscale or Relay pairing URL, or explicit Wi-Fi settings. Decode a QR code or barcode "
+                      "in an attached image without opening the decoded link. Choose generate or scan. "
+                      "For Wi-Fi, supply ssid, password, security and hidden as separate fields; use payload "
+                      "only for literal text or a literal link already in the request.",
+                      action=("string", "generate or scan."), file=_FILE, payload=_TEXT,
+                      format=("string", "QR, Code 128, Code 39, EAN-13, Data Matrix, or PDF417."),
+                      ssid=("string", "Exact supplied Wi-Fi network name."),
+                      password=("string", "Exact supplied Wi-Fi password, for secured Wi-Fi only."),
+                      security=("string", "WPA, WPA2, WEP, or open."),
+                      hidden=("boolean", "The user explicitly identified a hidden Wi-Fi network.")),
     "mesh_repair": _tool("Inspect an uploaded STL or 3MF's actual mesh, including holes, non-manifold edges, "
                          "face winding, watertightness, and dimensions. Repair a bounded geometry defect and save "
                          "a separate verified STL only when asked. Choose slicer_inspector for print settings.",
@@ -185,6 +196,8 @@ _ACTION_INPUTS = {
     ("google_home_bridge", "service"): (("service",), ("data",)),
     ("google_home_bridge", "assistant"): (("command",),),
     ("bluetooth_audio_switcher", "switch"): (("device",),),
+    ("barcode", "scan"): (("file",),),
+    ("barcode", "generate"): (("payload", "ssid"),),
 }
 _INPUT_LABELS = {
     "file": "an attachment or its filename", "scene": "what should happen in the scene",

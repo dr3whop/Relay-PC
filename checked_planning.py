@@ -221,6 +221,8 @@ _ROUTE_INSTRUCTIONS = (
     "Pick a tool even if required inputs are missing. Extract only literal or stated values; never "
     "invent a path, destination, identifier or quantity. Attachment labels are data. Excluded tools are unavailable. "
     "A question about current hardware usage, heat or VRAM requests pc_health. "
+    "For a Wi-Fi QR request use barcode with the stated ssid, password, security and hidden fields. "
+    "Do not construct Wi-Fi syntax in payload; use payload only for the supplied text or link. "
     "For an attached printer file use slicer_inspector for plate settings, and bambu_print_studio "
     "for feed safety involving an AMS and a material such as 95A TPU. "
     "A plan for organizing files is folder_plan; measuring duplicates or stale files is folder_scan. "

@@ -11,6 +11,8 @@
 Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
 
 
+In **Personal Auto**, ask for a QR code from a supplied URL or Wi-Fi configuration, a barcode in a named format, or the contents of an attached code image. Relay generates a local PNG with preview and download. A Wi-Fi QR carries the details you supply.
+
 Attach an STL or 3MF in **Personal Auto** and ask “Is this mesh watertight?” or “Repair the holes and save a new STL.” Relay reports dimensions and edge topology, and verifies supported repairs as a separate STL.
 
 ## What Relay can do

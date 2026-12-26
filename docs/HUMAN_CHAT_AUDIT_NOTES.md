@@ -4995,3 +4995,15 @@ Installed the pinned permissive mesh packages only in Relay's virtual environmen
 ## 2026-12-26T01:37:06-05:00 — Mesh dependencies and disconnected kit format
 
 The six integrated Python errors came from the offline kit's established direct-dependency parser. It accepts project requirements as bounded ranges and keeps exact hashes in the kit lockfile. The mesh wheels installed on Windows remain Trimesh 5.2.6 and NetworkX 3.5. The source requirements now use the standard bounded form, with a NetworkX range compatible with Relay's Python 3.11 floor. No offline kit files or models were changed.
+
+## 2026-12-26T01:44:58-05:00 — Live mesh and local code candidate
+
+After deployment, the first three-dimensional repair phrase reached a cold routing failure. The same warm prompt then repaired the open STL in 2.14 seconds, with zero boundary edges on the readback. A different STL inspection found the original three boundary edges in 2.88 seconds. A 3MF geometry request reported the transformed 14 × 5 × 6 mm bounds in 2.78 seconds. The independent STL decode verified solid geometry, and the test files were removed by their recorded digests.
+
+The code candidate uses Segno and the Apache-licensed ZXing-C++ Python wheel. The Windows Python 3.11 wheel was verified separately and the active Python 3.12 wheel was installed only in Relay's virtual environment. Focused round trips cover URL and Unicode QR, synthetic Wi-Fi escaping, Code 128, EAN-13 checksum handling, unreadable images, and automatic generation and scan using the Personal workspace. A negative test verifies that guessed content gives a correction message without publishing an image.
+
+## 2026-12-26T01:48:07-05:00 — QR routing readback and fresh-prefix diagnosis
+
+The candidate selected barcode for the synthetic Wi-Fi phrasing but initially put a constructed string in its payload. The runtime correctly requires literal user content. Updated the semantic catalog and routing instructions to extract the Wi-Fi fields separately. The launcher and device paths remain under the existing review gates.
+
+A fresh-prefix probe used the exact mesh repair wording against resident Ora. It reached the former five-second limit with an HTTP read error. With a ten-second ceiling it returned the correct mesh action after 5.281 seconds. Two simpler fresh-prefix requests finished around 4.1 to 4.5 seconds. No tools executed. This reproduces a concrete deadline failure before live model work and gives the next audit cycle a bounded target.

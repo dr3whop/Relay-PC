@@ -21,7 +21,7 @@ from vision_images import IMAGE_TYPES, validate_image
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
 TYPES = TEXT | OFFICE | {".pdf", ".wav", ".mp3", ".stl", ".scad", ".zip", ".html", ".yaml", ".yml"} | IMAGE_TYPES | PRINT_TYPES
-UTILITY_TYPES = {".svg", ".stl", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl"}
+UTILITY_TYPES = {".svg", ".stl", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl", ".png"}
 RENDER_TYPES = TYPES | UTILITY_TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE
@@ -421,6 +421,8 @@ class Desk:
                 validate_wav(content)
             check(sum(f["size"] for f in self.listing())+len(content) <= 512*1024*1024,
                   "Move old files from the Relay Files folder before uploading more.")
+        if utility and Path(name).suffix.lower() == ".png":
+            validate_image(content, ".png")
         for n in range(200):
             candidate = numbered_name(name, n) if n else name
             p = directory(self.files) / candidate
