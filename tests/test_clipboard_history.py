@@ -99,7 +99,8 @@ class ClipboardHistoryTests(TestCase):
             self.assertEqual(request, question)
             self.assertIn("Previous tool result", context)
             self.assertNotIn("24 x", context)
-            return UtilityRouting(({"tool": "bambu_print_studio", "arguments": {"action": "preflight"}},))
+            return UtilityRouting(({"tool": "bambu_print_studio",
+                                    "arguments": {"action": "preflight", "application": "Bambu Studio"}},))
 
         with mock.patch("orchestrator._utility_steps", side_effect=followup):
             follow = self.core.dispatch("submit", {"mode": "chat", "autoRoute": True,

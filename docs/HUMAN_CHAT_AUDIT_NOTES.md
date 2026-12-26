@@ -5277,3 +5277,7 @@ PR #240 passed 2,536 Python checks, 516 Node checks and dependencies. Windows ma
 ## December 26, 2026 · Clipboard history rollout
 
 PR #241 passed 2,539 Python checks, 516 Node checks and dependencies. Windows matched GitHub after restart. Installed Chat captured the synthetic screenshot dimensions. The fileless Print Studio follow-up asked for an attachment, leaving multi-turn verification pending. The test files, chats and temporary worktree were removed. [PR #241](https://github.com/dr3whop/Relay-PC/pull/241)
+
+## December 26, 2026 · Follow-up dimensions routing
+
+PR #242 passed 2,539 Python checks, 516 Node checks and dependencies. Windows matched the merged tree after restart. Live OCR captured the fixture. The installed follow-up selected fileless Print Studio preflight and added a slicer application, exposing an argument mismatch in the handoff. The fixture, disposable chats and worktree were removed. [PR #242](https://github.com/dr3whop/Relay-PC/pull/242)

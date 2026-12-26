@@ -19,7 +19,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Clipboard and screenshot history
 
-Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry. An adjacent Print Studio fit follow-up binds to the original OCR entry.
+Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry. An adjacent Print Studio fit follow-up binds to the original OCR entry and ignores launch-only slicer arguments.
 
 ### Quick actions on PC and paired Safari
 
