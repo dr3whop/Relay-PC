@@ -28,6 +28,7 @@ _TEXT = {"type": "string"}
 _SCHEMA = _object(
     title=_TEXT, premise=_TEXT, style=_TEXT,
     cast=dict(type="array", maxItems=4, items=_object(name=_TEXT, look=_TEXT)),
+    props=dict(type="array", maxItems=3, items=_object(name=_TEXT, look=_TEXT)),
     shots=dict(type="array", minItems=5, maxItems=5,
                items=_object(camera=dict(type="string", enum=list(_CAMERAS)), action=_TEXT)))
 _FORMAT = dict(type="json_schema", json_schema=dict(name="movie", strict=True, schema=_SCHEMA))
@@ -40,12 +41,15 @@ premise: under 65 words.
 style: one consistent visual treatment, film stock, palette and lighting, under 18 words.
 cast: an array of up to four objects with name and look, or [] for no characters. Use a unique first
 name and a fixed physical description as a short noun phrase including age, hair and clothing.
+props: up to three recurring physical objects with name and look, or [] for none. Name is the short
+noun used in actions. Look fixes the material, color, shape and scale. Keep objects separate from cast.
 shots: exactly five objects with camera and action. Each is one uninterrupted five-second shot.
 Start with a striking location, follow with a character reacting, build tension through a visible
 change or discovery, then movement, and end on a hook. Vary framing. Follow the story's mood.
 action: describe one specific visible movement in one place, 15 to 40 words, in present tense.
 Each shot is generated in isolation. Repeat the setting where needed. Use the exact cast first name
-in each appearance. Relay adds their fixed look. Favor a single subject with realistic scale.
+and the same prop name in every shot where they appear. Relay adds their fixed looks. Favor a
+single subject with realistic scale.
 Omit scene numbers, transitions, montages, dialogue, narration, writing, captions and sound cues.
 Do not render the title or a credit shot. No Markdown, URLs or code.
 camera: choose one of these exact values. """ + json.dumps(_CAMERAS)
@@ -64,6 +68,8 @@ the events stated in the synopsis. Preserve uncertainty. Omit predictions, deadl
 style: one photographic treatment under 18 words with film stock, palette and lighting.
 cast: list just the lead and optional second lead as objects with name (one exact first name) and
 look (a woman or man with distinctive face, age, hair and fixed wardrobe, all in one short phrase).
+props: up to three recurring physical objects with name and look, or [] for none. Use the same
+short object name in each action where it appears, with a fixed material, color, shape and scale in look.
 leadSetting: a short location and time shared by shots 2 and 4 if they show a recurring person.
 For a story without people, use an empty string and include each shot's own location in its action.
 shots: exactly five objects with camera and action. Each is filmed as one uninterrupted five-second shot.
@@ -124,23 +130,45 @@ def validate(plan):
 
 
 def compile_plan(raw):
-    """Bind the same appearance to every mention, keeping off-camera characters out of frame."""
+    """Bind character and prop appearances only in the shots that mention them."""
     return _compile(raw)[0]
 
 
+def _looks(rows, limit):
+    check(isinstance(rows, list) and len(rows) <= limit, _BAD)
+    subjects = {}
+    for row in rows:
+        check(isinstance(row, dict) and row.keys() == {"name", "look"}, _BAD)
+        name = _text(row["name"], 50)
+        check(re.fullmatch(r"[\w'’ -]+", name) and name.casefold() not in subjects, _BAD)
+        look = _text(row["look"], 160, visual=True).rstrip(".")
+        subjects[name.casefold()] = (name, re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)", re.I),
+                                     f"{name} is {look}.")
+    return subjects
+
+
+def _draft_fields(raw, fields):
+    return isinstance(raw, dict) and (raw.keys() == fields.keys() or raw.keys() == fields.keys() - {"props"})
+
+
+def _prop_looks(props, cast):
+    heads = [key.rsplit(" ", 1)[-1] for key in props]
+    patterns = []
+    for (name, pattern, description), head in zip(props.values(), heads):
+        if heads.count(head) == 1 and head not in cast:
+            pattern = re.compile(r"(?<!\w)(?:" + re.escape(name) + "|" + re.escape(head) + r")(?!\w)", re.I)
+        patterns.append((pattern, description))
+    return patterns
+
+
 def _compile(raw):
-    check(isinstance(raw, dict) and raw.keys() == _SCHEMA["properties"].keys(), _BAD)
-    check(isinstance(raw["cast"], list) and len(raw["cast"]) <= 4
-          and isinstance(raw["shots"], list) and len(raw["shots"]) == 5, _BAD)
+    check(_draft_fields(raw, _SCHEMA["properties"]), _BAD)
+    check(isinstance(raw["shots"], list) and len(raw["shots"]) == 5, _BAD)
     style = _text(raw["style"], 170, visual=True).rstrip(".")
-    cast = {}
-    for actor in raw["cast"]:
-        check(isinstance(actor, dict) and actor.keys() == {"name", "look"}, _BAD)
-        name = _text(actor["name"], 50)
-        check(re.fullmatch(r"[\w'’ -]+", name) and name.casefold() not in cast, _BAD)
-        look = _text(actor["look"], 160, visual=True).rstrip(".")
-        cast[name.casefold()] = (name, re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)", re.I),
-                                 f"{name} is {look}.")
+    cast = _looks(raw["cast"], 4)
+    props = _looks(raw.get("props", []), 3)
+    check(not cast.keys() & props.keys(), _BAD)
+    prop_patterns = _prop_looks(props, cast)
     shots, actions, used, bindings = [], [], set(), []
     for row in raw["shots"]:
         check(isinstance(row, dict) and row.keys() == {"camera", "action"} and row["camera"] in _CAMERAS, _BAD)
@@ -148,9 +176,10 @@ def _compile(raw):
         check(len(action) >= 25, _BAD)
         actions.append(action)
         present = {name: description for name, pattern, description in cast.values() if pattern.search(action)}
+        objects = [description for pattern, description in prop_patterns if pattern.search(action)]
         bindings.append(list(present))
         used.update(name.casefold() for name in present)
-        shots.append(" ".join([row["camera"] + ".", action + ".", *present.values(), style + "."]))
+        shots.append(" ".join([row["camera"] + ".", action + ".", *present.values(), *objects, style + "."]))
     check(_distinct(actions) and used == cast.keys(), _BAD)
     return validate(dict(title=raw["title"], premise=raw["premise"], shots=shots)), bindings
 
@@ -180,8 +209,8 @@ def validate_direction(direction):
 
 
 def _direction(raw, fields):
-    check(isinstance(raw, dict) and raw.keys() == fields.keys(), _BAD)
-    plan, bindings = _compile({key: raw[key] for key in _SCHEMA["properties"]})
+    check(_draft_fields(raw, fields), _BAD)
+    plan, bindings = _compile({key: raw[key] for key in _SCHEMA["properties"] if key in raw})
     if any(bindings):
         setting = _text(raw["leadSetting"], 125, visual=True).rstrip(".")
         for index in (1, 3):

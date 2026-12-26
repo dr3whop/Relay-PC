@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Recurring objects in movie shots
+
+The local movie planner carries a recurring object's fixed appearance into each shot that names it.
+
 ## December 26, 2026 · First routing decision after model restoration
 
 Relay gives a verified cold Ora instance more time for the first general route after local media work. Later routes use the normal budget.

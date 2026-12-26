@@ -5119,3 +5119,9 @@ The candidate sends a single reconciled scene to the renderer and preserves the 
 On the installed build, the exact red-kite preview and immediate revision both saved silent MP4s. Each decoded 17 frames at 416 × 240 with a duration of 1.0625 seconds. The revision reached native rendering in 30.44 seconds. A representative frame still showed a red kite after the requested color change. Both exact artifacts, the frame comparison and the owned chat were removed.
 
 The bounded direct movie synthesis produced a blue boat and kept the curb, stream, pond and 30-second length. It added natural sound language despite calling the film silent. The candidate now defines silence without ambient or natural sound and asks for a short scene. The existing export score continues to set the audio policy separately from the scene text.
+
+## 2026-12-26T04:15:03-05:00 — Verified movie revision and isolated subject drift
+
+PR #217 passed 2,501 Python and 516 Node checks with dependencies and deployed on synchronized Windows main. The exact blue-boat follow-up acknowledged in 6.985 seconds. The completed export took 772.19 seconds and decoded to 30.000 seconds, 1280 × 720, 720 frames and zero audio streams. The standard cinematic job supplied a five-shot storyboard and five decoded motion receipts. Its progress appeared at 390 × 844 with the Stop button inside the dock. The original silent export remains available.
+
+Frames at 1.25 and 6.04 seconds show a blue paper boat at the curb and in the fast stream. At 13.33 seconds the renderer showed a motorboat. Shot three of the local plan had shortened the recurring subject to “the boat.” The other four explicitly named the blue paper boat. The candidate gives recurring objects fixed visual descriptions independent of the cast and applies each description where the relevant noun appears.
