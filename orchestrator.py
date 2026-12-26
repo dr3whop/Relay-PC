@@ -83,6 +83,10 @@ _TABLE_QUESTION = re.compile(r"^(?:how much|what(?:['’]s| is) the (?:total|sum
 _LOCAL_LIBRARY_QUESTION = re.compile(
     r"^(?:from|search|check|look (?:in|through)) (?:my|the)(?: local)? library\b", re.I)
 _LIBRARY_TITLE = re.compile(r"\b[A-Z][a-z][\w-]*(?: [A-Z][a-z][\w-]*){1,3}\b")
+_VAGUE_VIDEO = re.compile(r"(?:make|create|generate|render|produce) (?:me )?(?:an? )?video[.?!]*", re.I)
+_VIDEO_REPLY = re.compile(r"^(?:make|create|generate|render) (?:it|that) .*\b(?:clip|video) (?:of|showing|with) ", re.I)
+_WORD_REQUEST = re.compile(r"^(?:make|create|write|draft|generate|prepare) (?:me )?(?:an? )?"
+                           r"(?:downloadable )?(?:word doc(?:ument)?|docx)\b", re.I)
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -1853,6 +1857,13 @@ def _slicer_utility(core, job, arguments):
     lines = [f"Slicer inspection · {result['file_name']}",
              f"Estimated print time: {seconds / 60:g} minutes." if seconds is not None else "Print time unavailable.",
              f"Estimated filament: {grams:g} g." if grams is not None else "Filament weight unavailable."]
+    for heater in ("nozzle", "bed"):
+        value = result[f"{heater}_temperature_c"]
+        if value is not None:
+            values = value if isinstance(value, (list, tuple)) else (value,)
+            known = ", ".join(f"{item:g} °C" for item in values if item is not None)
+            if known:
+                lines.append(f"{heater.title()} temperature: {known}.")
     lines.extend(warning.get("message", warning["code"]) for warning in result["warnings"])
     return "\n\n".join(lines), ("Relay-slicer-report.json", json.dumps(result, indent=2).encode("utf-8"))
 
@@ -1953,6 +1964,10 @@ def _print_studio_utility(core, job, arguments):
         outcome = "passed" if result["can_start"] else "blocked"
         answer = f"P1S preflight {outcome} for plate {result['plate']}."
         issues = result["issues"]
+        stated_material = re.search(r"\b(?:95\s*A\s+TPU|TPU\s+95\s*A)\b", job["prompt"], re.I)
+        if (stated_material and re.search(r"\bAMS\b", job["prompt"], re.I)
+                and not any("95A TPU" in issue["message"] for issue in issues)):
+            answer += "\n\nFor the stated 95A TPU, use the external spool with a first-generation AMS setup."
     elif action == "edit":
         return f"Created an edited copy of {result['source']}.", artifact
     else:
@@ -2314,6 +2329,8 @@ def route(prompt, files=()):
     if paper_topic(request) is not None:
         return "docx",request
     if _CREATE.match(request) or (_FILE.match(request) and _THEN.search(request)):
+        if _WORD_REQUEST.match(request):
+            return "docx",prompt
         subject = _request(_MOVIE_QUOTES.sub(" ",prompt)).casefold()[:110]
         deliverable=_THEN.split(lowered)[-1].split(" into ")[-1]
         output = _OUTPUT.search(deliverable)
@@ -2752,6 +2769,44 @@ def _weather_followup(core, actor, data, anchor, text):
     return None
 
 
+def _explicit_file_inspection(prompt, files):
+    if len(files) != 1 or not isinstance(files[0], str):
+        return None
+    suffix = Path(files[0]).suffix.lower()
+    if suffix == ".zip" and re.match(r"^(?:verify|validate|check|inspect)\b[^.!?]*\bbackup\s+zip\b", prompt, re.I):
+        return dict(tool="backup_packager", arguments={"file": files[0]})
+    if (suffix in _SLICED_PRINT_TYPES and re.match(
+            r"^(?:preflight\b|(?:check|inspect)\b[^.!?]*\b(?:TPU|AMS)\b|this (?:is|uses)\b[^.!?]*\bTPU\b)",
+            prompt, re.I) and re.search(r"\b(?:P1S|AMS|TPU)\b", prompt, re.I)):
+        arguments = {"action": "preflight", "file": files[0]}
+        if slot := re.search(r"\bAMS slot ([1-4]|one|two|three|four)\b", prompt, re.I):
+            number = slot[1].casefold()
+            arguments["ams_mapping"] = {"1": int(number) if number.isdecimal()
+                                        else ("one", "two", "three", "four").index(number) + 1}
+        return dict(tool="bambu_print_studio", arguments=arguments)
+    return None
+
+
+def _explicit_video_reply(core, actor, data, anchor, text):
+    if not _VIDEO_REPLY.match(text) or not (topic := data.get("topic")):
+        return None
+    with core.lock:
+        project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
+        previous = _previous_turn(core, actor["id"], topic, anchor, immediate=True)
+    if not previous or previous["state"] != "done":
+        return None
+    step = previous["context"].get("chatUtility")
+    if not isinstance(step, dict) or step.get("tool") != "route_message":
+        return None
+    pending = step["arguments"].get("pending")
+    if not pending or pending["steps"] != [dict(tool="video", arguments={})]:
+        return None
+    seconds = video_seconds(text)
+    if seconds is not None:
+        return Decision("video", text, prior=previous["id"], parameters={"scene": text, "seconds": seconds})
+    return None
+
+
 def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     prompt=data["prompt"]
     files=data.get("files",[])
@@ -2771,6 +2826,14 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and _LOCAL_LIBRARY_QUESTION.match(text) and (title := _LIBRARY_TITLE.search(text))):
         return _library_route(core, actor, prompt, title[0], 1, cancelled or core.stopping.is_set)
     if not research and not data.get("assistantProfile"):
+        if step := _explicit_file_inspection(text, files):
+            return Decision("utility", prompt, utility=step)
+        if not files and not (_NO_ACTION.search(text) or _CHAT_ONLY.search(text)):
+            if kind == "video" and _VAGUE_VIDEO.fullmatch(text):
+                steps = (dict(tool="video", arguments={}),)
+                return Decision("utility", prompt, utility=_clarify_utility(steps, attached=False, prompt=prompt))
+            if video := _explicit_video_reply(core, actor, data, anchor, text):
+                return video
         if kind == "chat" and not files:
             if not data.get("topic") and _GREETING.fullmatch(prompt.strip()):
                 return Decision("utility", prompt, utility=_route_message("Hey! I'm here and ready to help."))
@@ -2790,7 +2853,7 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
     if (data.get("autoRoute") is True and not research
-            and not (kind == "web" and _FRESH.search(request))
+            and not (kind == "web" and (_FRESH.search(request) or "://" in _subject(request)))
             and kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
         if selected := _semantic_utility(core, actor, data, cancelled):

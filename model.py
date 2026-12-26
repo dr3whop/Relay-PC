@@ -968,6 +968,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 "a subject, ask what to use. Never claim a handoff or a save has already happened.")
     else:
         rules+="\nNo tools are active. Answer in text. "+FORMATS.get(mode,"")
+        if mode == "docx":
+            rules+=("\nRelay creates the Word file from your reply. Return just the complete document content, "
+                    "with the title first. Omit comments about file creation, downloading or copying the text.")
     if mode in ("chat","agent"):
         rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
     if mode=="chat" and job["context"].get("handoff"):
