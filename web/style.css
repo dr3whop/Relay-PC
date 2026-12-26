@@ -191,6 +191,9 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 #composeGuidance[open] #capabilitiesToggle::after{transform:rotate(225deg);margin-bottom:-2px}
 #capabilitiesToggle:hover,#composeGuidance[open] #capabilitiesToggle{color:var(--green);background:var(--soft);border-color:var(--studio-hairline)}
 #composeGuidance #capabilitiesToggle:not([hidden])+#below{padding:10px 13px;border:1px solid var(--studio-hairline);border-radius:12px;background:var(--studio-surface);text-align:left;line-height:1.55}
+#below .capability-pills{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px}
+.capability-pill,.capability-chip{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.capability-pill:hover,.capability-pill[aria-pressed=true],.capability-chip{border-color:var(--green);color:var(--green)}
 #page .welcome .ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 22px 0}
 #page .welcome .idea{
   --glow:#5ab9925c;--wash:#5ab99226;

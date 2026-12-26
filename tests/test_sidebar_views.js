@@ -7,6 +7,7 @@ const {runInNewContext}=require('node:vm');
 const app=readFileSync(join(__dirname,'..','web','app.js'),'utf8');
 const css=readFileSync(join(__dirname,'..','web','style.css'),'utf8');
 const memoryViews=app.slice(app.indexOf('function memory(){'),app.indexOf('function rich('));
+const pendingTurn=app.slice(app.indexOf('let pendingTurn='),app.indexOf('function responseDetails('));
 const navigate=app.slice(app.indexOf('async function navigate('),app.indexOf('async function updateChat('));
 
 function sidebar(analysisReady){
@@ -38,7 +39,7 @@ function sidebar(analysisReady){
     autoRoute:()=>false,clearLiveAnswer:noop,syncMobileRunActions:noop,syncSidebarSelection:noop,tick:noop,
     notify:message=>assert.fail(message)
   };
-  runInNewContext(memoryViews+navigate,sandbox);
+  runInNewContext(memoryViews+pendingTurn+navigate,sandbox);
   return {navigate:sandbox.navigate,visible:()=>[heading,...panels,...(learningPanel?.hidden?[]:improvements)]};
 }
 
