@@ -259,6 +259,7 @@ function clearWorkspace(){
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
+  syncMobileRunActions();
   clearLiveAnswer();
   for(const id of ['nav','recent','foot','chips','dialogbody','title','model','snack'])$(id).replaceChildren();
   $('snack').hidden=true;
@@ -2491,6 +2492,26 @@ async function dictateNextLive(id){
   renderComposer();
   await voice.start($('prompt'),$('promptTools'));
 }
+let mobileRunActions=null;
+function syncMobileRunActions(job){
+  if(!streaming(job)){
+    mobileRunActions?.bar.remove();
+    mobileRunActions=null;
+    return;
+  }
+  if(mobileRunActions?.id!==job.id){
+    mobileRunActions?.bar.remove();
+    const bar=document.createElement('div');
+    bar.id='mobileRunActions';
+    bar.role='group';
+    bar.ariaLabel='Current task actions';
+    bar.innerHTML=`<button type="button" class="secondary mini" id="mobileSteerJob" data-do="steer" data-id="${esc(job.id)}">${I('SlidersHorizontal')}Steer</button>`+
+      btn('cancel','Stop','CircleStop','secondary mini danger',job.id);
+    $('dock').appendChild(bar);
+    mobileRunActions={id:job.id,bar};
+  }
+  $('mobileSteerJob').hidden=!canSteer(job);
+}
 function runningResponse(job){
   const desktop=job.mode==='desktop';
   const {part,plan,event,checkpoint}=desktop?desktopProgress(job):{event:job.events.at(-1)};
@@ -2503,10 +2524,10 @@ function runningResponse(job){
       <div class="run-summary">
         <span id="runTime" aria-label="Elapsed time" ${job.state==='running'?'':'hidden'}>${elapsed(job.elapsed)}</span>
         <div class="run-actions">
-          <button type="button" class="secondary mini" id="steerJob" data-do="steer" data-id="${esc(job.id)}" ${canSteer(job)?'':'hidden'}>${I('SlidersHorizontal')}Steer</button>
+          <button type="button" class="secondary mini docked-action" id="steerJob" data-do="steer" data-id="${esc(job.id)}" ${canSteer(job)?'':'hidden'}>${I('SlidersHorizontal')}Steer</button>
           ${desktop&&!liveJob(job)?`<button type="button" class="secondary mini" id="desktopResume" data-do="desktopResume" data-id="${esc(job.id)}" ${desktopPaused(job)?'':'hidden'}>${I('Play')}Resume task</button>`:''}
           ${nextDictation(job)}
-          ${btn('cancel','Stop','CircleStop','secondary mini danger',job.id)}
+          ${btn('cancel','Stop','CircleStop','secondary mini danger docked-action',job.id)}
         </div>
       </div>
       ${desktop?`<div id="desktopPart" class="small" ${part?'':'hidden'}>${esc(part)}</div>
@@ -2551,6 +2572,7 @@ function showProgress(job,update){
   text('lastEvent',event);
   $('runEvent').hidden=!event;
   $('steerJob').hidden=!canSteer(job);
+  syncMobileRunActions(job);
   if(bottom)page.scrollTop=page.scrollHeight;
 }
 function steerJob(id){
@@ -2866,6 +2888,7 @@ function renderChat(){
   readAloud?.sync();
   workPanel?.sync();
   $('compose').hidden=last&&active(last.state);
+  syncMobileRunActions(last);
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
   else desktopReview=null;
   showPreviews();
@@ -2956,6 +2979,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(view==='chat'||view==='new')$('page').replaceChildren();
   clearLiveAnswer();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
+  syncMobileRunActions();
   if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
   $('composeGuidance').open=false;
