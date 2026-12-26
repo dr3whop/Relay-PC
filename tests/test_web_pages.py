@@ -137,6 +137,22 @@ class PageTests(TestCase):
         self.assertIn("3.12.10",row["snippet"])
         self.assertNotIn("menu",row["snippet"])
 
+    def test_direct_page_prefers_a_visible_labeled_paper_abstract(self):
+        html = b"""<title>Acorn motion study</title><div id="content">
+            <blockquote aria-hidden="true" class="abstract">Abstract: Hidden material is never evidence.</blockquote>
+            <blockquote class="abstract mathjax"><span class="descriptor">Abstract:</span>
+            Cameras recorded the motion of acorns as they rolled down three slopes.
+            The steepest slope produced the fastest average motion.
+            </blockquote></div>
+            <p>The Project Lab accepts proposals from local schools.</p>"""
+        self.reply(html)
+        passage = self.read("")[URL]["snippet"]
+        self.assertTrue(passage.startswith("Abstract: Cameras recorded"), passage)
+        self.assertIn("fastest average motion", passage)
+        self.assertNotRegex(passage, "Project Lab|Hidden")
+        self.reply(html)
+        self.assertIn("accepts proposals from local schools", self.read("Project Lab proposals")[URL]["snippet"])
+
     def test_current_release_prefers_the_visible_table_to_historical_prose(self):
         self.reply(b"""<title>Download Acorn</title><main>
             <p>Acorn versions before 2.7.5 are governed by our original support policy.</p>
