@@ -1,5 +1,9 @@
 # Relay change history
 
+## Read-only status and editable charts · December 26, 2026
+
+- Route explicit device, PC and briefing status questions to read-only handlers. Keep Mermaid and editable flowchart requests on the diagram export path.
+
 ## Explicit chat requests · December 26, 2026
 
 - Keep direct public-page and Word requests on their native paths, clarify underspecified video requests in their own chats, and verify explicitly attached backup and print files through read-only handlers.

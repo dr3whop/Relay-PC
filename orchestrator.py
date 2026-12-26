@@ -87,6 +87,16 @@ _VAGUE_VIDEO = re.compile(r"(?:make|create|generate|render|produce) (?:me )?(?:a
 _VIDEO_REPLY = re.compile(r"^(?:make|create|generate|render) (?:it|that) .*\b(?:clip|video) (?:of|showing|with) ", re.I)
 _WORD_REQUEST = re.compile(r"^(?:make|create|write|draft|generate|prepare) (?:me )?(?:an? )?"
                            r"(?:downloadable )?(?:word doc(?:ument)?|docx)\b", re.I)
+_DIAGRAM_TYPE = r"(?:flow[ -]?chart|mermaid diagram|architecture (?:diagram|map))"
+_DIAGRAM_REQUEST = re.compile(
+    rf"^(?:(?:draw|make|create|generate|export|give) (?:me )?|turn this into )(?:an? )?"
+    rf"(?:(?:downloadable|editable) )*{_DIAGRAM_TYPE}\b", re.I)
+_STATUS_REQUEST = re.compile(r"^(?:check|list|show|tell me|what(?:['’]s| is)|which|is|are)\b", re.I)
+_DEVICE_STATUS = (
+    ("bluetooth_audio_switcher", r"\bbluetooth\b", r"\b(?:status|paired|connected|default)\b"),
+    ("bambu_printer_bridge", r"\b(?:bambu|p1s)\b", r"\b(?:status|reporting|telemetry|progress)\b"),
+    ("google_home_bridge", r"\b(?:google home|nest)\b", r"\b(?:status|states?|list|showing up)\b"),
+)
 _SENSITIVE = re.compile(r"\b(?:passwords?|passcodes?|secrets?|tokens?|credentials?|private|account|api key|"
                         r"client|customer|address|location|near me|this (?:window|app|project)|last message|"
                         r"you (?:wrote|mentioned)|we discussed|conversation|local machine|here)\b",re.I)
@@ -1229,10 +1239,14 @@ def _utility_diagram(prompt):
         except json.JSONDecodeError as error:
             raise ValueError(f"Diagram JSON is invalid at line {error.lineno}, column {error.colno}.") from error
         return build_mermaid_diagram(title, kind, spec)
-    chain = re.split(r"\s*(?:--?>|→)\s*|\s+(?:flows? to|connects? to|then)\s+",
-                     payload or re.sub(r"^.*?\b(?:flow[ -]?chart|architecture (?:diagram|map))\b"
-                                       r"(?:\s+(?:of|for|showing|from))?\s*", "", request, count=1, flags=re.I),
-                     flags=re.I)
+    body = payload or re.sub(rf"^.*?\b{_DIAGRAM_TYPE}\b(?:\s+(?:of|for|showing|from))?\s*", "",
+                             request, count=1, flags=re.I)
+    body = re.split(r"[.!?]\s+(?:(?:and|please) )?(?:give|export|save|download)\b", body,
+                    maxsplit=1, flags=re.I)[0]
+    if ordered := re.search(r"\b(?:goes|moves|flows) from (.+)", body, re.I):
+        chain = re.split(r"\s+to\s+", ordered[1], flags=re.I)
+    else:
+        chain = re.split(r"\s*(?:--?>|→)\s*|\s+(?:flows? to|connects? to|then)\s+", body, flags=re.I)
     labels = [label.strip(" ,.!?") for label in chain]
     check(2 <= len(labels) <= 40 and all(labels),
           "Describe the connections, for example: Make a flowchart: iPhone -> Relay -> LM Studio.")
@@ -2807,6 +2821,30 @@ def _explicit_video_reply(core, actor, data, anchor, text):
     return None
 
 
+def _explicit_readonly_utility(text):
+    if _DIAGRAM_REQUEST.match(text) and not (_NO_ACTION.search(text) or _CHAT_ONLY.search(text)):
+        return dict(tool="diagram", arguments={"source": text})
+    if next_action := _THEN.search(text):
+        if not re.search(r"\b(?:do not|don['’]t|never)\s*$", text[:next_action.end()], re.I):
+            return None
+    if briefing := re.match(r"^(?:give|show|tell) me (?:my |the )?(?:(morning|evening|daily) )?briefing\b", text, re.I):
+        arguments = {"action": "run"}
+        if briefing[1] and briefing[1].casefold() in ("morning", "evening"):
+            arguments["period"] = briefing[1].casefold()
+        return dict(tool="scheduled_briefing", arguments=arguments)
+    if not _STATUS_REQUEST.match(text):
+        return None
+    if re.search(r"\b(?:CPU|GPU|VRAM)\b", text, re.I) and re.search(r"\b(?:usage|temperature|thermals)\b", text, re.I):
+        return dict(tool="pc_health", arguments={})
+    if re.search(r"\bbriefing\b", text, re.I) and re.search(r"\b(?:configured|scheduled|status)\b", text, re.I):
+        return dict(tool="scheduled_briefing", arguments={"action": "status"})
+    matches = [name for name, subject, detail in _DEVICE_STATUS
+               if re.search(subject, text, re.I) and re.search(detail, text, re.I)]
+    if len(matches) == 1:
+        return dict(tool=matches[0], arguments={"action": "status"})
+    return None
+
+
 def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     prompt=data["prompt"]
     files=data.get("files",[])
@@ -2817,6 +2855,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return Decision("chat",prompt)
     if kind=="clipboard":
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
+    if not files and not research and not data.get("assistantProfile"):
+        if step := _explicit_readonly_utility(text):
+            return Decision("utility", prompt, utility=step)
     if kind=="capabilities":
         return Decision("chat",prompt) if data.get("assistantProfile") else direct
     if kind == "weather":

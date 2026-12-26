@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Read-only status and editable diagrams.** The audit found isolated status requests that fell into a generic chat answer and an explicit Mermaid request that rendered a PNG. In [orchestrator.py](../orchestrator.py), `_explicit_readonly_utility` sends unambiguous PC health, Bambu, Home, Bluetooth and briefing questions to their existing read-only routes. The route selects the status action for devices and the existing recap action for a requested period. Editable diagram requests use the Mermaid export rather than image generation. Existing permissions and optional service requirements still apply.
+
+Run `python -m unittest tests.test_orchestrator tests.test_system_watchdog` and `Check.cmd --no-pause`. In Personal Auto, ask to list Bluetooth devices and to check the P1S status, without submitting any device action. Verify the correct readiness or status message. Ask for a downloadable Mermaid flowchart, reopen the output and verify its labels. Revert this patch and restart Relay to restore prior routing.
+
 **Explicit requests observed in the live audit.** In [orchestrator.py](../orchestrator.py), `_decide` keeps direct public-page requests on the existing validated web path, asks for scene and duration when the user requests only a video, and accepts a complete scene reply in that same conversation. It also keeps explicit Word requests on the native document path and gives attached backup ZIP checks and print preflight their existing inspection-only handlers. These checks bind to exactly one attachment. Backup verification does not create an archive, and print preflight does not contact the printer. The slicer response includes known temperatures. [model.py](../model.py) asks for the document content rather than directions for creating the file.
 
 Run `python -m unittest tests.test_orchestrator tests.test_model_recovery` and `Check.cmd --no-pause`. Verify the exact audit prompts and reopen their output files. A direct page may still require working Playwright and Chromium, and print preflight reports unknown values for incomplete slicer files. Revert this patch and restart Relay to restore prior routing.
