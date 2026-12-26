@@ -52,6 +52,7 @@ _TOKEN = re.compile(
 _AUTH = re.compile(r"\b(Bearer)([ \t]+)[A-Za-z0-9._~+/\-=]+", re.IGNORECASE)
 _URL_CREDENTIALS = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s@]+:[^/\s@]+@", re.IGNORECASE)
 _QUERY_SECRET = re.compile(rf"([?&]{_SECRET_FIELD}=)[^\s&#\"']+", re.IGNORECASE)
+_EMAIL = re.compile(r"[\w.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b", re.IGNORECASE)
 
 
 def _mask_value(match: re.Match[str]) -> str:
@@ -84,7 +85,7 @@ def _sanitize_payload(value: Any) -> Any:
     return value
 
 
-def _clean_messages(record: Mapping[str, Any], min_chars: int) -> list[dict[str, str]]:
+def _clean_messages(record: Mapping[str, Any], min_chars: int, redact_emails: bool) -> list[dict[str, str]]:
     raw = record.get("messages")
     if "messages" not in record:
         raw = [
@@ -113,6 +114,8 @@ def _clean_messages(record: Mapping[str, Any], min_chars: int) -> list[dict[str,
             return []
         if not structured_tool:
             content = redact_secrets(content.replace("\r\n", "\n").replace("\r", "\n")).strip()
+        if redact_emails:
+            content = _EMAIL.sub(REDACTED, content)
         if not content or any("\ud800" <= char <= "\udfff" for char in content):
             return []
         if role in {"user", "assistant"}:
@@ -146,6 +149,7 @@ def curate_dataset(
     dataset_format: str = "chatml",
     min_chars: int = 8,
     near_duplicate_threshold: float | None = 0.92,
+    redact_emails: bool = False,
 ) -> list[dict[str, Any]]:
     """Keep the first eligible example in input order. Use None for exact-only dedup."""
     if dataset_format not in {"chatml", "sharegpt"}:
@@ -161,7 +165,7 @@ def curate_dataset(
     for record in records:
         if not isinstance(record, Mapping) or record.get("accepted") is not True:
             continue
-        messages = _clean_messages(record, min_chars)
+        messages = _clean_messages(record, min_chars, redact_emails)
         if not messages:
             continue
 

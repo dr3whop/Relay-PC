@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Uploaded utility outputs · December 26, 2026
+
+The human-chat audit reproduced a rejected audio normalization action, a missing Python exception name and unmasked email in an explicitly redacted export. The upload route now maps the normalization action, includes the exception type and supports explicitly requested email masking.
+
 ### Post-render model recovery · December 26, 2026
 
 The Windows human-chat audit downloaded and decoded a one-second video. The idle renderer retained an allocation and prevented the subsequent text and music requests from starting. The release path now closes a verified idle Relay-owned worker when normal cache release cannot finish. The retirement path still waits for a closed worker port before restoring the existing model.

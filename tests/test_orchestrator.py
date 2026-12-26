@@ -1056,10 +1056,34 @@ class Jobs(TestCase):
               mock.patch("subprocess.run", side_effect=decode) as ffmpeg):
             run("audio_mastering", files=[mp3], expected="8000 Hz")
             self.assertIn("mp3", ffmpeg.call_args.args[0])
+        def master(source, destination, **kwargs):
+            self.assertEqual(kwargs, dict(target_lufs=-16, fade_in_sec=.1, fade_out_sec=.1))
+            destination.write_bytes(source.read_bytes())
+            return destination
+
+        with mock.patch("audio_mastering.master_audio", side_effect=master) as normalize:
+            run("audio_mastering", dict(action="normalize", target_lufs=-16, fade_in_sec=.1,
+                fade_out_sec=.1), [recording], "Mastered")
+        normalize.assert_called_once()
         run("log_doctor", files=[log], expected="imaginary_package")
+        divide = upload("division.log", b"Traceback (most recent call last):\n"
+                        b'  File "fixture.py", line 2, in <module>\n'
+                        b"    100 / 0\nZeroDivisionError: division by zero\n")
+        run("log_doctor", files=[divide], expected="ZeroDivisionError")
         backup = run("backup_packager", expected="Created and verified")["output"]
         run("backup_packager", files=[backup], expected="Verified")
         run("dataset_curator", files=[dataset], expected="Kept 1 of 1")
+        with_email = upload("email-fixture.json", json.dumps([{"accepted": True, "messages": [
+            {"role": "user", "content": "Email sample@example.test about the project."},
+            {"role": "assistant", "content": "Use the synthetic briefing."}]}]).encode())
+        for prompt, expected in (
+            ("please redact emails from accepted examples and give me a ChatML export", "[REDACTED]"),
+            ("please export this dataset, do not redact emails", "sample@example.test"),
+        ):
+            row = run("dataset_curator", files=[with_email], expected="Kept 1 of 1", prompt=prompt)
+            output = projects.read(self.core, row["output"], projects.OWNER)
+            record = json.loads(output)
+            self.assertEqual(record["messages"][0]["content"], f"Email {expected} about the project.")
         self.studio.steps.extend(["yes", "yes", "The clamp has two jaws."])
         run("prompt_ab_tester", dict(variant_a="A", variant_b="B"), [cases], "Rubric pass")
         with mock.patch("vision_models.select_vision", return_value="synthetic"):
