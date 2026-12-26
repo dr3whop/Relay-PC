@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from decimal import Decimal, localcontext
 import json
+from hashlib import sha256
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -21,6 +22,24 @@ def migrate(db):
     db.execute("""CREATE TABLE IF NOT EXISTS print_log_evidence (
         job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
         project TEXT NOT NULL, stamp TEXT NOT NULL, snapshot TEXT NOT NULL)""")
+
+
+def registered_artifact_sha(core, project, name):
+    if space_files.is_named(project):
+        row = core.one("SELECT sha256 FROM space_files WHERE project=? AND name=?", project, name)
+    else:
+        row = core.one("SELECT sha256 FROM artifacts WHERE project=? AND name=?", project, name)
+    return row.get("sha256")
+
+
+def verify_registered_artifact(core, project, name, expected):
+    if not expected or registered_artifact_sha(core, project, name) != expected:
+        return False
+    try:
+        raw = space_files.read(core, project, name) if space_files.is_named(project) else projects.read(core, name, project)
+        return sha256(raw).hexdigest() == expected
+    except (OSError, ValueError, BadZipFile):
+        return False
 
 
 def _decimal(value):

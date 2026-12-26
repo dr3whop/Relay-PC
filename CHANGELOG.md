@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Episodic project and print memory
+
+Add opt-in, PC-only recall with source receipts, print outcomes, project exclusions and separate cross-project access.
+
 ## December 26, 2026 · Event reflexes
 
 Add opt-in file arrival, local service and printer watches with brief PC and paired-browser notifications. Proposed changes require an explicit PC approval.

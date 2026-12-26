@@ -172,6 +172,12 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
 | `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
 
+### Episodic project recall
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `episodic_recall` | Project and chat references, verified file and research receipts, and observed or user-entered print outcomes. Read-only, opted-in local episodic memory on the PC. Cross-project recall requires a separate setting. | library, bambu_print_studio |
+
 ### Relay self-diagnostics
 
 In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed check of a capability or declared chain, check VRAM and worker status, or ask which Relay PRs are in the saved GitHub checkout. Request a routing proposal explicitly to queue it for manual review under **Memory → Improve Relay**.

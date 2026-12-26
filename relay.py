@@ -84,6 +84,7 @@ import assistant_profiles
 import recurrences
 import quick_actions
 import event_reflexes
+import episodic_memory
 from clipboard_history import ClipboardHistory
 from bambu_print_watchdog import PrintWatchdog
 import image_mask
@@ -359,7 +360,10 @@ class Relay:
 
     def update(self,jid,**data):
         data["modified"]=time.time()
-        self.sql("UPDATE jobs SET "+",".join(k+"=?" for k in data)+" WHERE id=?",*data.values(),jid)
+        with self.lock:
+            self.sql("UPDATE jobs SET "+",".join(k+"=?" for k in data)+" WHERE id=?",*data.values(),jid)
+            if data.get("state")=="done":
+                learning.observe_episode(self,jid)
 
     def job(self,jid):
         r=self.one("SELECT * FROM jobs WHERE id=?",jid)
@@ -1925,6 +1929,8 @@ class Relay:
         if name=="media_gallery":
             check(pc and not d, "Open the gallery from a signed-in PC.")
             return media_files.gallery(self, session, project)
+        if name=="episodic_memory":
+            return episodic_memory.dispatch(self,session,pc,project,d)
         if name=="event_reflexes":
             return event_reflexes.dispatch(self,session,pc,project,d)
         if name=="quick_actions":

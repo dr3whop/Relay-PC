@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Episodic project memory
+
+Collection starts off. Settings provides pause, clear and project exclusion controls. Workspace links new completed project work, research and verified artifacts with typed print receipts. Personal can recall across included projects when cross-project access is explicitly enabled.
+
 ### Event reflexes
 
 Personal users can watch one local folder, a known loopback service and the configured Bambu P1S. Watches are disabled until configured. The paired browser receives a brief summary. File moves, printer pauses and announcements require a current approval on the PC.

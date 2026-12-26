@@ -148,6 +148,13 @@ TOOLS = {
         output="Project name and a bounded list of media names and categories.",
         scope="The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat.",
         downstream=('audio_mastering', 'image-question', 'bambu_print_studio', 'file')),
+    "episodic_recall": _tool(
+        "Recall saved project discussions, verified local artifacts, cited research and print receipts by subject or material.",
+        query=("string", "Subject, project name, or print material to recall. Omit to list the most recent project episodes."),
+        cross_project=("boolean", "Request authorized cross-project recall from Personal. Defaults to false."),
+        output="Project and chat references, verified file and research receipts, and observed or user-entered print outcomes.",
+        scope="Read-only, opted-in local episodic memory on the PC. Cross-project recall requires a separate setting.",
+        downstream=("library", "bambu_print_studio")),
     "event_reflexes": _tool(
         "Read recent opt-in event notifications for newly arrived files, local service changes and the Bambu printer.",
         output="Recent event summaries and pending PC approval notices.",

@@ -575,8 +575,10 @@ def watch_prints(core):
     from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
     from orchestrator import bridge_settings
     from event_reflexes import settings as reflex_settings
+    from episodic_memory import record_printer
 
     previous = None
+    active_print = None
     while not core.stopping.is_set():
         with core.lock:
             if core.stopping.is_set():
@@ -588,6 +590,7 @@ def watch_prints(core):
                 core.reflexes.print_state = ""
                 core.reflexes.print_alerts.clear()
             previous = settings
+            active_print = None
         if not all(settings.get(field) for field in ("ip", "serial", "access_code")):
             core.print_watchdog.reset("not configured")
         else:
@@ -595,6 +598,7 @@ def watch_prints(core):
                 snapshot = BambuPrinterBridge(**settings, timeout=5).get_status()
             except (BambuPrinterError, ValueError, OSError):
                 core.print_watchdog.reset("unavailable")
+                active_print = None
             else:
                 with core.lock:
                     if core.stopping.is_set():
@@ -602,6 +606,16 @@ def watch_prints(core):
                     if bridge_settings(core, "bambu_printer_bridge") == settings:
                         core.print_watchdog.observe(snapshot)
                         core.reflexes.observe_print(reflex_settings(core), snapshot, core.print_watchdog.view()["alerts"])
+                        state = snapshot.get("print_state")
+                        if state in {"FINISH", "FAILED"} and active_print:
+                            try:
+                                record_printer(core, active_print, snapshot)
+                            except (ValueError, OSError, sqlite3.Error):
+                                pass
+                        if state == "RUNNING":
+                            active_print = snapshot
+                        elif state != "PAUSE":
+                            active_print = None
         core.stopping.wait(30)
 
 
