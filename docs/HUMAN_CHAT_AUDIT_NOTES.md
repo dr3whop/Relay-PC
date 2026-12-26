@@ -5131,3 +5131,99 @@ Frames at 1.25 and 6.04 seconds show a blue paper boat at the curb and in the fa
 PR #218 passed 2,502 Python and 516 Node checks with dependencies. In the exact request submitted immediately after an image render, Auto acknowledged the one-second video in 44.266 seconds and exported the file. The earlier replay reached two routing deadlines and returned no file. The original clip and its immediate blue revision both decoded at 416 × 240, 17 frames, 1.0625 seconds and zero audio streams. Independent frame inspection confirmed the original red kite and revised blue kite over a pale field. Viewing angle and position changed. The exact image replay also confirmed the red-to-blue replacement in watercolor. Owned clip and image artifacts and chats were removed.
 
 During the earlier movie render, Relay's browser badge said Ora was loaded. Its availability catalog listed Ora while the native LM Studio list showed zero resident models. The badge candidate requests native residency separately and keeps model choices on the availability catalog. The first focused browser check caught an older exact request-body expectation. The revised test exercises resident, unloaded, unavailable and offline states.
+
+## 2026-12-26T04:38:00-05:00 — Recurring movie prop readback
+
+PR #219 passed the integrated check and was synchronized on Windows. The exact follow-up was “Make the same silent film again, but start with a blue paper boat. Keep the curb, rushing stream and pond. Use no music or narration.” It exported in 804.34 seconds. All five checked motion prompts retained the complete paper-boat subject. Each verified receipt decoded, and all five independently inspected shots showed the blue paper boat. The specific 13.33-second frame that previously contained a motorboat now showed the requested subject. The final shot moved into the pond before the title. The completed MP4 was 30.000 seconds, 1280 × 720 and 720 frames with zero audio streams. The earlier verified silent and narrated originals were retained. The disposable comparison exports and their chats were removed after readback.
+
+## 2026-12-26T04:44:28-05:00 — Manual Chat lyrics, native residency and exact rendered citation
+
+After the #220 restart, manual Chat accepted the original fixture lyrics through its structured form. The job completed in 177.38 seconds, produced a 29.08-second 48 kHz stereo WAV and supplied a With lyrics receipt. File-only Windows speech recognition recovered words from a spoken control but did not recover the supplied lyrics from the song, so this confirms the generation path and file integrity. Exact lyrics remain a listening check. Owned test files and excerpts were removed.
+
+The exact JavaScript-page request again returned only “Albert Einstein — https://quotes.toscrape.com/js/” in 4.937 seconds. The saved source retained the exact URL, browser-rendered evidence and rendered page title. The disposable conversation was removed.
+
+## 2026-12-26T04:49:54-05:00 — Shore 95A TPU and studio model badge
+
+On #221, “Which nozzle and basic parameters make sense for clean 95A TPU corners?” exceeded both routing limits on the first post-restart request at 15.141 seconds. The exact warmed replay returned the TPU baseline in 2.641 seconds. It used the existing safe material guidance without sending any command to a printer.
+
+During the explicit Create video replay, the live browser model badge and native LM Studio status agreed through Ora loaded, zero resident during rendering and Ora restored. The model picker continued to offer Ora in the available catalog. The white-daisy studio file decoded to 17 frames, 1.062 seconds and zero audio. A new plain Chat returned the expected LANTERN READY in 40.234 seconds with only Ora loaded.
+
+## 2026-12-26T04:51:35-05:00 — Paired checked routing prefix layout
+
+A direct ABBA-order probe compared putting the sorted eligible list at the end versus the beginning of the user payload. Fourteen warmed requests matched at each position. The median for the list at the end was 2.1015 seconds. The median for the list at the beginning was 1.9135 seconds. This exercised the live local model and schema and issued no tool commands.
+
+## 2026-12-26T04:54:33-05:00 — Exported traceback diagnosis
+
+PR #222 passed 2,509 Python checks, 516 Node checks and the dependency check. The exact fixture prompt “Why did the app crash? The stack trace is attached.” returned a done state in 3.000 seconds. Relay named ZeroDivisionError, explained the attempted division by zero and asked the reader to check the divisor. The test attachment and disposable chat were removed.
+
+## 2026-12-26T04:59:43-05:00 — First managed route after restart
+
+PR #223 passed 2,510 Python checks, 516 Node checks and the dependency check. On its first Auto request after a single Relay restart, the exact phrase “Which nozzle and basic parameters make sense for clean 95A TPU corners?” returned the TPU profile in 2.594 seconds. The earlier first attempt hit the 15.141-second limit on the same phrase. The 2.641-second warm comparison had passed on that earlier revision. The startup allowance is exercised by focused tests even though this live cold request finished inside the ordinary timeout. No printer job ran.
+
+## 2026-12-26T05:04:58-05:00 — Complete checked routing replay
+
+The idle sole Ora instance evaluated all 129 phrasings from 43 registered capabilities. It matched 124 expected first choices with zero timeouts. Median time was 2.109 seconds and the 95th percentile was 3.078 seconds. The new misses were the PDF text extraction spelling, a song planning request, two inventory questions and a PLA nozzle request. The [audit scorecard appendix](HUMAN_CHAT_AUDIT_REPORT.md#three-natural-phrasings-per-registered-capability) records every phrase and elapsed time. No network probes, printer actions or other workers were dispatched by this corpus.
+
+## 2026-12-26T05:05:29-05:00 — Academic passage mismatch reproduced
+
+The exact direct arXiv prompt returned the title and URL in 23.406 seconds. The source excerpt still consisted of arXivLabs boilerplate. The supplied page code had the actual visible abstract in a labeled blockquote, and the reader had preferred ordinary paragraph tags found elsewhere on the page. [Publisher page](https://arxiv.org/abs/1706.03762)
+
+## 2026-12-26T05:09:23-05:00 — Native Excel formula readback
+
+PR #224 passed 2,512 Python checks, 516 Node checks and the dependency check. The exact live request was “Create an Excel workbook called Marigold Count with columns Item and Count. Put Peel tray at 4 and Seed cup at 7, then put a SUM formula in the last row.” Excel mode showed a draft with the two records. After approving that synthetic draft, the authenticated download reopened as Marigold Count.xlsx in 5.594 seconds. B2 and B3 were numeric, 4 and 7. B4 had native formula type and the value `=SUM(B2:B3)`. Its referenced inputs total 11. The formula readback used openpyxl. The workbook and chat were removed after recording their result.
+
+## 2026-12-26T05:10:30-05:00 — Artifact and Bench replay controls
+
+“Sketch an exportable Mermaid diagram of a small library checkout flow.” returned a real Mermaid HTML file in 2.890 seconds. The downloaded source contains a flowchart and checkout. “Pretty print the supplied JSON and tell me if the syntax is busted.” returned valid JSON and a reformatted file in 2.359 seconds using an actual JSON fixture.
+
+“Get the selectable words out of the attached PDF and preserve headings.” correctly returned the fixture heading and body in chat in 13.172 seconds. It supplied no Markdown export for that wording. The separate explicit Markdown conversion had already produced a downloadable file.
+
+“What jumps out about the fit or finish on this test print photo? Give me a shop checklist.” reached the dedicated inspection prompt in 17.360 seconds. It correctly recognized the test image as a flat graphic, but its visible reply ended before giving a checklist. The chat utility applied the speech formatter to the whole answer, which limited it to the first three spoken units. All test attachments, outputs and chats were removed by identity.
+
+## 2026-12-26T05:15:21-05:00 — Public abstract and JavaScript author replays
+
+PR #225 passed 2,513 Python checks, 516 Node checks and the dependency check. The exact arXiv retry returned the title and main idea, citing the publisher abstract in 19.796 seconds. The source excerpt mentioned the Transformer and its attention mechanisms and excluded the site boilerplate. The exact JavaScript author request then again returned only Albert Einstein and the same URL in 3.750 seconds. Its saved source still identifies the rendered page. Both disposable chats were removed. [Publisher abstract](https://arxiv.org/abs/1706.03762)
+
+## 2026-12-26T05:17:00-05:00 — Compact routing menu after restart
+
+At 390 × 844, the live browser displayed Auto, Attach files or images, Send, Quick tools and Capabilities & limits. The picker showed Automatic routing pressed and Chat as a separate option. The picker closed and the viewport returned to its original desktop dimensions. No chat job was submitted for this UI check.
+
+## 2026-12-26T05:21:38-05:00 — Written Bench checklist replay
+
+PR #226 passed 2,515 Python checks, 516 Node checks and the dependency check. The same synthetic bracket and both exact phrases were used on either side of deployment. The old replies stopped before the checks in 24.734 and 13.922 seconds. The installed fix returned the required Markdown checklist for “What jumps out about the fit or finish on this test print photo? Give me a shop checklist.” in 45.657 seconds and for “what can you tell me about the part in this workshop photo? give me a quick bench inspection” in 41.953 seconds. The test verifies three or more checklist entries. Relay described an L-bracket and separated visible features from hands-on checks. The first fixture was recognized as a render. The second reply was tentative about its material. The measured completions include the fuller response. Focused tests separately confirmed the brief Talk readback using a simulated job. Disposable files and chats were removed.
+
+## 2026-12-26T05:23:00-05:00 — Bench silhouette and spool route comparisons
+
+The exact Bench prompt with a flat silhouette also completed in 31.766 seconds and explained why the image did not support a physical fit or finish judgment. The fixture was removed.
+
+In the live direct selector comparison, the coverage moved from eight of ten expected decisions to ten of ten. The candidate produced the exact green color and supplied G-code for the first missed case and the numeric AMS slot 2 and supplied G-code for the second. The median moved from 1.8125 to 2.3985 seconds. The baseline included two very fast Chat misses, and the candidate rebuilt its prefix at the first call. No worker was dispatched by the comparison.
+
+## 2026-12-26T05:25:36-05:00 — Broader exact live public-source baselines
+
+Three mesh replays remained good at 2.81–2.98 seconds. The repaired STL reopened as a 4 × 5 × 6 mm closed solid with zero boundary edges. The original retained three boundary edges. The transformed 3MF read 14 × 5 × 6 mm. The managed synthetic copies and chats were removed. A separate exact PLA nozzle request returned general Chat guidance in 35.203 seconds, which supplied the nozzle size and layer recommendations.
+
+The original Python wording returned the right version but cited only a testing-subdomain preview in 32.625 seconds. The Amtrak prompt found public pages in 29.219 seconds but did not find a timetable. The exact meteor prompt returned stale 2025 dates with no public evidence in 34.500 seconds. In a separate provider diagnostic, the Python phrase without the source-delivery clause returned the official downloads page, while “check the web” sat inside the unrecognized meteor search wording. No calendar, itinerary or device action followed from these results.
+
+## 2026-12-26T05:30:00-05:00 — Exact spool inventory setup boundaries
+
+PR #227 passed 2,515 Python checks, 516 Node checks and the dependency check. “Is there enough green PLA left on my spool for this sliced plate?” reached the named-color inventory explanation in 17.203 seconds. “Compare the attached G-code's weight with the spool in AMS slot 2.” reached the missing assignment explanation in 5.609 seconds. Both completed with a checked setup response. The first replay harness expected the terminal state to be failed, so it initially tagged the two explicit setup responses as false. Independent read-only SQLite inspection confirmed the inventory had no saved spools, and the database hash stayed identical. Focused tests with a synthetic populated inventory validated the requested slot and preserved remaining weight. The exact tough PLA 0.6 mm prompt selected the nozzle advisor on the live retry but the worker rejected its material value in 7.437 seconds. The isolated direct probe had supplied the accepted PLA value for that phrase. This argument variation remains open.
+
+## 2026-12-26T05:31:50-05:00 — Synthetic scratch cleanup
+
+Removed 13 named audit-owned scratch images, audio files, meshes and documents after checking their paths. The original verified movies and private audit evidence remain in their recorded locations. The isolated PyAV compatibility extraction was previously blocked from automatic cleanup.
+
+## 2026-12-26T05:36:33-05:00 — Exact public replays after query normalization
+
+PR #228 passed 2,517 Python checks, 516 Node checks and the dependency check. “look up the current stable Python release and show me the official source” now cited the official downloads table in 23.594 seconds. The excerpt showed Python 3.15.3 and December 8, 2026. It cited the testing-site preview only for extra release-note detail. [Python downloads](https://www.python.org/downloads/)
+
+“Can you check the web for the next visible meteor shower over New York?” now used a saved page in 29.390 seconds and explained that it lacked relevant New York viewing evidence. The stale unsupported 2025 dates were absent. “Find current public sources about the latest Amtrak timetable.” retrieved public pages again in 23.282 seconds and said they contained no current timetable. The two questions still lack suitable sources through Relay's open-ended search. An independent check reached the providers below. All three temporary chats were removed. [Amtrak schedules](https://www.amtrak.com/train-schedules-timetables) · [American Meteor Society calendar](https://www.amsmeteors.org/calendar/)
+
+## 2026-12-26T05:41:26-05:00 — Final 43-capability routing corpus
+
+The final #228 corpus ran to completion with no worker dispatch. It selected 127 of 129 expected first choices, reported zero explicit timeouts, and measured 2.063 seconds median and 3.109 seconds at the 95th percentile. The two strict misses were PDF text extraction selecting the generic file route and the attached memo question selecting Chat. The final run used matching JSON and CSV filename extensions for their corresponding fixture prompts. Each phrase, outcome and elapsed time is in the [audit scorecard appendix](HUMAN_CHAT_AUDIT_REPORT.md#three-natural-phrasings-per-registered-capability).
+
+## 2026-12-26T05:42:00-05:00 — Final attached memo and inventory checks
+
+The exact attached memo live replay returned January 14 from the supplied text in 4.953 seconds despite its first-choice-only corpus miss. Both inventory prompts again returned their expected empty-inventory explanations. They took 6.218 and 5.641 seconds, and the inventory file remained byte-identical. The exact tough PLA nozzle request again reached the advisor and got the material-validation response in 7.094 seconds. The remaining discrepancy is the live material argument. The synthetic uploads and disposable conversations were removed.
+
+The direct Amtrak URL returned a read failure at 2.016 seconds. The direct meteor calendar read returned a page citation in 12.922 seconds but incorrectly selected the Ursids from a pre-Christmas excerpt for an after-December-26 question. Independent source inspection found the January 3–4 Quadrantids peak in the same calendar. This leaves passage selection and date checking open for changing event lists. Both temporary chats were removed. [Amtrak schedules](https://www.amtrak.com/train-schedules-timetables) · [American Meteor Society calendar](https://www.amsmeteors.org/calendar/)
