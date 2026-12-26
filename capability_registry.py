@@ -123,8 +123,9 @@ TOOLS = {
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE),
     "video": _tool("Generate a short video clip from a scene description.",
                    scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds.")),
-    "weather": _tool("Look up the current weather or forecast for a location.",
-                     location=("string", "City or ZIP code explicitly provided by the user.")),
+    "weather": _tool("Get live conditions and a multi-day weather forecast from dedicated weather APIs. "
+                     "Use for current temperature, rain, wind or a weekend forecast. Ask for a location if missing.",
+                     location=("string", "Literal city and optional state, or US ZIP code, supplied by the user.")),
     "web": _tool("Search public web sources for a current fact or a requested public topic.", query=_TEXT),
     "music": _tool("Generate an original audio track with ACE Music from a creative concept.",
                    concept=("string", "Theme, subject, genre or musical direction."),

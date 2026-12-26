@@ -462,6 +462,8 @@
 !/tests/test_comfy_auto.py
 !/orchestrator.py
 !/tests/test_orchestrator.py
+!/weather_lookup.py
+!/tests/test_weather_lookup.py
 !/comfy_runtime.py
 !/comfy_assets.py
 !/tests/test_comfy_assets.py

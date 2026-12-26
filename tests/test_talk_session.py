@@ -120,6 +120,20 @@ class ResearchTurnTests(TestCase):
         return talk_session._run(self.core,self.actor,"talk_turn",
                                  dict(id=self.session.id,text=text,desktop=False,**media),Event())
 
+    def test_spoken_weekend_weather_keeps_location_clarification_in_talk(self):
+        with (mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Weekend weather") as render):
+            first = self.say("Forecast this weekend")["job"]
+            self.assertTrue(self.core.process_one())
+            self.assertIn("city or ZIP code", self.session.result(first)["message"])
+            forecast = self.say("Columbus OH")["job"]
+            self.assertTrue(self.core.process_one())
+            self.assertIn("Weekend weather", self.session.result(forecast)["message"])
+        lookup.assert_called_once_with("Columbus OH", cancelled=mock.ANY)
+        render.assert_called_once_with(lookup.return_value, "Forecast this weekend")
+        self.ask.assert_not_called()
+        self.gather.assert_not_called()
+
     def test_spoken_indirect_lookup_and_cited_assignment_share_one_subject(self):
         subject="how people could live on Mars"
         self.core.planner=mock.Mock(side_effect=[Plan("answer","new_lookup",subject,False,False),

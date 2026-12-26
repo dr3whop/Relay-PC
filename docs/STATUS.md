@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Live weather · December 26, 2026
+
+Try “weather in Columbus OH,” “weather 45013” or “forecast this weekend” in online Personal Auto. For the weekend question, reply with a ZIP or a city and state when Relay asks for a location. A disposable Windows profile returned live forecasts for Columbus and ZIP 45013 (Hamilton), and completed a weekend forecast after a ZIP clarification. A separate provider call resolved Oxford, Ohio. A separate live NWS call for Hamilton returned a station observation and grid forecast. Simulated tests cover automatic fallback, outages and the Chat and Talk routing. See [build and rollback steps](BUILD.md#live-weather-in-personal-chat).
+
 ### Standalone chat utilities
 
 The initial Chat integration (#139) routes explicit utility requests in Personal Chat and paired iPhone Chat. Semantic intent routing (#155) lets Auto Chat select supported utilities without requiring command keywords. Ordered execution and `.wav`, `.mp3`, `.stl` and `.scad` Chat attachments followed in #158. Windows orchestration tests exercise the signed-in PC and paired request paths and their download permissions. Phone browser, live services and hardware checks remain separate. Try the commands in the [capability guide](../README.md#set-up-more-capabilities) and see the [build and rollback steps](BUILD.md#standalone-utilities-in-chat).

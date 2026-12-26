@@ -625,6 +625,12 @@ Keep the phone sequence aligned with `Phone.cmd` and `phone_check.running_mode`,
 
 Run `python -m unittest tests/test_orchestrator.py tests/test_offline_launchers.py` and `Check.cmd --no-pause` on Windows. The scripted model tests verify that the right excerpts reach the system message, the original question reaches the user message and the local excerpts remain available after a refused connection. To roll back, revert the retrieval and worker changes. No data migration is needed.
 
+## Live weather in Personal Chat
+
+1. Route explicit weather requests through [orchestrator.route and _decide](../orchestrator.py) and semantic selections through the existing [weather capability schema](../capability_registry.py). The Personal PC worker receives the literal city or ZIP through the existing chat utility queue. Keep the pending weather question scoped to its chat and PC session so a supplied ZIP or city and state can complete it. The worker honors offline settings, cancellation and session checks.
+2. [weather_lookup.lookup](../weather_lookup.py) resolves US ZIPs through [Zippopotam.us](https://api.zippopotam.us/us/45013) or [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api). It accepts its own cancellation callback and returns typed location, current conditions, dated high/low forecasts and source fields. Fetch [Open-Meteo forecast data](https://open-meteo.com/en/docs) first. For a US forecast failure, get the grid forecast and latest station observation from the [NWS API](https://www.weather.gov/documentation/services-web-api). If an observation is unavailable, label the hourly forecast as such. If neither provider can answer, return an availability message. The utility formats temperatures and winds in both unit systems and skips generic web search.
+3. From the Windows checkout, run the weather and orchestration unittest files and then Check.cmd. Test a ZIP, a city and state, a weekend clarification and both provider paths with synthetic responses. In online Personal Auto, submit “weather in Columbus OH” and check the location and source. No package or profile migration is needed. Roll back by reverting the change and restarting Relay.
+
 ## Dependency order
 
 For the implemented [Windows offline trial](DISCONNECTED.md), see the [issue log](ISSUES.md) and [current checkpoint](STATUS.md#implementation-checkpoint).

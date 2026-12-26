@@ -348,8 +348,7 @@ class Routes(TestCase):
     def test_auto_research_and_private_boundaries(self):
         for text in ("Do deep research on the Hubble telescope", "Deep research on Blender",
                      "Can you do a deep dive into the Artemis mission?", "Dig deeper.",
-                     "What is the latest stable Python release?", "What is the weather in Berlin?",
-                     "Check the weather forecast for Berlin tomorrow", "Weather 90210",
+                     "What is the latest stable Python release?",
                      "What is the stock price of Microsoft?",
                      "Who is the CEO of Microsoft?", "How do I use geometry nodes in Blender?",
                      "How much does the Pixel 10 cost?", "Is Python 3.9 still supported?",
@@ -629,7 +628,7 @@ class Jobs(TestCase):
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
         with mock.patch("orchestrator._utility_steps", return_value=()):
             for prompt in ("what is the weather?", "What's the weather like today?",
-                           "What is the weather near me?", "Weather forecast for tomorrow"):
+                           "What is the weather near me?", "Weather forecast for tomorrow", "forecast this weekend"):
                 with self.subTest(prompt=prompt):
                     row = self.utility_result(self.submit(prompt), "route_message")
                     self.assertIn("What city or ZIP code", row["answer"])
@@ -645,7 +644,20 @@ class Jobs(TestCase):
             row = self.utility_result(self.submit("Will I need an umbrella?"), "route_message")
             self.assertIn("city or ZIP code", row["answer"])
             job = self.core.job(self.submit("Paris", topic=row["topic"])["id"])
-        self.assertIn("Paris", job["context"]["webQuery"])
+        self.assertEqual(job["context"]["chatUtility"]["arguments"]["location"], "Paris")
+        self.assertNotIn("webQuery", job["context"])
+
+    def test_weekend_forecast_clarifies_and_uses_typed_zip_without_model_routing(self):
+        with (mock.patch("orchestrator._utility_steps") as select,
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Weekend outlook") as render):
+            question = self.utility_result(self.submit("forecast this weekend"), "route_message")
+            row = self.utility_result(self.submit("45013", topic=question["topic"]), "weather")
+        self.assertIn("Weekend outlook", row["answer"])
+        lookup.assert_called_once_with("45013", cancelled=mock.ANY)
+        render.assert_called_once_with(lookup.return_value, "forecast this weekend")
+        select.assert_not_called()
+        self.web.assert_not_called()
 
     def test_missing_hardware_target_exits_without_calling_the_bridge(self):
         from orchestrator import UtilityRouting
@@ -659,19 +671,36 @@ class Jobs(TestCase):
         route.assert_called_once()
         bridge.assert_not_called()
 
-    def test_weather_with_city_or_zip_uses_web_lookup(self):
-        with mock.patch("orchestrator._utility_steps") as select:
+    def test_weather_with_city_or_zip_uses_dedicated_lookup(self):
+        with (mock.patch("orchestrator._utility_steps") as select,
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Weather facts from Open-Meteo")):
             for prompt, location in (("What's the weather like in Berlin?", "Berlin"),
+                                     ("what the weather in ohio 45013", "ohio 45013"),
+                                     ("weather in Columbus OH", "Columbus OH"),
+                                     ("What's the latest weather in Columbus OH?", "Columbus OH"),
+                                     ("How's the weather in Columbus OH?", "Columbus OH"),
+                                     ("What will the weather be like this weekend in Columbus OH?", "Columbus OH"),
+                                     ("Check the weather forecast for Berlin tomorrow", "Berlin"),
                                      ("Weather 90210", "90210")):
                 with self.subTest(prompt=prompt):
-                    self.web.return_value = [dict(title=f"Weather forecast for {location}",
-                                                  url="https://weather.example.org/forecast",
-                                                  snippet=f"Weather in {location} will be sunny today.")]
-                    ticket = self.submit(prompt)
-                    self.assertIn(location, self.core.job(ticket["id"])["context"]["webQuery"])
-                    self.finish(ticket, "See the weather source [1].")
-                    self.assertIn(location, self.web.call_args.args[0])
+                    self.assertEqual(route(prompt)[0], "weather")
+                    row = self.utility_result(self.submit(prompt), "weather")
+                    self.assertIn("Weather facts from Open-Meteo", row["answer"])
+                    lookup.assert_called_with(location, cancelled=mock.ANY)
+                    self.assertNotIn("webQuery", row["context"])
         select.assert_not_called()
+        self.web.assert_not_called()
+        self.assertFalse(self.studio.requests)
+
+    def test_weather_service_failure_does_not_scrape_search_results(self):
+        from weather_lookup import WeatherError
+
+        with mock.patch("weather_lookup.lookup", side_effect=WeatherError("Weather data unavailable.")):
+            row = self.utility_result(self.submit("Forecast in Columbus OH this weekend"), "weather")
+        self.assertIn("Weather data unavailable", row["answer"])
+        self.web.assert_not_called()
+        self.assertFalse(self.studio.requests)
 
     def test_bridge_selection_calls_readers_and_previews_device_changes(self):
         fixtures = (

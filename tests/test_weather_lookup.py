@@ -1,0 +1,175 @@
+from datetime import date, timedelta
+from io import BytesIO
+import json
+from unittest import TestCase, mock
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlsplit
+
+import weather_lookup
+from model import Stopped
+
+
+ZIP = {"places": [{"place name": "Hamilton", "state abbreviation": "OH",
+                   "latitude": "39.4361", "longitude": "-84.6185"}]}
+MONDAY = date(2026, 12, 21)
+DATES = [(MONDAY + timedelta(days=day)).isoformat() for day in range(7)]
+OPEN_METEO = {
+    "current": {"time": "2026-12-21T08:00", "temperature_2m": 32,
+                "apparent_temperature": 23, "relative_humidity_2m": 80,
+                "weather_code": 71, "wind_speed_10m": 10, "wind_direction_10m": 270},
+    "daily": {"time": DATES, "temperature_2m_max": [41] * 7,
+              "temperature_2m_min": [23] * 7, "weather_code": [71, 2, 1, 0, 0, 61, 63]},
+}
+GEOCODES = {"results": [
+    {"name": "Oxford", "admin1": "England", "country_code": "GB", "country": "United Kingdom",
+     "latitude": 51.75, "longitude": -1.26},
+    {"name": "Columbus", "admin1": "Georgia", "country_code": "US", "country": "United States",
+     "latitude": 32.46, "longitude": -84.99},
+    {"name": "Columbus", "admin1": "Ohio", "country_code": "US", "country": "United States",
+     "latitude": 39.96, "longitude": -83.00},
+    {"name": "Oxford", "admin1": "Ohio", "country_code": "US", "country": "United States",
+     "latitude": 39.51, "longitude": -84.74},
+]}
+NWS = "https://api.weather.gov"
+POINT = {"properties": {"forecast": NWS + "/gridpoints/ILN/1,2/forecast",
+                        "forecastHourly": NWS + "/gridpoints/ILN/1,2/forecast/hourly",
+                        "observationStations": NWS + "/gridpoints/ILN/1,2/stations"}}
+PERIODS = {"properties": {"periods": [
+    {"startTime": day + ("T06:00:00-05:00" if daytime else "T18:00:00-05:00"), "isDaytime": daytime,
+     "temperature": 40 if daytime else 27, "temperatureUnit": "F",
+     "shortForecast": "Sunny" if daytime else "Mostly Clear"}
+    for day in DATES for daytime in (True, False)
+]}}
+STATIONS = {"features": [{"properties": {"stationIdentifier": "KHAO"}}]}
+OBSERVATION = {"properties": {
+    "timestamp": "2026-12-21T12:00:00+00:00", "temperature": {"value": 0},
+    "windChill": {"value": -5}, "heatIndex": {"value": None}, "windDirection": {"value": 90},
+    "relativeHumidity": {"value": 72}, "windSpeed": {"value": 16.09344}, "textDescription": "Light Snow",
+}}
+HOURLY = {"properties": {"periods": [
+    {"startTime": "2026-12-21T08:00:00-05:00", "temperature": 34, "temperatureUnit": "F",
+     "shortForecast": "Cloudy", "relativeHumidity": {"value": 73}, "windSpeed": "5 to 10 mph",
+     "windDirection": "W"},
+]}}
+
+
+class WeatherLookupTests(TestCase):
+    def setUp(self):
+        patcher = mock.patch("weather_lookup.urlopen")
+        self.open = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def respond(self, *responses):
+        def fetch(request, *, timeout):
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 10)
+            self.assertIn("Relay-PC", request.get_header("User-agent"))
+            result = next(sequence)
+            if isinstance(result, Exception):
+                raise result
+            return BytesIO(result if isinstance(result, bytes) else json.dumps(result).encode())
+        sequence = iter(responses)
+        self.open.side_effect = fetch
+
+    def urls(self):
+        return [call.args[0].full_url for call in self.open.call_args_list]
+
+    def test_zip_45013_uses_provider_name_and_both_unit_systems(self):
+        self.respond(ZIP, OPEN_METEO)
+        forecast = weather_lookup.lookup("ohio 45013")
+        self.assertEqual(self.urls()[0], "https://api.zippopotam.us/us/45013")
+        params = parse_qs(urlsplit(self.urls()[1]).query)
+        self.assertEqual(params["latitude"], ["39.4361"])
+        self.assertEqual(params["longitude"], ["-84.6185"])
+        self.assertEqual(params["temperature_unit"], ["fahrenheit"])
+        self.assertEqual(params["wind_speed_unit"], ["mph"])
+        self.assertEqual(params["timezone"], ["auto"])
+        self.assertEqual(forecast.location.name, "Hamilton, OH 45013")
+        self.assertEqual(forecast.current.temperature_f, 32)
+        self.assertEqual(forecast.current.feels_like_f, 23)
+        self.assertEqual(forecast.current.humidity_percent, 80)
+        self.assertEqual(forecast.current.wind_direction, "W")
+        self.assertEqual(forecast.current.condition, "Light snow")
+        answer = weather_lookup.format_forecast(forecast, "Weather today")
+        for text in ("32°F (0°C)", "23°F (-5°C)", "41°F (5°C)", "10 mph (16 km/h)", "80%", "[Open-Meteo]"):
+            self.assertIn(text, answer)
+        self.assertEqual(answer.count("\n- "), 3)
+
+    def test_ohio_city_resolution_and_weekend_dates(self):
+        for location in ("Columbus OH", "Oxford, Ohio"):
+            with self.subTest(location=location):
+                self.open.reset_mock()
+                self.respond(GEOCODES, OPEN_METEO)
+                forecast = weather_lookup.lookup(location)
+                city = location.split()[0].rstrip(",")
+                params = parse_qs(urlsplit(self.urls()[0]).query)
+                self.assertEqual(params["name"], [city])
+                self.assertEqual(params["countryCode"], ["US"])
+                self.assertEqual(forecast.location.name, f"{city}, Ohio, United States")
+                answer = weather_lookup.format_forecast(forecast, "Forecast this weekend")
+                self.assertIn("Sat, Dec 26: Light rain", answer)
+                self.assertIn("Sun, Dec 27: Rain", answer)
+                self.assertIn("Mon, Dec 21: Light snow", answer)
+
+    def test_zip_plus_four_uses_five_digits_and_can_fall_back_to_geocoding(self):
+        result = dict(GEOCODES["results"][2], postcodes=["45013"])
+        self.respond(TimeoutError(), {"results": [result]}, OPEN_METEO)
+        forecast = weather_lookup.lookup("45013-1234")
+        self.assertEqual(self.urls()[0], "https://api.zippopotam.us/us/45013")
+        self.assertIn("name=45013", self.urls()[1])
+        self.assertEqual(forecast.location.country_code, "US")
+
+    def test_nws_fallback_uses_observation_and_12_hour_forecast(self):
+        self.respond(ZIP, URLError("timeout"), POINT, PERIODS, STATIONS, OBSERVATION)
+        forecast = weather_lookup.lookup("45013")
+        self.assertEqual(self.urls()[2], NWS + "/points/39.4361,-84.6185")
+        self.assertEqual(self.urls()[-1], NWS + "/stations/KHAO/observations/latest")
+        self.assertEqual(forecast.source, "National Weather Service")
+        self.assertFalse(forecast.current_is_forecast)
+        self.assertEqual(forecast.current.temperature_f, 32)
+        self.assertEqual(forecast.current.feels_like_f, 23)
+        self.assertAlmostEqual(forecast.current.wind_mph, 10)
+        self.assertEqual(forecast.current.humidity_percent, 72)
+        self.assertEqual((forecast.days[0].high_f, forecast.days[0].low_f), (40, 27))
+        self.assertIn("Overnight: Mostly Clear", weather_lookup.format_forecast(forecast, ""))
+
+    def test_unavailable_observation_uses_labeled_hourly_forecast(self):
+        self.respond(ZIP, {"current": {}}, POINT, PERIODS, {"features": []}, HOURLY)
+        forecast = weather_lookup.lookup("45013")
+        self.assertTrue(forecast.current_is_forecast)
+        self.assertIsNone(forecast.current.feels_like_f)
+        self.assertEqual(forecast.current.humidity_percent, 73)
+        answer = weather_lookup.format_forecast(forecast, "")
+        self.assertIn("Latest hourly forecast", answer)
+        self.assertIn("Feels like unavailable", answer)
+
+    def test_malformed_or_unavailable_providers_return_actionable_errors(self):
+        self.respond(ZIP, b"broken json", TimeoutError())
+        with self.assertRaisesRegex(weather_lookup.WeatherError, "Hamilton, OH 45013 is unavailable"):
+            weather_lookup.lookup("45013")
+        self.assertEqual(self.open.call_count, 3)
+
+    def test_non_us_forecast_failure_does_not_call_nws(self):
+        self.respond(GEOCODES, {"error": True})
+        with self.assertRaisesRegex(weather_lookup.WeatherError, "Oxford, England"):
+            weather_lookup.lookup("Oxford")
+        self.assertEqual(self.open.call_count, 2)
+
+    def test_unmatched_location_has_no_forecast_call(self):
+        self.respond(GEOCODES)
+        with self.assertRaisesRegex(weather_lookup.WeatherError, "couldn't find"):
+            weather_lookup.lookup("Oxford, Texas")
+        self.assertEqual(self.open.call_count, 1)
+
+    def test_nws_followup_urls_must_stay_on_nws(self):
+        self.respond(ZIP, TimeoutError(), {"properties": {"forecast": "https://example.org/forecast"}})
+        with self.assertRaises(weather_lookup.WeatherError):
+            weather_lookup.lookup("45013")
+        self.assertEqual(self.open.call_count, 3)
+
+    def test_cancellation_stops_before_next_request(self):
+        self.respond(ZIP)
+        stop = mock.Mock(side_effect=[False, True])
+        with self.assertRaises(Stopped):
+            weather_lookup.lookup("45013", cancelled=stop)
+        self.assertEqual(self.open.call_count, 1)
