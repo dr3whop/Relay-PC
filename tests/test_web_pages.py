@@ -137,6 +137,18 @@ class PageTests(TestCase):
         self.assertIn("3.12.10",row["snippet"])
         self.assertNotIn("menu",row["snippet"])
 
+    def test_current_release_prefers_the_visible_table_to_historical_prose(self):
+        self.reply(b"""<title>Download Acorn</title><main>
+            <p>Acorn versions before 2.7.5 are governed by our original support policy.</p>
+            <h2>Acorn releases by version number</h2>
+            <table><tr><th>Release version</th><th>Release date</th></tr>
+            <tr><td>Acorn 4.3.2</td><td>December 8, 2026</td></tr></table>
+            </main>""")
+        snippet = self.read("today's Acorn stable release")[URL]["snippet"]
+        self.assertIn("Acorn 4.3.2", snippet)
+        self.assertIn("December 8, 2026", snippet)
+        self.assertNotIn("2.7.5", snippet)
+
     def test_private_credentialed_or_malformed_urls_never_resolve(self):
         for bad in (None,[],"","file:///C:/data","http://example.org/","https://localhost",
                     "https://127.0.0.1/","https://[::1]/","https://local.intranet/",

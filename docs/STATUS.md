@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Current-version source retrieval
+
+For today's named release or version, public research also tries the literal subject without the opening day qualifier. The page reader preserves a matching visible release row when general prose omits the version.
+
 ### Cold visual follow-ups
 
 An adjacent image, clip or movie uses a compact decision limited to revision, discussion and a separate request. The existing local Ora gets one longer deadline for this decision after a render. Retrying an interrupted decision retains the checked source and its export settings.
