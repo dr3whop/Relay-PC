@@ -87,7 +87,7 @@ def installed():
     return ""
 
 
-def record(target, script, stopped, voice, *, mood="suspense"):
+def record(target, script, stopped, voice, *, mood="suspense", parallel=False):
     import comfy_runtime
     import movie_edit
     check(not stopped(), _STOP)
@@ -99,7 +99,7 @@ def record(target, script, stopped, voice, *, mood="suspense"):
     env = dict(os.environ, HF_HOME=str(root/"hf"), HF_HUB_CACHE=str(root/"hf/hub"),
                CUDA_VISIBLE_DEVICES="-1",
                HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
-    if voice == "qwen":
+    if voice == "qwen" and not parallel:
         comfy_runtime.release_idle()
     try:
         with subprocess.Popen([str(python), "-I", "-B", "-X", "utf8", str(Path(movie_voice.__file__).resolve())],
@@ -133,14 +133,14 @@ def record(target, script, stopped, voice, *, mood="suspense"):
         raise ValueError(_FAILED) from None
 
 
-def create(python, root, movie, track, guard, stage, stopped):
+def create(python, root, movie, track, guard, stage, stopped, *, recorded=False):
     import movie_edit
     guard()
     narrator = movie.get("voice","qwen")
-    stage("Recording locally with " + VOICES[narrator])
     voice = root / "narration.wav"
-    mood = movie.get("direction",{}).get("mood") or movie.get("localScore",{}).get("movieScore","suspense")
-    record(voice, lines(movie), stopped, narrator, mood=mood)
+    if not recorded:
+        stage("Recording locally with " + VOICES[narrator])
+        record(voice, lines(movie), stopped, narrator, mood=narration_mood(movie))
     guard()
     if track is None:
         return voice
@@ -149,3 +149,7 @@ def create(python, root, movie, track, guard, stage, stopped):
     movie_edit.mix(python, voice, track, mixed, generated="aceSeed" in movie, stopped=stopped)
     guard()
     return mixed
+
+
+def narration_mood(movie):
+    return movie.get("direction",{}).get("mood") or movie.get("localScore",{}).get("movieScore","suspense")

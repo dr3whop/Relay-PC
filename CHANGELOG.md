@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Faster routing and staged media
+
+Auto bounds first-pass source context and falls back when a server declines its routing schema. Media Studio adds an early storyboard and reports checked shots while the final movie renders. CPU narration overlaps rendering, and ACE Music can overlap rendering when VRAM allows.
+
 ## December 26, 2026 · Local model calibration
 
 Advanced Settings can calibrate a loaded LM Studio model before selecting it. Relay saves a verified profile locally and keeps the current model if calibration fails. Start Relay.cmd opens the regular launcher.

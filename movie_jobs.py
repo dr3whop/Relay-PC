@@ -1,4 +1,6 @@
 """Serialized, recoverable ComfyUI shots and one local MP4 publication."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from threading import Event
 
 import ace_music
 import comfy_assets
@@ -14,6 +17,8 @@ import comfy_jobs
 import comfy_receipts
 import comfy_runtime
 from desk import SIZES, check
+from gpu_queue import has_vram_headroom
+import ltx_auto
 import movie_edit
 import movie_plan
 import movie_sound
@@ -416,6 +421,50 @@ def _studio_receipt(core, job, movie, root, track, narration, mix, notes, animat
                 fallback_notes=notes)
 
 
+@contextmanager
+def _parallel_audio(movie, root, voice, music, stopped):
+    """Join both media tasks before releasing their parent GPU lease."""
+    cancel = Event()
+
+    def stop():
+        return cancel.is_set() or stopped()
+
+    if not (voice or music):
+        yield None, None
+        return
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="movie-audio") as pool:
+        narration = (pool.submit(movie_sound.record, root / "narration.wav", movie_sound.lines(movie), stop,
+                                 movie["voice"], mood=movie_sound.narration_mood(movie), parallel=True)
+                     if voice else None)
+        score = pool.submit(_ace_score, movie, stop, lambda _: None, studio=True) if music else None
+        try:
+            yield narration, score
+        finally:
+            cancel.set()
+
+
+def _publish_draft(core, job, movie, root, python, track, stopped, guard):
+    preview = root / "draft.mp4"
+    movie_edit.assemble_animatic(python, movie["plan"], preview, soundtrack=track, stopped=stopped, draft=True)
+    raw = files._read(preview, SIZES, full=True)[0]
+    name = f"Relay-storyboard-{job['id']}.mp4"
+    with files._folder(core.desk.files) as folder, core.lock:
+        guard()
+        with comfy_assets.media_temp_directory(directory=folder) as scratch:
+            staged = scratch / "preview.mp4"
+            staged.write_bytes(raw)
+            operations._publish(staged, folder / name)
+        core.register_artifact(name, job["project"], sha256(raw).hexdigest())
+    return name
+
+
+def live_movie_fields(meta):
+    movie = meta.get("movie") or {}
+    return {key: movie[value] for key, value in (
+        ("movieDraft", "draft"), ("shotProgress", "shotProgress"),
+    ) if value in movie}
+
+
 def _execute(core, job, cancelled, log, stage, *, studio=False):
     """Run inside Relay's GPU reservation. Never run model-authored nodes, paths or commands."""
     jid, actor = job["id"], job["actor"]
@@ -569,8 +618,25 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             ace_clear = not ace_pending or ace_music.released()
             return comfy_clear and ace_clear
 
-        with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release),
-              comfy_assets.media_temp_directory() as root):
+        budget = ltx_auto.LEASE_MIB if quality == "ltx" else 11264
+        with (comfy_runtime.media_vram(core.studio,stopped,stage,release=release,required_mib=budget),
+              comfy_assets.media_temp_directory() as root,
+              _parallel_audio(movie, root, studio and use_voice,
+                              studio and use_ace and has_vram_headroom(budget + 7168), stopped) as audio_tasks):
+            voice_task, ace_task = audio_tasks
+            ace_pending = bool(ace_task)
+            track = root / "soundtrack.wav" if audio else None
+            if audio:
+                track.write_bytes(audio)
+            if studio and not movie.get("draft"):
+                stage("Encoding the 15-second storyboard preview")
+                try:
+                    movie["draft"] = _publish_draft(core, job, movie, root, python, track, stopped, guard)
+                except (OSError, ValueError):
+                    guard()
+                    notes.append("The quick storyboard could not be encoded. Continued with the full movie.")
+                else:
+                    save()
             animatic = False
             if studio:
                 stage("Preparing ComfyUI video rendering")
@@ -585,12 +651,13 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                         raise
                     notes.append(f"ComfyUI unavailable. Used a storyboard animatic. {exc}")
                     animatic = True
-            track = root / "soundtrack.wav" if audio else None
-            if audio:
-                track.write_bytes(audio)
             references = (_references(core, job, movie, save, guard, stage, stopped, log)
                           if not animatic and ("direction" in movie or quality=="ltx") else {})
             paths = []
+            shot_started = time.monotonic()
+            if studio and not animatic:
+                movie["shotProgress"] = dict(complete=0,total=count,eta=None)
+                save()
             for index in range(0 if animatic else count):
                 guard()
                 comfy_assets.check_media_disk_space()
@@ -610,6 +677,9 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
                 except ValueError as exc:
                     raise ValueError(f"Shot {index+1} of {count} · {exc}") from None
                 movie["shots"][index]["digest"] = clip.sha256
+                if studio:
+                    movie["shotProgress"] = dict(complete=index+1,total=count,
+                                                eta=movie_plan.shot_eta(shot_started,index+1,count,time.monotonic()))
                 save()
                 paths.append(path)
                 log(f"Shot {index+1} of {count} · decoded and checked")
@@ -630,7 +700,7 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             if use_ace:
                 ace_pending = studio
                 try:
-                    raw = _ace_score(movie, stopped, stage, studio=studio)
+                    raw = ace_task.result() if ace_task else _ace_score(movie, stopped, stage, studio=studio)
                 except (OSError, ValueError):
                     guard()
                     if not studio:
@@ -647,7 +717,10 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             mix, narration = track, None
             if use_voice:
                 try:
-                    mix = movie_sound.create(python, root, movie, track, guard, stage, stopped)
+                    if voice_task:
+                        voice_task.result()
+                    mix = movie_sound.create(python, root, movie, track, guard, stage, stopped,
+                                             **({"recorded":True} if voice_task else {}))
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                     guard()
                     if not studio:

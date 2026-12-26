@@ -394,7 +394,9 @@ def execute(core, job, cancelled, log, stage, *, timeout=120):
     if op and op["state"] in ("publishing","saved"):
         return _execute(core,job,cancelled,log,stage,timeout=timeout)
     number = op["port"] if op else comfy_runtime.port()
-    with comfy_runtime.media_vram(core.studio,cancelled,stage,release=lambda: comfy_runtime.release_render(number)):
+    budget = 7168 if job["option"] == "auto-image" else 12288
+    with comfy_runtime.media_vram(core.studio,cancelled,stage,release=lambda: comfy_runtime.release_render(number),
+                                  required_mib=budget):
         return _execute(core,job,cancelled,log,stage,timeout=timeout)
 
 

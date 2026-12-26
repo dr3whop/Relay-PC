@@ -5341,3 +5341,7 @@ PR #257 passed 2,565 Python checks, 520 Node checks and dependencies. The instal
 ## Wave 2 · Installed model calibration check
 
 PR #258 passed 2,566 Python checks, 520 Node checks and dependencies. The installed Models tab exposed the calibration action. Ora passed the live synthetic checks for JSON schema, separate reasoning, native image input, 8,192 loaded context tokens and ordered routing. The first Qwen3.5 9B check exhausted its reply allowance. Relay kept Ora configured and the test restored Ora as the only resident model. A narrow chat header also allowed Activity to overlap Settings. Both observations informed the follow-up. [PR #258](https://github.com/dr3whop/Relay-PC/pull/258)
+
+## Wave 2 · Model switch and narrow header repaired
+
+PR #259 passed 2,567 Python checks, 520 Node checks and dependencies. The installed app calibrated Qwen3.5 9B in 27.24 seconds with JSON schema, image input, 8,192 loaded context tokens and the ordered two-tool route. Qwen3.5 9B answered the next live request. The test restored Ora as the sole resident and active primary model. The primary Settings control opened from Chat at a 527 px viewport without overlapping Activity. [PR #259](https://github.com/dr3whop/Relay-PC/pull/259)

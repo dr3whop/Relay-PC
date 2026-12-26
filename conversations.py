@@ -16,6 +16,15 @@ import learning
 import projects
 
 
+def routing_excerpt(text, size):
+    """Bound routing context while retaining both source headers and recent evidence."""
+    raw = text.encode("utf-8")
+    if len(raw) <= size:
+        return text
+    half = (size - 5) // 2
+    return raw[:half].decode("utf-8", "ignore") + " … " + raw[-half:].decode("utf-8", "ignore")
+
+
 def compact_history(history, files=(), *, token_limit=None):
     """Return an extractive digest and recent turns for a single model request."""
     if token_limit is None:

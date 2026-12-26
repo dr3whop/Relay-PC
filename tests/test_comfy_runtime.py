@@ -241,6 +241,12 @@ class IdleComfyReleaseTests(TestCase):
 
 
 class MediaVRAMTests(TestCase):
+    def test_render_keeps_resident_model_with_verified_headroom(self):
+        with mock.patch.object(runtime,"has_vram_headroom",return_value=True):
+            with runtime.media_vram(self.studio,lambda:False,lambda _:None,required_mib=7168,release=self.release):
+                self.assertTrue(self.loaded)
+        self.assertEqual(self.events, ["release"])
+
     def setUp(self):
         self.studio = Studio()
         self.studio.offline = False
@@ -512,7 +518,8 @@ class AutomaticComfyTests(TestCase):
         self.core.studio = media.studio
         self.submit()
         self.on_post = lambda: self.assertFalse(media.loaded)
-        with mock.patch.object(runtime,"release_render",side_effect=lambda number: media.release()):
+        with (mock.patch.object(runtime,"release_render",side_effect=lambda number: media.release()),
+              mock.patch.object(runtime,"has_vram_headroom",return_value=False)):
             self.process()
         self.assertTrue(media.loaded)
         self.assertEqual(media.events,["unload","release","restore"])

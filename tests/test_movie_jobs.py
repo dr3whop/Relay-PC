@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase, mock
 
 import numpy as np
@@ -34,6 +35,7 @@ class MovieJobTests(TestCase):
         self.enterContext(mock.patch("comfy_assets.gettempdir", return_value=str(self.root)))
         self.enterContext(mock.patch("comfy_runtime.home", return_value=self.root))
         self.disk = self.enterContext(mock.patch("comfy_assets.check_media_disk_space"))
+        self.enterContext(mock.patch("movie_jobs.has_vram_headroom", return_value=False))
         self.core = Relay(self.root, ScriptedStudio())
         self.addCleanup(lambda: self.core.close())
         self.owner = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
@@ -173,8 +175,14 @@ class MovieJobTests(TestCase):
         prompt = "Create a 30-second sci-fi trailer with custom background music and narration"
         self.submit(mode="chat", option="", autoRoute=True, prompt=prompt)
         events = []
+        voice_started = Event()
         self.direct.side_effect = lambda *args: events.append("plan") or self.direction
-        self.ready.side_effect = lambda *args: events.append("video")
+
+        def ready(*args):
+            self.assertTrue(voice_started.wait(2))
+            events.append("video")
+
+        self.ready.side_effect = ready
         score = wav(data=bytes(30*48000*4))
 
         def generate(*args, **kwargs):
@@ -186,7 +194,9 @@ class MovieJobTests(TestCase):
 
         def record(target, *args, **kwargs):
             events.append("voice")
+            self.assertTrue(kwargs["parallel"])
             target.write_bytes(wav())
+            voice_started.set()
 
         def mix(python, voice, music, target, **kwargs):
             events.append("duck")
@@ -200,7 +210,7 @@ class MovieJobTests(TestCase):
               mock.patch("movie_sound.record", side_effect=record),
               mock.patch("movie_edit.mix", side_effect=mix)):
             job = self.run_job()
-        self.assertEqual(events, ["plan", "video", "video-free", "ace", "ace-free", "voice", "duck"])
+        self.assertEqual(events, ["plan", "voice", "video", "video-free", "ace", "ace-free", "duck"])
         receipt = job["context"]["movie"]["productionReceipt"]
         self.assertEqual(receipt["shot_plan"], PLAN)
         self.assertEqual(receipt["direction"]["narration"], self.direction["narration"])
@@ -253,7 +263,9 @@ class MovieJobTests(TestCase):
             os.environ.pop("RELAY_COMFY_ROOT", None)
             job = self.run_job()
         self.editor_check.assert_called_once_with(Path(sys.executable))
-        edit.assert_called_once()
+        self.assertEqual(edit.call_count, 2)
+        self.assertTrue(edit.call_args_list[0].kwargs["draft"])
+        self.assertNotIn("draft", edit.call_args_list[1].kwargs)
         self.post.assert_not_called()
         self.edit.assert_not_called()
         receipt = job["context"]["movie"]["productionReceipt"]
@@ -267,24 +279,20 @@ class MovieJobTests(TestCase):
         score = wav(data=bytes(30*48000*4))
         self.ace.return_value = score
 
-        def time_out(python, root, movie, track, guard, stage, stopped):
-            self.voice_check.assert_called_once_with(movie["voice"])
-            self.assertEqual(self.check.call_count, 5)
-            self.assertEqual(track.read_bytes(), score)
-            (root / "narration.wav").write_bytes(b"incomplete narration")
-            (root / "mix.wav").write_bytes(b"incomplete mix")
+        def time_out(target, *args, **kwargs):
+            target.write_bytes(b"incomplete narration")
             raise TimeoutError("Timed out recording narration")
 
         def assemble(*args, **kwargs):
             self.assertEqual(kwargs["soundtrack"].read_bytes(), score)
             self.assemble(*args, **kwargs)
 
-        self.sound.side_effect = time_out
         self.edit.side_effect = assemble
         with (mock.patch("comfy_runtime.release_render", return_value=True),
-              mock.patch("ace_music.released", return_value=True)):
+              mock.patch("ace_music.released", return_value=True),
+              mock.patch("movie_sound.record",side_effect=time_out)):
             job = self.run_job()
-        self.sound.assert_called_once()
+        self.sound.assert_not_called()
         self.edit.assert_called_once()
         receipt = job["context"]["movie"]["productionReceipt"]
         self.assertEqual(receipt["picture"], "Verified ComfyUI footage")

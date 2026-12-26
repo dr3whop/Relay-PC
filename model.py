@@ -239,6 +239,7 @@ class Studio:
         self.ora_cold_route = False
         self.primary_model = ORA
         self.primary_profile = {}
+        self.route_schema_models = {}
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
         self.port = 1234 if self.offline else port
         self.token = os.getenv("LM_API_TOKEN","")
@@ -442,16 +443,23 @@ class Studio:
         )
         if self.primary_model == ORA or self.primary_profile.get("quickReasoning"):
             payload["reasoning_effort"] = "none"
-        if response_format:
-            if self.primary_profile.get("structured") is False:
-                raise StructuredIntentUnavailable()
+        route_schema = response_format and response_format.get("json_schema", {}).get("name") == "relay_route"
+        if response_format and self.primary_profile.get("structured") is False and not route_schema:
+            raise StructuredIntentUnavailable()
+        if response_format and self.primary_profile.get("structured") is not False and (
+                not route_schema or self.route_schema_models.get(self.primary_model) is not False):
             payload["response_format"] = response_format
         try:
             result = self._intent_response("/v1/chat/completions", payload, cancelled, deadline)
         except _GenerationError as error:
-            if response_format and error.kind == "format":
+            if route_schema and "response_format" in payload and error.kind == "format":
+                self.route_schema_models[self.primary_model] = False
+                del payload["response_format"]
+                result = self._intent_response("/v1/chat/completions", payload, cancelled, deadline)
+            elif response_format and error.kind == "format":
                 raise StructuredIntentUnavailable() from None
-            raise
+            else:
+                raise
         usage = result.get("usage")
         observed = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         if type(observed) is int and observed > 0:

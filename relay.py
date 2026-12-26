@@ -423,6 +423,8 @@ class Relay:
             if speech_service.eligible(self,r,meta,session,project):
                 r["canSpeak"]=True
             if session and r["actor"]==session["id"]:
+                if project==projects.OWNER and r["mode"]=="comfy":
+                    r.update(movie_jobs.live_movie_fields(meta))
                 if r["mode"]=="music" and r["state"] in ("failed","cancelled") and not self.offline:
                     r["canRetryMusic"]=True
                 r.update(second_opinion.controls(self,r,meta))
@@ -1397,7 +1399,8 @@ class Relay:
                 return True
             if job["mode"]=="music":
                 with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
-                    with comfy_runtime.media_vram(self.studio,lease.cancelled,live.status,release=ace_music.released):
+                    with comfy_runtime.media_vram(self.studio,lease.cancelled,live.status,
+                                                 release=ace_music.released,required_mib=6144):
                         music_jobs.execute(self,job,lease.cancelled,live.status)
                 return True
             if "imageEdit" in job["context"]:
@@ -1864,6 +1867,10 @@ class Relay:
                        stage=live.stage if live else "",elapsed=int(time.monotonic()-live.started) if live else 0)
             renderable=row.pop("mode") in ("agent","comfy")
             if pc and renderable:
+                if projects.workspace(pc,session)==projects.OWNER:
+                    job=self.job(jid)
+                    if job["actor"]==session["id"]:
+                        row.update(movie_jobs.live_movie_fields(job["context"]))
                 receipt=comfy_jobs.info(self,jid)
                 if receipt:
                     row["comfyReceipt"]=receipt
