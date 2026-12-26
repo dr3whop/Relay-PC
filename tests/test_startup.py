@@ -21,6 +21,28 @@ def model(key, **extra):
     return dict(modelKey=key, type="llm", format="gguf", deviceIdentifier=None, **extra)
 
 
+class RelayServeTests(TestCase):
+    def test_online_start_allows_one_cold_managed_route(self):
+        import relay
+
+        for offline in (False, True):
+            with self.subTest(offline=offline):
+                core = mock.Mock(offline=offline, pin="fixture", improvements=None)
+                with (mock.patch.object(relay.sys, "argv", ["relay.py", "--live-preview"]),
+                      mock.patch.dict(os.environ, {"RELAY_NO_BROWSER": "1"}),
+                      mock.patch.object(relay, "startup_home"),
+                      mock.patch.object(relay, "listen_for_relay"),
+                      mock.patch.object(relay, "Relay", return_value=core),
+                      mock.patch.object(relay, "make_app"),
+                      mock.patch.object(relay, "uvicorn"),
+                      mock.patch("builtins.print")):
+                    relay.serve()
+                self.assertEqual(core.studio.manage_ora, not offline)
+                self.assertEqual(core.studio.ora_cold_route, not offline)
+                core.start.assert_called_once()
+                core.close.assert_called_once()
+
+
 class WhisperWheelRepairTests(TestCase):
     def test_healthy_wheel_does_not_trigger_pip(self):
         with (mock.patch.object(bootstrap, "_missing_whisper_files", return_value=[]),

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · First route after Windows startup
+
+Relay gives the first managed Ora route time to build its prompt cache. Later routes use the normal time budget and put the eligible tool list before request-specific content.
+
 ## December 26, 2026 · Zero-divisor log diagnosis
 
 Log Doctor explains a named Python division-by-zero failure and points to the divisor.

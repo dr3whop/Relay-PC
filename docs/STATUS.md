@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### First route after Windows startup
+
+An online Relay start marks the first managed Ora route cold. The route uses the existing extended deadline once, then goes back to the normal deadline. The checked planner places the sorted eligible tool list before the request.
+
 ### Arithmetic log diagnosis
 
 Log Doctor describes a zero divisor in an attached Python traceback and identifies the value to inspect.
