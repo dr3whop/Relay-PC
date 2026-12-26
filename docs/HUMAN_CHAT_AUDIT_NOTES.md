@@ -5315,3 +5315,9 @@ The installed SDK needed a restart before discovery. Personal Auto then looked u
 ## Wave 2 · Windows tray recovery
 
 PR #250 passed all 2,559 Python checks, 516 Node checks and dependencies. The new notification icon initialized and a native fixture verified stable UI Automation button identity. After the Windows checkout matched GitHub and restarted, the real shortcut exposed a Tcl callback crash. The browser service resumed with tray controls disabled while the native message receiver was replaced. The installed shortcut and draft handoff are the release checks for the repair. [PR #250](https://github.com/dr3whop/Relay-PC/pull/250)
+
+## Wave 2 · Lightweight tray startup
+
+PR #252 passed all 2,560 Python checks, 516 Node checks and dependencies. The startup regression test reached Windows native initialization with the Desktop planner, NumPy, Office and Pillow imports blocked. A separate Windows probe started the production tray subprocess in 0.31 seconds and opened its command bar from a native shortcut message. [PR #252](https://github.com/dr3whop/Relay-PC/pull/252)
+
+After Windows matched GitHub and restarted, Ctrl+/ opened the installed bar over a disposable Notepad window. **Read active window / selection** reported that the selected text was ready. **Open draft in Relay** opened the local Relay page in the default Firefox browser. Windows Computer Use could not inspect Firefox because URL-policy enforcement was unavailable for that browser. The draft contents and unsent state remain to be confirmed. Relay's browser service returned HTTP 200 after the handoff.
