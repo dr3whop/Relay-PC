@@ -27,7 +27,7 @@ The PC drawer shows media and exports from the selected project. Downloads and p
 
 ### Clipboard and screenshot history
 
-Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry. An adjacent Print Studio fit follow-up binds to the original OCR entry and ignores launch-only slicer arguments.
+Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry. Ora reads a short follow-up such as “Will this fit?” against the adjacent captured result and routes an implicit print fit question to P1S preflight.
 
 ### Quick actions on PC and paired Safari
 

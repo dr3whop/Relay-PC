@@ -253,6 +253,25 @@ _ROUTE_INSTRUCTIONS = (
 )
 
 
+def captured_dimensions_preflight(prompt, classify):
+    """Classify a follow-up against a trusted result from the adjacent turn."""
+    import json
+
+    rules = (
+        "The immediately previous turn captured three physical dimensions from the user's screenshot "
+        "or clipboard. Relay can compare those measurements with the Bambu P1S build volume. "
+        "Choose preflight when the new message asks whether the measured object fits for printing. "
+        "If the user leaves the destination implicit, the available fit check is the P1S build volume. "
+        "Choose other for unrelated requests, a different destination or changed dimensions, "
+        "or requests that also require other actions. Return only the decision JSON."
+    )
+    schema = {"type": "object", "required": ["intent"], "additionalProperties": False,
+              "properties": {"intent": {"type": "string", "enum": ["preflight", "other"]}}}
+    raw = classify(rules, {"request": prompt},
+                   {"type": "json_schema", "json_schema": {"name": "relay_measurement_followup", "schema": schema}})
+    return json.loads(raw, object_pairs_hook=_unique_intent_fields) == {"intent": "preflight"}
+
+
 def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_steps=4,
                  route_pass=0, evidence=(), pending=None):
     """Select from a caller-authorized catalog. Return () for a rejected plan."""
