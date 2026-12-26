@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Quick actions
+
+PC and paired Safari can check Bluetooth, Google Home and P1S status from the drawer. Macro, layout, playback and announcement requests use short-lived PC review.
+
 ## December 26, 2026 · P1S print watchdog
 
 Relay monitors the configured LAN printer and shares active alerts with open PC and paired browsers. Personal Auto diagnoses alerts and briefings summarize them. Pausing requires separate confirmation.

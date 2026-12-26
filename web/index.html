@@ -102,15 +102,27 @@
    </button>
   </header>
   <p id="relayConnection" role="status" data-state="connected">Connected to Relay</p>
-  <section class="quick-remote" aria-label="Quick remote">
-   <div class="quick-remote-actions">
-    <button class="secondary" type="button" disabled>Voice Talk</button>
-    <button class="secondary" type="button" disabled>Clipboard Summary</button>
-    <button class="secondary" type="button" disabled>Capture Screen</button>
-    <button class="secondary" type="button" data-do="diagnose" aria-haspopup="dialog" aria-controls="dialog">PC Status</button>
+  <details id="quickDeck" class="quick-deck" hidden>
+   <summary><span data-icon="ListChecks" aria-hidden="true"></span>Quick actions <span id="quickDeckCount" hidden></span></summary>
+   <div class="quick-deck-body">
+    <div class="quick-deck-tiles">
+     <button type="button" data-do="deckInput" data-id="macro"><span data-icon="Terminal" aria-hidden="true"></span>Desktop macro</button>
+     <button type="button" data-do="deckInput" data-id="layout"><span data-icon="PanelLeft" aria-hidden="true"></span>Workspace layout</button>
+     <button type="button" data-do="deckStatus" data-id="bluetooth"><span data-icon="Unplug" aria-hidden="true"></span>Bluetooth audio</button>
+     <button type="button" data-do="deckStatus" data-id="home"><span data-icon="Wifi" aria-hidden="true"></span>Google Home</button>
+     <button type="button" data-do="deckStatus" data-id="printer"><span data-icon="Layers3" aria-hidden="true"></span>Bambu P1S</button>
+    </div>
+    <p id="quickDeckStatus" role="status" hidden></p>
+    <button id="quickDeckFollow" type="button" class="secondary" data-do="deckInput" hidden></button>
+    <form id="quickDeckForm" hidden>
+     <label id="quickDeckLabel" for="quickDeckValue"></label>
+     <input id="quickDeckValue" maxlength="180" required autocomplete="off">
+     <datalist id="quickDeckAudioChoices"></datalist>
+     <button type="submit" class="primary">Request review</button>
+    </form>
+    <ul id="quickDeckReviews" aria-label="Quick action requests" hidden></ul>
    </div>
-   <p>Voice Talk, clipboard, and screen capture are available on the PC.</p>
-  </section>
+  </details>
   <div id="page"></div>
   <button id="jumpLatest" type="button" aria-label="Jump to latest message" title="Jump to latest message" data-icon="ArrowDown" hidden></button>
   <div id="dock"></div>

@@ -38,6 +38,12 @@ def migrate(db):
         name TEXT PRIMARY KEY COLLATE NOCASE NOT NULL, steps TEXT NOT NULL)""")
 
 
+def quick_macro_prompt(core, name):
+    """Prepare a literal saved-macro instruction for the normal Desktop picker."""
+    check(core.one("SELECT name FROM desktop_macros WHERE name=?", name), "That desktop macro is not saved.")
+    return f"run macro {name}"
+
+
 def desktop_macro(core, job, command):
     """Manage private PC-profile macros under a current Desktop authorization."""
     operation, name, parameters = command

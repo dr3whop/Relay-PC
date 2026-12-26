@@ -82,6 +82,7 @@ import speech_service
 import voice_settings
 import assistant_profiles
 import recurrences
+import quick_actions
 from bambu_print_watchdog import PrintWatchdog
 import image_mask
 import image_edits
@@ -250,6 +251,7 @@ class Relay:
         self.thread=None
         self.print_watchdog=PrintWatchdog()
         self.print_watch_thread=None
+        self.quick_reviews={}
 
     def _prepare_profile(self):
         self.db.executescript("""
@@ -536,6 +538,7 @@ class Relay:
         personal=is_pc and not named
         with self.lock:
             pairing_audit=recent_pairing_events(self.db) if personal else []
+            quick_pending=quick_actions.pending(self) if personal and workspace and not self.offline else 0
         visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
         if not is_pc:
             visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
@@ -580,7 +583,7 @@ class Relay:
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [],
-                    pairingAudit=pairing_audit,
+                    pairingAudit=pairing_audit,quickPending=quick_pending,
                     printWatchdog=self.print_watchdog.view(paired=True)
                     if session and not self.offline and (not is_pc or (personal and workspace)) else None)
 
@@ -1870,6 +1873,8 @@ class Relay:
             check(pc and session and project==projects.OWNER and not self.offline,
                   "Use Live game control on this PC in Personal.")
             return live_game_control.dispatch(self,session,d)
+        if name=="quick_actions":
+            return quick_actions.dispatch(self,session,pc,project,d)
         if name=="recurrences":
             check(pc and not named,"Open Schedules in Personal on the PC.")
             result=recurrences.dispatch(self,session,d)

@@ -71,6 +71,13 @@ def _preset_path(name):
     return Path(local) / "Relay" / "WorkspacePresets" / (key + ".json")
 
 
+def quick_layout_prompt(name):
+    """Check the existing preset before opening the normal scoped Desktop flow."""
+    if not _preset_path(name).is_file():
+        raise ValueError("That workspace preset is not saved.")
+    return f"apply workspace preset {name}"
+
+
 def _window_keys(target):
     # Keep document titles and executable names out of the preset file.
     return (sha256(repr(_identity(target)).encode()).hexdigest(),

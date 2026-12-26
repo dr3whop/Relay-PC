@@ -5265,3 +5265,7 @@ PR #237 passed 2,526 Python checks, 516 Node checks and dependencies. Windows ma
 ## December 26, 2026 · Mesh repair and P1S preflight
 
 PR #238 passed 2,527 Python checks, 516 Node checks and dependencies. The matching Windows checkout restarted. A live Auto request repaired a missing triangle and included the first-generation AMS warning for 95A TPU. Relay returned the expected part-named 3MF in 5.44 seconds. The downloaded artifact measured 4 × 5 × 6 mm and 120 mm³ with zero boundary edges. No print command was issued. The synthetic files, chat and temporary worktree were removed. [PR #238](https://github.com/dr3whop/Relay-PC/pull/238)
+
+## December 26, 2026 · P1S print watchdog
+
+PR #239 passed 2,531 Python checks, 516 Node checks and dependencies. Windows matched the merged revision and restarted. The installed watchdog read the live printer while it was preparing a print. Chat selected watchdog status and diagnostics. A temporary paired session using an iPhone Safari user agent reached the private HTTPS link and received the sanitized watchdog field. Faults and confirmation were tested with simulated telemetry; no print command was sent. The paired session, test chats and temporary worktree were removed. [PR #239](https://github.com/dr3whop/Relay-PC/pull/239)

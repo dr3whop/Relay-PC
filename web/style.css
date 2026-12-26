@@ -440,7 +440,7 @@ li{margin-bottom:7px}
 .phone-setup{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .pin{font:600 26px/1.25 Consolas,monospace;text-align:center;letter-spacing:2px}
 #snack{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1a4037;color:white;font-size:14px;padding:12px 22px;border-radius:14px;box-shadow:0 3px 13px #13292215;z-index:6;max-width:90vw;width:max-content}
-.quick-remote,#mobileRunActions{display:none}
+#mobileRunActions{display:none}
 @media(max-width:1100px){aside{width:224px;padding:0 12px}#page .welcome .hero{min-height:224px;padding-left:29px}#page .welcome .idea{gap:10px;padding:12px}}
 @media(max-width:900px){aside,.compact aside{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:268px;padding:0 15px}#hamburger{display:inline-flex}.opened aside{display:flex}.opened #shade{display:block!important;position:fixed;inset:0;background:#102b2559;z-index:4;border-radius:0}.top{padding:0 15px}.welcome{padding-top:5vh}#page .welcome .hero h1{font-size:37px}}
 @media(max-width:620px){:root{--pad:16px}.top{height:60px;gap:5px;padding:0 10px}.model{max-width:48%;padding:7px 10px;font-size:12px}#title{font-size:14px;max-width:39%}#more{display:none}#page .welcome .hero{min-height:174px;margin-bottom:-20px;border-radius:19px;padding:24px 19px 38px}#page .welcome .hero h1{font-size:30px;max-width:90%}#page .welcome .hero p{font-size:14px;margin-top:9px}.welcome{padding-top:10px}.welcome #compose{margin:0 8px}#page .welcome .ideas{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:16px 8px 0}#page .welcome .idea{font-size:13px;flex-direction:column;align-items:flex-start;gap:9px;padding:12px}.idea .tile{height:32px;width:32px}textarea#prompt{min-height:86px;max-height:147px;padding:15px 14px 6px}#box{border-radius:17px}.tools{padding:7px 10px 10px;gap:3px}#mode{font-size:13px;gap:5px;padding:8px}#mode svg{width:14px;height:14px}#dock textarea#prompt{min-height:52px}#dock:not(:empty){padding:7px 12px max(10px,env(safe-area-inset-bottom))}.setup{margin:16px 8px 0;gap:12px;align-items:stretch;flex-direction:column;padding:15px}.setup p{font-size:13px}.setup svg{display:none}.screen{padding-top:16px}.listrow{padding:14px 12px;gap:9px}.listrow .tile{width:31px;height:31px}.listrow p{font-size:14px}.listrow small{font-size:12px}.tabs{gap:2px}.tabs button{padding:7px 9px;font-size:13px}.state{font-size:11px;padding:4px 8px}.card{padding:15px}.section-head{flex-wrap:wrap;gap:12px}h1{font-size:27px}h2{font-size:21px}#dialogbody{padding:18px}.gatebody{padding:23px}.messages{padding-top:14px}.mine .bubble{max-width:93%}.prose,.mine .bubble{font-size:15px}label input,label select,label textarea{font-size:16px}}
@@ -538,20 +538,6 @@ html #dock #box:not(.file-drop){
   .top>#title{flex:1 1 0;min-width:0;max-width:none}
   .top>.grow{display:none}
   #relayConnection{padding-block-end:2px}
-  #shell.paired .quick-remote{
-    display:block;flex:none;padding:0 0 4px;border-bottom:1px solid var(--border);background:var(--surface);
-  }
-  .quick-remote-actions{
-    display:flex;gap:6px;overflow-x:auto;padding:3px 12px;scroll-padding-inline:12px;
-    overscroll-behavior-x:contain;scrollbar-width:thin;
-  }
-  #shell .quick-remote-actions button{
-    flex:none;min-height:44px;padding:4px 12px;border:1px solid var(--border);border-radius:999px;
-    color:var(--text);background:var(--panel,var(--side));font-size:13px;white-space:nowrap;
-  }
-  #shell .quick-remote-actions button:hover:not(:disabled){background:var(--soft)}
-  #shell .quick-remote-actions button:disabled{opacity:1;color:var(--muted);background:var(--bg)}
-  .quick-remote p{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #dock:not(:empty){
     max-height:60dvh;padding:3px 10px max(5px,env(safe-area-inset-bottom));
   }
@@ -656,3 +642,30 @@ html #dialog{
 .response-details summary:hover,.response-details[open] summary{background:var(--soft);color:var(--ink)}
 .response-details > div{display:flex;flex-wrap:wrap;gap:4px 14px;padding:6px 9px}
 .response-details bdi{color:var(--ink);overflow-wrap:anywhere}
+
+.quick-deck{flex:none;align-self:stretch;border-bottom:1px solid var(--border);background:var(--surface)}
+.quick-deck summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 18px;cursor:pointer;font-weight:650}
+.quick-deck summary::-webkit-details-marker{display:none}
+.quick-deck summary::after{content:"";width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin-inline-start:auto}
+.quick-deck[open] summary::after{transform:rotate(225deg)}
+.quick-deck[open] summary{border-bottom:1px solid var(--border)}
+#quickDeckCount{border-radius:100px;background:var(--soft);padding:2px 8px;font-size:.8em}
+.quick-deck-body{max-height:40dvh;overflow:auto;overscroll-behavior:contain;padding:10px 18px 12px}
+.quick-deck-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+#shell .quick-deck-tiles button{min-height:55px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--border);border-radius:12px;color:var(--text);background:var(--panel,var(--side));text-align:center}
+#shell .quick-deck-tiles button:hover,#shell .quick-deck-tiles button:focus-visible{background:var(--soft);border-color:var(--green)}
+.quick-deck-tiles svg,.quick-deck summary svg{width:18px;height:18px;flex:none}
+#quickDeckStatus{margin:9px 0 5px;overflow-wrap:anywhere}
+#quickDeckForm{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:7px 10px;margin-top:10px}
+#quickDeckForm label{grid-column:1/-1}
+#quickDeckForm input{width:100%;min-width:0}
+#quickDeckReviews{list-style:none;margin:10px 0 0;padding:0}
+#quickDeckReviews li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding:8px 0}
+#quickDeckReviews li span{flex:1 1 210px;overflow-wrap:anywhere}
+#quickDeckReviews button,#quickDeckForm button,#quickDeckFollow{min-height:44px}
+@media(max-width:768px){
+  .quick-deck summary{padding-inline:12px}
+  .quick-deck-body{padding-inline:12px}
+  .quick-deck-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #shell .quick-deck-tiles button{min-height:48px;justify-content:flex-start;padding-inline:8px}
+}

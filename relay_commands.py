@@ -116,6 +116,7 @@ _HELP_ALIASES = {
     "media": "media comfyui image images video videos music render",
     "mesh": "mesh geometry triangles watertight manifold stl 3mf",
     "watchdog": "watchdog monitor monitoring alerts",
+    "macro": "macro macros preset presets layout layouts",
     "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
     "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",
     "capabilities": "capability capabilities features tools skills",

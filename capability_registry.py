@@ -105,6 +105,11 @@ TOOLS = {
     "folder_plan": _tool("Preview how to organize files in a local directory without moving them.", folder=_FOLDER,
         output="A proposed local file organization plan.", scope="Reads local paths. Does not move files.",
         downstream=()),
+    "quick_action_deck": _tool("Read the number of pending Quick actions PC reviews for Desktop macros, "
+                                "workspace layouts, audio switches or announcements.",
+        output="Pending quick-action review count and the location of the drawer.",
+        scope="Available in Personal on the PC. Chat reads review status; the drawer handles confirmations.",
+        downstream=('bluetooth_audio_switcher', 'google_home_bridge', 'bambu_printer_bridge')),
     "pc_health": _tool("Report CPU usage, GPU temperatures and Windows process resource usage.",
         output="CPU, GPU and process measurements available on this PC.", scope="Reports local system telemetry without changing settings.",
         downstream=()),
