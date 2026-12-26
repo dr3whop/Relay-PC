@@ -1,5 +1,9 @@
 # Relay change history
 
+## Local mesh inspection and repair
+
+Attach an STL or 3MF in Personal Auto to check bounds, holes, edge counts and winding. Supported repairs save a verified STL copy with kept dimensions.
+
 ## Faster local replies
 
 Auto uses a compact capability catalog on the first pass and keeps the fuller catalog for recovery. Plain one-sentence requests use a smaller text-only prompt. The browser shows each received response snapshot immediately.

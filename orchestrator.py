@@ -892,7 +892,8 @@ BRIDGE_SETTINGS = {
 }
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
-                           "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio", *_LOCAL_BRIDGES})
+                           "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
+                           "mesh_repair", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -1539,6 +1540,19 @@ def _cad_utility(core, job, arguments):
         return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
 
 
+def _mesh_utility(core, job, arguments):
+    try:
+        from mesh_repair import inspect_or_repair
+    except ImportError as error:
+        raise ValueError("Start Relay with Start.cmd to install its local mesh packages.") from error
+
+    name, raw = _utility_input(core, job, {".stl", ".3mf"}, "Attach one STL or 3MF mesh.", arguments)
+    action = arguments.get("action", "inspect").casefold()
+    check(action in ("inspect", "repair"), "Choose whether to inspect the mesh or export a repaired copy.")
+    report, repaired = inspect_or_repair(raw, Path(name).suffix.lower(), repair=action == "repair")
+    return report, ("Relay-repaired-mesh.stl", repaired) if repaired else None
+
+
 def _bed_utility(core, job, arguments):
     from print_bed_packer import Part, pack_parts_on_bed, parse_stl
 
@@ -2135,6 +2149,7 @@ _STANDALONE_UTILITIES = {
     "bambu_print_studio": _print_studio_utility,
     "filament_tracker": _filament_utility,
     "stl_cad_generator": _cad_utility,
+    "mesh_repair": _mesh_utility,
     "print_bed_packer": _bed_utility,
     "nozzle_advisor": _nozzle_utility,
     "comfy_workflow_manager": _workflow_utility,

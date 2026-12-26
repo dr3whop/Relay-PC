@@ -85,6 +85,10 @@ TOOLS = {
     "stl_cad_generator": _tool("Generate a parametric 3D part from measurements or render an OpenSCAD design to STL.",
                                file=_FILE, part=("string", "Part design requested by the user."),
                                dimensions=("object", "Named measurements in millimeters.")),
+    "mesh_repair": _tool("Inspect an uploaded STL or 3MF's actual mesh, including holes, non-manifold edges, "
+                         "face winding, watertightness, and dimensions. Repair a bounded geometry defect and save "
+                         "a separate verified STL only when asked. Choose slicer_inspector for print settings.",
+                         file=_FILE, action=("string", "inspect or repair; defaults to inspect.")),
     "filament_tracker": _tool("Check whether a particular spool has enough filament left to finish a sliced print job. "
                               "List inventory or compare available grams by spool ID, color or AMS slot with G-code or 3MF consumption.",
                               file=_FILE, color=("string", "Spool color supplied by the user."),
@@ -158,6 +162,7 @@ _INPUTS = {
     "dataset_curator": (("file",),),
     "prompt_ab_tester": (("file",), ("variant_a",), ("variant_b",)),
     "print_bed_packer": (("file",),),
+    "mesh_repair": (("file",),),
     "network_scanner": (("target",),),
     "bench_mode": (("file",),),
     "snippet_vault": (("query",),),

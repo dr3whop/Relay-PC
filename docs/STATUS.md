@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local mesh inspection and repair
+
+Personal Auto can inspect STL or 3MF geometry without opening a slicer. Bounded repairs fill simple holes and correct winding, and Relay reads the STL back before publishing it. The source stays in Relay Files.
+
 ### Faster local replies and checked intent selection
 
 Auto keeps a stable compact first-pass catalog for Ora and restores the full descriptions and validation guidance on a recovery pass. Routine one-sentence requests omit the tool catalog in the final text call. The browser paints streamed text as each snapshot arrives.

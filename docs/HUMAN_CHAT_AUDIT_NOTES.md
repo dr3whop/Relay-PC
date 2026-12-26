@@ -4983,3 +4983,15 @@ The candidate uses the stable compact descriptions on the first pass, keeps the 
 ## 2026-12-26T01:22:42.2901444-05:00 — Matched route-only comparison
 
 On the fixed 20-case comparison the current routing candidate found 18 expected routes at a 1.633-second median. The before run with the same Ora and fixture prompts found 11 at a 1.836-second median. These measures time the model decision and schema validation. The larger comparison and end-to-end Chat and Auto replay remain in progress.
+
+## 2026-12-26T01:30:50-05:00 — Deployed routing timing and local mesh candidate
+
+The reviewed Ora routing PR #201 passed 2,470 Python checks, 513 Node checks and dependencies and is serving on clean Windows main. The matched 120 direct routing cases improved from 65 to 102 expected selections and from 21 timeouts to one. Median model selection moved from 2.211 to 1.938 seconds and the 95th percentile from 5.016 to 3.110 seconds. Three additional media-revision phrasings matched. The audit harness called no selected tools.
+
+With the same paper-boat prompt, three warm deployed Chat runs had median first visible text at 1.422 seconds and completion at 4.875 seconds. Three Auto runs had median submit acknowledgment at 0.641 seconds, first visible text at 1.047 seconds and completion at 4.688 seconds. All six replies explained buoyancy or density and the test chats were removed.
+
+Installed the pinned permissive mesh packages only in Relay's virtual environment and verified dependency consistency. Focused synthetic tests passed for STL hole repair, transformed 3MF geometry, rejection of a component cycle before loading, unresolved non-manifold input, and Auto publication of a verified copy without mutating its source. An initial test imported the synthetic studio fixture from the wrong module; the corrected integration test passed.
+
+## 2026-12-26T01:37:06-05:00 — Mesh dependencies and disconnected kit format
+
+The six integrated Python errors came from the offline kit's established direct-dependency parser. It accepts project requirements as bounded ranges and keeps exact hashes in the kit lockfile. The mesh wheels installed on Windows remain Trimesh 5.2.6 and NetworkX 3.5. The source requirements now use the standard bounded form, with a NetworkX range compatible with Relay's Python 3.11 floor. No offline kit files or models were changed.
