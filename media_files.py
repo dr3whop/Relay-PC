@@ -14,6 +14,73 @@ from vision_images import IMAGE_TYPES
 import workspace_files as files
 
 
+_GALLERY_VIDEO = {".mp4", ".webm"}
+_GALLERY_OFFICE = {".docx", ".pptx", ".xlsx", ".pdf"}
+_GALLERY_MAX_VIDEO = 256 * 1024 * 1024
+
+
+def _gallery_kind(name):
+    suffix = Path(name).suffix.lower()
+    if suffix in IMAGE_TYPES:
+        return "images"
+    if suffix in _GALLERY_VIDEO:
+        return "video"
+    if suffix in {".wav", ".mp3"}:
+        return "audio"
+    if suffix in _GALLERY_OFFICE:
+        return "office"
+    if (suffix in {".stl", ".3mf"} or
+            suffix == ".json" and "print studio" in name.casefold()):
+        return "printing"
+    return None
+
+
+def gallery(core, session, project):
+    """Return bounded media metadata for the authenticated PC's selected project."""
+    import space_files
+
+    with core.lock:
+        workspace = project_spaces.gallery_project(core, session, project)
+        listing = space_files.listing(core, project) if space_files.is_named(project) else core.desk.listing()
+        rows = []
+        for item in listing:
+            name = item["name"]
+            kind = _gallery_kind(name)
+            if not kind or (project == projects.OWNER and not projects.can_read(core, name, project)):
+                continue
+            if item["size"] > SIZES:
+                if project != projects.OWNER:
+                    continue
+                record = core.one("SELECT name,project,sha256 FROM artifacts WHERE normalized=?", name.casefold())
+                if kind == "video":
+                    if not _large_video(record, name) or item["size"] > _GALLERY_MAX_VIDEO:
+                        continue
+                elif kind != "audio" or item["size"] > music_jobs.file_limit(record):
+                    continue
+            rows.append(item | {"kind": kind})
+            if len(rows) >= 36:
+                break
+        return {"project": workspace, "items": rows}
+
+
+def _large_video(record, name):
+    return (record and record["name"] == name and projects.allowed(projects.OWNER, record["project"])
+            and Path(name).suffix.lower() in _GALLERY_VIDEO and bool(record.get("sha256")))
+
+
+def download_personal_video(core, name):
+    """Allow a bounded, verified large preview only for a registered Personal render."""
+    with core.lock:
+        safe_name(name, _GALLERY_VIDEO)
+        record = core.one("SELECT name,project,sha256 FROM artifacts WHERE normalized=?", name.casefold())
+        if not _large_video(record, name):
+            return projects.read(core, name, projects.OWNER)
+        with files._folder(core.desk.files) as folder:
+            raw = files._read(folder / name, _GALLERY_MAX_VIDEO, full=True)[0]
+            check(sha256(raw).hexdigest() == record["sha256"], _STALE)
+            return raw
+
+
 _STALE="This file changed or is missing. Refresh Files and check it again."
 _BUSY="A task is using this file. Finish or stop the task before deleting it."
 

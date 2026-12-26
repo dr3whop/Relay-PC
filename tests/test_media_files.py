@@ -37,6 +37,42 @@ class MediaFilesTests(TestCase):
         return self.core.dispatch("delete_media",dict({"name":self.name,"version":self.version},**more),
                                   "desktop",self.owner)
 
+    def test_gallery_lists_only_media_in_the_current_pc_project(self):
+        import space_files
+
+        (self.core.desk.files / "job_repaired.3mf").write_bytes(b"fixture mesh")
+        (self.core.desk.files / "Relay Print Studio - job.json").write_bytes(b"{}")
+        (self.core.desk.files / "note.txt").write_bytes(b"ordinary notes")
+        response = self.core.dispatch("media_gallery", {}, "desktop", self.owner)
+        self.assertEqual(response["project"]["name"], "Personal")
+        self.assertEqual({row["name"]: row["kind"] for row in response["items"]},
+                         {self.name: "images", "job_repaired.3mf": "printing",
+                          "Relay Print Studio - job.json": "printing"})
+        with self.assertRaises(ValueError):
+            self.core.dispatch("media_gallery", {}, "paired", {"id": "phone"})
+        selected = self.core.dispatch("spaces", {"op": "create", "version": 0, "name": "Studio"},
+                                      "desktop", self.owner)
+        actor = dict(self.owner, _space=selected["project"], _version=selected["version"])
+        space_files.upload(self.core, actor, selected["project"], selected["version"], "studio.png", PNG)
+        response = self.core.dispatch("media_gallery", {}, "desktop", actor)
+        self.assertEqual(response["project"]["name"], "Studio")
+        self.assertEqual([f["name"] for f in response["items"]], ["studio.png"])
+        with self.assertRaises(ValueError):
+            self.core.dispatch("media_gallery", {}, "desktop", self.owner)
+
+    def test_gallery_video_download_checks_registered_render_identity(self):
+        from hashlib import sha256
+        from media_files import download_personal_video
+
+        path = self.core.desk.files / "render.mp4"
+        raw = b"bounded example video fixture"
+        path.write_bytes(raw)
+        self.core.register_artifact(path.name, "owner", sha256(raw).hexdigest())
+        self.assertEqual(download_personal_video(self.core, path.name), raw)
+        path.write_bytes(b"replacement")
+        with self.assertRaises(ValueError):
+            download_personal_video(self.core, path.name)
+
     def test_remove_only_the_confirmed_copy_history_cannot_bind_a_new_file_by_name(self):
         first=self.core.submit(dict(prompt="Describe",files=[self.name]),self.owner)
         self.core.update(first["id"],state="done",answer="Original description.")

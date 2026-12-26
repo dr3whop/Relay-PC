@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Workspace media gallery
+
+Open the PC drawer to browse project output, play saved audio, download a file or prepare a Chat draft for the next step.
+
 ## December 26, 2026 · Clipboard and screenshot history
 
 Recent Relay clipboard snippets and OCR text can be reviewed in Personal. Tracebacks, part measurements and public HTTPS links can feed the existing diagnosis, print preflight and research tools. Print Studio size follow-ups in the same chat use the preceding OCR result even when routing also names a slicer.

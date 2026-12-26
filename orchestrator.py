@@ -900,7 +900,7 @@ BRIDGE_SETTINGS = {
 _LOCAL_BRIDGES = frozenset({*BRIDGE_SETTINGS, "bluetooth_audio_switcher", "comfy_ace_studio"})
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
-                           "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", *_LOCAL_BRIDGES})
+                           "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery", *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -2466,7 +2466,17 @@ def _quick_action_deck(core, job, arguments):
     return answer, None
 
 
+def _media_gallery_utility(core, job, arguments):
+    from media_files import gallery
+
+    session = {"id": job["actor"], "_version": job["context"].get("chatUtilityVersion", 0)}
+    grouped = gallery(core, session, job["project"])
+    return _utility_json({"project": grouped["project"]["name"],
+                          "items": [{"name": item["name"], "kind": item["kind"]} for item in grouped["items"]]}), None
+
+
 _STANDALONE_UTILITIES = {
+    "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
     "clipboard_history": _clipboard_history,
     "refine_prompt": _refine_utility,

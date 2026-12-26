@@ -1875,6 +1875,9 @@ class Relay:
             check(pc and session and project==projects.OWNER and not self.offline,
                   "Use Live game control on this PC in Personal.")
             return live_game_control.dispatch(self,session,d)
+        if name=="media_gallery":
+            check(pc and not d, "Open the gallery from a signed-in PC.")
+            return media_files.gallery(self, session, project)
         if name=="quick_actions":
             return quick_actions.dispatch(self,session,pc,project,d)
         if name=="recurrences":
@@ -2718,6 +2721,8 @@ def make_app(core, request_restart=None):
                 project=projects.workspace(scope=="desktop",session)
                 if space_files.is_named(project):
                     b=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
+                elif project==projects.OWNER and Path(filename).suffix.lower() in media_files._GALLERY_VIDEO:
+                    b=await run_in_threadpool(media_files.download_personal_video,core,filename)
                 elif project==projects.OWNER and music_jobs.OUTPUT.fullmatch(filename):
                     b=await run_in_threadpool(music_jobs.download,core,filename)
                 else:

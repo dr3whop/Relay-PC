@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Workspace media gallery
+
+The PC drawer shows media and exports from the selected project. Downloads and previews use the existing authenticated file route. Remix prepares a draft with an attachment or opens the video-frame picker.
+
 ### Clipboard and screenshot history
 
 Personal on the PC keeps a short in-memory history of Relay clipboard operations, screenshot OCR and structured text observed in selected Live Desktop windows. Explicit requests can diagnose tracebacks, check P1S dimensions or read a public HTTPS page from a captured entry. An adjacent Print Studio fit follow-up binds to the original OCR entry and ignores launch-only slicer arguments.
