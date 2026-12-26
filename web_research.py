@@ -20,6 +20,7 @@ _FRESH = re.compile(r"\b(?:latest|newest|today|currently|this (?:week|month|year
 _DATED_RELEASE = re.compile(r"^today['’]s (.+\b(?:release|version)(?: of .+)?)$", re.I)
 _AMTRAK_TIMETABLE = "https://www.amtrak.com/train-schedules-timetables"
 _AMTRAK_TOPIC = re.compile(
+    r"(?:(?:(?:current|public|official|reliable|credible) ){0,3}sources (?:about|on|for) (?:the )?)?"
     r"(?:(?:latest|current|official) )*Amtrak(?: train)? (?:timetables?|schedules?(?: and timetables?)?)", re.I)
 _UPCOMING = re.compile(r"\b(?:next|upcoming)\b", re.I)
 _UPCOMING_METEOR = re.compile(r"\b(?:next|upcoming) (?:(?:visible|major|observable|annual) )*meteor showers?\b", re.I)

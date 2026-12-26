@@ -29,11 +29,14 @@ class ResearchTests(TestCase):
         return web_research.gather(query, lambda: False, self.status, **opts)
 
     def test_amtrak_generic_and_direct_cite_the_exact_publisher_preview(self):
+        from orchestrator import research_topic
+
         url = web_research._AMTRAK_TIMETABLE
         preview = dict(url=url, title="Amtrak Schedules and Timetables", snippet="Choose travel dates and two stations.")
         wrong = dict(preview, url="https://en.wikipedia.org/wiki/Amtrak")
         self.search.return_value = [wrong, preview]
-        for query in ("Find current public sources about the latest Amtrak timetable.", url):
+        prompt = "Find current public sources about the latest Amtrak timetable."
+        for query in (prompt, research_topic(prompt), url):
             with self.subTest(query=query):
                 self.read.reset_mock()
                 rows = self.gather(query)
