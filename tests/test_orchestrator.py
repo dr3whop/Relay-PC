@@ -705,7 +705,40 @@ class Jobs(TestCase):
             row = self.utility_result(self.submit("verify this attached Relay backup ZIP and check the manifest checksums",
                                                   files=[file]), "backup_packager")
         create.assert_not_called()
-        self.assertIn("Verified 1 entries", row["answer"])
+        self.assertIn("Verified 1 entry", row["answer"])
+
+    def test_stl_chat_accepts_mm_names_and_bed_plan_reads_only_the_attached_mesh(self):
+        from print_bed_packer import parse_stl
+
+        selector = self.select_utility(("stl_cad_generator", {
+            "part":"box", "dimensions":{"width_mm":20,"depth_mm":10,"height_mm":4},
+        }))
+        prompt = "generate an STL file for a box 20 mm wide, 10 mm deep and 4 mm high. i only want the file"
+        with mock.patch("stl_cad_generator._find_openscad", return_value=None):
+            box = self.utility_result(self.submit(prompt), "stl_cad_generator")
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "box.stl"
+            path.write_bytes(projects.read(self.core, box["output"], projects.OWNER))
+            mesh = parse_stl(path)
+        self.assertEqual((mesh.width_mm, mesh.depth_mm, mesh.height_mm), (20, 10, 4))
+        plan = self.utility_result(self.submit(
+            "can you lay out this stl on a 256 by 256 mm print bed and show me the packing plan? planning only",
+            files=[box["output"]]), "print_bed_packer")
+        self.assertIn("256 × 256", plan["answer"])
+        self.assertIn(box["output"], plan["answer"])
+        selector.assert_called_once()
+
+    def test_studio_preview_ignores_an_unrequested_unknown_model_preset(self):
+        self.select_utility(("comfy_ace_studio", {
+            "concept":"rain on a cabin roof", "preset":"reflective", "visualizer":True,
+        }))
+        prompt = ("can you show me a plan for an original instrumental plus cover art and a visualizer in the studio? "
+                  "keep it as a preview for now. theme: rain on a cabin roof")
+        with mock.patch("comfy_ace_studio.run_studio") as render:
+            row = self.utility_result(self.submit(prompt), "comfy_ace_studio")
+        render.assert_not_called()
+        self.assertIn("Studio preview", row["answer"])
+        self.assertIn("rain on a cabin roof", row["answer"])
 
     def test_explicit_tpu_preflight_keeps_the_printer_out_of_the_inspection(self):
         content = b"; filament_type = TPU\n; filament used [g] = 8.50\nM104 S225\nM140 S40\nG1 X20 F3000\n"

@@ -92,6 +92,7 @@ _DIAGRAM_REQUEST = re.compile(
     rf"^(?:(?:draw|make|create|generate|export|give) (?:me )?|turn this into )(?:an? )?"
     rf"(?:(?:downloadable|editable) )*{_DIAGRAM_TYPE}\b", re.I)
 _STATUS_REQUEST = re.compile(r"^(?:check|list|show|tell me|what(?:['’]s| is)|which|is|are)\b", re.I)
+_BED_SIZE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)\s*(?:mm|millimeters?)\b", re.I)
 _DEVICE_STATUS = (
     ("bluetooth_audio_switcher", r"\bbluetooth\b", r"\b(?:status|paired|connected|default)\b"),
     ("bambu_printer_bridge", r"\b(?:bambu|p1s)\b", r"\b(?:status|reporting|telemetry|progress)\b"),
@@ -1469,7 +1470,12 @@ def _cad_utility(core, job, arguments):
             else:
                 part = arguments.get("part")
                 check(part, "Name a supported part and provide its dimensions in millimeters.")
-                dimensions = arguments.get("dimensions", {})
+                dimensions = {}
+                for name, value in arguments.get("dimensions", {}).items():
+                    key = name.removesuffix("_mm")
+                    check(key not in dimensions or dimensions[key] == value,
+                          f"Provide one value for {key}.")
+                    dimensions[key] = value
                 check(not {"output_dir", "part", "timeout"}.intersection(dimensions),
                       "Provide dimensions named for the part.")
                 result = generate_part(folder, part, **dimensions)
@@ -1581,7 +1587,9 @@ def _backup_utility(core, job, arguments):
             source = Path(folder) / "backup.zip"
             source.write_bytes(raw)
             manifest = verify_backup(source)
-            return f"Verified {len(manifest['files'])} entries in the Relay backup.", None
+            count = len(manifest["files"])
+            entries = "entry" if count == 1 else "entries"
+            return f"Verified {count} {entries} in the Relay backup.", None
         backup = create_backup(source_dir=core.desk.root, target_dir=folder)
         check(backup.stat().st_size <= SIZES, "The backup ZIP exceeds Relay’s 8 MB file limit.")
         return "Created and verified the Relay backup.", (backup.name, backup.read_bytes())
@@ -2005,13 +2013,17 @@ def _studio_utility(core, job, arguments, cancelled, stage):
     import ace_music
     import comfy_runtime
     from model import Stopped
-    from comfy_ace_studio import run_studio
+    from comfy_ace_studio import PRESETS, run_studio
 
     check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", "Studio needs the regular PC profile.")
     confirmed = arguments.get("_confirmed") is True
-    plan, visualizer = studio_plan({k: v for k, v in arguments.items() if k != "_confirmed"}, job["prompt"])
+    settings = {k: v for k, v in arguments.items() if k != "_confirmed"}
+    if (not confirmed and "preset" in settings and settings["preset"] not in PRESETS
+            and not re.search(r"\bpreset\b", job["prompt"], re.I)):
+        settings.pop("preset")
+    plan, visualizer = studio_plan(settings, job["prompt"])
     if not confirmed:
-        return ("Studio preview. To queue the reviewed bundle, use /api/bridges/comfy_ace_studio/action on this PC.\n\n"
+        return ("Studio preview. This bundle is ready for review.\n\n"
                 + _utility_json({"plan": plan, "visualizer": visualizer})), None
     with TemporaryDirectory(prefix="relay-studio-", dir=core.desk.root) as folder:
         with core.gpu.reserve(job["id"], "render", cancelled=cancelled, stage=stage) as lease:
@@ -2784,6 +2796,15 @@ def _weather_followup(core, actor, data, anchor, text):
 
 
 def _explicit_file_inspection(prompt, files):
+    if _ADVICE.match(prompt):
+        return None
+    if (files and all(isinstance(name, str) and Path(name).suffix.lower() == ".stl" for name in files)
+            and re.search(r"\b(?:pack(?:ing)?|lay out|arrange)\b", prompt, re.I)
+            and re.search(r"\b(?:print|build) bed\b", prompt, re.I)):
+        arguments = {}
+        if size := _BED_SIZE.search(prompt):
+            arguments = {"bed_width_mm": float(size[1]), "bed_depth_mm": float(size[2])}
+        return dict(tool="print_bed_packer", arguments=arguments)
     if len(files) != 1 or not isinstance(files[0], str):
         return None
     suffix = Path(files[0]).suffix.lower()
