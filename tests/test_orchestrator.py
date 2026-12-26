@@ -572,6 +572,47 @@ class Jobs(TestCase):
             self.assertFalse(row["plan"])
         self.assertFalse(self.studio.requests)
 
+    def test_silent_storyboard_limits_the_answer_to_visuals(self):
+        prompt = ("can you plan a silent 30-second short film about a paper boat with three scenes? "
+                  "give me the storyboard in chat and do not render it yet")
+        row = self.finish(self.submit(prompt), "0–10s Fold. 10–20s Launch. 20–30s Drift.")
+        self.assertFalse(row["output"])
+        messages, tools = self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertIn("Silent means zero audio", messages[0]["content"])
+
+    def test_verified_rendered_page_honors_a_requested_one_line_answer(self):
+        url = "https://quotes.toscrape.com/js/"
+        self.pages.return_value = {url: dict(title="Example · browser-rendered",
+                                            snippet="The first displayed author is Albert Einstein.")}
+        prompt = (f"research {url} and verify the first author from the page after its JavaScript loads. "
+                  "only give the author name and the link")
+        row = self.finish(self.submit(prompt), "Albert Einstein [1].")
+        self.assertIn(url, row["answer"])
+        messages, tools = self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertIn("only the requested value in one line", messages[0]["content"])
+        self.assertTrue(self.pages.call_args.kwargs["render_only"])
+
+    def test_explicit_excel_copy_with_workbook_attachment_skips_utility_selection(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+
+        book = Workbook()
+        book.active.append(["Item", "Expected", "Actual"])
+        book.active.append(["Tools", 30, 45])
+        payload = BytesIO()
+        book.save(payload)
+        name = self.core.upload("sample.xlsx", payload.getvalue(), "owner")
+        prompt = ("what stands out in this yard sale workbook? tell me which item beat its estimate by the most "
+                  "and the overall actual total, and give me a separate excel copy with the findings and a simple chart")
+        with mock.patch("orchestrator._utility_steps") as select:
+            ticket = self.submit(prompt, files=[name])
+        row = self.core.job(ticket["id"])
+        self.assertEqual((row["mode"], row["files"]), ("xlsx", [name]))
+        self.assertEqual(projects.read(self.core, name, "owner"), payload.getvalue())
+        select.assert_not_called()
+
     def test_auto_table_question_uses_the_attached_file(self):
         name = self.core.upload("costs.csv", b"part,count,unit_price\nwasher,3,2.00\n", "owner")
         with mock.patch("orchestrator._utility_steps") as select:

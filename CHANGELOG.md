@@ -1,5 +1,9 @@
 # Relay change history
 
+## Audit answer scope and workbook copies
+
+- Keep silent storyboards visual, shorten explicitly brief single-page answers, and direct attached workbook copy requests to the XLSX exporter.
+
 ## Human-chat follow-up
 
 - Return copy-ready prompt rewrites and keep explicitly text-only plans out of capability routing.

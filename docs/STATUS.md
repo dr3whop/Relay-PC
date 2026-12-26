@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Audit answer scope and workbook copies
+
+Silent storyboards use visual actions and timing. An explicitly brief answer from one verified page uses a short generation budget and keeps its source. An Excel copy request with one workbook attachment goes through the native XLSX exporter.
+
 ### Human-chat follow-up
 
 Explicit prompt rewrites now use one text-only local model request. Text-only previews skip utility selection, and one-time reminder instructions and terse GitHub priority summaries avoid model latency. See the [audit report](HUMAN_CHAT_AUDIT_REPORT.md) and [field journal](HUMAN_CHAT_AUDIT_NOTES.md) for live checks and manual coverage.
