@@ -275,14 +275,13 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
             "s": {"type": "array", "items": step, "maxItems": max_steps},
         })
         response_format = {"type": "json_schema", "json_schema": {"name": "relay_route", "schema": schema}}
-        inputs = {"request": prompt}
+        inputs = {"available": sorted(TOOLS.keys() & set(options)), "request": prompt}
         if context:
             inputs["attachments"] = context
         if pending:
             inputs["pending"] = pending
         if evidence:
             inputs["observed"] = evidence
-        inputs["available"] = sorted(TOOLS.keys() & set(options))
         raw = classify(rules, inputs, response_format)
         return _decode_route(raw, options, max_steps)
     if not options:

@@ -915,6 +915,8 @@ The existing loopback connection supplies the second generation under the origin
 - **Build** Split observation, calculation and answer into bounded stages. Pass source IDs, exact values, units, regions and unknowns. Check numbers with tools and allow one focused reread. Load a different reasoner only for a measured miss.
 - **Prove and recover** Use [the denominator drill](EVALUATION.md#learning-drills). Count load and retry time. If there is no repeatable gain, retain the direct route.
 
+**Managed routing startup.** [`relay.serve`](../relay.py) sets the existing one-use cold route flag at online startup. The existing managed route clears it and keeps its normal timeout for later calls. [`checked_planning.select_tools`](../checked_planning.py) places the sorted eligible list before request-specific fields so repeated requests can reuse the common prompt prefix. There are no dependency or profile changes. Run `python -m unittest tests.test_startup tests.test_checked_planning` and `Check.cmd --no-pause`. Restart the idle Windows server and ask “Which nozzle and basic parameters make sense for clean 95A TPU corners?” in Auto first. Record that latency separately from subsequent warm choices. Roll back to the preceding revision and restart once if the extended startup deadline causes a regression.
+
 ### Issue 5
 
 **[#5](https://github.com/dr3whop/Relay-PC/issues/5) One GPU queue** · Before automated model changes or concurrent media work

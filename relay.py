@@ -2783,6 +2783,7 @@ def serve():
         sys.exit("Port 8765 is busy. If Relay is already running, open "+LOCAL+" in your browser.")
     core=Relay(home)
     core.studio.manage_ora = not core.offline
+    core.studio.ora_cold_route = core.studio.manage_ora
     if not core.offline and not sys.argv[1:] and os.name=="nt" and (ROOT/".git").exists():
         try:
             from source_improvements import Controller

@@ -174,8 +174,13 @@ class SemanticRoutingTests(TestCase):
         first, second = [call.args[1] for call in self.infer.call_args_list]
         self.assertIn(compact_capability_manifest(), first["messages"][0]["content"])
         self.assertIn(build_capability_manifest(), second["messages"][0]["content"])
-        self.assertNotIn("observed", json.loads(first["messages"][1]["content"]))
-        self.assertIn("observed", json.loads(second["messages"][1]["content"]))
+        first_inputs = json.loads(first["messages"][1]["content"])
+        second_inputs = json.loads(second["messages"][1]["content"])
+        self.assertEqual(tuple(first_inputs)[:2], ("available", "request"))
+        self.assertEqual(tuple(second_inputs)[:2], ("available", "request"))
+        self.assertEqual(first_inputs["available"], second_inputs["available"])
+        self.assertNotIn("observed", first_inputs)
+        self.assertIn("observed", second_inputs)
 
     def test_tpu_preflight_recovery_keeps_the_mapping_typed(self):
         from orchestrator import _route_utility
