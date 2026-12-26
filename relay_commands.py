@@ -83,6 +83,7 @@ class HelpSection(NamedTuple):
 
 # Use the shipped user guides, including setup procedures and scope limits.
 # Engineering plans and test reports are not sources for current capabilities.
+MCP_HELP_SECTION = "Connect local apps with MCP"
 CAPABILITY_REFERENCE = "Personal Auto capability reference"
 CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
@@ -95,7 +96,7 @@ _HELP_GUIDES = {
     CAPABILITY_GUIDE: None,
     "FIRST_SESSION.html": None,
     "docs/GITHUB_READER.md": ("Configure a separate online session", "Expiry and recovery"),
-    "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay"),
+    "docs/APPS.md": ("Available in Settings → Connections", "Code with Relay", MCP_HELP_SECTION),
     "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Search a project library",
                           "Voice and selected media", "Project profiles and schedules"),
     "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),

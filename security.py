@@ -4,6 +4,12 @@ from secrets import compare_digest
 from time import monotonic
 
 
+def bearer_matches(header, token):
+    scheme, _, supplied = header.partition(" ")
+    return (scheme.lower() == "bearer" and supplied.isascii() and len(supplied) == len(token)
+            and compare_digest(supplied, token))
+
+
 class PairingCooldown:
     """One cooldown for the PC's single pairing ticket, across phone identities."""
 

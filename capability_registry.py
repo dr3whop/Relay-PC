@@ -372,7 +372,39 @@ _INPUT_LABELS = {
 }
 
 
-def missing_inputs(name, arguments, *, attached=False):
+def _mcp_export(purpose, output, *, required=(), downstream=(), **fields):
+    return {
+        "purpose": purpose, "output": output, "downstream": downstream,
+        "scope": "Explicitly shared over loopback by a current Personal PC session.",
+        "parameters": {"type": "object", "additionalProperties": False,
+                       "properties": fields, "required": list(required)},
+    }
+
+
+MCP_EXPORTS = {
+    "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
+                                  required=("query",), downstream=("office_export",),
+                                  query={"type": "string", "maxLength": 500}),
+    "desktop_windows": _mcp_export("List the available Desktop window titles.", "Window titles."),
+    "print_inspect": _mcp_export("Inspect or preflight an uploaded Bambu Print Studio file.",
+                                  "Print inspection or preflight report.", required=("file",),
+                                  file={"type": "string", "maxLength": 110},
+                                  action={"type": "string", "maxLength": 9, "enum": ["inspect", "preflight"]}),
+    "office_export": _mcp_export("Queue a Word or Slides copy using Relay's document workflow.",
+                                  "Queued document job identifier.", required=("format", "prompt", "requestId"),
+                                  format={"type": "string", "maxLength": 4, "enum": ["docx", "pptx"]},
+                                  prompt={"type": "string", "maxLength": 4000},
+                                  requestId={"type": "string", "maxLength": 32}),
+    "media_preview": _mcp_export("Prepare a Media Studio plan for original music and visuals for PC review.",
+                                   "Media Studio plan awaiting review.", required=("concept",),
+                                   concept={"type": "string", "maxLength": 2000}),
+}
+
+
+def missing_inputs(name, arguments, *, attached=False, additional=None):
+    if additional and name in additional:
+        return tuple(
+            field for field in additional[name]["parameters"].get("required", ()) if field not in arguments)
     action = arguments.get("action", "inspect" if name == "bambu_print_studio" else None)
     groups = _INPUTS.get(name, ()) + _ACTION_INPUTS.get((name, action), ())
     return tuple(" or ".join(_INPUT_LABELS.get(field, field.replace("_", " ")) for field in group)

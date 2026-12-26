@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local MCP connections
+
+The Personal PC can discover approved local MCP tools and give a loopback client a session-bound key for selected Relay tools. The [setup guide](APPS.md#connect-local-apps-with-mcp) lists the available actions. Live Windows observations belong in the [chat audit](HUMAN_CHAT_AUDIT_NOTES.md).
+
 ### Relay self-diagnostics
 
 Personal Auto reports Ora routing passes, checks catalog contracts in a Windows AppContainer, reads VRAM and idle worker status, and links the saved GitHub main history to shipped setup guides. Routing changes go to manual review. See the [live Chat audit](HUMAN_CHAT_AUDIT_NOTES.md).

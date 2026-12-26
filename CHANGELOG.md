@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Local MCP connections
+
+- Added an opt-in Personal PC bridge for approved local MCP tools and explicitly shared Relay tools.
+
 ## December 26, 2026 · Screenshot fit follow-ups
 
 After capturing dimensions from a screenshot, ask “Will this fit?” in the same Personal chat for a P1S build-volume check.

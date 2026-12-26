@@ -146,6 +146,34 @@ function setupConnections(ready=()=>true){
       $('dialog').scrollTop=0;
       panel.focus({preventScroll:true});
     }
+    function mcpCard(){
+      return `<details class="stack"><summary>Advanced · Connect other apps with MCP</summary>
+        <p class="small">Choose which local apps Relay can use and which Relay tools those apps can call.</p>
+        <p class="small">Choose Show setup for the file location. Save the approved tool names there, then choose Find tools.
+        To connect a client to Relay, list the tools to share and choose Create access key.</p>
+        <details><summary>Example setup file</summary><pre>{
+  "servers": {},
+  "exports": ["library_search"]
+}</pre></details>
+        <div class="split">${action('mcp-status','Show setup','Link')}${action('mcp-discover','Find tools','RefreshCw')}
+        ${action('mcp-share','Create access key','KeyRound')}${action('mcp-stop','Stop sharing','X')}</div>
+        <div id="mcpStatus" class="stack" role="status"></div></details>`;
+    }
+    async function mcpAction(op){
+      pending=true;
+      try{
+        const result=await api('mcp_settings',{op});
+        if(!active())return;
+        $('mcpStatus').innerHTML=`<p class="small">Private setup file <code>${esc(result.config)}</code></p>
+          <p>${result.tools.length?esc(result.tools.join(', ')):'No connected tools.'}</p>
+          ${result.errors.length?`<p>Check ${esc(result.errors.join(', '))}.</p>`:''}
+          <p>${result.sharing?'Sharing approved tools on this PC.':'Sharing is off.'}
+          ${result.exports.length?esc(result.exports.join(', ')):''}</p>
+          ${result.token?`<label>Local endpoint<input readonly value="${esc(result.endpoint)}"></label>
+            <label>Access key<input readonly autocomplete="off" value="${esc(result.token)}"></label>`:''}`;
+      }catch(error){if(active())$('mcpStatus').textContent=error.message;}
+      finally{pending=false;}
+    }
     async function list(message=''){
       const result=await api('connections',{op:'list',...context});
       if(!active())return;
@@ -155,7 +183,7 @@ function setupConnections(ready=()=>true){
       show(`<div class="split">${btn('settings','Settings','ArrowLeft','mini')}${action('back','Refresh','RefreshCw')}</div>
         <p class="small">Owner workspace · This PC${data.offline?' · Offline':''}</p>
         ${message?`<p class="hint" role="status">${esc(message)}</p>`:''}
-        ${imports(rows)}${folders(roots,context)}${outputs()}`);
+        ${imports(rows)}${folders(roots,context)}${outputs()}${data.offline?'':mcpCard()}`);
     }
 
     async function connect(op){
@@ -208,6 +236,7 @@ function setupConnections(ready=()=>true){
 
     async function run(op,index,file){
       if(!active()||pending)return;
+      if(op.startsWith('mcp-'))return mcpAction(op.slice(4));
       if(op==='pick'||op==='grant'||op==='self')return connect(op);
       if(op==='code')return startCode();
       const row=rows[index],root=roots[index];
