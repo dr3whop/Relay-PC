@@ -124,7 +124,7 @@ _HELP_ALIASES = {
     "handoff": "handoff handoffs hand delegate delegation delegating transfer transferring specialist specialists",
     "media": "media comfyui image images video videos music render",
     "mesh": "mesh geometry triangles watertight manifold stl 3mf",
-    "watchdog": "watchdog monitor monitoring alerts",
+    "watchdog": "watchdog monitor monitoring alerts reflex reflexes watches notifications",
     "macro": "macro macros preset presets layout layouts",
     "gallery": "gallery galleries artifacts exports",
     "tool-results": "followup followups suggestion suggestions ghost raw json results screenshot screenshots",

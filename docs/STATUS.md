@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Event reflexes
+
+Personal users can watch one local folder, a known loopback service and the configured Bambu P1S. Watches are disabled until configured. The paired browser receives a brief summary. File moves, printer pauses and announcements require a current approval on the PC.
+
 ### Chat tool results
 
 Chat presents structured utility results in plain language and shows download cards for generated files. Tool replies offer follow-up drafts in Chat. Desktop and touch-sized layouts use the same toolbar sizing. The screenshot button adds a single browser-approved frame to the current draft. Unsupported browsers open the paste or upload instructions.

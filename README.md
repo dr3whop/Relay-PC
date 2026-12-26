@@ -137,6 +137,7 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
 | `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
 | `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
+| `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |
 | `quick_action_deck` | Pending quick-action review count and the location of the drawer. Available in Personal on the PC. Chat reads review status; the drawer handles confirmations. | bluetooth_audio_switcher, google_home_bridge, bambu_printer_bridge |
 | `pc_health` | A readable PC snapshot with CPU, RAM, GPU and process measurements. Raw JSON is available on request. Reports local system telemetry without changing settings. | — |
 | `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |

@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import stat
 import time
 from urllib.parse import urlsplit
@@ -556,10 +557,24 @@ def _probe_due(core, row, now):
     return _observe(condition)
 
 
+def watch_reflexes(core):
+    """Check enabled folder and service watches away from scheduled jobs."""
+    from event_reflexes import poll
+
+    while not core.stopping.is_set():
+        try:
+            poll(core)
+        except (ValueError, OSError, sqlite3.Error):
+            # An unavailable observation cannot enqueue or apply an action.
+            pass
+        core.stopping.wait(10)
+
+
 def watch_prints(core):
     """Poll printer status away from the job worker and stop with Relay."""
     from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
     from orchestrator import bridge_settings
+    from event_reflexes import settings as reflex_settings
 
     previous = None
     while not core.stopping.is_set():
@@ -569,6 +584,9 @@ def watch_prints(core):
             settings = bridge_settings(core, "bambu_printer_bridge")
         if settings != previous:
             core.print_watchdog.reset()
+            with core.lock:
+                core.reflexes.print_state = ""
+                core.reflexes.print_alerts.clear()
             previous = settings
         if not all(settings.get(field) for field in ("ip", "serial", "access_code")):
             core.print_watchdog.reset("not configured")
@@ -583,6 +601,7 @@ def watch_prints(core):
                         return
                     if bridge_settings(core, "bambu_printer_bridge") == settings:
                         core.print_watchdog.observe(snapshot)
+                        core.reflexes.observe_print(reflex_settings(core), snapshot, core.print_watchdog.view()["alerts"])
         core.stopping.wait(30)
 
 
