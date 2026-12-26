@@ -10,7 +10,7 @@ from unittest import TestCase, mock
 
 import comfy_receipts as receipts
 import ltx_auto
-from test_vision_images import raster
+from tests.test_vision_images import raster
 from tests.test_comfy_auto import _IMAGE
 from tests.test_ltx_auto import _ltx
 

@@ -11,7 +11,7 @@ from desk import extract
 import document_operations as documents
 import edited_exports
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class EditedExportTests(TestCase):

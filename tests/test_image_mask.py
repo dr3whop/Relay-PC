@@ -14,8 +14,8 @@ from PIL import Image, PngImagePlugin
 import image_mask as mask
 import operations
 from relay import Relay, key
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 
 
 RECT = dict(x=1, y=1, width=4, height=2, sourceWidth=8, sourceHeight=4)

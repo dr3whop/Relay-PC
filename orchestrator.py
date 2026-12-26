@@ -12,14 +12,31 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 from desk import NAME_LIMIT, SIZES, check, numbered_name, safe_name
-import maker_assistant
+from bambu_print_studio import (
+    _print_result,
+    _filament_utility,
+    _cad_utility,
+    _bed_utility,
+    _nozzle_utility,
+    inspect_slicer_attachment,
+    _slicer_utility,
+)
+from comfy_ace_studio import (
+    _workflow_utility,
+    _audio_utility,
+)
+from system_watchdog import (
+    _network_utility,
+    _bench_utility,
+)
 import projects
 import project_spaces
 from conversations import routing_excerpt
 import relay_commands
 import model_handoff
 import task_planning
-from capability_registry import TOOLS, attachment_context, build_capability_manifest, missing_inputs
+from capability_registry import (DEVELOPER_CHAT_TOOLS, TOOLS, attachment_context, build_capability_manifest,
+                                 domain_step, missing_inputs)
 from qwen_runtime import ORA
 from checked_planning import captured_dimensions_preflight, select_tools
 import document_operations
@@ -1105,6 +1122,7 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
         if pass_number == 1 and explicit_music:
             plan = steps[0] if steps is not None else ()
             if (len(plan) == 1 and plan[0]["tool"] in ("music", "comfy_ace_studio")
+                    and "sub_action" not in plan[0]["arguments"]
                     and explicit_music["arguments"]):
                 selected = plan[0]
                 arguments = explicit_music["arguments"] | selected["arguments"]
@@ -1500,7 +1518,7 @@ def _video_url(prompt, paired):
 
 def _eligible_utilities(*, paired=False):
     return tuple(name for name in (*_BASE_UTILITIES, *_STANDALONE_UTILITIES, *sorted(_SELF_UTILITIES))
-                 if not paired or name not in _PC_UTILITIES)
+                 if name not in DEVELOPER_CHAT_TOOLS and (not paired or name not in _PC_UTILITIES))
 
 
 def _clipboard_capture_chain(steps):
@@ -1672,7 +1690,10 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
     for number, step in enumerate(steps, 1):
         authorize()
         kind = step if isinstance(step, str) else step["tool"]
-        label = kind.replace("_", " ").capitalize()
+        label_kind = kind
+        if isinstance(step,dict) and not kind.startswith("mcp_"):
+            label_kind, _ = domain_step(kind,step["arguments"])
+        label = label_kind.replace("_", " ").capitalize()
         if step_started and len(steps)>1:
             step_started(number,len(steps),label)
         stage("Running " + label.lower())
@@ -1710,103 +1731,6 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
                 archive.writestr(f"{index}-{name}", content)
         artifacts = [("Relay-tool-results.zip", bundle.getvalue())]
     return "\n\n".join(answers), artifacts[0] if artifacts else None
-
-
-def _print_result(core, job, arguments):
-    types = maker_assistant.PRINT_TYPES
-    if job["files"]:
-        name, raw = _utility_input(core, job, types, "Choose one attached .3mf or .gcode file.", arguments)
-    else:
-        name = arguments.get("file", "")
-        check(name and name in job["prompt"], "Choose a print file from this workspace.")
-        safe_name(name, types)
-        raw = projects.read(core, name, job["project"])
-    with TemporaryDirectory(prefix="relay-print-") as folder:
-        (Path(folder) / name).write_bytes(raw)
-        result = maker_assistant.handle_maker_request(name, allowed_dirs=(folder,))
-    check(result["ok"], result["message"])
-    return result
-
-
-def _filament_utility(core, job, arguments):
-    from filament_tracker import FilamentTracker
-
-    tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
-    spool_id, color, grams = (arguments.get(key) for key in ("spool_id", "color", "grams"))
-    slot = arguments.get("ams_slot")
-    if slot is not None:
-        check(type(slot) is int and 1 <= slot <= 4, "Choose an AMS slot from 1 through 4.")
-        assigned = next((spool for spool in tracker.list_spools() if spool.ams_slot == slot), None)
-        check(assigned is not None, f"Relay's inventory has no spool assigned to AMS slot {slot}.")
-        check((not spool_id or spool_id == assigned.spool_id) and
-              (not color or color.casefold() == assigned.color_name.casefold()),
-              "The requested spool or color does not match the spool assigned to that AMS slot.")
-        spool_id = assigned.spool_id
-    if color and not spool_id:
-        matches = [spool for spool in tracker.list_spools() if spool.color_name.casefold() == color.casefold()]
-        check(len(matches) == 1, "Choose a spool ID. The inventory needs exactly one spool of that color.")
-        spool_id = matches[0].spool_id
-    summary = None
-    if arguments.get("file") or any(Path(name).suffix.lower() in maker_assistant.PRINT_TYPES
-                                    for name in job["files"]):
-        summary = _print_result(core, job, arguments)["summary"]
-    if summary and not spool_id and grams is None:
-        slots = summary["ams_slots"]
-        weights = {slot["slot"]: slot["weight_g"] for slot in slots}
-        total = summary["filament_weight_g"]
-        check(weights and len(weights) == len(slots) and all(value is not None for value in weights.values())
-              and (total is None or abs(sum(weights.values()) - total) < 0.1),
-              "The print needs a complete AMS breakdown. Choose a spool ID and weight to check one spool.")
-        result = tracker.check_print(per_slot=weights)
-        required = "Sliced print needs " + ", ".join(f"{weight:g} g from AMS slot {slot}" for slot, weight in weights.items()) + "."
-    elif spool_id and (summary or grams is not None):
-        grams = summary["filament_weight_g"] if grams is None else grams
-        check(grams is not None, "The sliced file has no total weight. Provide the required grams.")
-        spool = tracker.get_spool(spool_id)
-        result = tracker.check_print(total_grams=grams, spool_id=spool_id)
-        required = f"The selected spool has {spool.remaining_weight_g:g} g available and the print needs {grams:g} g."
-    elif spool_id:
-        spool = tracker.get_spool(spool_id)
-        return f"{spool.spool_id}: {spool.remaining_weight_g:g} g of {spool.color_name} {spool.material} remaining.", None
-    else:
-        check(grams is None, "Choose a spool ID or color to check the requested weight.")
-        return tracker.format_inventory(), None
-    status = "There is enough filament." if result.enough else "There is insufficient filament."
-    return "\n".join([required, status, *result.warnings]), None
-
-
-def _cad_utility(core, job, arguments):
-    from stl_cad_generator import CadRenderError, generate_part, render_scad
-
-    with TemporaryDirectory(prefix="relay-cad-") as folder:
-        try:
-            if arguments.get("file") or any(Path(name).suffix.lower() == ".scad" for name in job["files"]):
-                _, raw = _utility_input(core, job, {".scad"}, "Choose one attached OpenSCAD design.", arguments)
-                result = render_scad(folder, raw.decode("utf-8-sig"))
-            else:
-                part = arguments.get("part")
-                check(part, "Name a supported part and provide its dimensions in millimeters.")
-                dimensions = {}
-                for name, value in arguments.get("dimensions", {}).items():
-                    key = name.removesuffix("_mm")
-                    check(key not in dimensions or dimensions[key] == value,
-                          f"Provide one value for {key}.")
-                    dimensions[key] = value
-                check(not {"output_dir", "part", "timeout"}.intersection(dimensions),
-                      "Provide dimensions named for the part.")
-                result = generate_part(folder, part, **dimensions)
-        except CadRenderError as error:
-            return str(error), ("Relay-part.scad", error.scad_path.read_bytes())
-        if result.stl_path:
-            answer = "Created the STL part."
-            if arguments.get("preflight"):
-                from bambu_print_studio import describe_mesh_preflight
-
-                preflight = result.print_preflight(material=arguments.get("material", ""),
-                                                   feed_route=arguments.get("feed_route", ""))
-                answer += "\n\n" + describe_mesh_preflight(preflight)
-            return answer, ("Relay-part.stl", result.stl_path.read_bytes())
-        return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
 
 
 def _barcode_utility(core, job, arguments):
@@ -1869,87 +1793,6 @@ def _mesh_utility(core, job, arguments):
     if os.name != "nt":
         stem = stem.encode()[:255 - len(tail)].decode(errors="ignore").rstrip(" .")
     return report, (stem + tail, repaired)
-
-
-def _bed_utility(core, job, arguments):
-    from print_bed_packer import Part, pack_parts_on_bed, parse_stl
-
-    names = [safe_name(name, {".stl"}) for name in job["files"] if Path(name).suffix.lower() == ".stl"]
-    check(names, "Attach at least one STL part to pack the print bed.")
-    parts = []
-    with TemporaryDirectory(prefix="relay-bed-") as folder:
-        path = Path(folder) / "part.stl"
-        for name in names:
-            path.write_bytes(projects.read(core, name, job["project"]))
-            stats = parse_stl(path)
-            parts.append(Part(name, stats.width_mm, stats.depth_mm))
-    result = pack_parts_on_bed(parts, arguments.get("bed_width_mm", 256), arguments.get("bed_depth_mm", 256))
-    return result.to_markdown(), None
-
-
-def _nozzle_utility(core, job, arguments):
-    from nozzle_advisor import recommend_slicer_settings
-
-    material = arguments.get("material")
-    check(material, "Specify a filament material for the nozzle recommendation.")
-    return recommend_slicer_settings(material, arguments.get("nozzle_mm", 0.4)).to_markdown(), None
-
-
-def _workflow_utility(core, job, arguments):
-    from comfy_workflow_manager import format_workflow_summary, patch_workflow
-
-    _, raw = _utility_input(core, job, {".json"}, "Choose one attached ComfyUI JSON workflow.", arguments)
-    workflow = json.loads(raw)
-    changes = {key: arguments[key] for key in ("prompt", "seed") if key in arguments}
-    if not changes:
-        return format_workflow_summary(workflow), None
-    patched = patch_workflow(workflow, **changes)
-    return format_workflow_summary(patched), ("Relay-workflow.json", json.dumps(patched, indent=2).encode("utf-8"))
-
-
-def _audio_utility(core, job, arguments):
-    from shutil import which
-    from subprocess import CalledProcessError, TimeoutExpired, run
-    from audio_mastering import analyze_wav, decode_mp3, integrated_loudness, master_audio
-
-    name, raw = _utility_input(core, job, {".wav", ".mp3"}, "Choose one attached WAV or MP3.", arguments)
-    settings = {key: arguments[key] for key in ("target_lufs", "fade_in_sec", "fade_out_sec") if key in arguments}
-    action = (arguments.get("action") or ("master" if settings else "analyze")).casefold()
-    if action in ("normalize", "normalise", "mastering"):
-        action = "master"
-    check(action in ("analyze", "master"), "Choose audio analysis or mastering.")
-    with TemporaryDirectory(prefix="relay-audio-") as folder:
-        source = Path(folder) / ("input" + Path(name).suffix.lower())
-        source.write_bytes(raw)
-        if source.suffix == ".mp3":
-            ffmpeg = which("ffmpeg")
-            wav = Path(folder) / "decoded.wav"
-            if ffmpeg is None:
-                decode_mp3(source, wav, max_bytes=SIZES)
-            else:
-                try:
-                    run([ffmpeg, "-v", "error", "-nostdin", "-f", "mp3", "-i", str(source),
-                         "-map", "0:a:0", "-c:a", "pcm_s16le", str(wav)],
-                        check=True, capture_output=True, timeout=60)
-                except (CalledProcessError, TimeoutExpired) as error:
-                    raise ValueError("FFmpeg could not decode the attached MP3.") from error
-            check(wav.stat().st_size <= SIZES, "The decoded WAV exceeds Relay’s 8 MB file limit.")
-            source = wav
-        if action == "analyze":
-            stats = analyze_wav(source)
-            integrated = integrated_loudness(source)
-            measurement = (f"Integrated loudness {integrated:.2f} LUFS." if integrated is not None
-                           else "Integrated loudness in LUFS is below the R128 gate or the sample is too short.")
-            return (f"{stats['duration_sec']:.2f} seconds, {stats['sample_rate']} Hz, "
-                    f"{stats['channels']} channel(s). Peak {stats['peak_dbfs']:.2f} dBFS, "
-                    f"RMS {stats['rms_dbfs']:.2f} dBFS. {measurement}"), None
-        try:
-            output = master_audio(source, Path(folder) / "Relay-mastered.wav", bundled_limit=SIZES, **settings)
-        except (CalledProcessError, TimeoutExpired) as error:
-            raise ValueError("FFmpeg could not master the attached audio.") from error
-        check(output, "Install FFmpeg to export mastered audio.")
-        check(output.stat().st_size <= SIZES, "The mastered WAV exceeds Relay’s 8 MB file limit.")
-        return "Mastered the attached audio and exported it as WAV.", (output.name, output.read_bytes())
 
 
 def _log_utility(core, job, arguments):
@@ -2064,7 +1907,7 @@ def _backup_utility(core, job, arguments):
 
 
 def _dataset_utility(core, job, arguments):
-    from dataset_curator import curate_dataset
+    from tools.dataset_curator import curate_dataset
 
     _, raw = _utility_input(core, job, {".json"}, "Attach one JSON array of dataset examples marked accepted.", arguments)
     records = json.loads(raw)
@@ -2124,7 +1967,7 @@ def _refine_utility(core, job, arguments, cancelled, stage):
 
 def _benchmark_utility(core, job, arguments, cancelled, stage):
     from model import Stopped
-    from prompt_ab_tester import BenchmarkCase, Variant, render_markdown, run_benchmark
+    from tools.prompt_ab_tester import BenchmarkCase, Variant, render_markdown, run_benchmark
 
     labels = [arguments.get(key) for key in ("variant_a", "variant_b")]
     check(all(labels), "Supply both prompt variants. Use {input} to insert each evaluation case.")
@@ -2152,32 +1995,6 @@ def _benchmark_utility(core, job, arguments, cancelled, stage):
     if cancelled():
         raise Stopped()
     return render_markdown(results), None
-
-
-def _network_utility(core, job, arguments):
-    from network_scanner import format_status_table, scan_hosts, validate_target
-
-    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", "LAN checks need online mode.")
-    target = str(validate_target(arguments.get("target")))
-    check(re.search(r"(?<![\w.])" + re.escape(target) + r"(?!\w|\.\d)", job["prompt"]),
-          "Include the exact private IPv4 address of the device to check.")
-    return format_status_table(scan_hosts(target)), None
-
-
-def _bench_utility(core, job, arguments, cancelled, stage):
-    from bench_mode import build_part_inspection_prompt
-    from vision_images import image_url
-    from vision_models import select_vision
-
-    name, raw = _utility_input(core, job, IMAGE_TYPES, "Choose one attached workbench photo.", arguments)
-    model = select_vision(core.studio, job["model"], job["context"].get("vision_model", ""), stage)
-    prompt = build_part_inspection_prompt(goal=arguments.get("text") or job["prompt"], spoken=False)
-    messages = [{"role": "user", "content": [
-        {"type": "text", "text": prompt},
-        {"type": "image_url", "image_url": {"url": image_url(raw, Path(name).suffix.lower())}},
-    ]}]
-    reply = _utility_model_reply(core, model, messages, cancelled, stage)
-    return reply, None
 
 
 def _snippet_utility(core, job, arguments):
@@ -2361,38 +2178,6 @@ def _bridge_utility(name):
             return result["markdown"], ("Relay-briefing-voice.md", result["voice_text"].encode("utf-8"))
         return _utility_json(result), None
     return run
-
-
-def inspect_slicer_attachment(core, job, arguments):
-    from slicer_inspector import inspect_slicer_file
-
-    validate_bridge_arguments("slicer_inspector", arguments)
-    name, raw = _utility_input(core, job, {".3mf", ".gcode"}, "Attach one 3MF or G-code file.", arguments)
-    mapping = arguments.get("ams_mapping", {})
-    check(all(isinstance(key, str) and re.fullmatch(r"[1-9][0-9]{0,5}", key) for key in mapping),
-          "Map one-based filament IDs to AMS slots or external.")
-    with TemporaryDirectory(prefix="relay-slicer-") as folder:
-        path = Path(folder) / name
-        path.write_bytes(raw)
-        return inspect_slicer_file(path, ams_mapping={int(key): value for key, value in mapping.items()})
-
-
-def _slicer_utility(core, job, arguments):
-    result = inspect_slicer_attachment(core, job, arguments)
-    seconds = result["estimated_time_seconds"]
-    grams = result["filament_weight_g"]
-    lines = [f"Slicer inspection · {result['file_name']}",
-             f"Estimated print time: {seconds / 60:g} minutes." if seconds is not None else "Print time unavailable.",
-             f"Estimated filament: {grams:g} g." if grams is not None else "Filament weight unavailable."]
-    for heater in ("nozzle", "bed"):
-        value = result[f"{heater}_temperature_c"]
-        if value is not None:
-            values = value if isinstance(value, (list, tuple)) else (value,)
-            known = ", ".join(f"{item:g} °C" for item in values if item is not None)
-            if known:
-                lines.append(f"{heater.title()} temperature: {known}.")
-    lines.extend(warning.get("message", warning["code"]) for warning in result["warnings"])
-    return "\n\n".join(lines), ("Relay-slicer-report.json", json.dumps(result, indent=2).encode("utf-8"))
 
 
 _SLICED_PRINT_TYPES = {".3mf", ".gcode"}
@@ -2633,6 +2418,11 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         kind, arguments = selected, {}
     else:
         kind, arguments = selected["tool"], selected["arguments"]
+    if not kind.startswith("mcp_"):
+        target, values = domain_step(kind,arguments)
+        if target!=kind:
+            check(job["origin"]!="paired" or kind not in _PC_UTILITIES, "Run this utility in Personal on the PC.")
+        kind, arguments = target,values
     if kind.startswith("mcp_"):
         check(job["origin"] == "desktop" and job["project"] == projects.OWNER and not job["files"]
               and not core.offline and core.desktop_session(job["actor"]),

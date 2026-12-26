@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Domain tools
+
+The Chat catalog groups print, media, and PC diagnostics. Saved jobs still resolve the older contracts. Regression checks live under `tests/`.
+
 ### Hardware tiers
 
 Relay chooses Compact, Balanced, Enthusiast or Workstation from reported local GPU memory, RAM and CPU cores. Settings allows an override. Live headroom checks still govern media residency and concurrent workers.

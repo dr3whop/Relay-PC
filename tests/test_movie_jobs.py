@@ -18,7 +18,7 @@ import movie_plan
 import movie_sound
 from tests.test_movie_edit import wav
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 
 

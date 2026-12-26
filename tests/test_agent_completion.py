@@ -7,7 +7,7 @@ import json
 
 from model import _requested_outputs
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 REQUEST = "Create two files in Relay Files: alpha.txt and beta.md. Put a short note in each."
@@ -105,7 +105,7 @@ class AgentCompletionTests(TestCase):
 
     @mock.patch("relay.select_vision", return_value="test")
     def test_image_request_keeps_file_count_separate_from_tool_name(self, _):
-        from test_vision_images import raster
+        from tests.test_vision_images import raster
         chart = self.app.desk.store("Chart.png", raster(), upload=True)
         job = self.invoke(save("alpha.txt"), save("beta.md"), files=[chart])
         self.assertEqual(job["state"], "done")

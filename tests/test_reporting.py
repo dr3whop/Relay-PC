@@ -17,6 +17,9 @@ class ReportTests(unittest.TestCase):
     def setUp(self):
         self.template = (report.ROOT / "docs/PATCH_TEMPLATE.md").read_text(encoding="utf-8-sig")
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.tests = self.root / "tests"
+        self.tests.mkdir()
+        (self.tests / "__init__.py").touch()
         self.enterContext(patch.object(report, "ROOT", self.root))
         self.enterContext(patch.object(sys, "path", sys.path.copy()))
         self.environment = dict(date="2026-12-23", revision="a1b2", seconds=0.25,
@@ -26,16 +29,18 @@ class ReportTests(unittest.TestCase):
         result = report.summarize(["a", "b"], ["a", "c"], [("a", "PASS"), ("c", "PASS")])
         self.assertEqual(result["missing"], {"b"})
         self.assertFalse(result["ok"])
-        required = ["test_report_sample.Example.test_first"]
-        sample = self.root / "test_report_sample.py"
-        self.addCleanup(sys.modules.pop, "test_report_sample", None)
+        required = ["tests.test_report_sample.Example.test_first"]
+        sample = self.tests / "test_report_sample.py"
         sample.write_text("import unittest\nclass Example(unittest.TestCase):\n"
                           "    def test_first(self): pass\n", encoding="utf-8")
-        self.assertTrue(report.run_python(required)["ok"])
-        sys.modules.pop("test_report_sample")
+        with patch.dict(sys.modules):
+            sys.modules.pop("tests", None)
+            self.assertTrue(report.run_python(required)["ok"])
         sample.write_text("import unittest\nclass Example(unittest.TestCase):\n"
                           "    def test_replacement(self): pass\n", encoding="utf-8")
-        changed = report.run_python(required)
+        with patch.dict(sys.modules):
+            sys.modules.pop("tests", None)
+            changed = report.run_python(required)
         self.assertFalse(changed["ok"])
         self.assertEqual(changed["missing"], set(required))
 
@@ -78,9 +83,11 @@ class ReportTests(unittest.TestCase):
             self.assertNotIn(secret, text)
 
     def test_failed_discovery_does_not_disclose_import_text(self):
-        (self.root / "test_broken_report_fixture.py").write_text(
+        (self.tests / "test_broken_report_fixture.py").write_text(
             "raise ImportError('private failure')", encoding="utf-8")
-        result = report.run_python(["test_broken_report_fixture.Suite.test_missing"])
+        with patch.dict(sys.modules):
+            sys.modules.pop("tests", None)
+            result = report.run_python(["tests.test_broken_report_fixture.Suite.test_missing"])
         self.assertFalse(result["ok"])
         self.assertNotIn("private failure", report.render_report({"Python": result}, self.environment, self.template))
 
@@ -93,7 +100,7 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(report.dependencies()[0], expected)
 
     def test_node_missing_skipped_and_replaced_checks_are_incomplete(self):
-        (self.root / "test_example.js").touch()
+        (self.tests / "test_example.js").touch()
         with patch.object(report.shutil, "which", return_value=None):
             self.assertFalse(report.run_node(["first"])["ok"])
         for line, ok in (("ok 1 - first", True), ("ok 1 - another", False),

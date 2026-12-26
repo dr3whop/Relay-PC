@@ -14,9 +14,9 @@ import comfy_jobs as jobs
 import comfy_receipts as receipts
 import operations
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests.test_comfy_receipts import structure
-from test_vision_images import raster
+from tests.test_vision_images import raster
 
 
 PROMPT = "Synthetic local image"

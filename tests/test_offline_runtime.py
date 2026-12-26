@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import test_relay
+from tests import test_relay
 from desk import extract
 from relay import Relay
 from model import Studio

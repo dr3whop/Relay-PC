@@ -4,7 +4,7 @@ from unittest import TestCase
 
 from model import Stopped
 from source_proposal import explain, propose
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 def choose(*names):

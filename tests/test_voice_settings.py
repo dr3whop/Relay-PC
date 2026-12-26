@@ -8,7 +8,7 @@ import local_speech
 import neural_voice
 import relay_commands
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests import test_talk_session as talk
 from tests import test_desktop_talk as desktop
 from tests.test_local_speech import _wav

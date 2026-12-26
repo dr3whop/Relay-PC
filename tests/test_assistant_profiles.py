@@ -10,7 +10,7 @@ import preferences
 import project_spaces as spaces
 from relay import Relay
 import space_files
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class AssistantProfileTests(TestCase):

@@ -9,7 +9,7 @@ from unittest import TestCase, mock, skipUnless
 import git_connection as git
 import source_update as update
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 A, B = "a" * 40, "b" * 40

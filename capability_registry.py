@@ -314,6 +314,46 @@ TOOLS = {
         downstream=()),
 }
 
+DOMAIN_SUB_ACTIONS = {
+    "bambu_print_studio": {
+        "slice_details":"slicer_inspector", "estimate_print":"maker", "generate_cad":"stl_cad_generator",
+        "check_filament":"filament_tracker", "pack_bed":"print_bed_packer", "choose_nozzle":"nozzle_advisor",
+    },
+    "comfy_ace_studio": {"workflow":"comfy_workflow_manager", "master_audio":"audio_mastering"},
+    "pc_health": {"network":"network_scanner", "bench":"bench_mode"},
+}
+DEVELOPER_CHAT_TOOLS = frozenset({"dataset_curator", "prompt_ab_tester"})
+COMPATIBILITY_TOOLS = {tool:domain for domain, actions in DOMAIN_SUB_ACTIONS.items() for tool in actions.values()}
+DISCOVERABLE_TOOLS = frozenset(TOOLS) - COMPATIBILITY_TOOLS.keys() - DEVELOPER_CHAT_TOOLS
+
+for domain, actions in DOMAIN_SUB_ACTIONS.items():
+    spec = TOOLS[domain]
+    spec["parameters"]["properties"]["sub_action"] = {
+        "type":"string", "description":"One of: "+", ".join(actions)+". Omit for the regular domain operation.",
+    }
+    for action, name in actions.items():
+        tool = TOOLS[name]
+        spec["purpose"] += f" {action}: {tool['purpose']}"
+        for key, value in tool["parameters"]["properties"].items():
+            spec["parameters"]["properties"].setdefault(key,value)
+
+
+def domain_step(name, arguments):
+    """Translate a grouped operation to its existing execution contract."""
+    choices = DOMAIN_SUB_ACTIONS.get(name,{})
+    selector = "sub_action" if "sub_action" in arguments else "action"
+    action = arguments.get(selector)
+    if selector=="action" and (not isinstance(action,str) or action not in choices):
+        return name,arguments
+    if not isinstance(action,str) or action not in choices:
+        raise ValueError("Choose a supported domain action.")
+    target = choices[action]
+    mapped = {key:value for key,value in arguments.items() if key!=selector}
+    if target=="audio_mastering" and selector=="action" and action=="master_audio":
+        mapped["action"] = "master"
+    return target,mapped
+
+
 # Each group requires one value. Alternatives let an attachment stand in for
 # inline content. Action-specific fields apply only after the action is known.
 _INPUTS = {
@@ -478,6 +518,7 @@ def missing_inputs(name, arguments, *, attached=False, additional=None):
     if additional and name in additional:
         return tuple(
             field for field in additional[name]["parameters"].get("required", ()) if field not in arguments)
+    name, arguments = domain_step(name, arguments)
     action = arguments.get("action", "inspect" if name == "bambu_print_studio" else None)
     groups = _INPUTS.get(name, ()) + _ACTION_INPUTS.get((name, action), ())
     return tuple(" or ".join(_INPUT_LABELS.get(field, field.replace("_", " ")) for field in group)
@@ -490,7 +531,8 @@ def missing_inputs(name, arguments, *, attached=False, additional=None):
 def build_capability_manifest():
     """Stable across users, configuration changes and requests for KV prefix reuse."""
     rows = ["Relay capability catalog. Parameters are optional unless marked required."]
-    for name, tool in sorted(TOOLS.items()):
+    for name in sorted(DISCOVERABLE_TOOLS):
+        tool = TOOLS[name]
         parameters = ", ".join(tool["parameters"]["properties"])
         required = ", ".join("/".join(group) for group in _INPUTS.get(name, ()))
         conditional = "; ".join(f"{action}: {', '.join('/'.join(group) for group in groups)}"
@@ -502,7 +544,16 @@ def build_capability_manifest():
         if conditional:
             details += f" Required by action: {conditional}."
         outputs = f" Output: {tool['output']} Scope: {tool['scope']}"
-        links = f" Related next steps: {', '.join(tool['downstream'])}." if tool["downstream"] else ""
+        sub_actions = DOMAIN_SUB_ACTIONS.get(name,{})
+        for action, operation in sub_actions.items():
+            contract = TOOLS[operation]
+            groups = _INPUTS.get(operation,())
+            fields = ", ".join(contract["parameters"]["properties"]) or "none"
+            mandatory = ", ".join("/".join(group) for group in groups) or "none"
+            outputs += (f" {action} inputs: {fields}. Required: {mandatory}. "
+                        f"Output: {contract['output']} Scope: {contract['scope']}")
+        downstream = tuple(dict.fromkeys(COMPATIBILITY_TOOLS.get(key,key) for key in tool["downstream"]))
+        links = f" Related next steps: {', '.join(downstream)}." if downstream else ""
         rows.append(f"{name}: {tool['purpose']}{details}{outputs}{links}")
     return "\n".join(rows)
 
@@ -510,15 +561,25 @@ def build_capability_manifest():
 @lru_cache(maxsize=1)
 def compact_capability_manifest():
     """Keep descriptions and argument names in a stable first-pass prefix."""
-    return "\n".join(f"{name}: {tool['purpose']} | {','.join(tool['parameters']['properties'])}"
-                     for name, tool in sorted(TOOLS.items()))
+    rows = []
+    for name in sorted(DISCOVERABLE_TOOLS):
+        entry = TOOLS[name]
+        purpose = entry["purpose"]
+        actions = DOMAIN_SUB_ACTIONS.get(name)
+        if actions:
+            first = next(iter(actions))
+            purpose = purpose.split(f" {first}:",1)[0] + " Sub-actions: " + "; ".join(
+                f"{action}={TOOLS[operation]['purpose'].split('. ',1)[0]}"
+                for action,operation in actions.items())
+        rows.append(f"{name}: {purpose} | {','.join(entry['parameters']['properties'])}")
+    return "\n".join(rows)
 
 
 @lru_cache(maxsize=1)
 def small_capability_manifest():
     """Retain every semantic purpose in less space on low-context models."""
-    return "\n".join(f"{name}: {tool['purpose'].split('. ',1)[0][:86]}"
-                     for name, tool in sorted(TOOLS.items()))
+    return "\n".join(f"{name}: {TOOLS[name]['purpose'].split('. ',1)[0][:86]}"
+                     for name in sorted(DISCOVERABLE_TOOLS))
 
 
 _TEXT_LIMIT = 128 * 1024
@@ -640,7 +701,7 @@ def _cosine(left, right):
 
 def shortlist(prompt, context="", *, embed=None, k=5, names=None):
     """Rank eligible tools by local embedding cosine, with lexical cosine as a fallback."""
-    names = tuple(TOOLS if names is None else names)
+    names = tuple(sorted(DISCOVERABLE_TOOLS) if names is None else names)
     if not names or k <= 0:
         return ()
     query = "\n".join(part for part in (prompt, context) if part)

@@ -15,7 +15,7 @@ import project_spaces as spaces
 from relay import Relay
 import role_registry
 import space_files
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests.test_evidence import HEADER, OWN, SHARE
 
 

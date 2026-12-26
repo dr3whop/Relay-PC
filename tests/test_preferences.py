@@ -8,7 +8,7 @@ from unittest import TestCase, mock
 
 import preferences
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 DEFAULT = dict(profile="default", length="auto", tone="auto", style="auto")

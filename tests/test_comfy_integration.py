@@ -11,7 +11,7 @@ import time
 from unittest import TestCase, mock
 
 from relay import LOCAL, Relay, digest, make_app
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG, PROMPT, PROMPT_ID, WORKFLOW, Reply
 
 

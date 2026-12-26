@@ -143,6 +143,8 @@ class LauncherHealthTests(TestCase):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "tools").mkdir()
+            (root / "tests").mkdir()
+            (root / "tests" / "__init__.py").touch()
             (root / "tools" / "patch_report.py").write_text("print('report stub')\n")
             (root / "desktop_stop.py").write_text("def lm_studio_reachable(): return False\n")
             launch = root / "Check.cmd"

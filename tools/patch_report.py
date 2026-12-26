@@ -71,7 +71,7 @@ def summarize(required_ids, discovered_ids, outcomes):
 def run_python(required):
     loader = unittest.TestLoader()
     with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-        suite = loader.discover(str(ROOT), top_level_dir=str(ROOT))
+        suite = loader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
         names = list(test_ids(suite))
         result = Checks()
         suite.run(result)
@@ -89,7 +89,7 @@ def run_command(args):
 
 def run_node(required):
     node = shutil.which("node")
-    files = sorted(ROOT.glob("test*.js")) + sorted((ROOT / "tests").rglob("test*.js"))
+    files = sorted((ROOT / "tests").rglob("test*.js"))
     if not node or not files:
         summary = summarize(required, [], [])
         summary["note"] = "Node.js unavailable." if not node else "No Node tests discovered."

@@ -9,8 +9,8 @@ from PIL import Image
 import document_operations
 import presentation_media as media
 from relay import Relay
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 
 
 class PresentationMediaTests(TestCase):

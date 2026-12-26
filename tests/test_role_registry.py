@@ -10,7 +10,7 @@ from unittest import TestCase, mock
 import model_choices
 from relay import Relay
 import role_registry as registry
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 def catalog(model="alpha", vision=True, context=8192):

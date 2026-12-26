@@ -14,8 +14,8 @@ from desk import extract
 from desktop_apps import App
 from desktop_plan import InvalidDecision
 from task_planning import Plan
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 from tests.test_comfy_jobs import PNG
 from model import Stopped
 from relay import Relay

@@ -2,6 +2,10 @@
 setlocal
 title Relay - Local checks
 cd /d "%~dp0"
+if not exist "tests\__init__.py" (
+    echo Restore the tests folder before running Relay's checks.
+    exit /b 2
+)
 if not exist ".venv\Scripts\python.exe" (
     echo Start Relay with Start.cmd once so it can set up the Python packages.
     echo After the unlock screen appears, open Check.cmd again.

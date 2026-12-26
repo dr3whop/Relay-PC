@@ -5,7 +5,8 @@ import re
 from pathlib import Path
 from unittest import TestCase
 
-from capability_registry import TOOLS, _ACTION_INPUTS, _INPUTS, build_capability_manifest
+from capability_registry import (DEVELOPER_CHAT_TOOLS, DISCOVERABLE_TOOLS, DOMAIN_SUB_ACTIONS, TOOLS,
+                                 _ACTION_INPUTS, _INPUTS, build_capability_manifest)
 from checked_planning import select_tools
 from relay_commands import CAPABILITY_GUIDE, CAPABILITY_REFERENCE, _HELP_GUIDES, _guide_sections
 
@@ -21,7 +22,7 @@ class CapabilityKnowledgeTests(TestCase):
         guide = (ROOT / CAPABILITY_GUIDE).read_text(encoding="utf-8")
         reference = guide.split(f"## {CAPABILITY_REFERENCE}\n", 1)[1].split("\n## ", 1)[0]
         rows = re.findall(r"^\| `([^`]+)` \| (.+) \| (.+) \|$", reference, re.M)
-        self.assertCountEqual([name for name, _, _ in rows], TOOLS.keys())
+        self.assertCountEqual([name for name, _, _ in rows], DISCOVERABLE_TOOLS)
         bundled = "\n".join(section.text for section in _guide_sections(
             ROOT, CAPABILITY_GUIDE, _HELP_GUIDES[CAPABILITY_GUIDE]))
         quick_start = (ROOT / "START_HERE.html").read_text(encoding="utf-8")
@@ -48,6 +49,14 @@ class CapabilityKnowledgeTests(TestCase):
                 self.assertEqual(links, ", ".join(entry["downstream"]) or "—")
                 self.assertIn(f"| `{name}` | {description} | {links} |", bundled)
                 self.assertIn(f"Output: {entry['output']} Scope: {entry['scope']}", manifest)
+
+        for domain, actions in DOMAIN_SUB_ACTIONS.items():
+            for operation in actions.values():
+                self.assertNotIn("\n"+operation+":", manifest)
+                entry = TOOLS[operation]
+                self.assertIn(f"Output: {entry['output']} Scope: {entry['scope']}", manifest)
+        for name in DEVELOPER_CHAT_TOOLS:
+            self.assertNotIn("\n"+name+":", manifest)
 
         contracts = list(_INPUTS.items())
         contracts.extend((name, groups) for (name, _), groups in _ACTION_INPUTS.items())
@@ -102,15 +111,17 @@ class CapabilityKnowledgeTests(TestCase):
 
     def test_review_routes_an_independent_two_step_request(self):
         def classify(rules, inputs, schema):
-            self.assertIn("Related next steps: slicer_inspector, filament_tracker.", rules)
+            self.assertIn("check_filament", rules)
             self.assertEqual(inputs["request"], prompt)
+            self.assertEqual(inputs["available"], ["bambu_print_studio"])
             self.assertEqual(schema["json_schema"]["name"], "relay_route")
-            return ('{"t":"chain","s":[{"t":"maker"},{"t":"filament_tracker",'
-                    '"a":{"ams_slot":2}}]}')
+            return ('{"t":"chain","s":[{"t":"bambu_print_studio","a":{"sub_action":"estimate_print"}},'
+                    '{"t":"bambu_print_studio","a":{"sub_action":"check_filament","ams_slot":2}}]}')
 
         prompt = "Figure out what the attached job will consume, then compare it with the roll in bay two."
         plan, continued = select_tools(prompt, "3MF slicer package", classify, route_pass=2,
-                                       names=("maker", "filament_tracker"))
-        self.assertEqual(plan, ({"tool": "maker", "arguments": {}},
-                                {"tool": "filament_tracker", "arguments": {"ams_slot": 2}}))
+                                       names=("bambu_print_studio", "maker", "filament_tracker"))
+        self.assertEqual(plan, ({"tool": "bambu_print_studio", "arguments": {"sub_action":"estimate_print"}},
+                                {"tool": "bambu_print_studio",
+                                 "arguments": {"sub_action":"check_filament", "ams_slot": 2}}))
         self.assertFalse(continued)

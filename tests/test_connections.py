@@ -11,7 +11,7 @@ import connections
 from model import Studio
 from relay import Relay
 import snapshots
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 MAIL = (b"Subject: Budget\nFrom: synthetic@example.invalid\nBcc: hidden@example.invalid\n"

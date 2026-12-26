@@ -4,7 +4,7 @@ from contextlib import closing, nullcontext
 import json
 import checked_planning as timing
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 from tools.evaluate import CASES, score
 
 

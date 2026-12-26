@@ -5,7 +5,7 @@ from unittest import TestCase, mock
 
 from desk import extract
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 import document_operations
 import evidence
 

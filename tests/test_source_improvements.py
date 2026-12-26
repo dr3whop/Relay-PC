@@ -5,7 +5,7 @@ from threading import Event
 from unittest import TestCase, mock
 
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 import learning
 import source_improvements as changes
 import source_update as update

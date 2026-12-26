@@ -7,7 +7,7 @@ from time import monotonic, sleep
 from unittest import TestCase, mock
 
 from relay import LOCAL
-from test_vision_images import raster
+from tests.test_vision_images import raster
 from tests import test_project_boundaries as boundaries
 from tests.test_evidence import CSV, SHARE
 

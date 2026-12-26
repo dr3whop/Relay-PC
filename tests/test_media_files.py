@@ -8,8 +8,8 @@ from desk import OFFICE, RENDER_TYPES, make_file
 import library_index
 import orchestrator
 from relay import Relay
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 from tests.test_comfy_jobs import PNG
 from tests.test_source_passages import pdf
 

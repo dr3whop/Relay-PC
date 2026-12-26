@@ -9,7 +9,7 @@ from unittest import TestCase, mock
 from evidence import verify_print_log
 import evidence_store as store
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 HEADER = b"Part,Planned_g,Used_g\n"

@@ -13,7 +13,7 @@ import learning
 import project_spaces
 import role_registry
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class WorkspacePresetTests(TestCase):

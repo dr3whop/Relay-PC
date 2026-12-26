@@ -5,7 +5,7 @@ import os
 from unittest import mock
 
 from model import ORA, Stopped
-from test_relay import Base
+from tests.test_relay import Base
 
 
 def response(*events, status=200, stream=True):

@@ -4,7 +4,7 @@ from threading import Event
 from unittest import TestCase, mock
 
 import image_drop as drop
-from test_vision_images import raster
+from tests.test_vision_images import raster
 
 
 _URL = "https://pictures.example.org/photo?width=640"

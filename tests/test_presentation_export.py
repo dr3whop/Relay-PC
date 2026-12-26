@@ -10,8 +10,8 @@ from desk import make_file, extract
 from document_operations import _verify
 from presentation_media import from_bytes
 from relay import Relay
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 
 
 class PowerPointTests(TestCase):

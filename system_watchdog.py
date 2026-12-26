@@ -336,3 +336,36 @@ def collect_system_health_snapshot():
         "warnings": _warnings(cpu, ram, gpus),
         "notes": notes,
     }
+
+def _network_utility(core, job, arguments):
+    from desk import check
+    import re
+    from tools.network_scanner import format_status_table, scan_hosts, validate_target
+
+    check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0", "LAN checks need online mode.")
+    target = str(validate_target(arguments.get("target")))
+    check(re.search(r"(?<![\w.])" + re.escape(target) + r"(?!\w|\.\d)", job["prompt"]),
+          "Include the exact private IPv4 address of the device to check.")
+    return format_status_table(scan_hosts(target)), None
+
+
+def _bench_utility(core, job, arguments, cancelled, stage):
+    from desk import check
+    from orchestrator import _utility_input, _utility_model_reply
+    from pathlib import Path
+    from vision_images import IMAGE_TYPES
+    from tools.bench_mode import build_part_inspection_prompt
+    from vision_images import image_url
+    from vision_models import select_vision
+
+    name, raw = _utility_input(core, job, IMAGE_TYPES, "Choose one attached workbench photo.", arguments)
+    from model import Studio
+    model = (core.studio.primary_model if isinstance(core.studio,Studio) and not core.offline
+             else select_vision(core.studio,job["model"],job["context"].get("vision_model",""),stage))
+    prompt = build_part_inspection_prompt(goal=arguments.get("text") or job["prompt"], spoken=False)
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": image_url(raw, Path(name).suffix.lower())}},
+    ]}]
+    reply = _utility_model_reply(core, model, messages, cancelled, stage)
+    return reply, None

@@ -16,8 +16,8 @@ from comfy_auto import FILES, enrich_video_prompt
 from gpu_queue import GPUQueue
 from model import ORA, Studio
 from relay import Relay
-from test_access import ScriptedStudio
-from test_vision_images import raster
+from tests.test_access import ScriptedStudio
+from tests.test_vision_images import raster
 from tests.test_comfy_auto import _info, _inputs
 from tests.test_comfy_jobs import PNG, PROMPT, PROMPT_ID, Reply
 from tests.test_comfy_receipts import structure

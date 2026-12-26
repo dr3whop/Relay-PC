@@ -13,7 +13,7 @@ import task_planning as planning
 from desk import extract
 from model import Studio
 from relay import Relay
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 class PlanningTests(TestCase):
@@ -806,7 +806,7 @@ class PlanningTests(TestCase):
         self.gather.assert_not_called()
 
     def test_planner_distinguishes_a_finished_deck_from_generating_a_picture(self):
-        from test_vision_images import raster
+        from tests.test_vision_images import raster
         photo=self.core.upload("personal.png",raster(),"owner")
         for text in ("Make a deck using that photo.",
                      "Make something I can project in class. Include my photo and notes for each page.",

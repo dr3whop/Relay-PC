@@ -5,7 +5,7 @@ from unittest import TestCase, mock
 
 from model import Studio
 from relay import Relay, key
-from test_access import ScriptedStudio
+from tests.test_access import ScriptedStudio
 
 
 ORIGINAL = b"def add(a, b):\r\n    return a - b\r\n"
