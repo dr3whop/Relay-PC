@@ -115,13 +115,20 @@ class CapabilityKnowledgeTests(TestCase):
             self.assertEqual(inputs["request"], prompt)
             self.assertEqual(inputs["available"], ["bambu_print_studio"])
             self.assertEqual(schema["json_schema"]["name"], "relay_route")
-            return ('{"t":"chain","s":[{"t":"bambu_print_studio","a":{"sub_action":"estimate_print"}},'
+            return ('{"t":"chain","s":[{"t":"bambu_print_studio","a":{"action":"inspect","sub_action":"estimate_print"}},'
                     '{"t":"bambu_print_studio","a":{"sub_action":"check_filament","ams_slot":2}}]}')
 
         prompt = "Figure out what the attached job will consume, then compare it with the roll in bay two."
         plan, continued = select_tools(prompt, "3MF slicer package", classify, route_pass=2,
                                        names=("bambu_print_studio", "maker", "filament_tracker"))
-        self.assertEqual(plan, ({"tool": "bambu_print_studio", "arguments": {"sub_action":"estimate_print"}},
+        self.assertEqual(plan, ({"tool": "bambu_print_studio", "arguments": {"action":"inspect","sub_action":"estimate_print"}},
                                 {"tool": "bambu_print_studio",
                                  "arguments": {"sub_action":"check_filament", "ams_slot": 2}}))
         self.assertFalse(continued)
+
+    def test_domain_alias_preserves_conflicting_action_for_validation(self):
+        scoped = ("bambu_print_studio",)
+        result = select_tools("Estimate the sliced print.", "",
+                              lambda *_: '{"t":"bambu_print_studio","a":{"action":"open","sub_action":"estimate_print"}}',
+                              route_pass=1,names=scoped)
+        self.assertIsNone(result)

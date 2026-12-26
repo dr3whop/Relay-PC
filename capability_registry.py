@@ -349,6 +349,9 @@ def domain_step(name, arguments):
         raise ValueError("Choose a supported domain action.")
     target = choices[action]
     mapped = {key:value for key,value in arguments.items() if key!=selector}
+    if selector=="sub_action" and "action" not in TOOLS[target]["parameters"]["properties"]:
+        if mapped.get("action")==action or name=="bambu_print_studio" and mapped.get("action")=="inspect":
+            mapped.pop("action")
     if target=="audio_mastering" and selector=="action" and action=="master_audio":
         mapped["action"] = "master"
     return target,mapped

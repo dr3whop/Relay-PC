@@ -5353,3 +5353,7 @@ PR #260 passed 2,569 Python checks, 520 Node checks and dependencies. A local Py
 ## Wave 2 · Hardware tiers installed on Windows
 
 PR #261 passed 2,573 Python checks, 520 Node checks and dependencies. Installed Advanced Models detected Balanced and showed an 8,192-token context ceiling, one media worker, 63.2 GiB RAM and 16 logical CPU cores. The Compact override changed the ceiling to 4,096. Resident Ora returned the expected phrase in a fresh Compact chat. Automatic was restored and reported Balanced again. The other physical configurations were exercised with simulated hardware, including high-end worker residency and lower-memory multi-GPU constraints. Deferred media release was verified in simulation. [PR #261](https://github.com/dr3whop/Relay-PC/pull/261)
+
+## Wave 2 · Consolidated tools installed on Windows
+
+PR #262 passed 2,573 Python checks, 520 Node checks and dependencies. Every required test ID was present after 64 files moved out of the root. Windows matched the merged source after restart. In the first real print chain, Ora supplied the read-only estimate sub-action and also repeated the parent inspect action. The narrower legacy contract rejected that redundant field before executing any tool. The repair accepts the redundant choice and still rejects conflicting actions. [PR #262](https://github.com/dr3whop/Relay-PC/pull/262)
