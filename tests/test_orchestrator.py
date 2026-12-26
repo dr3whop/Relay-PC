@@ -866,6 +866,32 @@ class Jobs(TestCase):
                     self.assertEqual((data["movieScore"], data["movieVoice"], data["movieQuality"]),
                                      ("narrated", "qwen", "ltx"))
 
+    def test_unavailable_image_revision_keeps_the_local_render_for_retry(self):
+        from orchestrator import UtilityRouting
+
+        original = "A red paper kite above a pale grassy field. Local only."
+        revision = "Make the same picture again with a blue paper kite."
+        initial = self.core.submit(dict(mode="comfy", option="auto-image", prompt=original), self.owner)
+        self.core.update(initial["id"], state="done", output="synthetic.png")
+        unavailable = UtilityRouting(answer="Ora is restoring its local model.")
+        with (mock.patch("orchestrator._utility_steps", return_value=unavailable),
+              mock.patch("image_edits.resolve") as edit):
+            ticket = self.submit(revision, topic=initial["topic"])
+            receipt = self.utility_result(ticket, "route_message")
+        edit.assert_not_called()
+        pending = receipt["context"]["chatUtility"]["arguments"]["pending"]
+        self.assertEqual(pending, {"render_source": initial["id"]})
+
+        chosen = UtilityRouting((dict(tool="revise_media", arguments={}),))
+        with (mock.patch("orchestrator._utility_steps", return_value=chosen) as route,
+              mock.patch.object(self.core, "submit", return_value={"queued": True}) as submit):
+            self.assertEqual(self.submit(revision, topic=initial["topic"]), {"queued": True})
+        self.assertEqual(route.call_args.kwargs["pending"]["previous_media"]["request"], original)
+        data = submit.call_args.args[0]
+        self.assertEqual((data["mode"], data["option"]), ("comfy", "auto-image"))
+        self.assertTrue(data["prompt"].startswith(original))
+        self.assertTrue(data["prompt"].endswith(revision))
+
     def test_literal_video_clarification_accepts_the_explicit_scene_reply(self):
         with mock.patch("orchestrator._utility_steps") as route:
             first = self.utility_result(self.submit("make me a video"), "route_message")
