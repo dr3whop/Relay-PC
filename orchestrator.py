@@ -1495,7 +1495,9 @@ def _audio_utility(core, job, arguments):
 
     name, raw = _utility_input(core, job, {".wav", ".mp3"}, "Choose one attached WAV or MP3.", arguments)
     settings = {key: arguments[key] for key in ("target_lufs", "fade_in_sec", "fade_out_sec") if key in arguments}
-    action = arguments.get("action") or ("master" if settings else "analyze")
+    action = (arguments.get("action") or ("master" if settings else "analyze")).casefold()
+    if action in ("normalize", "normalise", "mastering"):
+        action = "master"
     check(action in ("analyze", "master"), "Choose audio analysis or mastering.")
     with TemporaryDirectory(prefix="relay-audio-") as folder:
         source = Path(folder) / ("input" + Path(name).suffix.lower())
@@ -1535,6 +1537,10 @@ def _log_utility(core, job, arguments):
         text = arguments.get("text") or _utility_payload(job["prompt"]) or job["prompt"]
     result = diagnose_log(text)
     lines = [f"- {item.summary}" for item in result.findings]
+    if result.tracebacks and any(item.kind == "python_exception" for item in result.findings):
+        exception = result.tracebacks[-1].exception_type
+        if exception:
+            lines.insert(0, f"Last Python exception: `{exception}`.")
     return "\n".join(lines) or "No known failure pattern was found in the supplied log.", None
 
 
@@ -1560,7 +1566,11 @@ def _dataset_utility(core, job, arguments):
     records = json.loads(raw)
     check(isinstance(records, list) and len(records) <= 1000 and all(isinstance(row, dict) for row in records),
           "Provide a JSON array of up to 1,000 dataset examples.")
-    cleaned = curate_dataset(records, dataset_format=arguments.get("format", "chatml").lower())
+    email_request = re.search(r"(?<!don['’]t )(?<!do not )(?<!never )(?<!without )"
+                              r"\b(?:redact|remove|mask|anonymi[sz]e)\s+"
+                              r"(?:(?:all|the|any|personal)\s+)*e-?mails?\b", job["prompt"], re.I)
+    cleaned = curate_dataset(records, dataset_format=arguments.get("format", "chatml").lower(),
+                             redact_emails=email_request is not None)
     data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in cleaned).encode("utf-8")
     return f"Kept {len(cleaned)} of {len(records)} examples.", ("Relay-dataset.jsonl", data) if data else None
 
