@@ -948,7 +948,7 @@ def subject_prompt(prompt,subject,history):
 
 
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
-    from capability_registry import attachment_context, build_capability_manifest
+    from capability_registry import attachment_context, build_capability_manifest, compact_capability_manifest
     from orchestrator import reasoning_pass, run_paired_utility
 
     mode=job["mode"]
@@ -973,7 +973,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     and not reasoning_pass(job))
     rules=SYSTEM
     if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"] and not one_sentence:
-        rules=build_capability_manifest()+"\n\n"+rules
+        # The gateway has already routed the latest user turn. Keep capability
+        # names and purposes available to the reply without repeating every contract.
+        catalog = compact_capability_manifest() if "gatewayHistory" in context else build_capability_manifest()
+        rules=catalog+"\n\n"+rules
     if mode=="chat" and (job.get("context",{}).get("personalAuto") or job.get("_desktopOutcome")):
         from task_planning import CAPABILITIES
         rules+="\n"+CAPABILITIES
