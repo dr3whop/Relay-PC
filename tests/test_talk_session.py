@@ -95,9 +95,17 @@ class RenderedResearchTests(TestCase):
             self.assertTrue(chromium.launch.call_args.kwargs["headless"])
             browser.close.assert_called_once()
             manager.__exit__.assert_called_once()
+            regular = page.locator.return_value
+            quote = mock.Mock()
+            quote.first.count.return_value = 1
+            quote.first.locator.return_value.first.count.return_value = 0
+            quote.first.inner_text.return_value = "  Ada Lovelace  "
+            page.locator.side_effect = lambda selector: quote if ".quote .author:visible" in selector else regular
+            self.assertEqual(web_pages.fetch_rendered_page(self.url,capture_author=True),
+                             ("Mars",self.passage,"Ada Lovelace"))
             page.goto.side_effect = RuntimeError("navigation failed")
             self.assertIsNone(web_pages.fetch_rendered_page(self.url))
-            self.assertEqual(browser.close.call_count,2)
+            self.assertEqual(browser.close.call_count,3)
 
 
 class ResearchTurnTests(TestCase):

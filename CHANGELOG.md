@@ -1,5 +1,9 @@
 # Relay change history
 
+## Rendered quotation bylines
+
+- Recognize a visible author label inside a rendered quotation when the page omits author microdata.
+
 ## Movie handoff and exact-page grounding
 
 - Recheck a transient ComfyUI release before movie assembly and preserve narration when only the soundtrack is excluded.

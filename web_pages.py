@@ -389,7 +389,8 @@ def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None, capture_author
                         if not capture_author:
                             return title, text
                         author = ""
-                        byline = page.locator('[itemprop~="author"]:visible, [rel~="author"]:visible').first
+                        byline = page.locator(
+                            '[itemprop~="author"]:visible, [rel~="author"]:visible, .quote .author:visible').first
                         if byline.count():
                             named = byline.locator('[itemprop~="name"]:visible').first
                             name = (named if named.count() else byline).inner_text(timeout=milliseconds())
