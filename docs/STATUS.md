@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Bench checklists in Chat
+
+Attach a workshop photo and ask for a shop checklist. The reply keeps the written checks and distinguishes visible details from measurements or physical checks. Talk uses a short readback.
+
 ### Abstract excerpts in direct page citations
 
 A direct page overview can surface the publisher's labeled abstract in its citation. Focused queries still rank passages by the topic.

@@ -1591,10 +1591,13 @@ class Jobs(TestCase):
             output = projects.read(self.core, row["output"], projects.OWNER)
             record = json.loads(output)
             self.assertEqual(record["messages"][0]["content"], f"Email {expected} about the project.")
-        self.studio.steps.extend(["yes", "yes", "The clamp has two jaws."])
+        inspection = ("The clamp has two jaws.\n\n- Check the pivot.\n- Inspect the jaw tips.\n"
+                      "- Compare the jaw opening against a reference.")
+        self.studio.steps.extend(["yes", "yes", inspection])
         run("prompt_ab_tester", dict(variant_a="A", variant_b="B"), [cases], "Rubric pass")
         with mock.patch("vision_models.select_vision", return_value="synthetic"):
-            run("bench_mode", files=[photo], expected="clamp has two jaws")
+            row = run("bench_mode", files=[photo], expected="clamp has two jaws")
+            self.assertEqual(row["answer"], inspection)
         run("snippet_vault", dict(query="Packing slip", variables={"name": "Ada"}), expected="Ship to Ada.")
         with mock.patch("network_scanner.scan_hosts", return_value=()) as scan:
             run("network_scanner", dict(target="192.168.1.21"), expected="| Host |",

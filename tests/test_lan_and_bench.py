@@ -166,6 +166,12 @@ Skip this unfinished code.
             self.assertIn(phrase, prompt)
         self.assertIn("No part details supplied.", build_part_inspection_prompt())
 
+    def test_written_inspection_asks_for_evidence_and_a_markdown_checklist(self):
+        prompt = build_part_inspection_prompt(goal="check the edge", spoken=False)
+        self.assertIn("check the edge", prompt)
+        self.assertIn("Markdown checklist of three practical next checks", prompt)
+        self.assertIn("measurements or a scale reference", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

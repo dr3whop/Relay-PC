@@ -260,7 +260,13 @@ class Session:
         meta=json.loads(row["context"]) if row else {}
         details=dict(topic=row["topic"],desktopTask=row["mode"]=="desktop") if row else {}
         if state=="done":
-            message=_spoken(row["answer"] or "",web=bool(meta.get("webEvidence"))) or "Task complete."
+            answer = row["answer"] or ""
+            utility = meta.get("chatUtility")
+            tool = utility.get("tool") if isinstance(utility, dict) else utility
+            if tool == "bench_mode":
+                from bench_mode import format_for_bench_tts
+                answer = format_for_bench_tts(answer) or answer
+            message=_spoken(answer,web=bool(meta.get("webEvidence"))) or "Task complete."
             if meta.get("webEvidence"):
                 self.anchor=jid
                 self.subject=orchestrator.source_subject(meta)
