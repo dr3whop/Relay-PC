@@ -206,7 +206,7 @@ class BambuTests(unittest.TestCase):
             + printer_report(reply)
         )
         with patch.object(bambu.secrets, "randbelow", return_value=41):
-            self.assertEqual(self.printer.send_command("pause"), reply["print"])
+            self.assertEqual(self.printer.send_command("pause", confirm=True), reply["print"])
         publish = tls.sendall.call_args_list[2].args[0]
         self.assertEqual(json.loads(publish[publish.index(b"{"):]), {
             "print": {"sequence_id": "42", "command": "pause", "param": ""},

@@ -82,6 +82,7 @@ import speech_service
 import voice_settings
 import assistant_profiles
 import recurrences
+from bambu_print_watchdog import PrintWatchdog
 import image_mask
 import image_edits
 import learning
@@ -247,6 +248,8 @@ class Relay:
         self.running=None
         self.live=None
         self.thread=None
+        self.print_watchdog=PrintWatchdog()
+        self.print_watch_thread=None
 
     def _prepare_profile(self):
         self.db.executescript("""
@@ -577,7 +580,9 @@ class Relay:
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [],
-                    pairingAudit=pairing_audit)
+                    pairingAudit=pairing_audit,
+                    printWatchdog=self.print_watchdog.view(paired=True)
+                    if session and not self.offline and (not is_pc or (personal and workspace)) else None)
 
     @staticmethod
     def checked_answer(prompt):
@@ -1027,6 +1032,8 @@ class Relay:
     def start(self):
         if not self.offline and isinstance(self.studio,Studio):
             self.planner=task_planning.decide
+            self.print_watch_thread=threading.Thread(target=recurrences.watch_prints,args=(self,),daemon=True)
+            self.print_watch_thread.start()
         self.thread=threading.Thread(target=self.worker,daemon=True)
         self.thread.start()
 
@@ -2276,6 +2283,8 @@ class Relay:
         self.gpu.close()
         self.interrupt()
         self.wake.set()
+        if self.print_watch_thread:
+            self.print_watch_thread.join(min(worker_timeout, 0.2))
         if self.thread:
             self.thread.join(worker_timeout)
         if not self.thread or not self.thread.is_alive():
@@ -2380,6 +2389,8 @@ def bridge_request(core, session, name, op, data):
                     check(not value or (re.fullmatch(r"[0-9]{2}:[0-5][0-9]", value) and start <= value < end),
                           f"Choose a local {period} time in HH:MM format.")
             core.persist("bridge." + name, json.dumps(data))
+            if name == "bambu_printer_bridge":
+                core.print_watchdog.reset()
             return {"saved": True}
     if name == "bambu_print_studio":
         arguments = dict(data)

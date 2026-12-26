@@ -5261,3 +5261,7 @@ The stopped profile and matching source were backed up before each code deployme
 ## December 26, 2026 · Capability parity and live handoff
 
 PR #237 passed 2,526 Python checks, 516 Node checks and dependencies. Windows main matched the merged tree and Relay restarted with the existing resident Ora model. Three repeated direct Pass 1 samples took about 1.44 seconds. Installed Chat cited the iPhone and cinematic clip guides for the phone workflow. A separate Auto request ran Maker then Filament Tracker, reporting a 10-minute estimate, 12.5 g needed and 20 g available from a disposable spool. No printer command was issued. The temporary worktree, uploaded fixture and synthetic spool were removed. [PR #237](https://github.com/dr3whop/Relay-PC/pull/237)
+
+## December 26, 2026 · Mesh repair and P1S preflight
+
+PR #238 passed 2,527 Python checks, 516 Node checks and dependencies. The matching Windows checkout restarted. A live Auto request repaired a missing triangle and included the first-generation AMS warning for 95A TPU. Relay returned the expected part-named 3MF in 5.44 seconds. The downloaded artifact measured 4 × 5 × 6 mm and 120 mm³ with zero boundary edges. No print command was issued. The synthetic files, chat and temporary worktree were removed. [PR #238](https://github.com/dr3whop/Relay-PC/pull/238)

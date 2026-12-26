@@ -3209,6 +3209,9 @@ async function refresh(force=false,skipThread=false){
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();relayConnection(true);
+  const knownPrintAlerts = new Set(prev?.printWatchdog?.alerts?.map(alert=>alert.id));
+  const newPrintAlerts = info.printWatchdog?.alerts?.filter(alert=>!knownPrintAlerts.has(alert.id)) || [];
+  if(newPrintAlerts.length)notify(newPrintAlerts.map(alert=>alert.message).join(' '));
   // A new review alone should not rebuild the page or interrupt a draft.
   if(!force&&prev?.improvementCount!==info.improvementCount&&
       JSON.stringify({...prev,improvementCount:info.improvementCount})===JSON.stringify(info)){

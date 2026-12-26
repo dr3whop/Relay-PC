@@ -16,6 +16,8 @@
 !/bootstrap.py
 !/desk.py
 !/mesh_repair.py
+!/bambu_print_watchdog.py
+!/tests/test_bambu_print_watchdog.py
 !/local_barcodes.py
 !/tests/test_local_barcodes.py
 !/tests/test_mesh_repair.py

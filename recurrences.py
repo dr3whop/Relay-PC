@@ -556,6 +556,36 @@ def _probe_due(core, row, now):
     return _observe(condition)
 
 
+def watch_prints(core):
+    """Poll printer status away from the job worker and stop with Relay."""
+    from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
+    from orchestrator import bridge_settings
+
+    previous = None
+    while not core.stopping.is_set():
+        with core.lock:
+            if core.stopping.is_set():
+                return
+            settings = bridge_settings(core, "bambu_printer_bridge")
+        if settings != previous:
+            core.print_watchdog.reset()
+            previous = settings
+        if not all(settings.get(field) for field in ("ip", "serial", "access_code")):
+            core.print_watchdog.reset("not configured")
+        else:
+            try:
+                snapshot = BambuPrinterBridge(**settings, timeout=5).get_status()
+            except (BambuPrinterError, ValueError, OSError):
+                core.print_watchdog.reset("unavailable")
+            else:
+                with core.lock:
+                    if core.stopping.is_set():
+                        return
+                    if bridge_settings(core, "bambu_printer_bridge") == settings:
+                        core.print_watchdog.observe(snapshot)
+        core.stopping.wait(30)
+
+
 def tick(core):
     """Worker wake. No clock conversion, write lock or file reads when nothing is due."""
     queued = []

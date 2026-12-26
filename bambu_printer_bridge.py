@@ -10,7 +10,7 @@ With no pin, use a trusted LAN because TLS only encrypts the connection.
     printer = BambuPrinterBridge()
     status = printer.get_status()
     printer.send_command("light_on")
-    printer.send_command("pause")
+    printer.send_command("pause", confirm=True)
     printer.send_command("resume")
     printer.send_command("stop", confirm=True)  # Cancels the active job.
 
@@ -95,6 +95,11 @@ def parse_telemetry(payload):
     return {
         "nozzle_temp_c": _number(report.get("nozzle_temper")),
         "bed_temp_c": _number(report.get("bed_temper")),
+        **({"nozzle_target_c": _number(report["nozzle_target_temper"], 0, 300)}
+           if "nozzle_target_temper" in report else {}),
+        **({"bed_target_c": _number(report["bed_target_temper"], 0, 120)}
+           if "bed_target_temper" in report else {}),
+        **({"print_error": _print_error(report["print_error"])} if "print_error" in report else {}),
         "chamber_temp_c": _number(report.get("chamber_temper")),
         "progress_percent": _number(report.get("mc_percent"), 0, 100),
         "remaining_minutes": _number(report.get("mc_remaining_time"), 0),
@@ -104,8 +109,16 @@ def parse_telemetry(payload):
     }
 
 
+def _print_error(value):
+    if isinstance(value, str) and re.fullmatch(r"(?:0x)?[0-9a-fA-F]{8}", value) and (
+            value.startswith("0") or not value.isdecimal()):
+        return int(value.removeprefix("0x"), 16)
+    number = _number(value, 0, 0xFFFFFFFF)
+    return number if type(number) is int else None
+
+
 def build_command(action, *, confirm=False, sequence_id="0"):
-    """Build an allowlisted request. Only an explicit True authorizes stop."""
+    """Build an allowlisted request. Pause and stop require explicit confirmation."""
     sequence_id = str(sequence_id)
     if not re.fullmatch(r"[0-9]{1,10}", sequence_id):
         raise ValueError("Use a numeric Bambu command sequence ID.")
@@ -116,6 +129,8 @@ def build_command(action, *, confirm=False, sequence_id="0"):
             "led_on_time": 500, "led_off_time": 500, "loop_times": 1, "interval_time": 1000,
         }}
     if action in {"pause", "resume", "stop"}:
+        if action == "pause" and confirm is not True:
+            raise BambuPrinterError("Pausing changes the active print. Pass confirm=True to send it.")
         if action == "stop" and confirm is not True:
             raise BambuPrinterError("Stopping cancels the active print. Pass confirm=True to send it.")
         return {"print": {"sequence_id": sequence_id, "command": action, "param": ""}}
