@@ -659,6 +659,34 @@ class Jobs(TestCase):
         select.assert_not_called()
         self.web.assert_not_called()
 
+    def test_semantic_weather_with_an_empty_location_accepts_a_zip_reply(self):
+        from orchestrator import UtilityRouting
+
+        selection = UtilityRouting((dict(tool="weather", arguments={"location": ""}),))
+        with (mock.patch("orchestrator._utility_steps", return_value=selection) as select,
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Weekend outlook") as render):
+            question = self.utility_result(self.submit("will it rain this weekend?"), "route_message")
+            row = self.utility_result(self.submit("45013", topic=question["topic"]), "weather")
+        self.assertIn("Weekend outlook", row["answer"])
+        lookup.assert_called_once_with("45013", cancelled=mock.ANY)
+        render.assert_called_once_with(lookup.return_value, "will it rain this weekend?")
+        select.assert_called_once()
+        self.web.assert_not_called()
+
+    def test_weather_followup_switches_to_a_qualified_city(self):
+        with (mock.patch("orchestrator._utility_steps", return_value=()) as select,
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Forecast")):
+            first = self.utility_result(self.submit("weather 45013?"), "weather")
+            self.utility_result(self.submit("how about columbus ohio?", topic=first["topic"]), "weather")
+            self.submit("how about columbus ohio?")
+        self.assertEqual(
+            lookup.call_args_list,
+            [mock.call("45013", cancelled=mock.ANY), mock.call("columbus ohio", cancelled=mock.ANY)],
+        )
+        select.assert_called_once()
+
     def test_missing_hardware_target_exits_without_calling_the_bridge(self):
         from orchestrator import UtilityRouting
 

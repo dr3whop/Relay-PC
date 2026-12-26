@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Live weather · December 26, 2026
 
+The human-chat audit found two follow-up failures in the initial release. The follow-up handler now accepts an empty classifier location and a city or ZIP change following a completed forecast in the same chat. The regression checks exercise both routes and the conversation boundary.
+
 Try “weather in Columbus OH,” “weather 45013” or “forecast this weekend” in online Personal Auto. For the weekend question, reply with a ZIP or a city and state when Relay asks for a location. A disposable Windows profile returned live forecasts for Columbus and ZIP 45013 (Hamilton), and completed a weekend forecast after a ZIP clarification. A separate provider call resolved Oxford, Ohio. A separate live NWS call for Hamilton returned a station observation and grid forecast. Simulated tests cover automatic fallback, outages and the Chat and Talk routing. See [build and rollback steps](BUILD.md#live-weather-in-personal-chat).
 
 ### Standalone chat utilities
