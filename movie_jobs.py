@@ -65,13 +65,21 @@ def _score(core, key):
     return data
 
 
+_FULL_SILENCE = re.compile(
+    r"\b(?:silent (?:(?:short|movie|cinematic) )?(?:film|movie|trailer|video|clip|cut|version)"
+    r"|(?:keep|make) (?:it|the (?:film|movie|trailer|video|clip|cut)) silent"
+    r"|(?:in|with) (?:total |complete )?silence|(?:silence|silent|mute)(?=\s*(?:$|[.,!?]))"
+    r"|mute (?:it|the audio|the sound)|(?:no|without) (?:a )?(?:audio|sound))\b", re.I)
+
+
+def explicit_silence(prompt):
+    """Recognize silence for the whole cut, independently of the music choice."""
+    return bool(_FULL_SILENCE.search(prompt))
+
+
 def _silent(prompt):
-    return bool(re.search(
-        r"\b(?:silent (?:(?:short|movie|cinematic) )?(?:film|movie|trailer|video|clip|cut|version)"
-        r"|(?:keep|make) (?:it|the (?:film|movie|trailer|video|clip|cut)) silent"
-        r"|(?:in|with) (?:total |complete )?silence|(?:silence|silent|mute)(?=\s*(?:$|[.,!?]))"
-        r"|mute (?:it|the audio|the sound)|(?:no|without) (?:a )?(?:music|audio|soundtrack|sound|score))\b",
-        prompt, re.I))
+    return explicit_silence(prompt) or bool(re.search(
+        r"\b(?:no|without) (?:a )?(?:music|soundtrack|score)\b", prompt, re.I))
 
 
 def auto_narrator(prompt):
@@ -604,6 +612,11 @@ def _execute(core, job, cancelled, log, stage, *, studio=False):
             if studio:
                 stage("Confirming ComfyUI released GPU memory")
                 comfy_pending = not comfy_runtime.release_render(movie["port"])
+                if comfy_pending and not animatic:
+                    # A finished worker can finish freeing allocations or exit
+                    # between probes. Give the checked handoff one more chance.
+                    guard()
+                    comfy_pending = not comfy_runtime.release_render(movie["port"])
                 if comfy_pending:
                     check(animatic, "ComfyUI GPU memory release is unverified. Retry when its queue is idle.")
                     if use_ace:

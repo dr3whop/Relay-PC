@@ -292,8 +292,8 @@ def _browser_root(remaining):
         _RENDER_SETUP.release()
 
 
-def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None):
-    """Return the rendered title and readable text, or None when rendering fails."""
+def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None, capture_author=False):
+    """Return rendered title and text, with a visible byline when requested."""
     if not _render_available() or not allowed(url) or timeout_ms<=0:
         return None
     end = monotonic()+timeout_ms/1000
@@ -386,7 +386,15 @@ def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None):
                     title = _clean(page.title())[:180]
                     time_left()
                     if not _sparse(text,title):
-                        return title,text
+                        if not capture_author:
+                            return title, text
+                        author = ""
+                        byline = page.locator('[itemprop~="author"]:visible, [rel~="author"]:visible').first
+                        if byline.count():
+                            named = byline.locator('[itemprop~="name"]:visible').first
+                            name = (named if named.count() else byline).inner_text(timeout=milliseconds())
+                            author = " ".join(name.split())
+                        return title, text, author
                 finally:
                     browser.close()
         except (Error,StopIteration):
@@ -413,15 +421,19 @@ def read(urls,topic,cancelled,*,render_only=False):
         pending = [url for url,row in rows.items() if row is _RENDER]
     if pending and _render_available():
         def render(url,remaining):
-            result = fetch_rendered_page(url,remaining=remaining)
+            options = {"capture_author": True} if render_only else {}
+            result = fetch_rendered_page(url,remaining=remaining,**options)
             if result:
-                title,text = result
+                title,text = result[:2]
                 snippet = _passage(text,True,title,web_lookup._terms(topic))
                 if snippet:
                     label = title or urlsplit(url).hostname
                     if render_only:
                         label += " · browser-rendered"
-                    return dict(title=label,snippet=snippet)
+                    row = dict(title=label,snippet=snippet)
+                    if render_only and result[2]:
+                        row["renderedAuthor"] = result[2]
+                    return row
 
         rendered = _bounded(pending,render,cancelled,monotonic()+15)
         rows.update(rendered)

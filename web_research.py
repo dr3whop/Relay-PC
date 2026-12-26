@@ -20,6 +20,27 @@ _FRESH = re.compile(r"\b(?:latest|newest|today|currently|this (?:week|month|year
 _RENDERED_PAGE = re.compile(
     r"\b(?:after (?:its |the )?javascript (?:loads|runs|finishes)|"
     r"rendered (?:page|dom|version)|(?:in|with) (?:a |the )?headless browser)\b", re.I)
+_FIRST_AUTHOR = re.compile(r"\bfirst author\b", re.I)
+_AUTHOR_AND_LINK = re.compile(
+    r"\b(?:only|just) (?:give|return|show)(?: me)? (?:the )?(?:first )?author(?: name)? "
+    r"and (?:the |a )?(?:source )?(?:link|url)[.!?]*$", re.I)
+
+
+def rendered_author_reply(question, results):
+    """Return a literal byline only for a request bound to one rendered URL."""
+    if (len(results) != 1 or not _RENDERED_PAGE.search(question)
+            or not _FIRST_AUTHOR.search(question) or not _AUTHOR_AND_LINK.search(question.strip())):
+        return ""
+    source = results[0]
+    author = source.get("renderedAuthor", "")
+    if (source.get("kind") != "page" or not isinstance(author, str)
+            or not re.fullmatch(r"[\w .,'’\-]{1,120}", author) or not any(c.isalpha() for c in author)):
+        return ""
+    try:
+        requested = addresses(question)
+    except ValueError:
+        return ""
+    return author + " — " + source["url"] if requested == [source["url"]] else ""
 
 
 def addresses(text):

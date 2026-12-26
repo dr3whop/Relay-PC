@@ -6,6 +6,10 @@
 
 ## Standalone utilities in Chat
 
+**Movie handoff and direct-page evidence.** In [movie_jobs.py](../movie_jobs.py), the Media Studio checks ComfyUI release again if the first check after the last motion shot is inconclusive. Assembly or another GPU stage still requires verified release. The job retains its existing shot verification and cancellation gates. [orchestrator.py](../orchestrator.py) separates full silence from individual soundtrack and narration choices. [web_pages.py](../web_pages.py) captures a visible, explicitly marked byline from the same rendered page as its excerpt. For a direct request for just the first author and link, [web_research.py](../web_research.py) checks the exact source URL before [relay.py](../relay.py) returns the captured value. Unmarked bylines and broader questions use the existing model path, which keeps the full source URL and omits a separate reasoning pass for explicitly compact replies.
+
+Run `python -m unittest tests.test_movie_jobs tests.test_orchestrator tests.test_web_pages tests.test_web_research` and `Check.cmd --no-pause`. Replay the silent movie prompt and reopen its MP4. Check that a trailer with narration but no music still enables narration. Replay the rendered-page author question, verify its source URL and measure time to the visible answer. Revert and restart Relay to restore the former behavior.
+
 **Analyze tables report compatibility.** [web/analysis.js](../web/analysis.js) accepts the current insights report from [analysis_exports.py](../analysis_exports.py) and keeps the existing source, range, total and receipt checks. For a retried older export it compares the matching values after removing the version-specific insights fields from the preview. It keeps the existing request ID and verifies the receipt returned for that copy.
 
 Run `node --test test_analysis.js` and `Check.cmd --no-pause`. In Personal, open Analyze & Improve on a synthetic XLSX with Item, Target and Actual headers. Analyze the range in USD, save a verified copy, and recheck it. Revert and restart Relay to restore the former client behavior.
