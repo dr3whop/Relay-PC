@@ -1717,6 +1717,10 @@ function finishedMusic(job){
   return job.mode==='music'&&job.state==='done'&&!job.branched&&!job.removedMedia&&
     /^[a-f0-9]{24}$/.test(job.id)&&job.output==='Relay-music-'+job.id+'.wav';
 }
+function finishedMasteredAudio(job){
+  return job.state==='done'&&!job.branched&&!job.removedMedia&&
+    /^Relay-mastered(?: \(\d+\))?\.wav$/i.test(job.output);
+}
 function canCopyStoryboard(job){
   return personalPC()&&finishedMovie(job)&&typeof job.storyboard==='string'&&!!job.storyboard.trim();
 }
@@ -2730,32 +2734,51 @@ function safeOutline(raw){
   return '<svg xmlns="'+svgNamespace+'" width="'+width+'" height="'+height+'" viewBox="'+viewBox+'">'+paths.join('')+'</svg>';
 }
 function diagramSvg(html){
-  // Read the generated source as text. Never mount the downloaded HTML or execute its scripts.
-  const source=/<pre><code id="source">([\s\S]*?)<\/code><\/pre>/.exec(html)?.[1];
-  const lines=source?.split(/\r?\n/).map(line=>line.trim())||[];
-  const direction=/^flowchart (LR|RL|TD|TB|BT)$/.exec(lines[3])?.[1];
-  if(lines[0]!=='---'||lines[2]!=='---'||!direction)throw Error('Unsupported diagram');
+  // Read the saved source as text. The chat never mounts the HTML or executes its scripts.
+  const raw=/<pre><code id="source">([\s\S]*?)<\/code><\/pre>/.exec(html)?.[1];
+  if(!raw||raw.length>65536)throw Error('Unsupported diagram');
   const entities={'&amp;':'&','&lt;':'<','&gt;':'>'};
-  const label=text=>text.replace(/&(?:amp|lt|gt);/g,value=>entities[value])
-    .replace(/#([0-9]{1,3});/g,(_,code)=>String.fromCharCode(Number(code)));
-  const nodes=new Map(),edges=[];
-  let group='';
-  for(const line of lines.slice(4)){
-    const declaration=/^(node\d+)\["([^"]*)"\]$/.exec(line);
-    const edge=/^(node\d+) -->(?:\|"([^"]*)"\|)? (node\d+)$/.exec(line);
-    const section=/^subgraph group\d+\["([^"]*)"\]$/.exec(line);
-    if(declaration){
-      const [,id,caption]=declaration;
-      nodes.set(id,{label:label(caption),group});
-    }else if(edge){
-      const [,from,caption,to]=edge;
-      edges.push({from,to,label:label(caption||'')});
-    }else if(section)group=label(section[1]);
-    else if(line==='end')group='';
-    else throw Error('Unsupported diagram instruction');
+  let lines=raw.replace(/&(?:amp|lt|gt);/g,value=>entities[value]).trim().split(/\r?\n/).map(line=>line.trim());
+  if(lines[0]==='---'){
+    const closing=lines.indexOf('---',1);
+    if(closing<0)throw Error('Unsupported diagram');
+    lines=lines.slice(closing+1);
   }
-  if(!nodes.size||nodes.size>60||edges.length>120||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to)))
-    throw Error('Diagram is too large or incomplete');
+  lines=lines.filter(line=>line&&!line.startsWith('%%'));
+  const direction=/^(?:flowchart|graph) (LR|RL|TD|TB|BT);?$/.exec(lines.shift())?.[1];
+  if(!direction)throw Error('Unsupported diagram');
+  const label=text=>text.trim().replace(/^"(.*)"$/,'$1')
+    .replace(/#([0-9]{1,3});/g,(_,code)=>String.fromCharCode(Number(code)));
+  const nodes=new Map(),edges=[],groups=[];
+  function node(text){
+    const match=/^([a-z_][a-z0-9_-]*)(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))?$/i.exec(text.trim());
+    if(!match)throw Error('Unsupported diagram node');
+    const [,id,box,decision,round]=match;
+    const caption=box??decision??round;
+    const existing=nodes.get(id);
+    if(caption!==undefined||!existing)
+      nodes.set(id,{label:label(caption??id),group:groups.at(-1)??existing?.group??''});
+    return id;
+  }
+  for(const line of lines){
+    const section=/^subgraph (?:[a-z_][a-z0-9_-]*\[([^\]]*)\]|(.+))$/i.exec(line);
+    if(section){
+      groups.push(label(section[1]??section[2]));
+    }else if(line==='end'){
+      if(!groups.length)throw Error('Unsupported diagram group');
+      groups.pop();
+    }else{
+      const parts=line.split(/\s*-->(?:\|([^|]*)\|)?\s*/);
+      let from=node(parts[0]);
+      for(let i=1;i<parts.length;i+=2){
+        const to=node(parts[i+1]);
+        edges.push({from,to,label:label(parts[i]??'')});
+        from=to;
+      }
+    }
+    if(nodes.size>60||edges.length>120)throw Error('Diagram is too large');
+  }
+  if(!nodes.size||groups.length)throw Error('Incomplete diagram');
   const remaining=new Set(nodes.keys()),layers=[];
   while(remaining.size){
     const ready=[...remaining].filter(id=>!edges.some(e=>e.to===id&&e.from!==id&&remaining.has(e.from)));
@@ -2861,6 +2884,10 @@ function outputButton(job){
     if(!personalPC()||!finishedMusic(job))return '';
     return btn('playMusic','Play music','Play','secondary',job.output)+
       btn('download','Download WAV','Download','secondary',job.output)+aceLink;
+  }
+  if(personalPC()&&finishedMasteredAudio(job)){
+    return btn('playAudio','Play audio','Play','secondary',job.output)+
+      btn('download','Download WAV','Download','secondary',job.output);
   }
   if(job.state==='done'&&/^Relay-(qr-code|barcode)(?: \(\d+\))?\.png$/i.test(job.output)){
     const label=job.output.startsWith('Relay-qr-code')?'QR code':'Barcode';
@@ -4135,14 +4162,15 @@ async function handleActionClick(ev){
       await navigator.clipboard.writeText(job.storyboard);
       notify('Storyboard copied.');
     }
-    if(a==='playMusic'&&personalPC()){
-      const session=ticket,page=pageGeneration;
-      const available=()=>topicData.some(job=>finishedMusic(job)&&job.output===id);
+    if((a==='playMusic'||a==='playAudio')&&personalPC()){
+      const session=ticket,page=pageGeneration,music=a==='playMusic';
+      const playable=music?finishedMusic:finishedMasteredAudio;
+      const available=()=>topicData.some(job=>playable(job)&&job.output===id);
       if(!available())return;
       const audio=await api('download',{name:id});
       if(session!==ticket||page!==pageGeneration||!personalPC()||$('dialog').open||!available())return;
-      popup('Music preview',`<p>Generated with ${aceLink}</p>
-        <audio id="renderAudio" controls aria-label="Generated track"></audio>
+      popup(music?'Music preview':'Audio preview',`${music?`<p>Generated with ${aceLink}</p>`:''}
+        <audio id="renderAudio" controls aria-label="${music?'Generated track':'Mastered audio'}"></audio>
         ${btn('download','Download WAV','Download','secondary',id)}`,'renderAudio');
       renderURL=URL.createObjectURL(new Blob([audio],{type:'audio/wav'}));
       renderName=id;
