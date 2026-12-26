@@ -5075,3 +5075,11 @@ PR #210 passed 2,489 Python checks, 516 Node checks and dependencies, merged and
 The earlier indirect folder request said dry run in a guide response but did not produce a plan. The folder name contained Relay. The old Help classifier interpreted that path component as a reference to the app and treated the surrounding how clause as a guide question. The candidate masks quoted or bare Windows paths during the Help decision only. The initial focused regression caught an escape error that matched forward slashes alone. The corrected test uses real Windows separators and also verifies an explicit Relay setup question.
 
 The media compatibility wheel archives were removed. Automatic command review blocked removal of the isolated extraction directory. The test files and all managed user-facing audit artifacts from those checks were cleaned independently.
+
+## 2026-12-26T03:08:48-05:00 — Live folder dry run and workbook draft candidate
+
+PR #211 passed 2,490 Python and 516 Node checks with dependencies, merged, and was deployed on synchronized Windows main. The indirect request for a folder whose path contains Relay produced a verified JSON dry-run report in 6.641 seconds. It proposed two moves and reported that no files moved. Both original synthetic files remained and the report and test chat were removed.
+
+A first live visual test rendered the original 512 × 512 PNG in 89.52 seconds. Its immediate revision exceeded the audit client's 25-second HTTP read timeout before acknowledgement. The queue was inspected before restart and showed no outstanding audit work. The new replay uses an 85-second acknowledgement window and reuses the request ID if needed. No completed visual follow-up is attributed to the first run.
+
+The native Excel route previously reached review with a denial and no usable table. The draft candidate explains the native export contract, checks headings and row widths, retries malformed content once and carries a literal requested title into the existing safe proposal name. An initial regression showed a single prose line could pass as a one-cell header. Tightening the header-only check now causes a retry and the test verifies the named .xlsx review.

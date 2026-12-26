@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Native Excel drafts
+
+Excel mode validates workbook rows before showing the save review. A malformed draft gets one retry, and an explicitly supplied title can name the workbook through the existing file checks.
+
 ### Temporary folder and Help requests
 
 Help uses the surrounding question to identify a request about Relay. Windows paths no longer act as Help references, so an Auto request can plan organization for a local folder with Relay in its name.

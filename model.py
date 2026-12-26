@@ -1267,10 +1267,13 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 "Use a table comparing evidence and limitations where useful. "
                 "Avoid unsupported claims and speculative benefits. Base all numbers on evidence.")
     elif mode=="xlsx":
-        q+=("\nReturn only the requested CSV data. For a single-series chart put # relay-chart: "
-            "followed by bar, column or line on the first line. Next write a header with TWO fields, "
-            "a category heading and the measure. Put each category and value on its own row. "
-            "Use the requested values exactly. Never transpose the categories into column headers.")
+        q+=("\nRelay creates the native Excel .xlsx workbook from these cells. Write its CSV header and rows now. "
+            "Put each record on its own row and keep the requested values and columns. "
+            "For an unspecified general list or blank template, provide the requested number of sample or empty rows. "
+            "Leave explanations and file creation to Relay. "
+            "If the user explicitly names the workbook, put # relay-title: followed by that exact name before the CSV. "
+            "For an explicit single-series chart request, put # relay-chart: bar, column or line before the header, "
+            "after the title if present. Use a category column and a numeric value column for that chart.")
     if mode=="chat" and sources and job["context"].get("academicSearch"):
         q+=("\nUse just this paper. Unless asked otherwise, give 3 to 5 short sentences in one paragraph. "
             "Start with what was measured, then what the authors think it means. Mention a specific detail "
@@ -1392,7 +1395,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                         "Move detail into Notes: on each slide. Do not repeat the previous document.")
         elif recovery=="worksheet":
             directive+=(" Correct the workbook now. "+layout_error+
-                        " Provide a column for labels and another for values. Include the requested chart line.")
+                        " Supply the requested CSV header and complete rows. Include the chart line only for a requested chart.")
         elif recovery:
             # This instruction and its smaller budget apply to just one generation.
             directive+=" Finish now using the existing results. Preserve the user's requirements and do not repeat completed changes."
@@ -1620,7 +1623,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 elif mode not in ("xlsx","pptx"):
                     heading="## References" if paper else "## Search sources" if mode=="docx" else "Search sources"
                     text+="\n\n"+heading+"\n"+references
-            if mode=="pptx" or (mode=="xlsx" and "# relay-chart:" in text):
+            if mode in ("pptx","xlsx"):
                 try:
                     if mode=="pptx":
                         from presentation_export import check_draft
@@ -1634,8 +1637,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                         if photos:
                             job["_publicPictures"]=used
                     else:
-                        from desk import make_file
-                        make_file("Report.xlsx",text)
+                        from spreadsheet_export import check_workbook_draft
+                        data,chart,title=check_workbook_draft(text)
+                        if chart:
+                            from desk import make_file
+                            make_file("Report.xlsx",text)
                 except ValueError as issue:
                     if retries or continuations:
                         raise
@@ -1650,9 +1656,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 from output_names import descriptive_name
                 subject=text
                 if mode=="xlsx":
-                    from spreadsheet_export import _read
-                    data,chart=_read(text)
-                    subject=f"{data[0][1]} by {data[0][0]}" if chart else job["prompt"]
+                    request=job["prompt"].casefold()
+                    if title and title.casefold() in request:
+                        subject=title
+                    else:
+                        subject=f"{data[0][1]} by {data[0][0]}" if chart else job["prompt"]
                 name=("Relay-"+job["id"][:8]+"."+mode if job["context"].get("document") else
                       descriptive_name(subject, mode,
                                        {"xlsx":"Workbook","docx":"Document","pptx":"Presentation"}[mode]))
