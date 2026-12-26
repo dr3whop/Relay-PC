@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Indirect public lookup
+
+Personal Auto can select public search from everyday wording. The query remains bound to a literal phrase in a screened public request.
+
 ## December 26, 2026 · Local media revision recovery
 
 Auto keeps access to the verified adjacent render across a temporary planner failure. The normal revision path retains the original scene, local-only instruction and export settings.

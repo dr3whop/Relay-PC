@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Indirect public lookup wording
+
+Personal Auto offers screened standalone public requests to the checked web selector without requiring a particular opening phrase. Search still requires an exact phrase from the request and excludes attached or private content.
+
 ### Revision source recovery
 
 Personal Auto keeps a scoped receipt for the last generated image, clip or movie when a revision encounters a temporary planning failure. The follow-up still uses that receipt and the original settings. A request that clearly asks for another render can receive a focused routing recheck.

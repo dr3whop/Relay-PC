@@ -235,6 +235,7 @@ _ROUTE_INSTRUCTIONS = (
     '"dimensions":{"width":20,"depth":20,"height":4}}}. Existing STL geometry defects use mesh_repair. '
     'For a request to generate a clip without a scene or duration, return {"t":"video"}. '
     'For a request for a local forecast without a location, return {"t":"weather"}. '
+    "Use web for requested online evidence or a current public fact. Its query must be a short exact phrase from the request. "
     'For diagram, return a short connection sequence in source such as "Form -> Server -> Database". '
     "Use xlsx for a downloadable Excel workbook; omit file unless an input workbook is attached. "
     "For dataset_curator set redact_emails true when the user asks to remove personal values, anonymize examples or mask email addresses. "

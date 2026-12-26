@@ -1068,6 +1068,31 @@ class Jobs(TestCase):
         self.assertNotIn("image-question", route.call_args.args[4])
         self.assertEqual(row["files"], [name])
 
+    def test_public_search_choice_accepts_natural_wording_and_requires_a_literal_query(self):
+        from orchestrator import UtilityRouting, _semantic_utility
+
+        prompt = "Look online for today's Python stable release."
+        for query, expected in (("today's Python stable release", "web"), ("latest Java release", None)):
+            choice = UtilityRouting((dict(tool="web", arguments={"query": query}),))
+            with self.subTest(query=query), mock.patch("orchestrator._utility_steps", return_value=choice) as route:
+                result = _semantic_utility(self.core, self.owner, dict(prompt=prompt), None)
+                self.assertIn("web", route.call_args.args[4])
+                self.assertEqual(result.kind if result else None, expected)
+        self.web.assert_not_called()
+
+    def test_public_search_choice_cannot_send_private_or_local_requests(self):
+        from orchestrator import UtilityRouting, _semantic_utility
+
+        attachment = self.core.upload("sample.txt", b"Fixture content", projects.OWNER)
+        choice = UtilityRouting((dict(tool="web", arguments={"query": "Python stable release"}),))
+        for data in (dict(prompt="Look online for my Python stable release."),
+                     dict(prompt="Python stable release. Keep it local."),
+                     dict(prompt="Find the Python stable release.", files=[attachment])):
+            with self.subTest(data=data), mock.patch("orchestrator._utility_steps", return_value=choice) as route:
+                self.assertIsNone(_semantic_utility(self.core, self.owner, data, None))
+                self.assertNotIn("web", route.call_args.args[4])
+        self.web.assert_not_called()
+
     def test_weather_without_a_city_or_zip_asks_before_search_or_chat(self):
         with mock.patch("orchestrator._utility_steps", return_value=()):
             for prompt in ("what is the weather?", "What's the weather like today?",
