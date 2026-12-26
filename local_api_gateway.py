@@ -36,10 +36,11 @@ class CompletionInput:
 
 
 class GatewayActor(dict):
-    def __init__(self, session, inputs):
+    def __init__(self, session, inputs, *, satellite=False):
         super().__init__(session)
         self.history = inputs.history
         self.instructions = inputs.instructions
+        self.satellite = satellite
 
 
 def _content(value):
@@ -116,19 +117,24 @@ async def _events(body):
     yield 'data: [DONE]\n\n'
 
 
-async def _run_completion(core, request, header, session, inputs):
+async def _run_completion(core, request, header, session, inputs, *, satellite_identity=None):
     stopped=Event()
     deadline=monotonic()+TIMEOUT
-    actor=GatewayActor(session,inputs)
+    actor=GatewayActor(session,inputs,satellite=satellite_identity is not None)
+    identity=satellite_identity or (lambda: _identity(core,header))
     created={}
 
     def submit():
         payload={'mode':'chat','autoRoute':True,'prompt':inputs.prompt,'requestId':secrets.token_hex(16)}
-        decision=orchestrator.plan_turn(core,actor,payload,cancelled=stopped.is_set)
+        decision=None if satellite_identity else orchestrator.plan_turn(core,actor,payload,cancelled=stopped.is_set)
         with core.lock:
-            if stopped.is_set() or _identity(core,header) is not session:
+            if stopped.is_set() or identity() is not session:
                 raise GatewayError(401,'The local access key changed.','invalid_api_key')
-            result=orchestrator.submit(core,actor,payload,decision=decision)
+            if satellite_identity:
+                payload.pop('autoRoute')
+                result=core.submit(payload,actor,setting=True)
+            else:
+                result=orchestrator.submit(core,actor,payload,decision=decision)
             if result.get('id'):
                 created['id']=result['id']
             return result
@@ -141,7 +147,7 @@ async def _run_completion(core, request, header, session, inputs):
                 raise GatewayError(504,'Relay did not finish the request in time.','timeout')
             if await request.is_disconnected():
                 raise GatewayError(400,'The local client disconnected.','client_disconnected')
-            if _identity(core,header) is not session:
+            if identity() is not session:
                 raise GatewayError(401,'The local access key changed.','invalid_api_key')
             if worker.done():
                 result=worker.result()
@@ -169,13 +175,17 @@ async def _run_completion(core, request, header, session, inputs):
             worker.exception()
 
 
-async def respond(core, request, local_request, bounded):
+async def respond(core, request, local_request, bounded, *, satellite_identity=None):
     """Expose only the PC's configured text model and its ordinary task safeguards."""
     try:
-        if not local_request(request):
-            raise GatewayError(403,'Use this API on the Relay PC.','local_only')
         header=request.headers.get('authorization','')
-        session=_identity(core,header)
+        if local_request(request):
+            satellite_identity=None
+            session=_identity(core,header)
+        elif satellite_identity is not None:
+            session=satellite_identity()
+        else:
+            raise GatewayError(403,'Use this API on the Relay PC.','local_only')
         model=getattr(core.studio,'primary_model',ORA) if core.pref('model') else None
         if request.url.path=='/v1/models' and request.method=='GET':
             listed=[{'id':model,'object':'model','created':0,'owned_by':'relay-local'}] if model else []
@@ -192,7 +202,7 @@ async def respond(core, request, local_request, bounded):
         except (ValueError,RecursionError):
             raise GatewayError(400,'The request body is not valid JSON.') from None
         inputs=parse_completion(data,model)
-        job=await _run_completion(core,request,header,session,inputs)
+        job=await _run_completion(core,request,header,session,inputs,satellite_identity=satellite_identity)
         body=_completion(job,model)
         return (StreamingResponse(_events(body),media_type='text/event-stream') if inputs.stream
                 else JSONResponse(body))

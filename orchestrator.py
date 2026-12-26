@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from desk import NAME_LIMIT, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
 from event_reflexes import chat_status as _event_reflex_status
 from episodic_memory import chat_recall as _episodic_recall
+from mesh_nodes import chat_status as _mesh_satellite_status
 from bambu_print_studio import (
     _print_result,
     _filament_utility,
@@ -923,7 +924,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           "event_reflexes", "episodic_recall", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "event_reflexes", "episodic_recall", "mesh_satellite_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -2393,6 +2394,7 @@ def _self_utility(core, job, kind, arguments, cancelled):
 _STANDALONE_UTILITIES = {
     "event_reflexes": _event_reflex_status,
     "episodic_recall": _episodic_recall,
+    "mesh_satellite_status": _mesh_satellite_status,
     "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
     "clipboard_history": _clipboard_history,

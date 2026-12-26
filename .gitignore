@@ -418,6 +418,9 @@
 !/recurrences.py
 !/event_reflexes.py
 !/episodic_memory.py
+!/mesh_nodes.py
+!/tools/mesh_satellite.py
+!/tests/test_mesh_nodes.py
 !/tests/test_episodic_memory.py
 !/tests/test_event_reflexes.py
 !/tests/test_recurrences.py

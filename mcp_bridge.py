@@ -266,6 +266,11 @@ class Bridge:
         return None
 
 
+def satellite_rpc(message, library):
+    """A mesh grant carries only the read-only Personal Library export over MCP."""
+    return rpc_response(message, ("library_search",), lambda _, arguments: library(arguments["query"]), "1.0")
+
+
 def rpc_response(message, exports, call, version):
     request_id = message.get("id") if isinstance(message, dict) else None
     response = {"jsonrpc": "2.0", "id": request_id}

@@ -5,6 +5,21 @@ from threading import Lock
 from time import monotonic
 
 
+def private_proxy_identity(request, port, origin_pattern):
+    """Return the forwarded HTTPS host and login only from the local Serve proxy boundary."""
+    headers = request.headers
+    host = headers.get("host", "").lower()
+    forwarded = headers.get("x-forwarded-host", "").lower()
+    origin = "https://" + forwarded
+    login = headers.get("tailscale-user-login", "")
+    if (request.client is None or request.client.host not in {"127.0.0.1", "::1"}
+            or not origin_pattern.fullmatch(origin) or host not in {forwarded, f"127.0.0.1:{port}"}
+            or not login or headers.get("x-forwarded-proto") != "https"
+            or "tailscale-funnel-request" in headers or headers.get("origin", origin).lower() != origin):
+        return None
+    return origin, login
+
+
 def bearer_matches(header, token):
     scheme, _, supplied = header.partition(" ")
     return (scheme.lower() == "bearer" and supplied.isascii() and len(supplied) == len(token)

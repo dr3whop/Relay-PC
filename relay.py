@@ -97,6 +97,7 @@ from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audi
                     recent_pairing_events, revoke_paired_session, save_paired_session)
 from security import LocalAPIKey, PairingCooldown
 import local_api_gateway
+import mesh_nodes
 import mcp_bridge
 from model import Studio, Stopped, run_job, visible
 from vision_images import IMAGE_TYPES, image_url
@@ -215,6 +216,7 @@ class Relay:
         self.offline=self.desk.offline
         self.mcp=mcp_bridge.Bridge(self.desk.mcp_config())
         self.local_api_key=LocalAPIKey()
+        self.mesh=mesh_nodes.MeshNodes()
         self.tray_drafts=None
         self.github=None
         self.webhook_bridge = orchestrator.configured_webhook_bridge()
@@ -817,6 +819,8 @@ class Relay:
             if isinstance(session,local_api_gateway.GatewayActor):
                 meta["gatewayHistory"]=session.history
                 meta["gatewayInstructions"]=session.instructions
+                if session.satellite:
+                    meta.update(memoryOff=True, meshInference=True)
                 private=True
             if utility:
                 meta.update(chatUtility=utility, memoryOff=True)
@@ -2002,6 +2006,8 @@ class Relay:
         if name=="tray_draft":
             check(pc and not self.offline and self.tray_drafts, "Open Relay from the Windows command bar.")
             return orchestrator.tray_draft(self,session,d)
+        if name=="mesh_settings":
+            return self.mesh.settings(self,session,d,PORT)
         if name=="local_api_settings":
             check(pc and not self.offline and not self.stopping.is_set(), "Use Connections in Personal on this PC.")
             project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
@@ -2739,7 +2745,12 @@ def make_app(core, request_restart=None):
         try:
             path=r.url.path
             if path in ("/v1/models","/v1/chat/completions"):
-                return await local_api_gateway.respond(core,r,local_system_request,bounded)
+                return await local_api_gateway.respond(core,r,local_system_request,bounded,
+                    satellite_identity=lambda: core.mesh.authenticate(core,r,"inference",PORT).session)
+            if path.startswith("/v1/mesh/"):
+                return await mesh_nodes.respond(core,r,bounded,PORT)
+            if path=="/api/mesh_settings" and not local_system_request(r):
+                return JSONResponse({"error": "Manage satellite keys on the PC."},403)
             if path=="/api/mcp":
                 return await mcp_response(core,r)
             bridge = _BRIDGE_API.fullmatch(path)

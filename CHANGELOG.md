@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Private Mesh Satellite Nodes
+
+Add per-peer access to local inference, Personal Library search and native video and music queues over private Tailscale HTTPS.
+
 ## December 26, 2026 · Episodic project and print memory
 
 Add opt-in, PC-only recall with source receipts, print outcomes, project exclusions and separate cross-project access.

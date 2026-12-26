@@ -172,6 +172,12 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
 | `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
 
+### Mesh satellites
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `mesh_satellite_status` | A read-only count of current mesh keys and each scope. Personal on the PC only. Grant or revoke keys in Connections. | library, video, music |
+
 ### Episodic project recall
 
 | Tool | Result and scope | Common next steps |

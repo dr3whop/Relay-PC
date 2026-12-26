@@ -58,7 +58,7 @@ def record_job(core, jid):
         meta = row["context"]
         if (row["state"] != "done" or row["origin"] != "desktop" or not _enabled(config, row["project"])
                 or row["mode"] in {"desktop", "code", "launch"} or meta.get("clipboard")
-                or meta.get("recurrence") or _utility(meta) == "episodic_recall"):
+                or meta.get("recurrence") or meta.get("meshInference") or _utility(meta) == "episodic_recall"):
             return
         project = row["project"]
         if not core.one("SELECT id FROM project_spaces WHERE id=?", project):
