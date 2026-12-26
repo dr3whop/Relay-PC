@@ -22,6 +22,7 @@ def migrate(db, desk):
     import preferences
     import conversations
     import evidence_store
+    import episodic_memory
     import comfy_jobs
     import role_registry
     import project_spaces
@@ -65,6 +66,7 @@ def migrate(db, desk):
         comfy_jobs.migrate(db)
         role_registry.migrate(db)
         project_spaces.migrate(db)
+        episodic_memory.migrate(db)
         space_files.migrate(db)
         library_index.migrate(db)
         learning.migrate(db)

@@ -97,7 +97,9 @@ def parse_telemetry(payload):
     job = report.get("subtask_name") or report.get("gcode_file") or None
     if isinstance(state, str) and state.upper() in {"IDLE", "FINISH", "FAILED"}:
         job = None
+    current_tray = _number(_object(report.get("ams")).get("tray_now"), 0, 15)
     return {
+        **({"current_tray": current_tray} if type(current_tray) is int else {}),
         "nozzle_temp_c": _number(report.get("nozzle_temper")),
         "bed_temp_c": _number(report.get("bed_temper")),
         **({"nozzle_target_c": _number(report["nozzle_target_temper"], 0, 300)}
@@ -113,6 +115,20 @@ def parse_telemetry(payload):
         "print_state": state,
         "ams_trays": trays,
     }
+
+
+def active_material(snapshot):
+    slot = snapshot.get("current_tray")
+    if type(slot) is not int:
+        return None
+    for tray in snapshot.get("ams_trays", ()):
+        unit = _number(tray.get("ams_id"), 0, 3)
+        index = _number(tray.get("tray_id"), 0, 3)
+        material = tray.get("filament_type")
+        if (type(unit) is int and type(index) is int and 4 * unit + index == slot
+                and isinstance(material, str) and material.isprintable()):
+            return material[:40]
+    return None
 
 
 def _print_error(value):

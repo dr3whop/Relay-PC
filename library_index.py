@@ -71,6 +71,16 @@ def _verified(core, row):
     return raw if sha256(raw).hexdigest() == row["sha256"] else None
 
 
+def linked_receipts(core, project, names):
+    """Return existing Library references for the original job inputs only."""
+    receipts = []
+    for name in names[:2]:
+        row = core.one("SELECT * FROM library_sources WHERE project=? AND name=?", project, name)
+        if row and _verified(core, row) is not None:
+            receipts.append({key: row[key] for key in ("id", "name", "sha256")})
+    return receipts
+
+
 def _public(row, current):
     return dict(id=row["id"], name=row["name"], sha256=row["sha256"], count=row["count"],
                 indexedAt=row["indexedAt"], current=current,

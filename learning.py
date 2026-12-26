@@ -943,6 +943,16 @@ def dispatch(core, session, project, version, data):
                     profile=state["profile"], config=state["config"], method=METHOD, rule=summary,
                     reviewSkills=skills, reviewProgress=progress, codeChanges=changes)
 
+def observe_episode(core, jid):
+    from episodic_memory import record_job
+
+    try:
+        record_job(core, jid)
+    except (ValueError, OSError, sqlite3.Error):
+        # Optional memory cannot derail the completed task.
+        return
+
+
 def completed(core, job):
     """Observe eligible completed Chat only. Never replace, fail or replay the user's job."""
     try:

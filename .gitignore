@@ -417,6 +417,8 @@
 !/web/assistant-profiles.css
 !/recurrences.py
 !/event_reflexes.py
+!/episodic_memory.py
+!/tests/test_episodic_memory.py
 !/tests/test_event_reflexes.py
 !/tests/test_recurrences.py
 !/web/recurrences.js

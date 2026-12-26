@@ -677,6 +677,7 @@ const workspaceFilters=[['all','All'],['media','Media & Audio'],['cad','3D & CAD
 function workspaceLinks(){
   return [data?.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3','secondary'):'',
     library&&data?.pc&&data.workspace?btn('library','Library','BookOpen','secondary'):'',
+    data?.pc&&data.workspace&&!data.offline?btn('episodicOpen','Project memory','NotebookText','secondary'):'',
     analysis&&data?.pc&&!namedProject()?btn('analysis','Analyze a file','FileSpreadsheet','secondary'):''].join('');
 }
 function activityMenu(){
@@ -2429,6 +2430,102 @@ function renderFilePage(){
     `<div class="stack"><div class="workspace-filters" role="group" aria-label="Filter workspace files">${filters}</div>
     <div class="workspace-links">${workspaceLinks()}</div>${fileRows(false,displayed)}</div>`);
 }
+function episodicWorkspace(){
+  const session=ticket,revision=data?.workspace?.version,selected=data?.workspace?.project;
+  popup('Project memory',`<form class="stack" id="episodeSearch">
+    <label>Subject, project, or material<input id="episodeQuery" maxlength="200" placeholder="Search or leave blank for recent activity"></label>
+    ${selected==='owner'?'<label><input id="episodeCross" type="checkbox"> Include other projects</label>':''}
+    <div class="split"><button type="submit" class="primary">Search</button>
+      ${btn('episodicPrint','Record print outcome','Layers3','secondary')}
+      ${selected==='owner'?btn('episodicSettings','Memory settings','Settings','secondary'):''}</div>
+    <div class="stack" id="episodeMatches" aria-live="polite"></div>
+  </form>`,'episodicWorkspace');
+  const form=$('episodeSearch'),results=$('episodeMatches');
+  let serial=0;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const request=++serial;
+    results.textContent='Checking local receipts…';
+    try{
+      const {matches}=await api('episodic_memory',{op:'search',query:$('episodeQuery').value,
+        cross_project:$('episodeCross')?.checked===true});
+      if(session!==ticket||revision!==data?.workspace?.version||!form.isConnected||request!==serial)return;
+      results.innerHTML=matches.length?matches.map(item=>{
+        const title=item.kind==='print'?item.label:item.title;
+        const temperatures=[['nozzle_c','Nozzle'],['bed_c','Bed']].filter(([key])=>Number.isFinite(item[key]))
+          .map(([key,label])=>label+' '+item[key]+' °C');
+        const print=[item.material,item.outcome,...temperatures].filter(Boolean).join(' · ');
+        const source=item.kind==='print'?item.source+' · Receipt '+item.id:'Chat receipt '+item.id;
+        const links=(item.sources||[]).map(link=>`<li><a href="${esc(link.url)}" target="_blank"
+          rel="noopener noreferrer">${esc(link.title)}</a> · ${esc(link.kind)}</li>`).join('');
+        const libraryLinks=(item.library||[]).map(ref=>`<li>Library receipt · ${esc(ref.name)}</li>`).join('');
+        const same=item.project===selected;
+        return `<section class="card stack"><div><strong>${esc(title)}</strong>
+          <p class="small">${esc(item.projectName)} · ${when(item.date)} · ${esc(source)}</p></div>
+          ${print?'<p>'+esc(print)+'</p>':''}
+          ${item.notes||item.excerpt?'<p>'+esc(item.notes||item.excerpt)+'</p>':''}
+          ${item.artifact&&!same?'<p>Verified file · '+esc(item.artifact)+'</p>':''}
+          ${links||libraryLinks?'<ul>'+links+libraryLinks+'</ul>':''}
+          ${same&&item.topic?btn('chat','Open chat','MessageSquare','secondary mini',item.topic):''}
+          ${same&&item.artifact?btn('download','Download verified file','Download','secondary mini',item.artifact):''}
+        </section>`;
+      }).join(''):'<p>No matches in the selected project scope.</p>';
+    }catch(error){if(form.isConnected&&request===serial)results.textContent=error.message}
+  };
+}
+function episodicPrintForm(){
+  popup('Record print outcome',`<form class="stack" id="episodePrint">
+    <label>Print name<input name="label" maxlength="100" required></label>
+    <label>Filament or material<input name="material" maxlength="40" required></label>
+    <label>Nozzle in °C<input name="nozzle_c" type="number" min="1" max="300" step="any"></label>
+    <label>Bed in °C<input name="bed_c" type="number" min="1" max="120" step="any"></label>
+    <label>Outcome<select name="outcome"><option value="passed">Passed</option><option value="failed">Failed</option><option value="untested">Untested</option></select></label>
+    <label>Notes<textarea name="notes" maxlength="600"></textarea></label>
+    <button class="primary" type="submit">Save print receipt</button>
+  </form>`,'episodicPrint');
+  const form=$('episodePrint');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const submit=form.querySelector('button[type=submit]');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    try{
+      const fields=Object.fromEntries(new FormData(form));
+      for(const key of ['nozzle_c','bed_c'])fields[key]=fields[key]?Number(fields[key]):null;
+      await api('episodic_memory',{op:'print',...fields});
+      if(form.isConnected){episodicWorkspace();notify('Print receipt saved.')}
+    }catch(error){notify(error.message)}
+    finally{submit.disabled=false}
+  };
+}
+async function episodicSettings(){
+  const session=ticket,revision=data?.workspace?.version;
+  const config=await api('episodic_memory',{op:'settings'});
+  if(session!==ticket||revision!==data?.workspace?.version||namedProject())return;
+  popup('Episodic memory',`<form class="stack" id="episodeSettings">
+    <p>Keep local references to eligible chats, files, research and print receipts. Pause keeps receipts available for search. Excluding a project removes its saved references.</p>
+    <label>Collection<select name="state">${[['off','Off'],['on','On'],['paused','Paused']].map(([id,label])=>
+      '<option value="'+id+'"'+(config.state===id?' selected':'')+'>'+label+'</option>').join('')}</select></label>
+    <label><input name="cross_project" type="checkbox" ${config.cross_project?'checked':''}> Allow cross-project recall in Personal</label>
+    <fieldset><legend>Exclude projects</legend>${config.projects.map(project=>
+      `<label><input type="checkbox" name="excluded" value="${esc(project.id)}" ${config.excluded.includes(project.id)?'checked':''}> ${esc(project.name)}</label>`).join('')}</fieldset>
+    <div class="split">${btn('episodicClear','Clear saved receipts…','Trash2','secondary mini')}
+      <button type="submit" class="primary">Save memory settings</button></div>
+  </form>`,'episodicSettings');
+  const form=$('episodeSettings');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const fields=new FormData(form), submit=form.querySelector('button[type=submit]');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    try{
+      await api('episodic_memory',{op:'save',state:fields.get('state'),cross_project:fields.has('cross_project'),
+        excluded:fields.getAll('excluded')});
+      if(form.isConnected){closePop();notify('Episodic memory settings saved.')}
+    }catch(error){notify(error.message)}
+    finally{submit.disabled=false}
+  };
+}
 function forgetFile(name){
   previews.delete(name);
   artifactPreviews.delete(name);
@@ -3996,6 +4093,7 @@ function settings(selected='models'){
   </details>
   ${githubIssues&&data.pc&&!data.offline&&data.github&&!namedProject()?btn('github','GitHub issues','Link','secondary'):''}
   ${connections?btn('connections','Connections','Link','secondary'):''}
+  ${data.offline?'':btn('episodicSettings','Episodic memory','NotebookText','secondary')}
   <details><summary>Word, PDF and Slides copies</summary>
     <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Use Edit draft to export a PDF of your text. Copies can use attached Relay files.</p>
     <div class="split"><strong>${data.documentCopies?'Enabled':'Disabled'}</strong>${btn('documentAccess',data.documentCopies?'Turn off':'Enable','FileText','secondary mini')}</div>
@@ -4649,6 +4747,21 @@ async function handleActionClick(ev){
     if(a==='settingsAdvanced')return settings('models');
     if(a==='settingsSystem')return settings('system');
     if(a==='reflexSettings')return await reflexSettings();
+    if(a==='episodicOpen')return episodicWorkspace();
+    if(a==='episodicPrint')return episodicPrintForm();
+    if(a==='episodicSettings')return await episodicSettings();
+    if(a==='episodicClear'){
+      popup('Clear episodic memory?',`<p>Remove saved receipts and references. Your source chats and files stay in their projects.</p>
+        <div class="split">${btn('episodicSettings','Cancel','X','secondary')}
+        ${btn('episodicClearConfirm','Clear receipts','Trash2','secondary danger')}</div>`,'episodicClear');
+      return;
+    }
+    if(a==='episodicClearConfirm'&&liveDialog==='episodicClear'){
+      await api('episodic_memory',{op:'clear'});
+      await episodicSettings();
+      notify('Episodic receipts cleared.');
+      return;
+    }
     if(a==='reflexApprove'||a==='reflexDismiss'){
       await api('event_reflexes',{op:a==='reflexApprove'?'approve':'dismiss',id});
       await refresh(true);

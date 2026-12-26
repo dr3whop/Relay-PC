@@ -91,6 +91,7 @@ CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
     CAPABILITY_REFERENCE, "Printing, hardware and workspace",
     "Files, analysis and diagnostics", "Chat, research and media", "Relay self-diagnostics",
+    "Episodic project recall",
 })
 
 _HELP_GUIDES = {
@@ -129,7 +130,7 @@ _HELP_ALIASES = {
     "gallery": "gallery galleries artifacts exports",
     "tool-results": "followup followups suggestion suggestions ghost raw json results screenshot screenshots",
     "clipboard": "clipboard copied snippet snippets",
-    "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback",
+    "memory": "memory learning learn improve improvement improvements remember mistakes corrections feedback episodic recall receipts",
     "schedule": "schedule schedules scheduled scheduling reminder reminders timed recurring",
     "capabilities": "capability capabilities features tools skills",
 }
