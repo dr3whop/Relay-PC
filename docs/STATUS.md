@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Mesh repair and P1S preflight
+
+Repair preserves the source and generates a verified 3MF copy by default. Print Studio checks topology, bounds and the chosen filament feed route before slicing. Explicit STL exports are also available.
+
 ### Personal Auto capability reference
 
 The bundled reference covers each registered capability's result, limits and possible next steps. Check.cmd validates the registry and guide together. Installed chat verification is recorded in the [field journal](HUMAN_CHAT_AUDIT_NOTES.md).

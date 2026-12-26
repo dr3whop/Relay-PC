@@ -225,7 +225,7 @@ _ROUTE_INSTRUCTIONS = (
     "For a Wi-Fi QR request use barcode with the stated ssid, password, security and hidden fields. "
     "Do not construct Wi-Fi syntax in payload; use payload only for the supplied text or link. "
     "Use maker for material weight and duration from G-code, and slicer_inspector for plate temperatures or settings. "
-    "Use bambu_print_studio with action preflight for feed safety involving an AMS and material such as 95A TPU. "
+    "Use bambu_print_studio preflight for slicer feed safety. Mesh repair includes geometry and filament preflight. "
     "Supply ams_mapping only as an object mapping explicit filament IDs to slots or external. Omit it for a generation name. "
     "Use nozzle_advisor for settings advice about a specific filament. Use print_bed_packer for arranging attached STLs; "
     "its only arguments are the bed dimensions. "

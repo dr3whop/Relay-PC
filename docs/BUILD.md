@@ -762,6 +762,14 @@ The chat forecast rounds temperatures to integers before displaying them. A read
 3. From the Windows checkout, run the weather and orchestration unittest files and then Check.cmd. Test a ZIP, a city and state, a weekend clarification and both provider paths with synthetic responses. In online Personal Auto, submit “weather in Columbus OH” and check the location and source. No package or profile migration is needed. Roll back by reverting the change and restarting Relay.
 4. In [orchestrator.py](../orchestrator.py), `pending_weather_request` accepts an omitted or empty location from the router. `_weather_followup` also accepts a qualified city or ZIP after “how about” or “what about” when the preceding completed turn in the same PC conversation was a forecast. Both forms reuse the scoped, cancellable provider path and the prior forecast period. To reproduce, ask “will it rain this weekend?” and reply “45013.” In another chat ask “weather 45013?” and then “how about columbus ohio?” Verify the same Columbus follow-up in a fresh chat cannot inherit weather context.
 
+## Repaired geometry and P1S preflight
+
+`mesh_repair.inspect_or_repair` loads bounded STL and 3MF inputs, makes supported topology repairs and reads the chosen export back to check dimensions, faces and volume. The repaired 3MF contains geometry. Slice it again to get toolpaths and settings for the new mesh.
+
+`bambu_print_studio.preflight_mesh` accepts the verified artifact or a model inspection, plus the specified filament and feed route. It checks topology, [first-generation AMS material guidance](https://cdn1.bambulab.com/documentation/quick-start-0fa3c8ddd3d3f/AMS/English%20version-Quick%20Start%20Guide%20for%20AMS.pdf#page=2) and [the P1S build volume](https://cdn1.bambulab.com/documentation/quick-start-59b0cefdc0fc4/P1S/English%20version-Quick%20Start%20Guide%20for%20P1S.pdf#page=13). The existing `trimesh` dependency provides the [3MF exporter and simple repairs](https://github.com/mikedh/trimesh). Personal Auto publishes the repaired artifact with the findings. `CadResult.print_preflight` uses the same geometry path when requested.
+
+Run `python -m unittest tests.test_mesh_repair tests.test_bambu_print_studio tests.test_capability_knowledge` and then `Check.cmd --no-pause`. Verify a repair and 95A TPU feed check using a box fixture with a missing triangle. Revert the mesh worker, preflight, dispatch and 3MF output allowance together to roll back. No profile migration is required.
+
 ## Capability registry and help parity
 
 Declare the purpose, typed parameters, output, scope and downstream IDs through `capability_registry._tool`. Keep required alternatives in `_INPUTS` or `_ACTION_INPUTS`. Ora's compact first-pass manifest keeps the existing format. The full manifest supplies outputs, boundaries and links during review. Related steps still pass the normal orchestration, eligibility and approval checks.

@@ -1,4 +1,4 @@
-"""Inspect uploaded STL or 3MF geometry and prepare a verified STL copy."""
+"""Inspect uploaded STL or 3MF geometry and prepare a verified geometry copy."""
 from io import BytesIO
 from pathlib import PurePosixPath
 from zipfile import BadZipFile, ZipFile
@@ -132,34 +132,52 @@ def _read_meshes(raw, extension):
             meshes.append(mesh)
         check(meshes, "The file contains no mesh geometry.")
         return meshes
-    except (BadZipFile, KeyError, IndexError, TypeError, OSError, OverflowError, etree.LxmlError) as exc:
+    except (BadZipFile, KeyError, IndexError, AttributeError, TypeError, OSError, OverflowError, etree.LxmlError) as exc:
         raise ValueError(_INVALID) from exc
 
 
 def _statistics(meshes):
     bounds = np.stack([mesh.bounds for mesh in meshes])
     dimensions = np.max(bounds[:, 1], axis=0) - np.min(bounds[:, 0], axis=0)
-    boundary = non_manifold = degenerate = 0
+    boundary = loops = non_manifold = degenerate = 0
     for mesh in meshes:
         counts = np.bincount(mesh.edges_unique_inverse)
-        boundary += int(np.count_nonzero(counts == 1))
+        edges = mesh.edges_unique[counts == 1]
+        boundary += len(edges)
+        if len(edges):
+            graph = nx.from_edgelist(edges)
+            loops += sum(all(graph.degree(vertex) == 2 for vertex in component)
+                         for component in nx.connected_components(graph))
         non_manifold += int(np.count_nonzero(counts > 2))
         degenerate += int(np.count_nonzero(~mesh.nondegenerate_faces()))
-    return dict(dimensions=dimensions, faces=sum(len(mesh.faces) for mesh in meshes),
-                boundary=boundary, non_manifold=non_manifold, degenerate=degenerate,
+    solids = all(mesh.is_volume for mesh in meshes)
+    return dict(dimensions=dimensions.tolist(), faces=sum(len(mesh.faces) for mesh in meshes),
+                boundary=boundary, boundary_loops=loops, non_manifold=non_manifold, degenerate=degenerate,
                 consistent=all(mesh.is_winding_consistent for mesh in meshes),
-                volumes=all(mesh.is_volume for mesh in meshes))
+                watertight=all(mesh.is_watertight for mesh in meshes), volumes=solids,
+                volume_mm3=float(sum(mesh.volume for mesh in meshes)) if solids else None)
 
 
 def _describe(stats):
     dims = " × ".join(f"{value:.3f}" for value in stats["dimensions"])
+    volume = stats["volume_mm3"]
+    volume_text = f"{volume:,.3f} mm³" if volume is not None else "unavailable for open or misoriented geometry"
     return (f"Bounds: {dims} mm. {stats['faces']:,} triangles, {stats['boundary']:,} boundary edges, "
             f"{stats['non_manifold']:,} non-manifold edges, and {stats['degenerate']:,} degenerate triangles. "
+            f"Closed boundary loops: {stats['boundary_loops']:,}. "
+            f"Watertight: {'yes' if stats['watertight'] else 'no'}. "
             f"Winding consistent: {'yes' if stats['consistent'] else 'no'}. "
-            f"Closed, outward-oriented volumes: {'yes' if stats['volumes'] else 'no'}.")
+            f"Closed, outward-oriented volumes: {'yes' if stats['volumes'] else 'no'}. "
+            f"Volume: {volume_text}.")
 
 
-def inspect_or_repair(raw, extension, *, repair=False):
+def inspect_mesh(raw, extension):
+    """Return topology measurements and millimeter bounds for a bounded input."""
+    return _statistics(_read_meshes(raw, extension))
+
+
+def inspect_or_repair(raw, extension, *, repair=False, output_format="stl"):
+    check(output_format in {"stl", "3mf"}, "Choose STL or 3MF for the repaired model.")
     meshes = _read_meshes(raw, extension)
     initial = _statistics(meshes)
     if not repair:
@@ -176,10 +194,17 @@ def inspect_or_repair(raw, extension, *, repair=False):
     check(not (after["boundary"] or after["non_manifold"] or after["degenerate"]) and after["volumes"],
           "The mesh still has an open boundary, a non-manifold edge, or ambiguous orientation. "
           "Repair it in a mesh editor and inspect the new copy.")
-    repaired = trimesh.util.concatenate(meshes).export(file_type="stl")
-    readback = _statistics(_read_meshes(repaired, ".stl"))
+    if output_format == "3mf":
+        scene = trimesh.Scene()
+        for index, mesh in enumerate(meshes, start=1):
+            scene.add_geometry(mesh, geom_name=f"part-{index}")
+        repaired = scene.export(file_type="3mf")
+    else:
+        repaired = trimesh.util.concatenate(meshes).export(file_type="stl")
+    readback = inspect_mesh(repaired, "." + output_format)
     check(readback["faces"] == after["faces"] and readback["volumes"] and not readback["boundary"]
           and not readback["non_manifold"] and not readback["degenerate"]
-          and np.allclose(readback["dimensions"], after["dimensions"], atol=.005),
-          "The repaired STL did not preserve the verified manifold geometry.")
+          and np.allclose(readback["dimensions"], after["dimensions"], atol=.005)
+          and np.isclose(readback["volume_mm3"], after["volume_mm3"], rtol=1e-4),
+          "The repaired copy did not preserve the verified manifold geometry.")
     return "Before: " + _describe(initial) + "\n\nAfter: " + _describe(readback), repaired

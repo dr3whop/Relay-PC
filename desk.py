@@ -21,7 +21,7 @@ from vision_images import IMAGE_TYPES, validate_image
 TEXT = {".txt", ".md", ".csv", ".json", ".log", ".tsv"}
 OFFICE = {".docx", ".xlsx", ".pptx"}
 TYPES = TEXT | OFFICE | {".pdf", ".wav", ".mp3", ".stl", ".scad", ".zip", ".html", ".yaml", ".yml"} | IMAGE_TYPES | PRINT_TYPES
-UTILITY_TYPES = {".svg", ".stl", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl", ".png"}
+UTILITY_TYPES = {".svg", ".stl", ".3mf", ".scad", ".wav", ".zip", ".html", ".json", ".md", ".yaml", ".jsonl", ".png"}
 RENDER_TYPES = TYPES | UTILITY_TYPES | {".mp4"}
 SIZES = 8 * 1024 * 1024
 OUT_TYPES = TEXT | OFFICE

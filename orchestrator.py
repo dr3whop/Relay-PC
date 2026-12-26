@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
-from desk import SIZES, check, numbered_name, safe_name
+from desk import NAME_LIMIT, SIZES, check, numbered_name, safe_name
 import maker_assistant
 import projects
 import project_spaces
@@ -1647,7 +1647,14 @@ def _cad_utility(core, job, arguments):
         except CadRenderError as error:
             return str(error), ("Relay-part.scad", error.scad_path.read_bytes())
         if result.stl_path:
-            return "Created the STL part.", ("Relay-part.stl", result.stl_path.read_bytes())
+            answer = "Created the STL part."
+            if arguments.get("preflight"):
+                from bambu_print_studio import describe_mesh_preflight
+
+                preflight = result.print_preflight(material=arguments.get("material", ""),
+                                                   feed_route=arguments.get("feed_route", ""))
+                answer += "\n\n" + describe_mesh_preflight(preflight)
+            return answer, ("Relay-part.stl", result.stl_path.read_bytes())
         return result.guidance or "Created the OpenSCAD design.", ("Relay-part.scad", result.scad_path.read_bytes())
 
 
@@ -1689,6 +1696,7 @@ def _barcode_utility(core, job, arguments):
 
 def _mesh_utility(core, job, arguments):
     try:
+        from bambu_print_studio import describe_mesh_preflight, preflight_mesh
         from mesh_repair import inspect_or_repair
     except ImportError as error:
         raise ValueError("Start Relay with Start.cmd to install its local mesh packages.") from error
@@ -1696,8 +1704,20 @@ def _mesh_utility(core, job, arguments):
     name, raw = _utility_input(core, job, {".stl", ".3mf"}, "Attach one STL or 3MF mesh.", arguments)
     action = arguments.get("action", "inspect").casefold()
     check(action in ("inspect", "repair"), "Choose whether to inspect the mesh or export a repaired copy.")
-    report, repaired = inspect_or_repair(raw, Path(name).suffix.lower(), repair=action == "repair")
-    return report, ("Relay-repaired-mesh.stl", repaired) if repaired else None
+    extension = Path(name).suffix.lower()
+    output_format = arguments.get("format", "3mf").casefold()
+    report, repaired = inspect_or_repair(raw, extension, repair=action == "repair", output_format=output_format)
+    checked = preflight_mesh(repaired if repaired is not None else raw,
+                             "." + output_format if repaired is not None else extension,
+                             material=arguments.get("material", ""), feed_route=arguments.get("feed_route", ""))
+    report += "\n\n" + describe_mesh_preflight(checked)
+    if repaired is None:
+        return report, None
+    tail = f"_repaired.{output_format}"
+    stem = Path(name).stem[:NAME_LIMIT - len(tail)].rstrip(" .")
+    if os.name != "nt":
+        stem = stem.encode()[:255 - len(tail)].decode(errors="ignore").rstrip(" .")
+    return report, (stem + tail, repaired)
 
 
 def _bed_utility(core, job, arguments):
@@ -2153,7 +2173,7 @@ def print_studio_action(core, job, arguments, *, confirmed=False):
     action = arguments.get("action", "inspect")
     setting_fields = {"nozzle_temp", "bed_temp", "flow_cap", "fan_percent", "ams_mapping"}
     action_fields = {
-        "inspect": {"ams_mapping"}, "preflight": {"ams_mapping", "plate"},
+        "inspect": {"ams_mapping"}, "preflight": {"ams_mapping", "plate", "material", "feed_route"},
         "edit": setting_fields | {"variables"}, "sync": set(), "open": {"application"},
     }
     check(action in action_fields, "Choose inspect, edit, preflight, sync or open.")
@@ -2173,7 +2193,7 @@ def print_studio_action(core, job, arguments, *, confirmed=False):
 
     extensions, message = {
         "inspect": (_PRINT_STUDIO_TYPES, "Choose one attached 3MF, G-code, STL or SCAD file."),
-        "preflight": (_SLICED_PRINT_TYPES, "Choose one attached 3MF or G-code file for P1S preflight."),
+        "preflight": (_SLICED_PRINT_TYPES | {".stl"}, "Choose one attached STL, 3MF or G-code file for P1S preflight."),
         "edit": (_SLICED_PRINT_TYPES | {".scad"}, "Choose one attached 3MF, G-code or SCAD file to edit."),
         "open": (_PRINT_STUDIO_TYPES - {".scad"}, "Choose one attached 3MF, G-code or STL file to open. Export SCAD to STL first."),
     }[action]
@@ -2200,7 +2220,8 @@ def print_studio_action(core, job, arguments, *, confirmed=False):
                   "AMS mappings apply to 3MF and G-code files.")
             return inspect_file(source, ams_mapping=mapping), None
         if action == "preflight":
-            return preflight(source, plate=arguments.get("plate", 1), ams_mapping=mapping), None
+            return preflight(source, plate=arguments.get("plate", 1), ams_mapping=mapping,
+                             material=arguments.get("material", ""), feed_route=arguments.get("feed_route", "")), None
         if source.suffix.lower() == ".scad":
             check(not arguments.keys() & setting_fields and arguments.get("variables"),
                   "Supply named SCAD variables to edit.")

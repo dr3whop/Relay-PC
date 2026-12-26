@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Mesh repair and P1S preflight
+
+Mesh repair exports a verified geometry-only 3MF by default and checks P1S fit and the specified feed route. CAD-generated STL can request the same preflight.
+
 ## December 26, 2026 · Personal Auto capability reference
 
 Registered capabilities declare their inputs, outputs, limits and related tools. The bundled help reference and Check.cmd gate track those contracts together.
