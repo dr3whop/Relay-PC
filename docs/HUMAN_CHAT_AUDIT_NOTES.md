@@ -4703,3 +4703,244 @@ The exact live prompt produced only Albert Einstein and the exact page link. The
 
 ## 2026-12-25T23:40:39-05:00 — Final report branch checks passed
 The documentation worktree at the reviewed #193 code base passed 2,458 Python checks, 509 Node checks and dependency checks. Both exact live results are now available for the public report. No device checks were run as part of this follow-up.
+
+## 2026-12-25T23:41:54.5322160-05:00 — Movie and citation audit documents merged
+PR #194 merged as 578c47c45a1a78b909a692cf2e90b8f2d89e1a55. Windows matches GitHub main, and the last temporary worktree was removed. Check.cmd passed 2,458 Python checks, 509 Node checks and dependencies. Relay returned HTTP 200 with one listener and Qwen4 35B Ora as its only loaded model. The verified movie remains available in Relay Files.
+
+## 2026-12-25T23:47:25-05:00 — Movie planner failure reproduced
+On a clean Windows checkout and with the Relay queue idle, called the existing local planner in isolation with the exact synthetic silent prompt. LM Studio reported that Ora was unloaded after an incomplete response had already started. The planner treated that as terminal and generated the deterministic plan. The native loaded-instance list was empty after the failed call. The earlier receipt did not preserve the triggering error, so this is a verified reproduction. No render was started by this diagnostic.
+
+## 2026-12-25T23:48:33-05:00 — Planner diagnosis narrowed
+A user-owned music job entered the live queue during the isolated inference. Its start time overlaps the unload, so the probe does not establish the cause of the old live movie fallback. Left the user job untouched. Found two planner defects independently: the requested silent movie still required narration and score JSON, and its visual guide explicitly forbade paper even when paper was the central object. Preparing mode-specific planning and a repeat probe with an idle-queue guard.
+
+## 2026-12-25T23:52:34-05:00 — Cast-free planner root cause and local inference verified
+With the live queue idle, the unpatched planner returned complete JSON twice and both drafts were rejected at the shared leadSetting check. The drafts supplied five shots, an empty cast, and an empty shared location. The patched Ora probe returned a checked silent paper-boat direction titled Red Paper Boat with five shots and no audio material. A narrated paper-boat probe produced five shots and three spoken lines, with no score in its schema or result. The 59 focused movie tests passed.
+
+## 2026-12-25T23:52:34-05:00 — Local narration renderer preflight — submitted test case
+Synthetic paper-boat lines, without a score. Expected: the installed local Qwen narrator writes a valid narration WAV while Relay is idle. This engine check is separate from the full live Chat export.
+
+## 2026-12-25T23:53:14-05:00 — Local narration renderer preflight — observed result
+Narration preflight passed in 39.64 s. 30.00 s mono PCM.
+
+## 2026-12-25T23:56:14.9244413-05:00 — Local movie planner PR merged
+PR #195 merged at 707d81afaa6ceb64030216316b07b5b0134eaf11. Verified its exact tested tree, removed the worktree and checked that it was gone. Check.cmd passed 2,461 Python checks, 509 Node checks and dependencies.
+
+## 2026-12-25T23:56:18.7349835-05:00 — Relay stopped and Windows synced for #195
+The live queue passed the idle gate. Verified the stopped recovery copy, then fast-forwarded Windows to the tested planner fix.
+
+## 2026-12-25T23:56:31.9650157-05:00 — Relay restarted on #195
+Verified HTTP 200 on the installed checkout and only Qwen4 35B Ora loaded. Started the exact silent movie replay and the separate narration-only export.
+
+## 2026-12-25T23:56:32-05:00 — Silent movie local-plan replay — submitted test case
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: The exact prompt produces a checked local plan without fallback, five verified motion shots, and a playable 30-second MP4 with zero audio streams.
+
+## 2026-12-25T23:57:10-05:00 — Live plan checkpoint
+Silent movie local-plan replay: five planned shots True; fallback False; narration lines 0; score brief False.
+
+## 2026-12-25T23:57:10-05:00 — Live movie progress
+Silent movie local-plan replay: Reference image for shot 1 · waiting for ComfyUI.
+
+## 2026-12-25T23:58:50-05:00 — Live movie progress
+Silent movie local-plan replay: Reference image for shot 2 · waiting for ComfyUI.
+
+## 2026-12-25T23:59:06-05:00 — Live silent plan preserves the requested locations
+Verified the saved five-shot plan contains the paper boat, curb, stream and pond. Relay recorded no planner fallback, narration lines or music brief. Motion and exported playback are pending.
+
+## 2026-12-25T23:59:50-05:00 — Live movie progress
+Silent movie local-plan replay: Reference image for shot 3 · waiting for ComfyUI.
+
+## 2026-12-26T00:00:50-05:00 — Live movie progress
+Silent movie local-plan replay: Reference image for shot 4 · waiting for ComfyUI.
+
+## 2026-12-26T00:01:30-05:00 — Live movie progress
+Silent movie local-plan replay: Reference image for shot 5 · waiting for ComfyUI.
+
+## 2026-12-26T00:02:30-05:00 — Live movie progress
+Silent movie local-plan replay: Shot 1 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:04:10-05:00 — Live movie progress
+Silent movie local-plan replay: Shot 2 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:05:10-05:00 — Live movie progress
+Silent movie local-plan replay: Shot 3 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:06:10-05:00 — Live movie progress
+Silent movie local-plan replay: Shot 4 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:06:52-05:00 — Silent movie local-plan replay — observed result
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: The exact prompt produces a checked local plan without fallback, five verified motion shots, and a playable 30-second MP4 with zero audio streams.
+
+Actual: failed. First nonblank answer in progress polling: unobserved. Elapsed: 620.34s. Last observed stage: Shot 4 of 5 · waiting for the 5-second render.
+
+Response excerpt:
+
+
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-26T00:06:52-05:00 — Silent movie local-plan replay artifact verification did not pass
+AssertionError: ('failed', 'Shot 4 of 5 · Relay could not verify this render. Check the original ComfyUI job before submitting another.')
+
+## 2026-12-26T00:08:05-05:00 — Silent export hit a separate ComfyUI issue
+The exact live request produced a checked local plan without fallback. Three motion shots received verified digests; shot four was accepted but its render could not be verified. Relay restored its runtime. No MP4 was published for this attempt. Checking the original renderer state before retrying and keeping the narrated export separate.
+
+## 2026-12-26T00:08:13-05:00 — Narrated movie without music — submitted test case
+Prompt: make a 30-second short film about a red paper boat drifting from a curb down a rainwater stream into a quiet pond, with narration but no music.
+
+Fixture: none. Expected: A checked local plan, five motion shots, a 30-second MP4 with one spoken audio track and one narration stem. No score brief, music stem, or mix stem.
+
+## 2026-12-26T00:08:15-05:00 — Live movie progress
+Narrated movie without music: Restoring LM Studio model memory.
+
+## 2026-12-26T00:09:35-05:00 — Live plan checkpoint
+Narrated movie without music: five planned shots True; fallback False; narration lines 3; score brief False.
+
+## 2026-12-26T00:09:35-05:00 — Live movie progress
+Narrated movie without music: Reference image for shot 1 · waiting for ComfyUI.
+
+## 2026-12-26T00:11:15-05:00 — Live movie progress
+Narrated movie without music: Reference image for shot 2 · waiting for ComfyUI.
+
+## 2026-12-26T00:11:51-05:00 — Oversized intermediate motion clip diagnosed
+The three preceding cached motion files matched the recorded shot digests, and the next clip completed at the fourth shot time. The clip is a structurally valid 1280 × 704 H.264 MP4 with 120 frames at 24 fps and is 9,139,556 bytes. The old 8 MiB cap rejected it before motion validation. The patched private shot reader and editor verified its structure and motion independently. General imports and final exports retain the 8 MiB cap. Focused receipt, editor and movie checks passed. The separate narration-only job planned five shots and three narration lines on #195 without a fallback or score brief.
+
+## 2026-12-26T00:12:15-05:00 — Live movie progress
+Narrated movie without music: Reference image for shot 3 · waiting for ComfyUI.
+
+## 2026-12-26T00:13:15-05:00 — Live movie progress
+Narrated movie without music: Reference image for shot 4 · waiting for ComfyUI.
+
+## 2026-12-26T00:14:15-05:00 — Live movie progress
+Narrated movie without music: Reference image for shot 5 · waiting for ComfyUI.
+
+## 2026-12-26T00:15:09.1478689-05:00 — Scoped movie shot PR merged
+PR #196 merged at d5b3122a169017b928e259ee69bd06df3d7b9a22. Verified the exact tested tree and removed the code worktree. Check.cmd passed 2,463 Python checks, 509 Node checks and dependencies. Awaiting the narration-only export before the next Windows restart.
+
+## 2026-12-26T00:15:15-05:00 — Live movie progress
+Narrated movie without music: Shot 1 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:16:55-05:00 — Live movie progress
+Narrated movie without music: Shot 2 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:17:56-05:00 — Live movie progress
+Narrated movie without music: Shot 3 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:18:56-05:00 — Live movie progress
+Narrated movie without music: Shot 4 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:19:56-05:00 — Live movie progress
+Narrated movie without music: Shot 5 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:20:36-05:00 — Live movie progress
+Narrated movie without music: Confirming ComfyUI released GPU memory.
+
+## 2026-12-26T00:20:56-05:00 — Live movie progress
+Narrated movie without music: Recording locally with Qwen3-TTS · Dramatic trailer.
+
+## 2026-12-26T00:21:36-05:00 — Live movie progress
+Narrated movie without music: Editing the shots, animating the title and checking playback.
+
+## 2026-12-26T00:21:56-05:00 — Live movie progress
+Narrated movie without music: Restoring LM Studio model memory.
+
+## 2026-12-26T00:22:12-05:00 — Narrated movie without music — observed result
+Prompt: make a 30-second short film about a red paper boat drifting from a curb down a rainwater stream into a quiet pond, with narration but no music.
+
+Fixture: none. Expected: A checked local plan, five motion shots, a 30-second MP4 with one spoken audio track and one narration stem. No score brief, music stem, or mix stem.
+
+Actual: done. First nonblank answer in progress polling: 839.38s. Elapsed: 839.38s. Last observed stage: Restoring LM Studio model memory.
+
+Response excerpt:
+
+> The Red Paper Boat
+>
+> A red paper boat drifts from a rain-swollen curb through a stormwater stream into a still, hidden pond, carrying the quiet evidence of what rain leaves behind.
+>
+> 30 seconds · Verified ComfyUI footage
+>
+> Audio stems saved in [private location omitted]
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-26T00:22:37-05:00 — Narrated artifact verifier correction
+The rendered result was complete. Corrected the audit process to load the same NumPy and PyAV helpers that the editor worker initializes for its normal execution. No movie job was restarted.
+
+## 2026-12-26T00:22:38-05:00 — Narrated movie without music artifact verified
+30.000 s, 1280 x 720, 720 frames, five verified motion shots. Local planner produced 3 narration lines and no score brief. One narration stem, one AAC track, and no music or mix stem. Decoded audio relative RMS difference from the narration stem after export resampling and edge fades: 0.0144. Artifact SHA-256 a4c0f0dd4c3e507d3f11e1064ec7557f24d92f66a4045d0690a602da6e4ce0ff.
+
+## 2026-12-26T00:22:52.8880007-05:00 — Relay stopped and Windows synced for #196
+The narration-only film was terminal and its audio was verified before the idle-gated stop. Verified the stopped recovery copy and fast-forwarded to #196 for the exact silent movie replay.
+
+## 2026-12-26T00:23:07.9131865-05:00 — Exact silent movie restarted on #196
+Verified the installed Relay checkout, loopback HTTP 200 and only Ora loaded. Submitted a fresh copy of the original silent prompt because the first worker had already been released and its volatile receipt history was unavailable.
+
+## 2026-12-26T00:23:08-05:00 — Silent movie after intermediate fix — submitted test case
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: The exact prompt produces a checked local plan without fallback, five verified motion shots, and a playable 30-second MP4 with zero audio streams.
+
+## 2026-12-26T00:23:49-05:00 — Live plan checkpoint
+Silent movie after intermediate fix: five planned shots True; fallback False; narration lines 0; score brief False.
+
+## 2026-12-26T00:24:09-05:00 — Live movie progress
+Silent movie after intermediate fix: Reference image for shot 1 · waiting for ComfyUI.
+
+## 2026-12-26T00:25:02-05:00 — Preflight fixture cleanup and report checks
+Removed the two exact temporary draft and speech-probe files after verification. Retained the managed Relay movies and their receipts. The report worktree on the tested #196 code base passed 2,463 Python checks, 509 Node checks and dependencies.
+
+## 2026-12-26T00:25:49-05:00 — Live movie progress
+Silent movie after intermediate fix: Reference image for shot 2 · waiting for ComfyUI.
+
+## 2026-12-26T00:26:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Reference image for shot 3 · waiting for ComfyUI.
+
+## 2026-12-26T00:27:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Reference image for shot 4 · waiting for ComfyUI.
+
+## 2026-12-26T00:28:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Reference image for shot 5 · waiting for ComfyUI.
+
+## 2026-12-26T00:29:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Shot 1 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:31:09-05:00 — Live movie progress
+Silent movie after intermediate fix: Shot 2 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:32:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Shot 3 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:33:09-05:00 — Live movie progress
+Silent movie after intermediate fix: Shot 4 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:34:09-05:00 — Live movie progress
+Silent movie after intermediate fix: Shot 5 of 5 · waiting for the 5-second render.
+
+## 2026-12-26T00:35:09-05:00 — Live movie progress
+Silent movie after intermediate fix: Editing the shots, animating the title and checking playback.
+
+## 2026-12-26T00:35:29-05:00 — Live movie progress
+Silent movie after intermediate fix: Restoring LM Studio model memory.
+
+## 2026-12-26T00:35:48-05:00 — Silent movie after intermediate fix — observed result
+Prompt: make a silent short film about a red paper boat, thirty seconds total. Start with the boat on a curb, show it racing along a little stream after rain, and end with it drifting into a still pond. Keep it silent with no music or narration.
+
+Fixture: none. Expected: The exact prompt produces a checked local plan without fallback, five verified motion shots, and a playable 30-second MP4 with zero audio streams.
+
+Actual: done. First nonblank answer in progress polling: 760.00s. Elapsed: 760.00s. Last observed stage: Restoring LM Studio model memory.
+
+Response excerpt:
+
+> Red Paper Boat
+>
+> A red paper boat sits on a rain-soaked curb, races along a small stream after rain, and drifts into a still pond.
+>
+> 30 seconds · Verified ComfyUI footage
+
+Root cause and fix: pending review if the result diverges from expectation.
+
+## 2026-12-26T00:35:48-05:00 — Silent movie after intermediate fix artifact verified
+30.000 s, 1280 x 720, 720 frames, five verified motion shots. Local planner produced 0 narration lines and no score brief. Zero audio streams and no stems. Artifact SHA-256 baa6379288deb5ee271fc80f930c80c993d52aaed56da83ddf8c0ef6092700cc.
