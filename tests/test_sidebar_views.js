@@ -35,7 +35,7 @@ function sidebar(analysisReady){
     temporaryChat:null,opinions:null,readAloud:null,workPanel:null,drafts:null,
     voice:{cancel:noop},chatLinks:{reset:noop},pcFiles:{reset:noop},
     stopUpload:noop,closePop:noop,setSidebarOverlay:noop,resetDraft:noop,
-    autoRoute:()=>false,clearLiveAnswer:noop,syncSidebarSelection:noop,tick:noop,
+    autoRoute:()=>false,clearLiveAnswer:noop,syncMobileRunActions:noop,syncSidebarSelection:noop,tick:noop,
     notify:message=>assert.fail(message)
   };
   runInNewContext(memoryViews+navigate,sandbox);
