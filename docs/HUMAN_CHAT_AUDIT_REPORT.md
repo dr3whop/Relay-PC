@@ -116,6 +116,16 @@ Representative phrases below are from live turns. All observed turns and follow-
 | Read Aloud and dictation | hey, how's it going? | Read Aloud created a 1.64-second file from the reply. Synthetic transcription recovered the spoken text. No microphone or playback path was exercised. |
 | Desktop guidance | show me your plan to open a blank Notepad and type the words Blue Acorn for a test. show the steps only and please do not start anything | Auto returned steps after #188, with first text in 1.02 s. Notepad remained closed. Real PC input, overlays and takeover still need a Windows UI run. |
 
+## Morning publisher and material replays
+
+| Exact prompt | Live evidence |
+| --- | --- |
+| Recommend settings for a tough PLA bracket with a 0.6 mm nozzle. | The same Auto route now accepts the material and returns the standard PLA profile for a 0.6 mm nozzle with a 0.28 mm layer height and spool-preset guidance. [PR #230](https://github.com/dr3whop/Relay-PC/pull/230) |
+| Find current public sources about the latest Amtrak timetable. | The exact replay cited Amtrak's official timetable URL as a search preview in 25.750 seconds. The preview supports choosing an origin, destination and travel date. The reply reported the limits of the preview and gave no specific departures. [PR #232](https://github.com/dr3whop/Relay-PC/pull/232) · [Amtrak timetable](https://www.amtrak.com/train-schedules-timetables) |
+| Can you check the web for the next visible meteor shower over New York? | The exact live replay cited the American Meteor Society's January 3–4, 2027 Quadrantids entry. The source said peak timing favors Europe and western Asia. The reply distinguished the publisher's calendar from a local visibility forecast. [PR #231](https://github.com/dr3whop/Relay-PC/pull/231) · [American Meteor Society calendar](https://www.amsmeteors.org/calendar/) |
+
+The direct Amtrak prompt also returned the official timetable preview. The direct calendar prompt cited the same upcoming peak window for the question after December 26, 2026. The rendered JavaScript author control passed with the exact Albert Einstein response and source URL.
+
 ## Remaining manual and environment-dependent work
 
 - The owner needs to configure the P1S and Home Assistant connections in Relay before read-only telemetry can be verified. The phone-pairing test needs the owner's iPhone and Relay's pairing flow.
