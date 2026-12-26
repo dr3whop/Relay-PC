@@ -68,6 +68,12 @@ class HelpRetrieval(TestCase):
 
 
 class Routes(TestCase):
+    def test_explicit_web_check_preserves_public_and_private_boundaries(self):
+        request = "Can you check the web for the next visible meteor shower over New York?"
+        self.assertEqual(route(request)[0], "web")
+        self.assertEqual(route("Can you check the web for what is in my local logs?")[0], "chat")
+        self.assertEqual(route("Don't check the web for meteor showers.")[0], "chat")
+
     def test_supplied_network_named_relay_does_not_turn_a_code_request_into_help(self):
         request = ("I would like a Wi-Fi QR for network Relay Lab with WPA2 password fixture-demo. "
                    "The network is hidden. Use those supplied network fields.")

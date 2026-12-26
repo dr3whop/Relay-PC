@@ -38,8 +38,9 @@ RESEARCH = (r"(?:(?:(?:do|conduct|perform|run|give me) )?(?:some |a )?(?:(?:deep
             r"fact[- ]check|verify online|investigate online)")
 _LEAD = re.compile(
     r"^(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:could|can|would|will) you |i (?:want|need) you to |please |go ahead and )*"
-    r"(?:(?:search (?:the (?:web|internet)|online|google|bing)|browse the web|check online|"
-    r"find(?: me)? (?:online|on the web|sources)|"+RESEARCH+r"|look up|google)\b[ ,:]*(?:(?:for|about|on|into) )?)?", re.I)
+    r"(?:(?:search (?:the (?:web|internet)|online|google|bing)|browse the web|check (?:online|the (?:web|internet))|"
+    r"find(?: me)? (?:online|on the web|(?:(?:current|public|official|reliable|credible) ){0,3}sources)|"
+    +RESEARCH+r"|look up|google)\b[ ,:]*(?:(?:for|about|on|into) )?)?", re.I)
 _NEWS = re.compile(r"\b(?:news|headlines?|this week|today|yesterday|breaking|latest updates?)\b", re.I)
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 _IGNORE = set(("the a an is of on in for to how what why where when who which do does are find me latest "
@@ -115,7 +116,9 @@ def _topic(query):
             or not unquote(unquote(query)).isprintable()):
         raise ValueError("Use a short public search topic without private paths, addresses or credentials.")
     topic = _LEAD.sub("", " ".join(query.split()), count=1)
-    topic = re.sub(r"\s+(?:on the web|online|in depth|with (?:sources|citations)|and (?:include|give me|cite) (?:the )?sources)[.?!]?$","",topic,flags=re.I)
+    topic = re.sub(r"\s+(?:on the web|online|in depth|with (?:sources|citations)|"
+                   r"and (?:include|give me|show me|cite|link to) (?:(?:the|an?) )?(?:official )?sources?)[.?!]?$",
+                   "", topic, flags=re.I)
     topic = re.sub(r"^find (?:me )?(?:the )?(?=latest\b)","",topic,flags=re.I).strip(" ,:?.!")
     topic = re.sub(r"^(?:what(?:'s| is| are)|who (?:is|are)|show me|search for)\s+","",topic,flags=re.I)
     topic = re.sub(r"^(?:the|a|an)\s+","",topic,flags=re.I)

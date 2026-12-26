@@ -36,6 +36,7 @@ FRAME_TYPES=frozenset({".png",".jpg",".jpeg",".webp"})
 _LEAD = re.compile(r"^(?:hey[, ]+)?(?:relay[, ]+)?(?:(?:could|can|would|will) you |i (?:want|need) you to |please )*(?:go ahead and )?",re.I)
 _CREATE = re.compile(r"^(?:make|create|generate|design|draw|produce|render|build|paint|give|write|prepare|draft|put together|i want|i need|turn|convert|export|save|put)\b",re.I)
 _WEB = re.compile(r"^(?:search (?:the (?:web|internet)|online|bing)|look up|find (?:me )?(?:online|on the web)|browse the web|check online|find (?:me )?(?:the )?latest)\b",re.I)
+_CHECK_WEB = re.compile(r"^check the (?:web|internet)\b", re.I)
 GOOGLE_SEARCH = re.compile(r"(?:please\s+)?search\s+(?:on\s+)?google\s+for\s+(?P<query>.+)", re.I)
 _ON_GOOGLE = re.compile(r"(?:look up|search(?: for)?|find) (.+?) on google[.?!]*", re.I)
 _USE_GOOGLE = re.compile(r"use google to (?:look up|search(?: for)?|find) (.+)", re.I)
@@ -2567,7 +2568,7 @@ def route(prompt, files=()):
             # leave the complete user message in the job for the model and history.
             output=_THEN.search(request)
             return "web","Research "+topic+(request[output.start():] if output else "")
-    if allow_web and (_WEB.match(request) or _DEEP.match(request)) and not (
+    if allow_web and (_WEB.match(request) or _CHECK_WEB.match(request) or _DEEP.match(request)) and not (
             _PERSONAL.search(subject) or _LOCAL.search(subject) or _SENSITIVE.search(subject)):
         return "web",request
     if re.match(r"^(?:find|locate|search for)\b",lowered):
@@ -3176,7 +3177,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
     if (data.get("autoRoute") is True and not research
-            and not (kind == "web" and (_FRESH.search(request) or "://" in _subject(request)))
+            and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)
+                                        or "://" in _subject(request)))
             and (kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
                  or (kind in ("animate", "movie") and data.get("topic")))
             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
@@ -3722,6 +3724,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
             search=research_topic(query)
             deep=not article and bool(_DEEP.match(request) or _FRESH.search(request)
                                       or _FIND_SOURCES.match(request)
+                                      or _CHECK_WEB.match(request)
                                       or request.lower().startswith("how to "))
             # Keep only an already public subject. A local follow-up can point to
             # the evidence but its words never become part of the next search.

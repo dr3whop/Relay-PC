@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Explicit public checks and clean search topics
+
+Requests to check the web use public evidence. The search keeps the topic and omits instructions about how to show sources. Sourced replies use the current PC date when evaluating upcoming events.
+
 ## December 26, 2026 · AMS slot in read-only spool checks
 
 Chat can check an expressly named AMS slot against Relay's saved spool inventory and an attached sliced job.

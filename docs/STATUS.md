@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Explicit public search evidence
+
+An explicit request to check the web reaches public research. Search queries keep the user's topic while removing a request to show the source. Relay supplies the current PC date when asking Ora to interpret the resulting evidence.
+
 ### AMS slot in read-only spool checks
 
 Ask whether a named spool or a numbered AMS slot has enough filament for an attached sliced job. Relay reads its own inventory and reports an unassigned or conflicting slot.

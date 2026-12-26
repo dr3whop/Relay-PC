@@ -29,6 +29,18 @@ def articles(*pages):
 
 
 class PublicSearchTests(TestCase):
+    def test_delivery_language_stays_out_of_public_topics(self):
+        cases = (
+            ("look up the current stable Python release and show me the official source",
+             "current stable Python release"),
+            ("Find current public sources about the latest Amtrak timetable.", "latest Amtrak timetable"),
+            ("Can you check the web for the next visible meteor shower over New York?",
+             "next visible meteor shower over New York"),
+        )
+        for prompt, topic in cases:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(web._topic(prompt), topic)
+
     def setUp(self):
         self.enterContext(mock.patch.dict(web.os.environ,RELAY_OFFLINE="0"))
         self.connect = self.enterContext(mock.patch.object(web,"HTTPSConnection"))
