@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Windows notification area and command bar
+
+The regular Windows launch provides a tray menu and quick draft window. Personal can review a message with explicitly captured window context before sending. Live Desktop checks the accessible control when available and rechecks focus before injecting input. See the [Windows command bar guide](LIVE_DESKTOP.md#use-the-windows-command-bar).
+
 ### Local MCP connections
 
 The Personal PC can discover approved local MCP tools and give a loopback client a session-bound key for selected Relay tools. The [setup guide](APPS.md#connect-local-apps-with-mcp) lists the available actions. Live Windows observations belong in the [chat audit](HUMAN_CHAT_AUDIT_NOTES.md).

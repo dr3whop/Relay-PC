@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from contextlib import nullcontext
 from ctypes import wintypes
 from dataclasses import dataclass
 from io import BytesIO
@@ -483,21 +484,36 @@ def apply_step(selected, frame, action, stage, guard, commit, *, activate=True, 
         guard()
         check_target()
         raise
-    device = WindowsInput()
-    batch = records(device, action, position)
-    if position is not None and batch and batch[0] is None:
-        raise ValueError("The requested point is off screen. Move or maximize the window and try again. No input sent.")
-    if not batch or None in batch:
-        raise ValueError("Windows could not prepare the requested input.")
+    anchor = nullcontext()
+    if position is not None and action["action"] in ("click", "double_click"):
+        from noca_win.uia import pointer_target
 
-    def send():
         check_target()
-        if client_rect(api, hwnd) != rect or rect[2:] != frame.size:
-            raise PreviewChanged(_STALE)
-        if device.submit_batch(batch) != len(batch):
-            raise ValueError("Windows accepted incomplete input. Check the app before continuing.")
+        anchor = pointer_target(position, selected.pid)
+    with anchor as element:
+        if element:
+            point, still_matches = element
+            # Keep precise caret or drag-handle placement when the provider's suggested point is far away.
+            if (max(abs(point[0]-position[0]), abs(point[1]-position[1])) <= 8
+                    and api.window_at_point(*point)[0] == hwnd and still_matches(point)):
+                position = point
+        device = WindowsInput()
+        batch = records(device, action, position)
+        if position is not None and batch and batch[0] is None:
+            raise ValueError("The requested point is off screen. Move or maximize the window and try again. No input sent.")
+        if not batch or None in batch:
+            raise ValueError("Windows could not prepare the requested input.")
 
-    commit(send)
+        def send():
+            if element and not still_matches(position):
+                raise PreviewChanged("The accessible control changed. No input sent.")
+            if client_rect(api, hwnd) != rect or rect[2:] != frame.size:
+                raise PreviewChanged(_STALE)
+            check_target()
+            if device.submit_batch(batch) != len(batch):
+                raise ValueError("Windows accepted incomplete input. Check the app before continuing.")
+
+        commit(send)
 
 
 if __name__ == "__main__":

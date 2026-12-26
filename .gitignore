@@ -132,6 +132,9 @@
 !/noca_win/__init__.py
 !/noca_win/inputs.py
 !/noca_win/native.py
+!/noca_win/tray.py
+!/noca_win/uia.py
+!/tests/test_quick_tray.py
 !/speech.py
 !/test_access.py
 !/test_desktop.py

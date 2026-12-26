@@ -262,3 +262,14 @@ application coverage, continuous streaming and full network isolation pending
 until measured. No dependency upgrade. To roll back stop the job and return
 to ordinary Desktop or restore the prior stopped source and web assets together.
 Preserve newer data and follow [recovery](RELEASES.md#back-up-and-recover).
+
+## Use the Windows command bar
+
+Start the regular Windows profile with **Start.cmd** or **Start with Qwen.cmd**. Relay adds a notification-area icon. Click it or press **Ctrl+/** to open the command bar. To use **Alt+Space**, start Relay with the following environment variable. If the shortcut is in use, open the bar from the tray icon.
+
+```powershell
+$env:RELAY_TRAY_HOTKEY = 'Alt+Space'
+.\Start.cmd
+```
+
+Type a message and choose **Open draft in Relay** or press Enter. Personal opens the draft in the browser for review. To include context, first highlight text in an app, summon the bar and choose **Read active window / selection**. The command bar reports whether it obtained readable selected text or only the window title. Press Escape to discard the bar draft. Restart and quit wait for active Relay work to finish.

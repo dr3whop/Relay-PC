@@ -212,6 +212,7 @@ class Relay:
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.mcp=mcp_bridge.Bridge(self.desk.mcp_config())
+        self.tray_drafts=None
         self.github=None
         self.webhook_bridge = orchestrator.configured_webhook_bridge()
         if not self.offline and os.getenv("RELAY_ENABLE_GITHUB")=="1" and os.getenv("RELAY_OFFLINE","0")=="0":
@@ -1950,6 +1951,9 @@ class Relay:
             return repository_coding.submit(self,session,d)
         if name=="crop_source":
             return {"details":crop_sources.lookup(self,project,text(d.get("name"),110))}
+        if name=="tray_draft":
+            check(pc and not self.offline and self.tray_drafts, "Open Relay from the Windows command bar.")
+            return orchestrator.tray_draft(self,session,d)
         if name=="mcp_settings":
             check(pc and not self.offline and not self.stopping.is_set(), "Use Connections in Personal on this PC.")
             project_spaces.require_current(self,session,projects.OWNER,session.get("_version",0))
@@ -2911,14 +2915,32 @@ def serve():
         restarting=True
         server.should_exit=True
 
+    tray_worker=None
+
+    def change_from_tray(restart):
+        nonlocal restarting
+        result=system_restart(core,False,request_restart)
+        if result.status_code!=202:
+            return "Relay has active work. Finish it before closing or restarting."
+        restarting=restart
+        server.should_exit=True
+        return ""
+
     try:
         server=uvicorn.Server(uvicorn.Config(make_app(core,request_restart),host="127.0.0.1",port=PORT,workers=1,
              http="h11",ws="none",proxy_headers=False,access_log=False,log_level="warning",
              server_header=False,limit_concurrency=35,timeout_keep_alive=6,timeout_graceful_shutdown=10))
+        if os.name=="nt" and not core.offline and not sys.argv[1:] and os.getenv("RELAY_NO_TRAY")!="1":
+            from noca_win.tray import Drafts, start as start_tray
+
+            core.tray_drafts=Drafts()
+            tray_worker=start_tray(LOCAL,core.tray_drafts,core.stopping,change_from_tray,core.desk.tray_hotkey())
         server.run(sockets=[srv])
     finally:
         try:
             core.close(worker_timeout=10 if restarting else 1)
+            if tray_worker:
+                tray_worker.join(2)
         finally:
             srv.close()
     if core.improvements and core.improvements.handoff and not core.thread.is_alive():

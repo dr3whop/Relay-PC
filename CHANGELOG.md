@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Windows command bar
+
+- Added a tray menu and shortcut for reviewing a quick draft in Personal. Live Desktop now checks an accessible pointer target when Windows provides one.
+
 ## December 26, 2026 · Local MCP connections
 
 - Added an opt-in Personal PC bridge for approved local MCP tools and explicitly shared Relay tools.

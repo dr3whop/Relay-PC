@@ -1528,6 +1528,20 @@ def _clipboard_preflight_followup(steps, entry_id):
     return steps
 
 
+def tray_draft(core, actor, data):
+    """Consume only an opaque local draft after validating its Personal workspace binding."""
+    from capability_registry import TRAY_DRAFT
+
+    fields = TRAY_DRAFT["parameters"]["required"]
+    check(core.tray_drafts and data.keys() == set(fields), "Open Relay from the Windows command bar.")
+    project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
+    key = data["key"]
+    check(isinstance(key,str) and re.fullmatch(r"[A-Za-z0-9_-]{32}",key), "This command bar draft expired.")
+    draft = core.tray_drafts.take(key)
+    check(draft, "This command bar draft expired. Open a new draft from the tray.")
+    return {"draft": draft}
+
+
 def _utility_plan(steps):
     # Keep the existing job representation for a single step and old retries.
     if 1 <= len(steps) <= 4 and all(isinstance(step, dict) and step.keys() == {"tool", "arguments"}
