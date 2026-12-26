@@ -6,6 +6,12 @@
 
 ## Standalone utilities in Chat
 
+**Maker dimensions and packing previews.** In [orchestrator.py](../orchestrator.py), `_cad_utility` accepts dimension names with an explicit millimeter suffix while rejecting conflicting values and reserved parameters. The existing CAD generator still validates the part and builds the output. `_explicit_file_inspection` routes a layout request with attached STL files to the existing print-bed planner, using explicitly supplied millimeter dimensions when present. The planner reads the mesh sizes without contacting hardware.
+
+Run `python -m unittest tests.test_orchestrator` and `Check.cmd --no-pause`. Generate a 20 × 10 × 4 mm box from natural language, reopen the STL, and ask for a plan on a 256 × 256 mm bed. Verify the output dimensions and one planned placement. Revert the patch and restart Relay to restore prior routing.
+
+An unconfirmed Studio preview uses the existing default if the router invents an unsupported preset and the request did not name a preset. Explicit presets and confirmed jobs still use the existing validation. Verify by asking for an original instrumental, cover image and visualizer preview without naming a preset.
+
 **Read-only status and editable diagrams.** The audit found isolated status requests that fell into a generic chat answer and an explicit Mermaid request that rendered a PNG. In [orchestrator.py](../orchestrator.py), `_explicit_readonly_utility` sends unambiguous PC health, Bambu, Home, Bluetooth and briefing questions to their existing read-only routes. The route selects the status action for devices and the existing recap action for a requested period. Editable diagram requests use the Mermaid export rather than image generation. Existing permissions and optional service requirements still apply.
 
 Run `python -m unittest tests.test_orchestrator tests.test_system_watchdog` and `Check.cmd --no-pause`. In Personal Auto, ask to list Bluetooth devices and to check the P1S status, without submitting any device action. Verify the correct readiness or status message. Ask for a downloadable Mermaid flowchart, reopen the output and verify its labels. Revert this patch and restart Relay to restore prior routing.

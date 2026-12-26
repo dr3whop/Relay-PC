@@ -1,5 +1,11 @@
 # Relay change history
 
+## Maker dimensions and packing previews · December 26, 2026
+
+- Accept explicit millimeter dimension names for CAD and route attached-STL bed layout requests to the packing preview.
+- Use singular wording when a verified backup contains one entry.
+- Keep the existing Studio default if the chat router supplies an unsupported preset and the user did not request a preset.
+
 ## Read-only status and editable charts · December 26, 2026
 
 - Route explicit device, PC and briefing status questions to read-only handlers. Keep Mermaid and editable flowchart requests on the diagram export path.

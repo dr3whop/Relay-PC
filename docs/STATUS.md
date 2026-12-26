@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Maker dimensions and packing previews · December 26, 2026
+
+Accept millimeter-suffixed CAD dimensions and send an explicit print-bed layout request with an attached STL to the existing read-only planner.
+
 ### Read-only status and editable charts · December 26, 2026
 
 The human-chat audit isolated status requests handled as generic advice and a Mermaid request that incorrectly generated an image. Literal requests now use the registered status-only or editable diagram handlers.
