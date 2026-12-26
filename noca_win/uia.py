@@ -126,3 +126,11 @@ def selected_text(pid, guard, maximum=1800):
                 free(buffer)
     except (AttributeError, OSError):
         return ''
+
+
+def read_window_context(target, guard):
+    """Read the approved foreground window title and a bounded selection for draft review."""
+    guard()
+    text = selected_text(target.pid, guard)
+    guard()
+    return target.name + ("\n" + text if text else ""), bool(text)

@@ -16,9 +16,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import PureWindowsPath
-from typing import Callable, Protocol
+from typing import TYPE_CHECKING, Callable, Protocol
 
-from PIL import Image
+if TYPE_CHECKING:
+    from PIL import Image
 
 from enum import Enum
 
@@ -709,6 +710,8 @@ class CtypesWindowsApi:
         self,
         bounds: NativeRect,
     ) -> tuple[Image.Image, tuple[int, int], bool]:
+        from PIL import Image
+
         if bounds.width * bounds.height > MAX_CAPTURE_PIXELS:
             raise WindowsVisualUnavailable("capture_pixel_limit_exceeded")
         screen_dc = self._user32.GetDC(None)
