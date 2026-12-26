@@ -200,6 +200,7 @@
 !/tests/test_image_drop.py
 !/model_results.py
 !/tests/test_model_choices.py
+!/tests/test_log_doctor.py
 !/tests/test_nozzle_advisor.py
 !/tests/test_model_results.py
 !/tests/test_startup.py

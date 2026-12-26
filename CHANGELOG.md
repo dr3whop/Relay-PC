@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Zero-divisor log diagnosis
+
+Log Doctor explains a named Python division-by-zero failure and points to the divisor.
+
 ## December 26, 2026 · Shore 95A TPU names
 
 The nozzle advisor accepts common Shore 95A TPU wording and maps it to the existing TPU baseline.
