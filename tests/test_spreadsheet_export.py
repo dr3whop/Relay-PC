@@ -9,6 +9,7 @@ from openpyxl.chart import BarChart, LineChart
 
 import desk
 from edits import replace_text
+from spreadsheet_export import check_workbook_draft
 from workbook import inspect_log
 
 
@@ -22,6 +23,15 @@ class SpreadsheetExportTests(TestCase):
         self.assertEqual(book.sheetnames, ["Report", "Summary"] if insights else ["Report"])
         self.assertEqual(book.active.freeze_panes, "A2")
         return raw, book.active
+
+    def test_model_workbook_title_is_metadata_and_draft_rows_must_align(self):
+        content = "# relay-title: Marigold Count\nItem,Count\nPeel tray,4\nSeed cup,7"
+        rows, chart, title = check_workbook_draft(content)
+        self.assertEqual((title, chart, rows[0]), ("Marigold Count", "", ["Item", "Count"]))
+        _, sheet = self.export(content)
+        self.assertEqual(list(sheet.values), [("Item", "Count"), ("Peel tray", 4), ("Seed cup", 7)])
+        with self.assertRaisesRegex(ValueError, "same number of comma-separated cells"):
+            check_workbook_draft("Here is the spreadsheet.\nItem,Count\nPeel tray,4")
 
     def test_summary_profiles_ragged_csv_and_preserves_literal_labels(self):
         raw, _ = self.export("=Category,Sales,Cost,Product ID\nA,10,90,0001\nA,20,80,0002\n"

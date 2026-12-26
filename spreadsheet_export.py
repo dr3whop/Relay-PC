@@ -27,14 +27,32 @@ _MIN_WIDTH, _MAX_WIDTH = 14, 56
 
 
 def _read(body):
-    data, kind, _ = _read_with_insights(body)
+    data, kind, _, _ = _read_with_insights(body)
     return data, kind
+
+
+def check_workbook_draft(body):
+    """Check that a model draft contains table rows before offering a file review."""
+    data, kind, _, title = _read_with_insights(body)
+    headers = data[0]
+    check(headers and all(0 < len(header) <= 120 for header in headers),
+          "Start with short, nonempty CSV column names.")
+    check(len(data) > 1 or len(headers) > 1 or len(headers[0].split()) <= 8,
+          "Use a short column name for a header-only worksheet. Put values in separate rows.")
+    check(all(len(row) == len(headers) for row in data if row),
+          "Use the same number of comma-separated cells on every row.")
+    return data, kind, title
 
 
 def _read_with_insights(body):
     body = re.sub(r"^```(?:csv)?\s*", "", body.removeprefix("\ufeff"), flags=re.I)
     body = body.removesuffix("```").rstrip()
     first, _, rest = body.partition("\n")
+    title = ""
+    if first.startswith("# relay-title: "):
+        title = first.removeprefix("# relay-title: ").strip()
+        body = rest
+        first, _, rest = body.partition("\n")
     insights = first.strip() == "# relay-insights"
     if insights:
         body = rest
@@ -53,7 +71,7 @@ def _read_with_insights(body):
     # openpyxl truncates oversized strings on assignment. Refuse silent data loss.
     check(all(len(v.encode("utf-16-le")) <= 65534 and v.count("\n") <= 253 for row in data for v in row),
           "Use at most 32,767 characters and 253 line breaks per cell.")
-    return data, kind, insights
+    return data, kind, insights, title
 
 
 def _value(cell, text, header):
@@ -162,7 +180,7 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
-    data, kind, insights = _read_with_insights(body)
+    data, kind, insights, _ = _read_with_insights(body)
     table = _can_table(data)
     check(not kind or table, "Use distinct headers and a complete rectangular table for a chart.")
     book = Workbook(iso_dates=True)

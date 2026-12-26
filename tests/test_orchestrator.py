@@ -1010,6 +1010,25 @@ class Jobs(TestCase):
         self.assertEqual(row["mode"], "xlsx")
         self.assertEqual(row["prompt"], prompt)
 
+    def test_native_workbook_retries_prose_and_keeps_the_requested_name(self):
+        from orchestrator import UtilityRouting
+
+        prompt = "Create an Excel workbook called Marigold Count with columns Item and Count."
+        invalid = "I cannot generate a native .xlsx file. I can provide the equipment list in CSV if you explain the rows."
+        content = "# relay-title: Marigold Count\nItem,Count\nPeel tray,4\nSeed cup,7"
+        self.studio.steps.extend([invalid, content])
+        selected = UtilityRouting((dict(tool="xlsx", arguments={}),))
+        with mock.patch("orchestrator._utility_steps", return_value=selected):
+            ticket = self.submit(prompt)
+        self.assertTrue(self.core.process_one())
+
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "review", row["error"])
+        self.assertEqual(row["plan"]["name"], "Marigold Count.xlsx")
+        self.assertEqual(row["plan"]["content"], content)
+        self.assertNotIn(invalid, row["answer"])
+        self.assertEqual(len(self.studio.requests), 2)
+
     def test_semantic_file_inspection_uses_the_supplied_attachment(self):
         from orchestrator import UtilityRouting
 

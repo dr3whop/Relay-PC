@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Native workbook drafts
+
+Relay asks for real workbook rows, checks their shape before review and retries malformed drafts. A literal title supplied by the user can name the proposed Excel file.
+
 ## December 26, 2026 · Folder wording in Auto
 
 A Windows path that contains Relay no longer turns a dry-run folder request into a guide lookup. Explicit questions about using the app still reach Help.
