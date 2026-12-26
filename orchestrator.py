@@ -950,6 +950,7 @@ class UtilityRouting:
     pass_number: int = 1
     answer: str = ""
     continued: bool = False
+    media_discussion: bool = False
 
 
 def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
@@ -1004,12 +1005,45 @@ def _explicit_music_step(prompt):
     return dict(tool="music", arguments={"concept": concept} if concept else {})
 
 
+_MEDIA_ROUTE = (
+    "Choose the intent of the latest request relative to the previous completed Relay render. "
+    "revise means create another version of that same image, video or movie, including requests to change a detail. "
+    "discuss means conversation, critique or questions without an action. other means any independent action or new artifact. "
+    'Return only {"intent":"revise"}, {"intent":"discuss"} or {"intent":"other"}.'
+)
+_MEDIA_INTENTS = ("revise", "discuss", "other")
+
+
+def _classify_media_revision(client, model, prompt, source, stopped):
+    schema = dict(type="object", properties={"intent": dict(type="string", enum=list(_MEDIA_INTENTS))},
+                  required=["intent"], additionalProperties=False)
+    response_format = dict(type="json_schema", json_schema=dict(name="relay_media_intent", schema=schema))
+    inputs = dict(kind=source["kind"], previous_request=source["request"], request=prompt)
+    raw = client.classify_tool_intent(model, (), _MEDIA_ROUTE, inputs, response_format, stopped,
+                                     time.monotonic() + 45, max_tokens=18)
+    choice = json.loads(raw)
+    if isinstance(choice, dict) and choice.keys() == {"intent"} and choice["intent"] in _MEDIA_INTENTS:
+        return choice["intent"]
+
+
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None):
+    if pending and (source := pending.get("previous_media")):
+        try:
+            intent = _classify_media_revision(client, model, prompt, source, stopped)
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            intent = None
+        if intent == "revise":
+            return UtilityRouting((dict(tool="revise_media", arguments={}),))
+        if intent == "discuss":
+            return UtilityRouting(media_discussion=True)
+        if intent != "other":
+            return UtilityRouting(answer="Ora could not finish checking the requested follow-up. Retry in this chat.")
+        pending = None
+        names = tuple(name for name in names if name != "revise_media")
     explicit_music = _explicit_music_step(prompt) if "music" in names else None
     evidence = ()
     received = False
-    previous_render = pending and pending.get("previous_media")
-    for pass_number, budget in enumerate((15 if previous_render else 10, 5), start=1):
+    for pass_number, budget in enumerate((10, 5), start=1):
         deadline = time.monotonic() + budget
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
@@ -1036,10 +1070,6 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
             return UtilityRouting((explicit_music,))
         if steps is not None:
             plan, continued = steps
-            if not plan and pass_number == 1 and previous_render and pending.get("render_request"):
-                names = ("revise_media",)
-                evidence += ("Check whether the user wants a revision of the adjacent completed render.",)
-                continue
             return UtilityRouting(plan, pass_number, continued=continued)
         evidence += (f"Pass {pass_number}: no eligible capability matched the request.",)
     evidence += ("No tools or external sources were contacted. Specify the intended output or service.",)
@@ -1130,13 +1160,14 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 media_source = _media_revision_source(core, actor, topic, previous, pending)
                 if media_source:
                     media = media_source["option"].removeprefix("auto-")
-                    pending = dict(previous_media=dict(kind=media, request=media_source["prompt"][:2000]),
-                                   render_request=kind in ("image", "video", "animate", "movie"))
+                    pending = dict(previous_media=dict(kind=media, request=media_source["prompt"][:2000]))
                 elif pending and not pending.get("render_source"):
                     saved_files = json.loads(previous["files"])
                     inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
             if pending and pending.get("render_source"):
                 pending = None
+    if kind in ("animate", "movie") and not media:
+        return None
     context = attachment_context(prompt, inputs)
     names = (*_eligible_utilities(), "video", "weather", "library", "xlsx")
     if inputs:
@@ -1149,7 +1180,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         names += ("music",)
     if files or _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
         names = tuple(name for name in names if name != "weather")
-    elif not inputs and not media and _standalone_public(_request(prompt)):
+    elif not inputs and _standalone_public(_request(prompt)):
         names += ("web",)
     stop = cancelled or core.stopping.is_set
     options = {"pending": pending} if pending else {}
@@ -1162,7 +1193,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         return Decision("utility", prompt, prior=previous["id"] if retry else "",
                         utility=_route_message(selected.answer, retry))
     if not selected.steps:
-        return Decision("chat", prompt)
+        return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     steps = selected.steps
     if any(step["tool"] == "revise_media" for step in steps):
         if not media or len(steps) != 1:
@@ -3123,7 +3154,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return direct
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and (_FRESH.search(request) or "://" in _subject(request)))
-            and kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
+            and (kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
+                 or (kind in ("animate", "movie") and data.get("topic")))
             and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
         if selected := _semantic_utility(core, actor, data, cancelled, kind=kind):
             if selected.kind != "chat":
@@ -3132,6 +3164,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
                         and selected.utility.get("tool") == "route_message"
                         and not selected.utility["arguments"].get("pending")):
                     return direct
+                return selected
+            if selected.route_pass:
                 return selected
             if (kind == "chat" and not (_LOOKUP.search(text) or _SOURCE.search(text)
                                         or model_handoff.PREVIOUS_QUESTION.fullmatch(text)

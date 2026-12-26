@@ -892,6 +892,45 @@ class Jobs(TestCase):
         self.assertTrue(data["prompt"].startswith(original))
         self.assertTrue(data["prompt"].endswith(revision))
 
+    def test_previous_render_uses_one_compact_decision_and_keeps_discussion_local(self):
+        from orchestrator import _route_utility
+
+        client = mock.Mock()
+        pending = {"previous_media": {"kind": "video", "request": "A silent red kite over a field."}}
+        names = ("revise_media", "web")
+        with mock.patch("orchestrator.time.monotonic", return_value=100):
+            for reply, expected, discussion in (('{"intent":"revise"}', ("revise_media",), False),
+                                                ('{"intent":"discuss"}', (), True)):
+                with self.subTest(reply=reply):
+                    client.reset_mock()
+                    client.classify_tool_intent.return_value = reply
+                    selected = _route_utility(client, "ora", "Make the kite blue.", "", names, lambda: False, pending=pending)
+                    self.assertEqual(tuple(step["tool"] for step in selected.steps), expected)
+                    self.assertEqual(selected.media_discussion, discussion)
+                    client.classify_tool_intent.assert_called_once()
+                    args = client.classify_tool_intent.call_args.args
+                    self.assertEqual(args[3], dict(kind="video", previous_request="A silent red kite over a field.",
+                                                   request="Make the kite blue."))
+                    self.assertEqual(args[-1], 145)
+
+    def test_previous_render_errors_stay_local_and_separate_work_uses_the_normal_catalog(self):
+        from orchestrator import _route_utility
+
+        client = mock.Mock()
+        pending = {"previous_media": {"kind": "movie", "request": "A silent paper boat."}}
+        names = ("revise_media", "xlsx")
+        with mock.patch("orchestrator._classify_utility", return_value=((dict(tool="xlsx", arguments={}),), False)) as general:
+            client.classify_tool_intent.side_effect = TimeoutError
+            failed = _route_utility(client, "ora", "Make another version.", "", names, lambda: False, pending=pending)
+            self.assertIn("Retry in this chat", failed.answer)
+            general.assert_not_called()
+            client.classify_tool_intent.side_effect = None
+            client.classify_tool_intent.return_value = '{"intent":"other"}'
+            selected = _route_utility(client, "ora", "Export a workbook.", "", names, lambda: False, pending=pending)
+            self.assertEqual(selected.steps[0]["tool"], "xlsx")
+            self.assertEqual(general.call_args.args[4], ("xlsx",))
+            self.assertIsNone(general.call_args.kwargs["pending"])
+
     def test_literal_video_clarification_accepts_the_explicit_scene_reply(self):
         with mock.patch("orchestrator._utility_steps") as route:
             first = self.utility_result(self.submit("make me a video"), "route_message")

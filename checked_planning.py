@@ -244,9 +244,7 @@ _ROUTE_INSTRUCTIONS = (
     "Use file for questions about text or data in an attachment. Questions without a request to inspect "
     "real state, use outside information or create an artifact are chat. Choose music when the output is a new audio recording. "
     "Choose comfy_ace_studio only if the user asks for both original audio and visual assets. "
-    "Use audio_mastering for loudness or edits to an attached recording. Writing only words "
-    "for a song is chat. When previous_media is present, use revise_media for a request to make the same "
-    "picture or clip again with a changed detail. General discussion and feedback use chat."
+    "Use audio_mastering for loudness or edits to an attached recording. Writing only words for a song is chat."
 )
 
 
