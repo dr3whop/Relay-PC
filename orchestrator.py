@@ -1651,17 +1651,19 @@ def audit_dispatched_failure(core, job, scope, error, stopped, stage, authorize)
     return answer
 
 
-def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reserved=False):
+def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reserved=False, step_started=None):
     """Run the validated plan in order and publish outputs only after all steps succeed."""
     plan = job["context"]["chatUtility"]
     steps = plan if isinstance(plan, (tuple, list)) else [plan]
     answers, artifacts = [], []
     bridge = getattr(core, "mcp", None)
     previous_tool, previous_answer = None, None
-    for step in steps:
+    for number, step in enumerate(steps, 1):
         authorize()
         kind = step if isinstance(step, str) else step["tool"]
         label = kind.replace("_", " ").capitalize()
+        if step_started and len(steps)>1:
+            step_started(number,len(steps),label)
         stage("Running " + label.lower())
         if isinstance(step, dict) and kind.startswith("mcp_") and bridge:
             step = dict(step, arguments=bridge.resolve(kind, step["arguments"], previous_tool, previous_answer))

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Chat, Workspace and Settings
+
+The three main views group the existing chat, file and settings features. Use the tour in Chat or press Ctrl+K to find an action. Multi-step Auto tool tasks show their current step. See the [first-session guide](../FIRST_SESSION.html) and the [Windows chat audit](HUMAN_CHAT_AUDIT_NOTES.md).
+
 ### Local OpenAI-compatible Chat API
 
 Personal can share an in-memory key with a trusted app on the same PC. The local API lists the configured primary model and routes text requests through the existing Chat queue and review checks. See [local API setup](APPS.md#connect-through-the-local-chat-api).

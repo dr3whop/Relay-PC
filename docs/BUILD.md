@@ -4,6 +4,10 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Chat, Workspace and Settings
+
+Keep the existing chat, files and settings actions as the three entries in `web/index.html`. In `web/app.js`, `commandPalette` filters available actions, `openStarter` prepares a reviewed draft and `settings` switches between Simple and Advanced controls. The shell helpers classify file extensions and read typed chain events. `relay.py` serves the bundled CSV and adds events from `run_chat_utility` in `orchestrator.py`. Missing samples report an error. Failed tools stop the chain. Run `Check.cmd --no-pause`, then try the tour, CSV draft, Settings modes and a real two-step chain on Windows. Revert the shell change and restart Relay to restore the previous entry points.
+
 ## Standalone utilities in Chat
 
 **Screenshot fit follow-ups.** `orchestrator._semantic_utility` verifies that the adjacent completed turn in the same Personal chat owns a cached dimensions entry. For a fileless follow-up, `checked_planning.captured_dimensions_preflight` asks resident Ora for a single structured intent, with the trusted measurement type as context. The selector receives neither the screenshot nor the cached values. A fit intent uses the existing P1S preflight handler with the exact cached entry. An unrelated, invalid or timed-out decision returns to general routing. Run `python -m unittest tests.test_clipboard_history tests.test_checked_planning` and `Check.cmd --no-pause`. In installed Personal Chat, OCR a screenshot with known dimensions and ask “Will this fit?” as the next turn. Revert the scoped selector and restart Relay to restore general routing for that request.

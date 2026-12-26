@@ -655,6 +655,96 @@ function watchImprovementCount(){
     renderSidebar();
   };
 }
+function workspaceCategory(name){
+  if(/\.(?:jpg|jpeg|png|webp|gif|avif|bmp|mp4|webm|mov|wav|flac|mp3|m4a|ogg)$/i.test(name))return 'media';
+  if(/\.(?:3mf|stl|gcode|scad|obj|step|stp|svg)$/i.test(name))return 'cad';
+  return 'docs';
+}
+
+function shellTimeline(events){
+  return events.map(event=>/^Step (\d+) of (\d+) · (.+)$/.exec(event)).filter(Boolean)
+    .map(([,index,total,label])=>({index:Number(index),total:Number(total),label}));
+}
+
+function shellPrimaryView(view){
+  return ['files','library','analysis'].includes(view)?'files':view==='settings'?'settings':'chat';
+}
+
+let workspaceFilter='all';
+const workspaceFilters=[['all','All'],['media','Media & Audio'],['cad','3D & CAD'],['docs','Docs & Library']];
+function workspaceLinks(){
+  return [data?.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3','secondary'):'',
+    library&&data?.pc&&data.workspace?btn('library','Library','BookOpen','secondary'):'',
+    analysis&&data?.pc&&!namedProject()?btn('analysis','Analyze a file','FileSpreadsheet','secondary'):''].join('');
+}
+function activityMenu(){
+  const running=data.items.filter(j=>active(j.state)).length;
+  popup('Activity',`<p>${running?running+' active '+(running===1?'task':'tasks')+'.':'No active tasks.'}</p>
+    <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
+    ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}</div>`,'workspaceStatus');
+}
+function commandPalette(){
+  if(!data||$('dialog').open||voice.active)return false;
+  const actions=[['new','New chat','SquarePen'],['files','Workspace','FolderClosed'],['settingsSimple','Settings','Settings'],
+    ['tasks','Tasks','ListChecks'],['memory','Memory','NotebookText'],['conversationSearch','Search chats','Search'],
+    ...(library&&data.pc?[['library','Library','BookOpen']]:[]),
+    ...(recurrences&&data.pc&&!namedProject()?[['recurrences','Schedules','CalendarClock']]:[]),
+    ...(data.pc&&data.workspace?[['mediaGallery','Media gallery','Layers3']]:[]),
+    ...(liveAvailable()?[['seeScreen','See my screen','Monitor']]:[]),
+    ...(personalPC()&&!data.offline?[['phone','Pair phone','Smartphone']]:[]),
+    ...(canStartTalk()?[['talk','Voice','Mic']]:[])];
+  popup('Find an action',`<label>Search actions<input id="commandSearch" type="search" autocomplete="off"></label>
+    <div id="commandResults" class="stack">${actions.map(([action,label,icon])=>btn('paletteAction',label,icon,'secondary',action)).join('')}</div>
+    <p id="commandEmpty" class="small" role="status" hidden>No actions match.</p>`,'commandPalette');
+  const input=$('commandSearch');
+  const choices=()=>Array.from($('commandResults').querySelectorAll('button'));
+  input.oninput=()=>{
+    const query=input.value.trim().toLowerCase(),buttons=choices();
+    for(const button of buttons)button.hidden=!button.textContent.toLowerCase().includes(query);
+    $('commandEmpty').hidden=buttons.some(button=>!button.hidden);
+  };
+  input.onkeydown=event=>{
+    const match=choices().find(button=>!button.hidden);
+    if(match&&event.key==='ArrowDown'){event.preventDefault();match.focus()}
+    if(match&&event.key==='Enter'){event.preventDefault();match.click()}
+  };
+  input.focus();return true;
+}
+function startTour(){
+  popup('What can Relay do?',`<div class="stack">
+    <p><strong>Chat</strong> to ask a question, work with a file or get help with your screen.</p>
+    <p>Open <strong>Workspace</strong> to find uploads, saved artifacts and the Library.</p>
+    <p>Use <strong>Settings</strong> for voice, appearance, phone setup and optional connections.</p>
+    <p>Press <kbd>Ctrl+K</kbd> to find an action anywhere in Relay.</p></div>`,'firstTour');
+}
+async function openStarter(kind){
+  if(!data||busy||isUploading||voice.active)return;
+  if(kind==='screen'){
+    if(!liveAvailable())return notify('See My Screen is available in Personal on your Windows PC.');
+    if(!composing())await navigate('new');
+    return mode==='live'?pickDesktop():chooseMode('live');
+  }
+  if(kind==='media'){
+    const modes=modeChoices().filter(mode=>mode==='comfy'||mode==='music');
+    return modes.length?modesDialog('Make something',modes):notify('Media tools are available in Personal on your PC.');
+  }
+  const field=$('prompt');
+  if(field.value.trim()||files.length)return notify('Your draft is still here. Open a new chat to try a starter.');
+  chooseMode('chat');
+  if(kind==='write'){
+    field.value='Write a short, practical guide to starting a neighborhood pollinator garden. Include a checklist.';
+  }else if(kind==='sample'){
+    const session=ticket, generation=pageGeneration;
+    const response=await fetch('/samples/print-log.csv',{cache:'no-store'});
+    if(!response.ok)throw Error('The bundled print log is unavailable.');
+    const blob=await response.blob();
+    if(ticket!==session||pageGeneration!==generation||field.value.trim()||files.length)return;
+    field.value=comparePrompt;
+    await uploadFiles([new File([blob],'print-log.csv',{type:'text/csv'})]);
+    if(ticket!==session||pageGeneration!==generation)return;
+  }else return;
+  field.dispatchEvent(new Event('input',{bubbles:true}));focusPrompt();
+}
 function renderSidebar(){
   if(!data)return;
   let activeJobs=data.items.filter(j=>active(j.state)).length;
@@ -663,11 +753,14 @@ function renderSidebar(){
     const label=v==='memory'&&n?` aria-label="Memory, ${n} improvement${n===1?'':'s'} waiting for review"`:'';
     return `<button data-do="${v}" class="${view===v?'active':''}"${label}>${I(ic)}${t}${n?`<span class="count">${n}</span>`:''}</button>`;
   });
-  $('nav').innerHTML=`<div class="nav-group" role="group" aria-labelledby="workspaceLabel">
-    <p class="nav-label" id="workspaceLabel">Workspace</p>${projectSpaces?.sidebar()||''}${tasks}${filesButton}${memoryButton}
+  const openNav=Array.from($('nav').querySelectorAll?.('.legacy-navigation')||[],item=>item.open);
+  $('nav').innerHTML=`${projectSpaces?.sidebar()||''}<details class="nav-group legacy-navigation" ${openNav[0]?'open':''}>
+    <summary>More actions</summary>${tasks}${filesButton}${memoryButton}
     ${drafts&&data.pc&&data.draftScope?btn('drafts','Drafts','FileText',''):''}
     ${conversations?btn('conversationSearch','Search chats','Search',''):''}
-  </div>`;
+  </details>`;
+  const status=$('workspaceStatus');
+  if(status){status.hidden=false;status.textContent=activeJobs?'Activity · '+activeJobs:'Activity';}
   const tools=[
     data.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3',''):'',
     canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
@@ -675,15 +768,20 @@ function renderSidebar(){
     recurrences&&data.pc&&data.workspace?.project==='owner'?btn('recurrences','Schedules','CalendarClock',view==='recurrences'?'active':''):'',
     analysis&&data.pc&&data.workspace?.project==='owner'?btn('analysis','Analyze & Improve','FileSpreadsheet',view==='analysis'?'active':''):''
   ].join('');
-  if(tools)$('nav').insertAdjacentHTML('beforeend',`<div class="nav-group" role="group" aria-labelledby="studioLabel"><p class="nav-label" id="studioLabel">Studio &amp; tools</p>${tools}</div>`);
+  if(tools)$('nav').insertAdjacentHTML('beforeend',`<details class="nav-group legacy-navigation" ${openNav[1]?'open':''}><summary>PC tools</summary>${tools}</details>`);
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
-  $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settings',data.pc?'Settings':'This device','Settings','');
+  $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settingsSimple',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||desktopMode())&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=shortModel();
   syncSidebarSelection();
   renderTelemetry();
 }
 function syncSidebarSelection(){
+  const primary=liveDialog==='settings'?'settings':shellPrimaryView(view);
+  for(const item of document.querySelectorAll('#primaryViews button[data-shell-view]')){
+    if(item.dataset.shellView===primary)item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  }
   for(const item of document.querySelectorAll('#sidebar button[aria-current="page"]')){
     item.classList.remove('active');
     item.removeAttribute('aria-current');
@@ -1990,6 +2088,9 @@ $('toolDrawer').addEventListener('toggle',()=>{
 });
 function renderComposer(){
   const desktop=desktopMode(),live=mode==='live';
+  const screenShortcut=$('showScreen'),voiceShortcut=$('showVoice');
+  if(screenShortcut)screenShortcut.hidden=!liveAvailable()||desktop||!!branchDraft;
+  if(voiceShortcut)voiceShortcut.hidden=!canStartTalk();
   const named=namedProject();
   const drawer=$('toolDrawer');
   drawer.hidden=!personalPC()||desktop||live||!canUsePersonalTools();
@@ -2122,22 +2223,32 @@ function greetingText(){
 }
 function hero(){
   $('title').textContent='New chat';
-  $('page').innerHTML=`<section class="welcome wrapbox"><div class="hero"><h1 id="greeting">${esc(greetingText())}</h1><p>What would you like to work on?</p></div><div id="slot"></div>
-    <div id="setup"></div>
-    <div class="ideas">${(namedProject()?
-      [['analyze','FileChartColumn','Analyze a file',''],['memory','NotebookText','Review notes','blue']]:
-      [['create','FileText','Create a document','blue'],['analyze','FileChartColumn','Analyze a file',''],['pc','Monitor','Run a PC task','gold'],['comfy','Layers3',autoComfy()?'Create an image or video':'Use ComfyUI','violet'],
-        ...(personalPC()?[['music','Play','Create music','blue']]:[]),
-        ...(connections?.coding?.()?[['connections','Code2','Code & Self-Improve','mint','code']]:[])])
-      .filter(([a])=>a!=='comfy'||modeChoices().includes(a)).map(([a,i,t,c,id])=>`<button type="button" class="idea" data-do="${a}"${id?` data-id="${id}"`:''}>${tile(i,c)}<span>${esc(t)}</span></button>`).join('')}</div>
-    </section>`;
+  const starters=[['write','FileText','Research & write','Start a practical guide.'],
+    ['screen','Monitor','See my screen & guide me','Choose a window for Relay to see.'],
+    ['media','Image','Make an image, video, or song','Choose what you want to make.'],
+    ['sample','FileSpreadsheet','Check a sample file or 3D print','Try a bundled print log.']];
+  const shortcuts=namedProject()?
+    [['analyze','FileChartColumn','Analyze a file'],['memory','NotebookText','Review notes']]:
+    [['create','FileText','Create a document'],['analyze','FileChartColumn','Analyze a file'],['pc','Monitor','Run a PC task'],
+     ...(modeChoices().includes('comfy')?[['comfy','Layers3','Use ComfyUI']]:[]),
+     ...(personalPC()?[['music','Play','Create music']]:[]),
+     ...(connections?.coding?.()?[['connections','Code2','Code & Self-Improve','code']]:[])];
+  $('page').innerHTML=`<section class="welcome wrapbox first-home"><header class="first-welcome"><h1 id="greeting">${esc(greetingText())}</h1>
+    <p>Ask a question, attach a file, or try one of the ideas below.</p></header><div id="slot"></div>
+    <div id="setup"></div><div class="starter-grid">${starters.map(([key,icon,title,hint])=>
+      `<button type="button" data-do="starter" data-id="${key}" class="starter-card">${tile(icon,'blue')}<span><strong>${title}</strong><small>${hint}</small></span></button>`).join('')}</div>
+    <div class="starter-footer">${btn('firstTour','What can Relay do?','CircleHelp','secondary mini')}
+      ${btn('commandPalette','Find an action','Search','mini')}</div>
+    <details class="starter-more"><summary>More ways to start</summary>
+      <div class="starter-grid">${shortcuts.map(([action,icon,label,id])=>btn(action,label,icon,'idea',id)).join('')}</div>
+    </details></section>`;
   $('slot').replaceWith($('compose'));$('compose').hidden=false;renderComposer();renderSetup();
 }
 function renderSetup(){
   if(!$('setup'))return;
   if(automaticRender()||mode==='music'){$('setup').innerHTML='';return}
   const needsModel=!desktopMode()&&!data.model;
-  $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settings','Connect','ArrowRight','primary'):''}</div>`:'';
+  $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settingsAdvanced','Connect','ArrowRight','primary'):''}</div>`:'';
 }
 function screen(title,sub,action,content){
   $('title').textContent=title;
@@ -2195,8 +2306,8 @@ function deletableFile(row){
     !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name)&&
     (isImage(row.name)||/\.(?:mp4|wav|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
 }
-function fileRows(picking=false){
-  return data.files.length?'<div class="list">'+data.files.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
+function fileRows(picking=false,rows=data.files){
+  return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
     ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}
     ${!picking?mini('download','Download','Download',f.name):''}
     ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
@@ -2299,13 +2410,16 @@ async function galleryAction(action,index,button){
   focusPrompt();
 }
 function filePage(){
-  cachedHomeView('files',[data.files,data.pc,data.folder,namedProject()],renderFilePage);
+  cachedHomeView('files',[data.files,data.pc,data.folder,namedProject(),workspaceFilter],renderFilePage);
   showPreviews();
 }
 function renderFilePage(){
-  const named=namedProject();
-  screen('Files',named?'Only files in this project appear here. Attach one to a chat for analysis.':'To edit files on your PC, open a chat and choose File access.',btn('upload','Upload','Upload','primary'),
-    `<div class="stack">${fileRows()}${data.pc&&!named?`<div class="hint">Local folder · ${esc(data.folder)}${data.files.some(deletableFile)?'<br>Use the trash button beside a file to delete the Relay copy. You’ll be asked to confirm.':''}</div>`:''}</div>`)
+  const displayed=data.files.filter(file=>workspaceFilter==='all'||workspaceCategory(file.name)===workspaceFilter);
+  const filters=workspaceFilters.map(([key,label])=>`<button type="button" class="secondary mini" data-do="workspaceFilter"
+    data-id="${key}" aria-pressed="${workspaceFilter===key}">${label}</button>`).join('');
+  screen('Workspace','Find files, saved copies and media for this workspace.',btn('upload','Upload','Upload','primary'),
+    `<div class="stack"><div class="workspace-filters" role="group" aria-label="Filter workspace files">${filters}</div>
+    <div class="workspace-links">${workspaceLinks()}</div>${fileRows(false,displayed)}</div>`);
 }
 function forgetFile(name){
   previews.delete(name);
@@ -3106,6 +3220,18 @@ function responseDetails(job){
   return `<details class="response-details"><summary>Under the Hood</summary><div>
     <span>Model <bdi>${esc(model||'Unavailable')}</bdi></span><span>${label} ${esc(duration)}</span></div></details>`;
 }
+function pipelineTimeline(job){
+  const steps=shellTimeline(job.events||[]);
+  if(!steps.length)return '';
+  return `<details class="pipeline"><summary>Task progress · ${steps.at(-1).index} of ${steps.at(-1).total}</summary>
+    <ol>${steps.map((step,index)=>`<li>${esc(step.label)}${index===steps.length-1&&streaming(job)?' · Working':''}</li>`).join('')}</ol></details>`;
+}
+function responseNextSteps(job){
+  if(job.state!=='done'||!job.answer?.trim()||job.removedMedia)return '';
+  const draft=data.pc&&data.documentCopies&&job.canExport!==false?'Turn into Word or Slides':'';
+  const next=(workPanel?.button(job,{draft})||'')+(readAloud?.button(job)||'');
+  return next?`<div class="response-next" aria-label="Next steps">${next}</div>`:'';
+}
 function renderChat(){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const last=topicData.at(-1);
@@ -3120,12 +3246,14 @@ function renderChat(){
       (j.videoSeconds===1||['auto-video','auto-animate'].includes(j.option))?' · 1-second preview':'';
     const name=liveJob(j)?'Live Desktop · '+(j.desktopGuide?'Guide me':'Act for me'):modes[j.mode][0]+duration;
     const secondary=(!running?conversations?.actions(j)||'':'');
+    const next=responseNextSteps(j);
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
      <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
+     ${pipelineTimeline(j)}
      ${running?runningResponse(j):`
-     <div class="events">${j.events.map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
+     <div class="events">${j.events.filter(e=>!/^Step \d+ of \d+ · /.test(e)).map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
      ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
      ${imageEditResult(j)}
      ${artifactCard(j)}
@@ -3136,7 +3264,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${readAloud?.button(j)||''}${workPanel?.button(j)||''}</div>`}
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
      ${responseDetails(j)}
      ${secondary?actionDisclosure('More response actions',secondary):''}</div>`;
     return {id:j.id,html};
@@ -3203,7 +3331,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
   if(event.defaultPrevented||event.isComposing)return;
   const palette=(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k';
   const slash=event.key==='/'&&!event.target?.closest?.('input,textarea,select,[contenteditable]');
-  if((palette||slash)&&openQuickTools()){
+  if((palette&&commandPalette())||(slash&&openQuickTools())){
     event.preventDefault();
     return;
   }
@@ -3657,7 +3785,8 @@ function settings(selected='models'){
     popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
-  const named=namedProject();
+  const named=namedProject(), simple=selected==='simple';
+  if(simple)selected='models';
   const tabs=[
     ['models','Models & Reasoning','Cpu'],
     ['voice','Voice & Talk','Mic'],
@@ -3665,7 +3794,21 @@ function settings(selected='models'){
     ['privacy','Privacy & Connections','Lock']
   ];
   const panel=(id,body)=>`<section class="stack settings-panel" id="settingsPanel-${id}" role="tabpanel" aria-labelledby="settingsTab-${id}" tabindex="0" ${id===selected?'':'hidden'}>${body}</section>`;
-  popup(data.offline?'Local settings · Offline':'Local settings',`<div class="settings-layout">
+  popup(data.offline?'Local settings · Offline':'Local settings',`<div class="settings-mode" aria-label="Settings mode">
+    <button type="button" class="secondary" data-do="settingsSimple" aria-pressed="${simple}">Simple</button>
+    <button type="button" class="secondary" data-do="settingsAdvanced" aria-pressed="${!simple}">Advanced</button>
+  </div>
+  <section class="stack settings-simple" ${simple?'':'hidden'}>
+    <div class="split"><div><strong>Voice</strong><p class="small">Choose how Relay listens and speaks.</p></div>${btn('settingsVoice','Voice settings','Mic','secondary')}</div>
+    <div id="appearancePanel"></div>
+    ${connections&&!named?btn('connections','Connections','Link','secondary'):''}
+    ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
+    <p id="settingsPrinterStatus" class="small" role="status" hidden></p>
+    <div class="split"><div><strong>Phone</strong><p class="small">${data.offline?'Pairing is off in Offline mode.':data.devices?.length?'A phone is paired.':'Chat from your phone on a private connection.'}</p></div>${data.offline?'':btn('phone','Pair phone','Smartphone','secondary')}</div>`}
+    <div class="split"><strong>Everything Ready</strong>${btn('settingsReadiness','Check readiness','ListChecks','secondary')}</div>
+    <ul id="settingsReadiness" class="small" aria-live="polite" hidden></ul>
+  </section>
+  <div class="settings-layout" ${simple?'hidden':''}>
     <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
       ${tabs.map(([id,label,icon])=>`<button type="button" role="tab" id="settingsTab-${id}" aria-controls="settingsPanel-${id}" aria-selected="${id===selected}" tabindex="${id===selected?0:-1}">${I(icon)}${esc(label)}</button>`).join('')}
     </div>
@@ -3677,7 +3820,7 @@ function settings(selected='models'){
   ${panel('voice',`${voiceControls('settings')}
     <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
     <p class="small">Hold Ctrl+Shift+Space to dictate. Release to transcribe.</p>`)}
-  ${panel('system',`${named?'':gpuPanel?.placeholder()||''}<div id="appearancePanel"></div>`)}
+  ${panel('system',named?'':gpuPanel?.placeholder()||'')}
   ${panel('privacy',`${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
@@ -3719,7 +3862,7 @@ function settings(selected='models'){
     };
   });
   syncVoiceControls();
-  appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();loadModels()
+  appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();if(!simple)loadModels()
 }
 function phones(origin=data.origin){
   const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
@@ -4271,6 +4414,43 @@ async function handleActionClick(ev){
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
+    if(a==='workspaceStatus')return activityMenu();
+    if(a==='commandPalette')return commandPalette();
+    if(a==='firstTour')return startTour();
+    if(a==='settingsSimple')return settings('simple');
+    if(a==='settingsAdvanced')return settings('models');
+    if(a==='settingsVoice')return settings('voice');
+    if(a==='settingsPrinter'){
+      const status=$('settingsPrinterStatus');
+      status.hidden=false;status.textContent='Checking the printer…';
+      try{
+        const result=await api('quick_actions',{op:'status',tile:'printer'});
+        if(status.isConnected)status.textContent=result.message;
+      }catch(error){if(status.isConnected)status.textContent=error.message}
+      return;
+    }
+    if(a==='settingsReadiness'){
+      const list=$('settingsReadiness');
+      const checks=[
+        data.model&&online!==false?'Chat model ready':'Chat model needs setup',
+        canStartTalk()?'Voice available':'Voice needs setup',
+        data.workspace?'Workspace ready':'Workspace unavailable',
+        namedProject()?'':data.offline?'Phone pairing off in Offline mode':data.devices?.length?'Phone paired':'Phone pairing available',
+      ];
+      list.replaceChildren(...checks.filter(Boolean).map(check=>{
+        const item=document.createElement('li');item.textContent=check;return item;
+      }));
+      list.hidden=false;return;
+    }
+    if(a==='starter'||a==='seeScreen')return await openStarter(a==='seeScreen'?'screen':id);
+    if(a==='workspaceFilter'&&workspaceFilters.some(([key])=>key===id)){
+      workspaceFilter=id;renderFilePage();showPreviews();return;
+    }
+    if(a==='paletteAction'){
+      closePop();
+      const target=document.createElement('button');target.dataset.do=id;
+      return await handleActionClick({target});
+    }
     if(a==='mediaGallery')return await openGallery();
     if(['galleryDownload','galleryPreview','galleryRemix'].includes(a))return await galleryAction(a,id,el);
     if(a==='deckInput')return quickDeckInput(id);

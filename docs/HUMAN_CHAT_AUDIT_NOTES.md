@@ -5329,3 +5329,7 @@ PR #254 passed all 2,563 Python checks, 518 Node checks and dependencies. Window
 ## Wave 2 · Local Chat API deployment check
 
 PR #255 passed all 2,565 Python checks, 518 Node checks and dependencies. The installed gateway authenticated the PC client and listed the resident Ora model. The first live conversation exceeded the loaded 8,192-token context because final text generation received the verbose capability catalog after routing. The follow-up change gives API replies the compact catalog. The installed conversation and Library replay are the next release checks. [PR #255](https://github.com/dr3whop/Relay-PC/pull/255)
+
+## Wave 2 · Local Chat API installed on Windows
+
+PRs #255 and #256 passed all 2,565 Python checks, 518 Node checks and dependencies. Windows matched GitHub after restarting from a verified stopped-profile backup. The installed Advanced Connections card exposed separate copy and revoke controls. A live client listed the resident Ora model and used earlier conversation turns to return a synthetic code in 6.51 seconds. A streamed request returned the indexed synthetic Library passage in 2.42 seconds, and the API rejected the key after revocation. [Gateway PR #255](https://github.com/dr3whop/Relay-PC/pull/255) · [Context repair PR #256](https://github.com/dr3whop/Relay-PC/pull/256)

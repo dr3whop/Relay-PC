@@ -46,13 +46,28 @@ test('PC header shows live telemetry, opens diagnostics, and clears unavailable 
   assert.ok(paired.calls.every(({path})=>!['/api/gpu','/api/improvements'].includes(path)));
 });
 
-test('Ctrl+K searches visible quick tools and Escape returns focus to the drawer',async()=>{
+test('Ctrl+K searches primary actions and / still searches composer quick tools',async()=>{
+  const {el,events,server}=await browser();
+  const settings={textContent:'Settings'},workspace={textContent:'Workspace'};
+  el('commandResults').querySelectorAll=()=>[settings,workspace];
+  let keys=0;
+  events.windowkeydown({key:'k',ctrlKey:true,preventDefault(){keys++}});
+  assert.equal(keys,1);
+  assert.equal(el('dialog').open,true);
+  assert.equal(server.focus,'commandSearch');
+  el('commandSearch').value='Work';
+  el('commandSearch').oninput();
+  assert.equal(settings.hidden,true);
+  assert.equal(workspace.hidden,false);
+});
+
+test('Slash searches visible quick tools and Escape returns focus to the drawer',async()=>{
   const {el,server,events}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),autoRoute:true}});
   const pdf={textContent:'PDF to Markdown'}, health={textContent:'System Watchdog'};
   el('quickTools').querySelectorAll=()=>[pdf,health];
   el('toolDrawer').querySelector=()=>el('toolSummary');
   let keys=0;
-  events.windowkeydown({key:'k',ctrlKey:true,preventDefault(){keys++}});
+  events.windowkeydown({key:'/',preventDefault(){keys++}});
   assert.equal(keys,1);
   assert.equal(el('toolDrawer').open,true);
   assert.equal(server.focus,'quickSearch');

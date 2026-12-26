@@ -88,8 +88,14 @@
  <main id="mainView">
   <header class="top">
    <button id="hamburger" aria-controls="sidebar" aria-expanded="false" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
-   <span id="title">New chat</span>
+   <nav id="primaryViews" aria-label="Relay views">
+    <button type="button" data-shell-view="chat" data-do="new" aria-current="page">Chat</button>
+    <button type="button" data-shell-view="files" data-do="files">Workspace</button>
+    <button type="button" data-shell-view="settings" data-do="settingsSimple">Settings</button>
+   </nav>
+   <span id="title" class="sr-only">New chat</span>
    <div class="grow"></div>
+   <button id="workspaceStatus" type="button" class="secondary mini" data-do="workspaceStatus" hidden>Activity</button>
    <button id="chatAccess" type="button" hidden></button>
    <button id="focusView" type="button" aria-pressed="false" hidden>Focus</button>
    <button class="model" id="model" data-do="settings"></button>
@@ -177,6 +183,9 @@
     <select id="voiceChoice" aria-label="Dictation mode"></select>
    </div>
    <div class="grow"></div>
+   <button class="icon light" type="button" data-do="commandPalette" data-icon="Plus" aria-label="More actions" title="Find an action (Ctrl+K)"></button>
+   <button id="showScreen" type="button" data-do="seeScreen" hidden>See My Screen</button>
+   <button id="showVoice" type="button" data-do="talk" hidden>Voice</button>
    <button id="mode" data-do="modes"></button>
     <button type="button" id="startLive" data-do="startLive" class="primary" hidden>Start guide</button>
    <button id="send" data-do="send" aria-label="Send" data-icon="ArrowUp" class="primary"></button>

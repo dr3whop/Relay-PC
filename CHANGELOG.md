@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Chat, Workspace and Settings
+
+Chat has four guided starters. Workspace has media, CAD and document filters. Settings opens with readiness, appearance, voice and device setup. Ctrl+K finds actions and supported tool chains show their steps.
+
 ## December 26, 2026 · Local Chat API
 
 - Added an authenticated loopback endpoint for OpenAI-compatible text requests through Relay Personal.
