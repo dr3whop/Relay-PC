@@ -25,6 +25,19 @@ def address(ip):
 
 
 class PageTests(TestCase):
+
+    def test_render_only_does_not_use_the_static_page(self):
+        url = "https://example.org/dynamic"
+        text = "The requested table loaded, with Ada Lovelace listed as its first author."
+        with (mock.patch.dict(pages.os.environ, RELAY_DISABLE_TOOL_PROVISIONING="0"),
+              mock.patch.object(pages, "_download") as static_read,
+              mock.patch.object(pages, "fetch_rendered_page", return_value=("Example", text)) as render):
+            result = pages.read([url], "", lambda: False, render_only=True)
+            self.assertIn("browser-rendered", result[url]["title"])
+            self.assertIn("Ada Lovelace", result[url]["snippet"])
+            render.return_value = None
+            self.assertEqual(pages.read([url], "", lambda: False, render_only=True), {})
+        static_read.assert_not_called()
     def setUp(self):
         self.cancel = Event()
         self.enterContext(mock.patch.dict(pages.os.environ,RELAY_OFFLINE="0"))

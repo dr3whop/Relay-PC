@@ -397,16 +397,20 @@ def fetch_rendered_page(url, timeout_ms=15000, *, remaining=None):
         _RENDER_SLOTS.release()
 
 
-def read(urls,topic,cancelled):
+def read(urls,topic,cancelled,*,render_only=False):
     """Return passages in candidate order. An empty topic requests introductions."""
     def candidates():
         for url in urls:
             if allowed(url):
                 yield url
 
-    rows = _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
-                    cancelled,monotonic()+_SECONDS)
-    pending = [url for url,row in rows.items() if row is _RENDER]
+    if render_only:
+        rows = {}
+        pending = list(candidates())
+    else:
+        rows = _bounded(candidates(),lambda url,remaining: _download(url,topic,remaining),
+                        cancelled,monotonic()+_SECONDS)
+        pending = [url for url,row in rows.items() if row is _RENDER]
     if pending and _render_available():
         def render(url,remaining):
             result = fetch_rendered_page(url,remaining=remaining)
@@ -414,7 +418,10 @@ def read(urls,topic,cancelled):
                 title,text = result
                 snippet = _passage(text,True,title,web_lookup._terms(topic))
                 if snippet:
-                    return dict(title=title or urlsplit(url).hostname,snippet=snippet)
+                    label = title or urlsplit(url).hostname
+                    if render_only:
+                        label += " · browser-rendered"
+                    return dict(title=label,snippet=snippet)
 
         rendered = _bounded(pending,render,cancelled,monotonic()+15)
         rows.update(rendered)

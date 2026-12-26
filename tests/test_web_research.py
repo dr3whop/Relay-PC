@@ -210,6 +210,18 @@ class ResearchTests(TestCase):
             self.gather(url)
         self.search.assert_not_called()
 
+    def test_explicit_javascript_request_requires_rendered_direct_page_evidence(self):
+        url = self.left["url"]
+        question = f"research {url} and verify the first author from the page after its JavaScript loads."
+        self.read.return_value = {url: dict(title="Browser-rendered source", snippet="The first author is Ada.")}
+        rows = self.gather(url, question=question)
+        self.read.assert_called_once_with([url], "", mock.ANY, render_only=True)
+        self.assertEqual(rows[0]["snippet"], "The first author is Ada.")
+        self.read.return_value = {}
+        with self.assertRaisesRegex(ValueError, "browser-rendered public page"):
+            self.gather(url, question=question)
+        self.search.assert_not_called()
+
     def test_stop_offline_empty_and_untrusted_inputs(self):
         for query in ("https://localhost/test", "http://private.example.org", "https://user:password@abc.org",
                       "https://example.org/page?access_token=secret", "topic site:intranet.local", "x"*513):

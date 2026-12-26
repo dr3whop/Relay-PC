@@ -17,6 +17,9 @@ _SITE = re.compile(r"(?:^|\s)site:(\S+)", re.I)
 _VERSUS = re.compile(r"\s+(?:vs\.?|versus|compared (?:with|to))\s+", re.I)
 _DOCS = re.compile(r"\b(?:how to|how do|docs|documentation|tutorial|software|release|version|update|supported)\b", re.I)
 _FRESH = re.compile(r"\b(?:latest|newest|today|currently|this (?:week|month|year)|recent|right now|current|news)\b", re.I)
+_RENDERED_PAGE = re.compile(
+    r"\b(?:after (?:its |the )?javascript (?:loads|runs|finishes)|"
+    r"rendered (?:page|dom|version)|(?:in|with) (?:a |the )?headless browser)\b", re.I)
 
 
 def addresses(text):
@@ -332,9 +335,13 @@ def gather(query, cancelled, status, *, previous=(), question="", related="", in
         urls = [row["url"] for row in candidates]
     if urls:
         status("Reading public pages · "+str(len(urls)))
-    pages = web_pages.read(urls,topic+" "+related if related else topic,cancelled) if urls else {}
+    render_only = direct and bool(_RENDERED_PAGE.search(question))
+    options = {"render_only": True} if render_only else {}
+    pages = web_pages.read(urls,topic+" "+related if related else topic,cancelled,**options) if urls else {}
     check()
     if direct and len(pages)!=len(urls):
+        if render_only:
+            raise ValueError("I couldn't verify the browser-rendered public page. Paste the rendered text or attach a screenshot.")
         if topic:
             raise ValueError("I couldn't read a matching passage on every requested page. Check the link or paste the text.")
         raise ValueError("I couldn't read every requested public page. Check the links or paste the text. "
