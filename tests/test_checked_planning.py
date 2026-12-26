@@ -208,17 +208,23 @@ class SemanticRoutingTests(TestCase):
         self.assertIn("Pass 1: Ora reached the routing time limit.", result.answer)
         self.assertIn("Pass 2: Ora reached the routing time limit.", result.answer)
 
-    def test_direct_render_followup_rechecks_chat_with_the_scoped_revision_choice(self):
+    def test_direct_render_followup_sends_only_the_scoped_decision(self):
         from orchestrator import _route_utility
 
-        self.infer.side_effect = [self.completion({"t": "chat"}), self.completion({"t": "revise_media"})]
-        pending = {"previous_media": {"kind": "image", "request": "A red kite in a field."}, "render_request": True}
+        self.infer.return_value = self.completion({"intent": "revise"})
+        pending = {"previous_media": {"kind": "image", "request": "A red kite in a field."}}
         result = _route_utility(self.client, self.ora, "Make the same image with a blue kite.",
                                 "", ("revise_media", "video"), lambda: False, pending=pending)
         self.assertEqual(result.steps, (dict(tool="revise_media", arguments={}),))
-        self.assertEqual(result.pass_number, 2)
-        recovery = json.loads(self.infer.call_args.args[1]["messages"][1]["content"])
-        self.assertEqual(recovery["available"], ["revise_media"])
+        self.assertEqual(result.pass_number, 1)
+        self.infer.assert_called_once()
+        payload = self.infer.call_args.args[1]
+        inputs = json.loads(payload["messages"][1]["content"])
+        self.assertEqual(inputs, dict(kind="image", previous_request="A red kite in a field.",
+                                      request="Make the same image with a blue kite."))
+        self.assertEqual(payload["max_tokens"], 18)
+        options = payload["response_format"]["json_schema"]["schema"]["properties"]["intent"]["enum"]
+        self.assertEqual(options, ["revise", "discuss", "other"])
 
     def test_second_pass_chat_verdict_does_not_run_audit(self):
         result = self.route({"t": "miss"}, {"t": "chat"})

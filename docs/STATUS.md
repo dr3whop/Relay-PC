@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Cold visual follow-ups
+
+An adjacent image, clip or movie uses a compact decision limited to revision, discussion and a separate request. The existing local Ora gets one longer deadline for this decision after a render. Retrying an interrupted decision retains the checked source and its export settings.
+
 ### Indirect public lookup wording
 
 Personal Auto offers screened standalone public requests to the checked web selector without requiring a particular opening phrase. Search still requires an exact phrase from the request and excludes attached or private content.

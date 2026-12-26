@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Cold visual follow-ups
+
+Relay checks a request against the adjacent render using a compact local decision. The first request after rendering has time for a cold Ora response and retains context through a retry.
+
 ## December 26, 2026 · Indirect public lookup
 
 Personal Auto can select public search from everyday wording. The query remains bound to a literal phrase in a screened public request.
