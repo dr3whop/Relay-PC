@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### December 26 overnight audit
+
+The [overnight report](OVERNIGHT_6AM_REPORT.md), [human-chat scorecard](HUMAN_CHAT_AUDIT_REPORT.md) and [field journal](HUMAN_CHAT_AUDIT_NOTES.md) document the verified Windows replays, the 43-capability phrasing probe and the remaining device checks.
+
 ### Explicit public search evidence
 
 An explicit request to check the web reaches public research. Search queries keep the user's topic while removing a request to show the source. Relay supplies the current PC date when asking Ora to interpret the resulting evidence.
