@@ -21,6 +21,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 Accept millimeter-suffixed CAD dimensions and send an explicit print-bed layout request with an attached STL to the existing read-only planner.
 
+### Chat response details · December 26, 2026
+
+The audit found Celsius values displayed as negative zero, a harmless fictional name refused in Temporary Chat and reminder help missing the schedule guide. The formatter removes the signed zero, the isolated prompt uses fictional context as ordinary text, and reminder questions retrieve the existing schedule documentation.
+
 ### Read-only status and editable charts · December 26, 2026
 
 The human-chat audit isolated status requests handled as generic advice and a Mermaid request that incorrectly generated an image. Literal requests now use the registered status-only or editable diagram handlers.

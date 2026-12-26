@@ -54,6 +54,12 @@ HOURLY = {"properties": {"periods": [
 
 
 class WeatherLookupTests(TestCase):
+    def test_temperature_near_freezing_does_not_display_negative_zero(self):
+        from weather_lookup import _temperature
+
+        self.assertEqual(_temperature(31.9), "32°F (0°C)")
+        self.assertEqual(_temperature(31), "31°F (-1°C)")
+
     def setUp(self):
         patcher = mock.patch("weather_lookup.urlopen")
         self.open = patcher.start()

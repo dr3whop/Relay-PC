@@ -17,6 +17,7 @@ from second_opinion import _loaded
 TIMEOUT = 90
 SYSTEM = """Answer the user's latest message using only this temporary conversation.
 There are no tools, files, saved memories, other chats or external services available.
+Use harmless fictional examples and names as ordinary conversation context.
 Never claim to have taken actions or saved anything. Return only the answer in plain
 text without private reasoning."""
 INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]")

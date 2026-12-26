@@ -2128,7 +2128,9 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         try:
             if kind == "folder_scan":
                 result = scan_directory_health(target)
-                counts = (f"{len(result['duplicate_groups'])} duplicate groups, {len(result['large_files'])} large "
+                duplicates = len(result["duplicate_groups"])
+                group_label = "group" if duplicates == 1 else "groups"
+                counts = (f"{duplicates} duplicate {group_label}, {len(result['large_files'])} large "
                           f"files, {len(result['stale_files'])} stale files")
                 heading = f"Folder scan results: {counts}. Errors: {len(result['errors'])}."
             else:
@@ -2853,6 +2855,10 @@ def _explicit_readonly_utility(text):
         if briefing[1] and briefing[1].casefold() in ("morning", "evening"):
             arguments["period"] = briefing[1].casefold()
         return dict(tool="scheduled_briefing", arguments=arguments)
+    if (re.match(r"^(?:find|search|scan|check)\b", text, re.I)
+            and re.search(r"\bduplicates?\b", text, re.I)
+            and re.search(r"""["'`]([a-z]:[\\/][^"'`\r\n]+)["'`]""", text, re.I)):
+        return dict(tool="folder_scan", arguments={})
     if not _STATUS_REQUEST.match(text):
         return None
     if re.search(r"\b(?:CPU|GPU|VRAM)\b", text, re.I) and re.search(r"\b(?:usage|temperature|thermals)\b", text, re.I):
