@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Shore 95A TPU advice
+
+The nozzle advisor recognizes common Shore 95A TPU names and returns the existing TPU starting points and spool-preset guidance.
+
 ### Resident model badge
 
 The PC badge reads LM Studio's native resident instance list. The model picker continues to list available models.

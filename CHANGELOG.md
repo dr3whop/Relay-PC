@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Shore 95A TPU names
+
+The nozzle advisor accepts common Shore 95A TPU wording and maps it to the existing TPU baseline.
+
 ## December 26, 2026 · Live model badge residency
 
 The PC status badge displays the active LM Studio instance during transitions between chat and local media rendering.
