@@ -51,6 +51,14 @@ def _lms_inventory(lms, command):
     return rows
 
 
+def load_ora(lms, *, quiet=False):
+    """Load the exact Ora identifier with Relay's established GPU settings."""
+    from qwen_runtime import ORA
+    subprocess.run([*lms, "load", ORA, "--context-length", "8192", "--gpu", "0.18",
+                    "--parallel", "1", "--yes"], stdin=subprocess.DEVNULL,
+                   capture_output=quiet, timeout=180, check=True)
+
+
 def preload_ora(lms):
     """Start Ora and unload only idle, explicitly identified extra models."""
     from qwen_runtime import ORA
@@ -88,8 +96,7 @@ def preload_ora(lms):
             subprocess.run([*lms, "unload", name], stdin=subprocess.DEVNULL, timeout=30, check=True)
         if ORA not in loaded:
             print("Loading Qwen4 Ora with 8192 tokens...", flush=True)
-            subprocess.run([*lms, "load", ORA, "--context-length", "8192", "--gpu", "0.18",
-                            "--parallel", "1", "--yes"], stdin=subprocess.DEVNULL, timeout=180, check=True)
+            load_ora(lms)
         if (not extras and ORA in loaded) or set(instances(_lms_inventory(lms, "ps"))) == {ORA}:
             print("Qwen4 Ora is the only loaded model.")
             return 0

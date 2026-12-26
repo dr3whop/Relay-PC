@@ -22,6 +22,30 @@ _CHANGED = "This music request or its output changed. Check Relay Files before t
 _STOP = "Music stopped. Sign in to the original Personal workspace to try again."
 
 
+_SOUND_AND_LYRICS = re.compile(r"Sound:[ \t]*(.+?)\r?\nLyrics:[ \t]*(.+)", re.I | re.S)
+_LYRIC_SECTION = re.compile(r"\[(?:verse|chorus|bridge|intro|outro|hook)(?:[ -]+\d+)?\][ \t]*(?:\r?\n)", re.I)
+
+
+def structured_song(core, actor, data):
+    """Read an explicit song form or a lyrics-only continuation of the preceding song."""
+    prompt = data.get("prompt")
+    if not isinstance(prompt, str):
+        return None
+    prompt = prompt.strip()
+    if match := _SOUND_AND_LYRICS.fullmatch(prompt):
+        return dict(prompt=match[1].strip(), musicLyrics=match[2].strip())
+    topic = data.get("topic")
+    if not isinstance(topic, str) or not topic or not _LYRIC_SECTION.match(prompt):
+        return None
+    last = core.one("""SELECT actor, project, origin, state, mode, prompt, context FROM jobs
+                       WHERE topic=? ORDER BY created DESC, rowid DESC LIMIT 1""", topic)
+    if (not last or last["actor"] != actor or last["project"] != projects.OWNER
+            or last["origin"] != "desktop" or last["state"] != "done" or last["mode"] != "music"):
+        return None
+    previous = json.loads(last["context"]).get("music", {})
+    return dict(prompt=last["prompt"], musicLyrics=prompt, musicSeconds=previous.get("seconds", 30))
+
+
 def prepare(core, session, data):
     check(session and projects.workspace(True, session) == projects.OWNER and not core.offline,
           "Use Create music in Personal on this PC.")

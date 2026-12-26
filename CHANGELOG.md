@@ -1,5 +1,9 @@
 # Relay change history
 
+## Ora residency and media follow-ups
+
+Relay checks for the original local Ora instance before production model work and can restore it with the normal Windows launch settings after media release. Explicit song forms retain the user's lyrics, and Auto can carry forward the scene and export settings from the adjacent generated picture, video or movie.
+
 ## Private movie shots
 
 - Verify and stage private movie shots up to 24 MiB while preserving the 8 MiB limit on finished movies and ordinary imports.

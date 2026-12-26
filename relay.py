@@ -213,7 +213,8 @@ class Relay:
             from github_service import GitHubService
             self.github=GitHubService(self)
         self.studio=studio or Studio(1234 if self.offline else int(os.getenv("RELAY_LM_PORT","1234")))
-        self.gpu=GPUQueue(preflight=lambda lease, stage: comfy_runtime.resume_model(self.studio, stage))
+        self.gpu=GPUQueue(preflight=lambda lease, stage: comfy_runtime.resume_model(
+            self.studio, stage, lease=lease))
         self.planner=None
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
@@ -602,8 +603,6 @@ class Relay:
               or (mode=="code" and coding is not None),"Unknown task mode.")
         check(mode=="music" or not {"musicSeconds","musicLyrics"}.intersection(d),
               "Choose Create music to set a duration or lyrics.")
-        if mode=="music":
-            music=music_jobs.prepare(self,session,d)
         is_live=d.get("desktopAuto")=="live"
         if is_live or any(k in d for k in ("desktopLive","desktopGuide","desktopEpoch")):
             check(is_live and d.get("desktopLive") is True and type(d.get("desktopGuide")) is bool
@@ -725,6 +724,13 @@ class Relay:
                     check(previous.pop("project")==project,"This request belongs to another project.")
                     check(previous.pop("request_hash")==request_hash,"This request ID belongs to a different task.")
                     return previous
+            if mode == "music":
+                if not d.get("musicLyrics") and (song := music_jobs.structured_song(self, actor, d)):
+                    d = dict(d, **{"prompt": song["prompt"], "musicLyrics": song["musicLyrics"]})
+                    if "musicSeconds" in song:
+                        d.setdefault("musicSeconds", song["musicSeconds"])
+                    prompt = d["prompt"]
+                music = music_jobs.prepare(self,session,d)
             branch=conversations.prepare_branch(self,d,project)
             document=documents.prepare(self,d,actor,project,origin)
             if document and routed_key:
@@ -1390,8 +1396,9 @@ class Relay:
                     duration=job["context"].get("videoSeconds",1)
                     label=f"{duration} seconds" if duration>1 else "Short preview"
                     log(label+(" · Starting image: "+job["files"][0] if job["files"] else " · From prompt"))
-                with self.gpu.reserve(jid,"render",cancelled=cancelled,stage=live.status) as lease:
-                    render=movie_jobs if job["option"]=="auto-movie" else comfy_jobs
+                movie = job["option"] == "auto-movie"
+                with self.gpu.reserve(jid,"movie" if movie else "render",cancelled=cancelled,stage=live.status) as lease:
+                    render=movie_jobs if movie else comfy_jobs
                     answer,filename=render.execute(self,job,lease.cancelled,log,live.status)
                     with self.lock:
                         if not cancelled():
@@ -2094,6 +2101,10 @@ class Relay:
             if "autoRoute" in d or "allowDesktopOnce" in d:
                 check(pc,"Use the PC prompt.")
                 return orchestrator.submit(self,session,d)
+            if pc and not self.offline and d.get("mode", "chat") == "chat":
+                with self.lock:
+                    if song := orchestrator.structured_chat_song(self, session, d):
+                        return self.submit(song, session, routed_key=projects.request_key(d))
             return self.submit(d,session if pc else None,paired=None if pc else session)
         if name=="remove_topic":
             tid=text(d.get("topic"),64)
@@ -2761,6 +2772,7 @@ def serve():
             sys.exit("Port 8765 is busy. Stop the running copy before starting the preview.")
         sys.exit("Port 8765 is busy. If Relay is already running, open "+LOCAL+" in your browser.")
     core=Relay(home)
+    core.studio.manage_ora = not core.offline
     if not core.offline and not sys.argv[1:] and os.name=="nt" and (ROOT/".git").exists():
         try:
             from source_improvements import Controller

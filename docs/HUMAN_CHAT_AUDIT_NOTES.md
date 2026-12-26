@@ -4944,3 +4944,16 @@ Root cause and fix: pending review if the result diverges from expectation.
 
 ## 2026-12-26T00:35:48-05:00 — Silent movie after intermediate fix artifact verified
 30.000 s, 1280 x 720, 720 frames, five verified motion shots. Local planner produced 0 narration lines and no score brief. Zero audio streams and no stems. Artifact SHA-256 baa6379288deb5ee271fc80f930c80c993d52aaed56da83ddf8c0ef6092700cc.
+
+
+## 2026-12-26T00:44:42-05:00 — Overnight baseline and media handoff candidate
+
+Movie verification was already complete at the clean, synchronized start revision. The exact silent prompt exported a checked 30-second film with no audio streams. The narrated replay contained an AAC stream matching its narration stem and no music stem. The preceding Check.cmd passed 2,463 Python and 509 Node checks.
+
+The native LM Studio catalog reported an original-ID local Ora instance with Flash Attention reported as the string "auto". The documented REST load request accepts this setting only as Boolean. Model restoration also accepted only the older response field spelling. The candidate keeps the existing GPU queue and release gates, checks Ora residency before production model leases, and uses the established Windows launcher settings when Ora needs reloading on the standard local server. The load is authorized only for the exact local Ora identity.
+
+Synthetic song tests exercised one multiline Sound and Lyrics message in Chat, Auto and Create music, exact wording to the ACE adapter, replayed request IDs, and a bracketed lyric turn immediately after a completed song. Synthetic picture, video and movie revisions retained the previous scene, with the original clip duration or movie quality and soundtrack choices. The first focused run exposed production preflight leaking into an injected test transport; startup now enables it only in the real server. The rerun passed 68 focused music, model and GPU checks and 149 orchestration checks. The integrated candidate check and live replay are pending.
+
+## 2026-12-26T00:48:31-05:00 — Restored the launcher output in the media handoff candidate
+
+The integrated suite passed 2,467 of 2,468 Python checks and all 509 Node checks. The remaining startup check expected the normal command window to show the noninteractive Ora load. The shared loader now keeps that original launcher output and captures output only for server-side background recovery. The focused startup, model and media checks and a final integrated run are next.

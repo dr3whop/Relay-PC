@@ -227,6 +227,8 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
             'Use {"t":"chat"} for conversation or advice and {"t":"miss"} for an action with no match. '
             'For multiple requested actions use {"t":"chain","s":[{"t":"capability","a":{}}]}. '
             'Use "c":true only when the current message answers the pending task. '
+            "When previous media is listed, select revise_media only for an explicit request to regenerate "
+            "it with a change. A request for a different subject is a new task. "
             "Missing inputs never mean chat. An instruction to create a clip with no scene or length "
             'is {"t":"video"}. An unspecified local forecast is {"t":"weather"}. '
             "Extract only actual values. Never guess a location, identifier, length or path. "

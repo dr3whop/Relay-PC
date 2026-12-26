@@ -49,6 +49,39 @@ class GenerationRecoveryTests(Base):
             self.assertEqual(call.args[:2],("POST","/v1/chat/completions"))
         return [json.loads(call.args[2]) for call in requests]
 
+    def test_unloaded_ora_is_reloaded_under_a_chat_lease_once(self):
+        from gpu_queue import GPUQueue
+        from comfy_runtime import resume_model
+
+        installed = dict(key=ORA, type="llm", format="gguf", loaded_instances=[])
+        running = dict(installed, loaded_instances=[dict(id=ORA)])
+        self.client.manage_ora = True
+        queue = GPUQueue(preflight=lambda lease, stage: resume_model(self.client, stage, lease=lease))
+        with (mock.patch("qwen_runtime.os.name", "nt"),
+              mock.patch("qwen_runtime.Path") as file_path,
+              mock.patch("bootstrap.load_ora") as load,
+              mock.patch.object(self.client, "_model_management",
+                                side_effect=[{"models":[installed]}, {"models":[running]},
+                                             {"models":[running]}])):
+            file_path.home.return_value.__truediv__.return_value = file_path.home.return_value
+            file_path.home.return_value.is_file.return_value = True
+            with queue.reserve("cold", "chat", stage=self.stages.append):
+                self.assertTrue(queue.status()["busy"])
+                load.assert_called_once()
+            with queue.reserve("warm", "chat", stage=self.stages.append):
+                load.assert_called_once()
+        self.assertEqual(self.stages, ["Reloading Qwen4 Ora"])
+
+    def test_restores_native_response_and_keeps_only_supported_settings(self):
+        installed = dict(key=ORA, loaded_instances=[
+            dict(id=ORA, config=dict(context_length=8192, flash_attention="auto"))])
+        with mock.patch.object(self.client, "_model_management", side_effect=[
+            {"models":[installed]}, {"status":"loaded", "model_instance_id":ORA},
+        ]) as api:
+            settings = self.client.loaded_instances()[ORA]
+            self.client.restore_instance(ORA, settings)
+        self.assertEqual(api.call_args, mock.call("/load", {"model":ORA, "context_length":8192}, timeout=120))
+
     def test_sync_ora_unloads_only_extra_instances_and_checks_readback(self):
         ora = {"key": ORA, "type": "llm", "format": "gguf", "loaded_instances": [{"id": ORA}]}
         others = [{"key": "qwen3.5-9b", "loaded_instances": [{"id": "qwen3.5-9b"}]},

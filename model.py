@@ -233,7 +233,8 @@ def _fit_context(messages, tools, response_format, budget, context, estimate, hi
 
 
 class Studio:
-    def __init__(self, port=1234):
+    def __init__(self, port=1234, *, manage_ora=False):
+        self.manage_ora = manage_ora
         self.offline = os.getenv("RELAY_OFFLINE")=="1"
         self.port = 1234 if self.offline else port
         self.token = os.getenv("LM_API_TOKEN","")
@@ -353,7 +354,10 @@ class Studio:
                       "LM Studio returned invalid loaded model settings.")
                 settings = ("context_length","eval_batch_size","flash_attention","num_experts",
                             "offload_kv_cache_to_gpu")
-                loaded[name] = dict(model=key, **{k:config[k] for k in settings if k in config})
+                # The inventory can report presets such as flash_attention="auto".
+                # The REST load request accepts an explicit Boolean only.
+                loaded[name] = dict(model=key, **{k:config[k] for k in settings if k in config
+                                                  and (k != "flash_attention" or type(config[k]) is bool)})
         return loaded
 
     def unload_instance(self, name):
@@ -381,8 +385,13 @@ class Studio:
     def restore_instance(self, name, settings):
         if not self.offline and (name != ORA or settings["model"] != ORA):
             return
+        if self.manage_ora and not self.offline and self.port == 1234 and os.name == "nt":
+            from qwen_runtime import ensure_resident
+            ensure_resident(self, lambda: False, self.stage)
+            return
         data = self._model_management("/load", settings, timeout=120)
-        check(data.get("status")=="loaded" and data.get("instance_id")==name,
+        instance = data.get("model_instance_id", data.get("instance_id"))
+        check(data.get("status")=="loaded" and instance==name,
               "LM Studio did not restore the previous model instance.")
 
     def routing_catalog(self, cancelled):
@@ -495,6 +504,9 @@ class Studio:
                 # A fresh completion lets LM Studio use its configured just-in-time loader.
                 # Retry this inference only. Never restart a job or replay completed tools.
                 self.stage("The model unloaded. Retrying once with the same model.")
+                if self.manage_ora:
+                    from qwen_runtime import ensure_resident
+                    ensure_resident(self, cancelled, self.stage)
             else:
                 raise
         if cancelled():
