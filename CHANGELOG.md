@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Print Studio report names
+
+Print Studio JSON reports use the attachment stem so the gear and bracket reports from a multi-file preflight are identifiable in the ZIP.
+
 ## December 26, 2026 · Publisher timetable and meteor citations
 
 General Amtrak timetable searches prioritize its timetable page and can show a labeled publisher search preview if the page is unavailable. Upcoming meteor questions select the first relevant dated entry on the American Meteor Society calendar.

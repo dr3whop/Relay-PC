@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
-from desk import SIZES, check, safe_name
+from desk import SIZES, check, numbered_name, safe_name
 import maker_assistant
 import projects
 import project_spaces
@@ -2221,7 +2221,8 @@ def _print_studio_utility(core, job, arguments):
     result, artifact = print_studio_action(core, job, arguments)
     action = arguments.get("action", "inspect")
     if action == "inspect":
-        answer = f"Print Studio inspection · {result['file_name']}"
+        source = result["file_name"]
+        answer = f"Print Studio inspection · {source}"
         if result["dimensions_mm"] is not None:
             answer += f"\n\nDimensions in mm: {result['dimensions_mm']}."
         if result["scad_variables"]:
@@ -2229,7 +2230,8 @@ def _print_studio_utility(core, job, arguments):
         issues = result["warnings"]
     elif action == "preflight":
         outcome = "passed" if result["can_start"] else "blocked"
-        answer = f"P1S preflight {outcome} for plate {result['plate']}."
+        source = result["summary"]["file_name"]
+        answer = f"P1S preflight {outcome} for plate {result['plate']}. Source: {source}."
         issues = result["issues"]
         stated_material = re.search(r"\b(?:95\s*A\s+TPU|TPU\s+95\s*A)\b", job["prompt"], re.I)
         if (stated_material and re.search(r"\bAMS\b", job["prompt"], re.I)
@@ -2242,7 +2244,8 @@ def _print_studio_utility(core, job, arguments):
     answer = "\n\n".join([answer, *(issue["message"] for issue in issues)])
     report = json.dumps(result, indent=2).encode("utf-8")
     check(len(report) <= SIZES, "The Print Studio report exceeds Relay's 8 MB file limit.")
-    return answer, ("Relay-print-studio-report.json", report)
+    name = numbered_name(f"Relay Print Studio - {Path(source).stem}.json")
+    return answer, (name, report)
 
 
 def studio_plan(arguments, prompt=""):

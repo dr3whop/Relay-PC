@@ -1354,6 +1354,31 @@ class Jobs(TestCase):
                                 {"action": "preflight", "file": name, "ams_mapping": {"1": "external"}})
         self.assertTrue(report["can_start"])
 
+    def test_two_print_studio_preflight_reports_include_their_source_names(self):
+        from orchestrator import UtilityRouting
+        from tests.test_bambu_print_studio import GCODE, MODEL, SUBMODEL
+
+        project = io.BytesIO()
+        with ZipFile(project, "w") as archive:
+            archive.writestr("3D/3dmodel.model", MODEL)
+            archive.writestr("3D/Objects/sub.model", SUBMODEL)
+            archive.writestr("Metadata/plate_1.gcode", GCODE)
+        names = [self.core.upload(name, project.getvalue(), projects.OWNER)
+                 for name in ("Gear.3mf", "Bracket.3mf")]
+        steps = tuple(dict(tool="bambu_print_studio", arguments=dict(action="preflight", file=name))
+                      for name in names)
+        with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(steps, 1)):
+            ticket = self.submit("Preflight both attachments for my P1S.", files=names)
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        with ZipFile(io.BytesIO(projects.read(self.core, row["output"], projects.OWNER))) as archive:
+            reports = ["1-Relay Print Studio - Gear.json", "2-Relay Print Studio - Bracket.json"]
+            self.assertEqual(archive.namelist(), reports)
+            for report, name in zip(reports, names):
+                self.assertEqual(json.loads(archive.read(report))["summary"]["file_name"], name)
+                self.assertIn(name, row["answer"])
+
     def test_bambu_print_studio_sync_and_confirmed_slicer_launch(self):
         tool = "bambu_print_studio"
         bridge_request(self.core, self.owner, "bambu_printer_bridge", "config",

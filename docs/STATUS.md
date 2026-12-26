@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Print Studio report names
+
+Print Studio Chat includes the source part name in inspection and preflight JSON filenames. A multi-file request includes each report in the existing result ZIP. The audit journal records the installed replay.
+
 ### Publisher timetable and meteor citations
 
 General Amtrak timetable requests use the official timetable URL. When the reader cannot open it, Relay can cite the exact URL as a search preview. Upcoming meteor requests use the dated publisher calendar and exclude expired peak windows. Local visibility depends on the publisher evidence.
