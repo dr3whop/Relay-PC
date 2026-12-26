@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Abstract excerpts in direct page citations
+
+A direct page overview can surface the publisher's labeled abstract in its citation. Focused queries still rank passages by the topic.
+
 ### Native Excel SUM rows
 
 Ask for a SUM formula on a numeric column in a new Excel workbook. Relay checks the supplied records and adds one editable formula below them. The formula references only the verified cells in that workbook.

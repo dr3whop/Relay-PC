@@ -65,6 +65,8 @@ class _Text(HTMLParser):
         self.main = []
         self.region = []
         self.prose = []
+        self.quotations = []
+        self.abstract = ""
         self.paragraph = None
         self.in_title = False
 
@@ -91,6 +93,9 @@ class _Text(HTMLParser):
             self.in_title = True
         elif tag in self._blocks:
             self.append("\n")
+        if tag == "blockquote":
+            classes = (attrs.get("class") or "").split()
+            self.quotations.append(len(self.body) if "abstract" in classes else None)
         if tag=="p":
             self.paragraph = len(self.body)
 
@@ -104,6 +109,12 @@ class _Text(HTMLParser):
             if len(paragraph)>=35 and re.search(r"[.!?。！？](?:\s|$)",paragraph):
                 self.prose.append((bool(self.region),paragraph))
             self.paragraph = None
+        if tag == "blockquote" and self.quotations:
+            start = self.quotations.pop()
+            if start is not None and not self.abstract:
+                passage = _clean("".join(self.body[start:]))
+                if re.match(r"abstract\s*:", passage, re.I):
+                    self.abstract = passage
         if tag=="title":
             self.in_title = False
         elif tag in self._blocks:
@@ -170,8 +181,10 @@ def _extract(text,mime,host,topic,*,allow_render=False):
         focused = len(main.strip())>=35
         prose = "\n\n".join(p for inside,p in parser.prose if inside or not focused)
         text = main if focused else " ".join(parser.body)
-        if allow_render and _sparse(text,title) and _sparse(prose,title):
+        if allow_render and _sparse(text,title) and _sparse(prose,title) and _sparse(parser.abstract):
             return _RENDER
+        if parser.abstract and not terms:
+            snippet = _passage(parser.abstract, True, title, terms)
         if (_CURRENT_RELEASE.search(topic) and _RELEASE_TERM.search(topic)):
             snippet = _release_passage(text, terms)
         if prose and not snippet:

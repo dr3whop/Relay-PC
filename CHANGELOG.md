@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Abstract excerpts in direct page citations
+
+Direct public page overviews can cite a labeled paper abstract when the publisher presents it as a blockquote.
+
 ## December 26, 2026 · Native Excel SUM rows
 
 Excel exports can append a native SUM over a named numeric column when requested. Ordinary CSV cell contents retain their existing types and formatting.
