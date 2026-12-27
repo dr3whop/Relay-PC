@@ -232,6 +232,14 @@ class ReleaseAccessibility(unittest.TestCase):
                     for fg, bg in (("--ink", "--bg"), ("--muted", "--side"), ("--green", "--soft")):
                         self.assertGreaterEqual(contrast(palette[fg], palette[bg]), 4.5)
 
+    def test_secondary_actions_use_the_dark_panel_and_mobile_dictation_has_label_space(self):
+        self.assertEqual(rule(self.css, ".secondary")["background"], "var(--panel,white)")
+        self.assertEqual(rule(self.css, ".secondary")["color"], "var(--ink)")
+        palette = rule(self.css, "html:root:not([data-relay-theme=paper])")
+        self.assertGreaterEqual(contrast(palette["--ink"], palette["--panel"]), 4.5)
+        self.assertRegex(self.css, r"min-width:122px;max-width:100%")
+        self.assertIn("Smart prompt", web("voice-modes.js"))
+
 
 class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
     async def test_bridge_config_requires_authenticated_direct_loopback(self):

@@ -1773,6 +1773,51 @@ class Jobs(TestCase):
         self.assertIn("PDF document", classify.call_args.args[3])
         self.assertNotIn("folder_scan", classify.call_args.args[4])
 
+    def test_paired_weather_keeps_public_location_and_does_not_grant_pc_tools(self):
+        from model import Studio
+        from orchestrator import UtilityRouting
+
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        token = self.core.login(scope, "1234567890", "iPhone Safari")["token"]
+        phone = self.core.auth(scope, token)
+        self.core.studio = Studio()
+
+        def run(prompt, topic=None):
+            data = dict(prompt=prompt)
+            if topic:
+                data["topic"] = topic
+            ticket = self.core.dispatch("submit", data, scope, phone)
+            self.assertTrue(self.core.process_one())
+            row = self.core.job(ticket["id"])
+            self.assertEqual(row["state"], "done", row["error"])
+            self.assertEqual(row["project"], projects.workspace(False, phone))
+            return row
+
+        choices = iter((("Florida", False), ("", False), ("45013", True), ("London, UK", False)))
+
+        def select(client, model, prompt, context, names, stop, **options):
+            self.assertIn("weather", names)
+            for restricted in ("folder_scan", "folder_plan", "clipboard_history", "network_scanner"):
+                self.assertNotIn(restricted, names)
+            location, continued = next(choices)
+            if continued:
+                self.assertEqual(options["pending"]["request"], "Can I get a forecast this weekend?")
+            return UtilityRouting((dict(tool="weather", arguments={"location": location}),), continued=continued)
+
+        with (mock.patch("orchestrator._route_utility", side_effect=select),
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Current weather and source link") as render):
+            self.assertIn("source link", run("What's the weather in fl?")["answer"])
+            pending = run("Can I get a forecast this weekend?")
+            self.assertIn("What city, state or US ZIP", pending["answer"])
+            self.assertIn("source link", run("45013", pending["topic"])["answer"])
+            self.assertIn("source link", run("Forcast London UK")["answer"])
+        self.assertEqual([call.args[0] for call in lookup.call_args_list], ["fl", "45013", "London UK"])
+        self.assertEqual(render.call_args_list[1].args[1], "Can I get a forecast this weekend?")
+        with self.assertRaisesRegex(ValueError, "PC"):
+            self.core.dispatch("submit", {"prompt": "Open Notepad", "mode": "desktop"}, scope, phone)
+
     def test_paired_chat_answers_phone_setup_from_its_bundled_guide(self):
         scope = "https://relay.example.ts.net"
         self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
