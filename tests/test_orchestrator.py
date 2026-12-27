@@ -2063,6 +2063,35 @@ class Jobs(TestCase):
         self.assertFalse(memory_command("Remember to remind me tomorrow."))
         self.assertFalse(memory_command("Remember when we last checked the printer?"))
 
+    def test_project_name_and_context_follow_the_bound_chat_project(self):
+        import project_spaces as spaces
+
+        alpha = spaces.dispatch(self.core, self.owner, dict(op="create", version=0, name="Quartz Lantern"))
+        spaces.change_note(self.core, self.owner, alpha["project"], 1, "memory", {"value": "Quartz-only note"})
+        actor = self.owner | {"_space": alpha["project"], "_version": 1}
+        first = self.core.dispatch("submit", {"prompt": "What is this project's name?"}, "desktop", actor)
+        self.finish(first, "Quartz Lantern")
+        beta = spaces.dispatch(self.core, self.owner, dict(op="create", version=1, name="Second Workshop"))
+        second = self.owner | {"_space": beta["project"], "_version": 2}
+        self.finish(self.core.dispatch("submit", {"prompt": "What is this project's name?"}, "desktop", second),
+                    "Second Workshop")
+        self.assertIn("Second Workshop", str(self.studio.requests[-1]))
+        self.assertNotIn("Quartz", str(self.studio.requests[-1]))
+        spaces.dispatch(self.core, self.owner, dict(op="select", version=2, project=alpha["project"]))
+        actor["_version"] = 3
+        self.finish(self.core.dispatch("submit", {"prompt": "Remind me again.", "topic": first["topic"]},
+                                       "desktop", actor), "Quartz Lantern")
+        self.assertIn("Quartz-only note", str(self.studio.requests[-1]))
+        self.assertIn("Quartz Lantern", self.studio.requests[-1][0][0]["content"])
+        self.assertNotIn("Second Workshop", str(self.studio.requests[-1]))
+
+    def test_saved_project_recall_uses_chat_instead_of_episodic_routing(self):
+        self.submit("Remember my practice project is named Quartz Lantern.")
+        with mock.patch("orchestrator._utility_steps") as route:
+            self.finish(self.submit("What project name did I ask you to remember?"), "Quartz Lantern")
+            route.assert_not_called()
+        self.assertIn("Quartz Lantern", str(self.studio.requests[-1]))
+
     def mars_pages(self):
         sources=[
             dict(title="Mars and its surface",url="https://science.nasa.gov/mars/",
