@@ -23,7 +23,23 @@ jobs:
         shell: pwsh
         run: |
           python -m venv .venv
-          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt 'mcp>=1.30,<2'
       - name: Run Relay checks
+        id: relay_checks
         shell: cmd
         run: Check.cmd --no-pause
+      - name: Report failing test IDs on the fresh runner
+        if: failure() && steps.relay_checks.conclusion == 'failure'
+        shell: pwsh
+        env:
+          RELAY_DISABLE_TOOL_PROVISIONING: '1'
+        run: |
+          @'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TestResult()
+          suite.run(result)
+          for test, _ in result.errors + result.failures + result.skipped:
+              print(test.id())
+          '@ | .\.venv\Scripts\python.exe -E -s -B -
