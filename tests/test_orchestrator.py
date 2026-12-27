@@ -1037,7 +1037,7 @@ class Jobs(TestCase):
             mesh = parse_stl(path)
         self.assertEqual((mesh.width_mm, mesh.depth_mm, mesh.height_mm), (20, 10, 4))
         plan = self.utility_result(self.submit(
-            "can you lay out this stl on a 256 by 256 mm print bed and show me the packing plan? planning only",
+            "can you lay out this stl on a 256 by 256 mm P1S build plate and show me the packing plan? planning only",
             files=[box["output"]]), "print_bed_packer")
         self.assertIn("256 × 256", plan["answer"])
         self.assertIn(box["output"], plan["answer"])
@@ -1076,6 +1076,14 @@ class Jobs(TestCase):
         self.assertEqual(projects.read(self.core, first["output"], projects.OWNER), source)
         self.assertEqual(projects.read(self.core, image, projects.OWNER), sample)
         self.assertEqual(self.studio.requests, [])
+
+    def test_explicit_photo_check_for_bambu_lab_runs_mesh_preflight(self):
+        image = self.core.upload("part-photo.png", PNG, projects.OWNER)
+        task = self.submit(
+            "Extrude the black shape into a printable STL. Keep any holes open and check it for a Bambu Lab P1S.",
+            files=[image])
+        steps = self.core.job(task["id"])["context"]["chatUtility"]
+        self.assertEqual([step["tool"] for step in steps], ["vectorize", "mesh_repair"])
 
     def test_studio_preview_ignores_an_unrequested_unknown_model_preset(self):
         self.select_utility(("comfy_ace_studio", {

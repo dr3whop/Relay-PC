@@ -3288,7 +3288,7 @@ def _explicit_file_inspection(prompt, files):
         return None
     if (files and all(isinstance(name, str) and Path(name).suffix.lower() == ".stl" for name in files)
             and re.search(r"\b(?:pack(?:ing)?|lay out|arrange)\b", prompt, re.I)
-            and re.search(r"\b(?:print|build) bed\b", prompt, re.I)):
+            and re.search(r"\b(?:print|build) (?:bed|plate)\b", prompt, re.I)):
         arguments = {}
         if size := _BED_SIZE.search(prompt):
             arguments = {"bed_width_mm": float(size[1]), "bed_depth_mm": float(size[2])}
@@ -3320,7 +3320,8 @@ _MESH_PERCENT = re.compile(
 _MESH_WIDTH = re.compile(
     r"\b(?:make|scale|resize) (?:it|(?:the |this |that )?(?:mesh|stl|model)) (?:to )?"
     r"(?P<width>\d{1,5}(?:\.\d{1,3})?)\s*mm (?:wide|in width)\b", re.I)
-_MESH_PREFLIGHT = re.compile(r"\b(?:preflight|bed fit|fit (?:on|in) (?:the |a )?(?:Bambu )?P1S)\b", re.I)
+_MESH_PREFLIGHT = re.compile(r"\b(?:preflight|bed fit|(?:fit (?:on|in)|check (?:it|the (?:mesh|STL)) (?:for|on)) "
+    r"(?:the |a )?(?:Bambu (?:Lab )?)?P1S)\b", re.I)
 _MESH_CHECK = re.compile(r"^(?:(?:re-?)?check|verify|test|run|preflight|does it fit)\b", re.I)
 
 
