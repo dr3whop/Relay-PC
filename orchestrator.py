@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
+import tool_provisioner
+from capability_registry import TOOL_PACK, blocked_pack_tools
 from desk import NAME_LIMIT, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
 from event_reflexes import chat_status as _event_reflex_status
 from episodic_memory import chat_recall as _episodic_recall
@@ -924,7 +926,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", "feature_packs_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -981,13 +983,14 @@ class UtilityRouting:
 
 
 def _classify_utility(client, model, prompt, context, names, cancelled, deadline, *,
-                      pass_number=1, evidence=(), pending=None, additional=None):
+                      pass_number=1, evidence=(), pending=None, additional=None, blocked=frozenset()):
     return select_tools(
         prompt, routing_excerpt(context or "", 3400) if pass_number == 1 else context,
         lambda rules, inputs, fmt: client.classify_tool_intent(
             model, (), rules, inputs, fmt, cancelled, deadline,
             max_tokens=85 if pass_number == 1 else 160),
         names=names, route_pass=pass_number, evidence=evidence, pending=pending, additional=additional,
+        **({"blocked": blocked} if blocked else {}),
     )
 
 
@@ -1066,7 +1069,10 @@ def _classify_media_revision(client, model, prompt, source, stopped):
 
 
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None,
-                   previous_dimensions=False, additional=None):
+                   previous_dimensions=False, additional=None, blocked=frozenset()):
+    names = tuple(name for name in names if name not in blocked)
+    if "revise_media" in blocked and pending and pending.get("previous_media"):
+        pending = None
     if previous_dimensions and "clipboard_history" in names:
         started = time.perf_counter()
         deadline = time.monotonic() + (12 if client.ora_cold_route else 5)
@@ -1105,6 +1111,7 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
         try:
             steps = _classify_utility(client, model, prompt, context, names, stopped,
                                       deadline, pass_number=pass_number, evidence=evidence, pending=pending,
+                                      **({"blocked": blocked} if blocked else {}),
                                       **({"additional": additional} if additional else {}))
             received = True
         except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
@@ -1153,6 +1160,11 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
         return ()
     client = Studio(core.studio.port)
     client.token = core.studio.token
+    selected = tool_provisioner.enabled(core)
+    blocked = blocked_pack_tools(selected)
+    if "desktop" not in selected:
+        names = tuple(name for name in names if not name.startswith("mcp_"))
+        additional = None
     try:
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
             client.ora_cold_route = core.studio.ora_cold_route
@@ -1167,6 +1179,7 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
             try:
                 return _route_utility(client, client.primary_model, prompt, context, names, lease.cancelled,
                                       pending=pending, previous_dimensions=previous_dimensions,
+                                      **({"blocked": blocked} if blocked else {}),
                                       **({"additional": additional} if additional else {}))
             finally:
                 core.studio.ora_cold_route = client.ora_cold_route
@@ -1422,7 +1435,9 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     names = _eligible_utilities(paired=True)
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
     try:
-        routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled)
+        blocked = blocked_pack_tools(tool_provisioner.enabled(desk.core))
+        routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled,
+                                **({"blocked": blocked} if blocked else {}))
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     if cancelled():
@@ -1612,6 +1627,7 @@ _RECOVERY_ALTERNATIVES = {
 
 
 def _utility_blocker(core, kind, arguments):
+    tool_provisioner.require(core, TOOL_PACK.get(kind))
     if kind not in ("google_home_bridge", "bambu_printer_bridge"):
         return
     if kind == "bambu_printer_bridge" and arguments.get("action") in {"watchdog", "diagnose"}:
@@ -2102,6 +2118,7 @@ def bridge_action(core, name, arguments, *, confirmed=False):
     """Run status queries or review/apply an explicitly selected device action."""
     check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0",
           "Use these bridges in the regular Personal profile on your PC.")
+    tool_provisioner.require(core, TOOL_PACK.get(name))
     validate_bridge_arguments(name, arguments)
     action = arguments.get("action", "status")
     if name == "google_home_bridge":
@@ -2392,6 +2409,7 @@ def _self_utility(core, job, kind, arguments, cancelled):
 
 
 _STANDALONE_UTILITIES = {
+    "feature_packs_status": lambda core, job, arguments: ("\n\n".join(core.feature_packs.describe()), None),
     "event_reflexes": _event_reflex_status,
     "episodic_recall": _episodic_recall,
     "mesh_satellite_status": _mesh_satellite_status,
@@ -2433,12 +2451,15 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         kind, arguments = selected, {}
     else:
         kind, arguments = selected["tool"], selected["arguments"]
+    tool_provisioner.require(core, TOOL_PACK.get(kind))
     if not kind.startswith("mcp_"):
         target, values = domain_step(kind,arguments)
         if target!=kind:
             check(job["origin"]!="paired" or kind not in _PC_UTILITIES, "Run this utility in Personal on the PC.")
         kind, arguments = target,values
+        tool_provisioner.require(core, TOOL_PACK.get(kind))
     if kind.startswith("mcp_"):
+        tool_provisioner.require(core, "desktop")
         check(job["origin"] == "desktop" and job["project"] == projects.OWNER and not job["files"]
               and not core.offline and core.desktop_session(job["actor"]),
               "Use approved connections from Personal on this PC.")

@@ -84,6 +84,8 @@ import assistant_profiles
 import recurrences
 import quick_actions
 import event_reflexes
+import tool_provisioner
+from capability_registry import TOOL_PACK
 import episodic_memory
 from clipboard_history import ClipboardHistory
 from bambu_print_watchdog import PrintWatchdog
@@ -254,6 +256,7 @@ class Relay:
         except BaseException:
             self.db.close()
             raise
+        self.feature_packs=tool_provisioner.FeaturePacks(self)
         self.pin=str(secrets.randbelow(10**10)).zfill(10)
         self.ticket=None
         self.fails=deque()
@@ -573,27 +576,34 @@ class Relay:
         if personal and workspace and project==projects.OWNER:
             media_files.mark(self,session["id"],files)
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
-        live_available=bool(personal and workspace and not self.offline and sys.platform=="win32")
+        selected_packs=tool_provisioner.enabled(self)
+        windows_personal=bool(personal and workspace and not self.offline and sys.platform=="win32")
+        live_available=windows_personal and "desktop" in selected_packs
+        media_available=windows_personal and "media" in selected_packs
+        voice_available=windows_personal and "voice" in selected_packs
         development=self.desk.root.parent/"RelayDevelopment"/"Relay-Code"
-        if live_available and self.improvements:
+        if windows_personal and self.improvements:
             self.improvements.observe(session,workspace["version"])
             self.shadow_eval.observe(dict(id=session["id"], _version=workspace["version"]))
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
                     improvementCount=learning.improvement_count(self,session,project,workspace["version"]) if workspace else 0,
-                    sourceImprovements=bool(live_available and self.improvements),
-                    repositoryCoding=live_available,
-                    repositoryCopy=str(development) if live_available and (development/".git").is_dir() else "",
-                    desktopMethods=bool(personal and not self.offline),
-                    liveDesktop=live_available,liveGameVoice=live_available and SPEECH_MODEL.is_file(),
-                    desktopTalk=live_available and SPEECH_MODEL.is_file(),
-                    talkSession=live_available and SPEECH_MODEL.is_file(),
-                    voiceSettings=voice_settings.settings(self) if live_available else None,
-                    autoRoute=live_available,autoComfy=live_available,
-                    aceMusic=live_available and ace_music.available(),
-                    movieScores=movie_jobs.score_choices(self) if live_available else [],
+                    sourceImprovements=bool(windows_personal and self.improvements),
+                    repositoryCoding=windows_personal,
+                    repositoryCopy=str(development) if windows_personal and (development/".git").is_dir() else "",
+                    featurePacks=sorted(selected_packs) if personal and workspace and not self.offline else None,
+                    featureSetup=bool(personal and workspace and not self.offline and
+                                      self.feature_packs.first_launch()),
+                    desktopMethods=bool(personal and not self.offline and "desktop" in selected_packs),
+                    liveDesktop=live_available,liveGameVoice=live_available and voice_available and SPEECH_MODEL.is_file(),
+                    desktopTalk=live_available and voice_available and SPEECH_MODEL.is_file(),
+                    talkSession=voice_available and SPEECH_MODEL.is_file(),
+                    voiceSettings=voice_settings.settings(self) if voice_available else None,
+                    autoRoute=windows_personal,autoComfy=media_available,
+                    aceMusic=media_available and ace_music.available(),
+                    movieScores=movie_jobs.score_choices(self) if media_available else [],
                     movieDefaultQuality=comfy_runtime.default_movie_quality(getattr(self.studio,"hardware_limits",None))
-                                        if live_available else "",
-                    movieNarrator=movie_jobs.movie_sound.installed() if live_available else "",
+                                        if media_available else "",
+                    movieNarrator=movie_jobs.movie_sound.installed() if media_available else "",
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
@@ -628,6 +638,7 @@ class Relay:
         actor=(paired or session or {}).get("id")
         origin="paired" if paired else "desktop" if session else "legacy"
         mode=d.get("mode","chat")
+        tool_provisioner.require(self,tool_provisioner.MODES.get(mode) if isinstance(mode,str) else None)
         if "assistantProfile" in d:
             check(origin=="desktop" and mode=="chat" and not retrying,
                   "Choose a profile in Memory for a new text Chat on this PC.")
@@ -1922,6 +1933,9 @@ class Relay:
                 project_spaces.require_current(self,session,projects.OWNER,version)
                 check(not self.stopping.is_set() and not self.offline,"The request stopped.")
                 return dict(name=self.upload(filename,content,projects.OWNER))
+        tool_provisioner.require(self,tool_provisioner.ACTIONS.get(name))
+        if name=="feature_packs":
+            return self.feature_packs.dispatch(session,pc,project,d)
         if name=="voice_settings":
             check(pc,"Change the voice on this PC.")
             return voice_settings.change(self,session,d)
@@ -2393,6 +2407,7 @@ class Relay:
 
     def close(self, worker_timeout=1):
         self.stopping.set()
+        self.feature_packs.close()
         self.shadow_eval.close(worker_timeout)
         talk_session.shutdown(self)
         if self.github:
@@ -2497,6 +2512,8 @@ def bridge_request(core, session, name, op, data):
     with core.lock:
         check(core.desktop_session(session["id"]), DESKTOP_EXPIRED)
         project_spaces.require_current(core, session, projects.OWNER, session.get("_version", 0))
+        if op != "config":
+            tool_provisioner.require(core,TOOL_PACK.get(name))
         if op == "config":
             fields = orchestrator.BRIDGE_SETTINGS.get(name, {})
             check(fields and data.keys() <= fields.keys(), "Check the settings supported by this bridge.")
@@ -2692,6 +2709,7 @@ def call_mcp_export(core, session, name, arguments):
     with core.lock:
         check(not core.stopping.is_set() and core.desktop_session(session["id"]), DESKTOP_EXPIRED)
         project_spaces.require_current(core,session,projects.OWNER,session.get("_version",0))
+    tool_provisioner.require(core,tool_provisioner.MCP_EXPORTS.get(name))
     if name=="library_search":
         return core.dispatch("library",{"op":"search","q":arguments["query"]},"desktop",session)
     if name=="desktop_windows":
@@ -2807,6 +2825,7 @@ def make_app(core, request_restart=None):
             if not session and name!="login":
                 return JSONResponse({"error":"Please unlock Relay."},401)
             if name=="transcribe":
+                tool_provisioner.require(core,"voice")
                 check(r.headers.get("content-type")=="application/octet-stream","Expected recorded audio.")
                 samples=await bounded(r,MAX_AUDIO_BYTES)
                 if expired():
@@ -2872,6 +2891,7 @@ def make_app(core, request_restart=None):
                 return JSONResponse(await table_service.respond(core,session,r,d))
             if name=="library" and d.get("op")=="ocr":
                 check(scope=="desktop","Use the local library on the PC.")
+                tool_provisioner.require(core,"voice")
                 return JSONResponse(await library_ocr.respond(core,session,r,d))
             if name=="canvas_rewrite":
                 check(scope=="desktop","Rewrite Canvas text on your PC.")
@@ -2881,14 +2901,19 @@ def make_app(core, request_restart=None):
                 check(scope=="desktop","Use temporary chat on your PC.")
                 return JSONResponse(await temporary_chat.respond(core,session,r,d))
             if name=="format_dictation":
+                tool_provisioner.require(core,"voice")
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
             if name=="speak":
                 check(scope=="desktop","Listen to replies on the PC.")
+                tool_provisioner.require(core,"voice")
                 return Response(await speech_service.respond(core,session,r,d),media_type="audio/wav")
             if name=="voice_preview":
+                tool_provisioner.require(core,"voice")
                 check(scope=="desktop","Preview voices on this PC.")
                 return JSONResponse(await voice_settings.preview(core,session,r,d))
             if name=="desktop_talk":
+                tool_provisioner.require(core,"desktop")
+                tool_provisioner.require(core,"voice")
                 check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use desktop conversation in Personal on this PC.")
                 return JSONResponse(await desktop_talk.respond(core,session,r,d))
@@ -2896,6 +2921,7 @@ def make_app(core, request_restart=None):
                 check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use Talk with Relay in Personal on this PC.")
                 if name=="talk_start":
+                    tool_provisioner.require(core,"voice")
                     check(sys.platform=="win32" and SPEECH_MODEL.is_file(),"Check the local speech model on this PC.")
                 return JSONResponse(await talk_session.respond(core,session,r,name,d))
             if name=="second_opinion":

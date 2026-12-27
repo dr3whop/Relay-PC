@@ -273,7 +273,7 @@ def captured_dimensions_preflight(prompt, classify):
 
 
 def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_steps=4,
-                 route_pass=0, evidence=(), pending=None, additional=None):
+                 route_pass=0, evidence=(), pending=None, additional=None, blocked=frozenset()):
     """Select from a caller-authorized catalog. Return () for a rejected plan."""
     import json
 
@@ -282,17 +282,18 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
 
     additional = additional or {}
     options = tuple(names or ()) if route_pass else shortlist(prompt, context, embed=embed, names=names, k=k)
+    options = tuple(name for name in options if name not in blocked)
     if route_pass:
         scoped_aliases = {name for name in options if name in COMPATIBILITY_TOOLS
                           and COMPATIBILITY_TOOLS[name] not in options}
-        advertised = DISCOVERABLE_TOOLS | additional.keys() | scoped_aliases
+        advertised = (DISCOVERABLE_TOOLS | additional.keys() | scoped_aliases) - blocked
         rules = _ROUTE_INSTRUCTIONS
         if route_pass == 1:
-            rules += "\n" + compact_capability_manifest()
+            rules += "\n" + compact_capability_manifest(blocked)
         else:
             rules += (" Re-evaluate the full catalog and use an alternative only if it satisfies the same request. "
                       "Check relevant units, material compatibility and whether a path or other required input "
-                      "was actually supplied. Do not repeat an observed failed action.\n" + build_capability_manifest())
+                      "was actually supplied. Do not repeat an observed failed action.\n" + build_capability_manifest(blocked))
         if scoped_aliases:
             rules += "\n" + "\n".join(f"{name}: {TOOLS[name]['purpose']}" for name in sorted(scoped_aliases))
         step = {

@@ -1,0 +1,112 @@
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, RLock
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from capability_registry import PACK_TOOLS, blocked_pack_tools, compact_capability_manifest
+from checked_planning import select_tools
+import tool_provisioner as packs
+from tools.installer import setup
+
+
+class FeaturePacksTests(unittest.TestCase):
+    def test_legacy_and_first_launch_switches_are_profile_local(self):
+        prefs = {}
+        core = SimpleNamespace(pref=lambda name: prefs.get(name, ""), persist=prefs.__setitem__,
+                               lock=RLock(), offline=False, stopping=Event())
+        with patch.object(packs, "lean_install", return_value=False):
+            self.assertEqual(packs.enabled(core), frozenset(packs.PACKS))
+        with patch.object(packs, "lean_install", return_value=True), patch.object(packs, "activate"), \
+                patch("project_spaces.require_current"):
+            feature = packs.FeaturePacks(core)
+            self.addCleanup(feature.close)
+            self.assertTrue(feature.status()["firstLaunch"])
+            self.assertEqual(packs.enabled(core), frozenset())
+            actor = {"id": "pc"}
+            feature.dispatch(actor, True, "owner", {"op": "enable", "pack": "maker"})
+            self.assertEqual(packs.enabled(core), {"maker"})
+            self.assertTrue(feature.status()["firstLaunch"])
+            feature.dispatch(actor, True, "owner", {"op": "disable", "pack": "maker"})
+            feature.dispatch(actor, True, "owner", {"op": "finish"})
+            self.assertFalse(feature.status()["firstLaunch"])
+            self.assertEqual(packs.enabled(core), frozenset())
+            with self.assertRaisesRegex(ValueError, "signed-in PC"):
+                feature.dispatch(actor, False, "owner", {"op": "enable", "pack": "maker"})
+            with self.assertRaisesRegex(ValueError, "Enable 3D Printing"):
+                packs.require(core, "maker")
+
+    def test_pass_one_schema_and_prefix_follow_enabled_packs(self):
+        disabled = blocked_pack_tools({"maker", "voice", "desktop"})
+        parts = []
+        def classify(rules, inputs, response):
+            parts.append((rules, inputs, response))
+            return json.dumps({"t": "music", "a": {"concept": "original track"}})
+        for context in ("first attachment", "other attachment"):
+            self.assertIsNone(select_tools("request", context, classify, names=("music", "pc_health"),
+                                           route_pass=1, blocked=disabled))
+        self.assertEqual(parts[0][0], parts[1][0])
+        self.assertEqual(parts[0][2], parts[1][2])
+        self.assertEqual(parts[0][1]["available"], ["pc_health"])
+        enum = parts[0][2]["json_schema"]["schema"]["properties"]["t"]["enum"]
+        self.assertTrue(set(enum).isdisjoint(PACK_TOOLS["media"]))
+        self.assertIn("feature_packs_status", enum)
+        self.assertIn("music:", compact_capability_manifest())
+
+    def test_download_verifies_before_publishing_and_preserves_existing_file(self):
+        payload = b"synthetic whisper model"
+        with TemporaryDirectory() as folder, \
+                patch.object(packs, "MODEL_SHA", hashlib.sha256(payload).hexdigest()), \
+                patch.object(packs, "build_opener") as opener:
+            model = Path(folder) / "AI Model" / "whisper.bin"
+            opener.return_value.open.return_value = BytesIO(b"changed bytes")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                packs.download_whisper(model)
+            self.assertEqual(list(model.parent.iterdir()), [])
+            opener.return_value.open.return_value = BytesIO(payload)
+            packs.download_whisper(model)
+            self.assertEqual(model.read_bytes(), payload)
+            packs.download_whisper(model)
+            self.assertEqual(opener.return_value.open.call_count, 2)
+            model.write_bytes(b"local copy")
+            with self.assertRaisesRegex(ValueError, "existing Whisper"):
+                packs.download_whisper(model)
+            self.assertEqual(model.read_bytes(), b"local copy")
+
+    def test_service_detection_checks_fixed_loopback_routes_and_schema(self):
+        with patch.object(packs, "build_opener") as opener:
+            opener.return_value.open.side_effect = [
+                BytesIO(b'{"data":[{"id":"test"}]}'),
+                BytesIO(b'{"models":42}'),
+                BytesIO(b'{"system":{"comfyui_version":"1.0"}}'),
+                BytesIO(b'{"service":"something-else"}'),
+            ]
+            rows = packs.probe_services()
+            self.assertEqual([row["ready"] for row in rows], [True, False, True, False])
+            self.assertEqual([call.args[0] for call in opener.return_value.open.call_args_list], [
+                "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:11434/api/tags",
+                "http://127.0.0.1:8188/system_stats", "http://127.0.0.1:23765/identity",
+            ])
+
+    def test_setup_leaves_existing_profile_and_environment_alone(self):
+        with TemporaryDirectory() as folder, patch.object(setup, "relay_port_available", return_value=True):
+            root = Path(folder)
+            profile = root / "profile"
+            (root / ".venv").mkdir()
+            with self.assertRaisesRegex(ValueError, "already installed"):
+                setup.prepare(root, profile, create=lambda _: self.fail("reused installed environment"))
+            (root / ".venv").rmdir()
+            profile.mkdir()
+            with self.assertRaisesRegex(ValueError, "already installed"):
+                setup.prepare(root, profile)
+            profile.rmdir()
+            setup.prepare(root, profile, create=lambda _: None)
+            self.assertTrue((root / ".venv" / "relay-core-only").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

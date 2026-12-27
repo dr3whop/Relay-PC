@@ -2257,7 +2257,8 @@ function renderSetup(){
   if(!$('setup'))return;
   if(automaticRender()||mode==='music'){$('setup').innerHTML='';return}
   const needsModel=!desktopMode()&&!data.model;
-  $('setup').innerHTML=(needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settingsAdvanced','Connect','ArrowRight','primary'):''}</div>`:'';
+  const wizard=data.featureSetup?`<div class="setup">${I('Layers3')}<div class="grow"><strong>Set up Relay</strong><p>Start with Core Base or choose an optional pack.</p></div>${btn('featurePacks','Start setup','ArrowRight','primary')}</div>`:'';
+  $('setup').innerHTML=wizard+((needsModel||online===false)?`<div class="setup">${I('Unplug')}<div class="grow"><strong>${needsModel?'Connect your local model':'Reconnect LM Studio'}</strong><p>${data.pc?'Start the server in LM Studio’s Developer tab, then choose your model.':'Choose a model in Settings on your PC.'}</p></div>${data.pc?btn('settingsAdvanced','Connect','ArrowRight','primary'):''}</div>`:'');
 }
 function screen(title,sub,action,content){
   $('title').textContent=title;
@@ -4045,6 +4046,56 @@ async function loadModels(reconnecting=false){
   }
   if(data){renderSidebar();renderSetup()}
 }
+function packRows(state){
+  return state.packs.map(pack=>{
+    const action=pack.busy?'Installing…':pack.enabled?'Disable':'Enable';
+    const op=pack.enabled?'disable':'enable';
+    const toggle=`<button class="secondary mini" type="button" data-do="packChange" data-id="${op}:${esc(pack.id)}" ${pack.busy?'disabled':''}>${action}</button>`;
+    const install=pack.installable&&!pack.busy&&!pack.installed
+      ?btn('packChange','Install & Enable','Download','secondary mini','install:'+pack.id):'';
+    return `<li class="stack"><div class="split"><strong>${esc(pack.name)}</strong><span class="small">${esc(pack.size)}</span></div>
+      <p class="small">${pack.enabled?'Enabled':'Disabled'} · ${esc(pack.hint)}</p>
+      ${pack.error?`<p class="small" role="alert">${esc(pack.error)}</p>`:''}
+      <div class="row">${toggle}${install}</div></li>`;
+  }).join('');
+}
+async function checkPackServices(){
+  const target=$('featureServices');
+  if(!target)return;
+  target.textContent='Checking local services…';
+  try{
+    const result=await api('feature_packs',{op:'probe'});
+    if(!target.isConnected)return;
+    target.innerHTML=result.services.map(service=>`<li><strong>${esc(service.name)}</strong> · ${service.ready?'Compatible API responding':esc(service.hint)}</li>`).join('');
+  }catch(error){if(target.isConnected)target.textContent=error.message}
+}
+function watchPackSetup(state){
+  const target=$('featurePackRows');
+  if(!target||!state.packs.some(pack=>pack.busy))return;
+  window.setTimeout(async()=>{
+    if(!target.isConnected)return;
+    try{
+      const next=await api('feature_packs',{op:'status'});
+      if(!target.isConnected)return;
+      target.innerHTML=packRows(next);
+      if(next.packs.some(pack=>pack.busy))watchPackSetup(next);
+      else await refresh();
+    }catch(error){if(target.isConnected)target.textContent=error.message}
+  },2500);
+}
+async function featurePacks(){
+  const state=await api('feature_packs',{op:'status'});
+  popup(state.firstLaunch?'Set up Relay':'Feature Packs',`<div class="stack">
+    <p><strong>Core Base</strong> · Always active · About 2–4 GB excluding language-model weights.</p>
+    <p class="small">Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools are ready to configure.</p>
+    <ul class="stack" id="featurePackRows" aria-label="Optional packs">${packRows(state)}</ul>
+    <div>${btn('packServices','Check local services','ListChecks','secondary')}</div>
+    <ul class="small" id="featureServices" aria-live="polite"></ul>
+    ${state.firstLaunch?btn('packFinish','Continue setup','ArrowRight','primary'):''}
+  </div>`,'featurePacks');
+  watchPackSetup(state);
+  if(state.firstLaunch)await checkPackServices();
+}
 function settings(selected='models'){
   if(!data.pc){
     popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
@@ -4066,6 +4117,7 @@ function settings(selected='models'){
   <section class="stack settings-simple" ${simple?'':'hidden'}>
     <div class="split"><div><strong>Voice</strong><p class="small">Choose how Relay listens and speaks.</p></div>${btn('settingsVoice','Voice settings','Mic','secondary')}</div>
     <div id="appearancePanel"></div>
+    ${!named&&!data.offline?btn('featurePacks','Feature Packs','Layers3','secondary'):''}
     ${connections&&!named?btn('connections','Connections','Link','secondary'):''}
     ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
     <p id="settingsPrinterStatus" class="small" role="status" hidden></p>
@@ -4086,7 +4138,7 @@ function settings(selected='models'){
     <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
     <p class="small">Hold Ctrl+Shift+Space to dictate. Release to transcribe.</p>`)}
   ${panel('system',named?'':(gpuPanel?.placeholder()||'')+
-    (data.offline?'':btn('reflexSettings','Event reflexes','ListChecks','secondary')))}
+    (data.offline?'':btn('reflexSettings','Event reflexes','ListChecks','secondary')+btn('featurePacks','Feature Packs','Layers3','secondary')))}
   ${panel('privacy',`${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
@@ -4746,6 +4798,25 @@ async function handleActionClick(ev){
     if(a==='settingsSimple')return settings('simple');
     if(a==='settingsAdvanced')return settings('models');
     if(a==='settingsSystem')return settings('system');
+    if(a==='featurePacks')return await featurePacks();
+    if(a==='packServices')return await checkPackServices();
+    if(a==='packFinish'){
+      await api('feature_packs',{op:'finish'});
+      await refresh();
+      return settings('models');
+    }
+    if(a==='packChange'&&liveDialog==='featurePacks'){
+      const [op,pack]=id.split(':');
+      const next=await api('feature_packs',{op,pack});
+      const target=$('featurePackRows');
+      if(target){
+        target.innerHTML=packRows(next);
+        target.querySelector('[data-do="packChange"]:not(:disabled)')?.focus();
+        watchPackSetup(next);
+      }
+      if(op!=='install')await refresh();
+      return;
+    }
     if(a==='reflexSettings')return await reflexSettings();
     if(a==='episodicOpen')return episodicWorkspace();
     if(a==='episodicPrint')return episodicPrintForm();

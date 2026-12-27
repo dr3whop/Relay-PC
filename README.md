@@ -118,6 +118,12 @@ In Personal, open **Settings → Connections → Advanced · Local API** and cho
 
 On the signed-in PC, open **Settings → Connections → Advanced · Connect other apps with MCP**. Personal starts with no connected or shared MCP tools. Use the [MCP setup guide](docs/APPS.md#connect-local-apps-with-mcp) to approve a local server or give an external client an access key. Relay keeps the setup file in the private profile.
 
+## Core Base and Feature Packs
+
+For a fresh Windows checkout, run [the core setup launcher](tools/installer/Setup%20Relay.cmd). Unlock Relay and choose **Start setup**. Core Base includes Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools. Allow about 2–4 GB before model weights. Optional packs can be enabled or installed later in **Settings → Feature Packs**. An existing checkout starts with all packs enabled and uses its usual launcher.
+
+The wizard checks local LM Studio, Ollama, ComfyUI and ACE Music APIs on their default ports. **Install & Enable** in Voice & Document OCR downloads Relay’s Whisper file and verifies its SHA-256 checksum. ComfyUI and ACE Music models, and optional TTS and Desktop runtimes, have separate setup directions.
+
 ## Personal Auto capability reference
 
 Personal Auto chooses capabilities from the task and its inputs. Review any proposed action in Relay before approving it.
@@ -183,6 +189,12 @@ Personal Auto chooses capabilities from the task and its inputs. Review any prop
 | Tool | Result and scope | Common next steps |
 | --- | --- | --- |
 | `episodic_recall` | Project and chat references, verified file and research receipts, and observed or user-entered print outcomes. Read-only, opted-in local episodic memory on the PC. Cross-project recall requires a separate setting. | library, bambu_print_studio |
+
+### Modular feature packs
+
+| Tool | Output and scope | Chains |
+| --- | --- | --- |
+| `feature_packs_status` | Enabled feature packs and setup directions. Read only in Personal on the PC. Change packs in Settings → Feature Packs. | pc_health |
 
 ### Relay self-diagnostics
 

@@ -557,3 +557,10 @@
 !/tools/dataset_curator.py
 
 !/tools/prompt_ab_tester.py
+
+!/tool_provisioner.py
+!/tools/installer/
+!/tools/installer/setup.py
+!/tools/installer/Setup Relay.cmd
+!/tools/installer/requirements-core.txt
+!/tests/test_tool_provisioner.py

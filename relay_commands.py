@@ -91,7 +91,7 @@ CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
     CAPABILITY_REFERENCE, "Printing, hardware and workspace",
     "Files, analysis and diagnostics", "Chat, research and media", "Relay self-diagnostics",
-    "Episodic project recall", "Mesh satellites",
+    "Episodic project recall", "Mesh satellites", "Modular feature packs",
 })
 
 _HELP_GUIDES = {
