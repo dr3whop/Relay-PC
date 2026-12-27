@@ -16,6 +16,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
 from desk import CONTROL, SIZES, check, verify_zip
+from spreadsheet_export import add_difference_chart, verify_difference_chart
 
 
 HEADERS = ("Part", "Planned_g", "Used_g")
@@ -209,7 +210,7 @@ def _xlsx_bytes(book):
     return result.getvalue()
 
 
-def write_copy(report):
+def write_copy(report, *, chart=False):
     """Stage a new workbook in memory. Never copy source formulas, macros, or links."""
     check(report == compute_differences(report.rows), "The print log report changed before export.")
     book = Workbook()
@@ -230,10 +231,12 @@ def write_copy(report):
         for cell in cells:
             cell.font = Font(bold=True, color=fg)
             cell.fill = PatternFill(fill_type="solid", fgColor=bg)
+    if chart:
+        add_difference_chart(sheet)
     return _xlsx_bytes(book)
 
 
-def verify_copy(raw, expected):
+def verify_copy(raw, expected, *, chart=False):
     """Reopen the staged or saved XLSX and independently verify every value."""
     rows = _xlsx_rows(raw, 4)
     check(len(rows) == len(expected.rows) + 2 and rows[0] == OUTPUT_HEADERS,
@@ -255,4 +258,10 @@ def verify_copy(raw, expected):
         check(last[0] == "Total" and totals == (planned, used, extra)
               == (expected.planned, expected.used, expected.total) and used - planned == extra,
               "The saved print log totals failed verification.")
+    if chart:
+        book = load_workbook(BytesIO(raw), keep_links=False)
+        try:
+            verify_difference_chart(book.active, len(expected.rows) + 1)
+        finally:
+            book.close()
     return True

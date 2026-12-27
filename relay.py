@@ -632,7 +632,7 @@ class Relay:
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
-               revision_request=""):
+               revision_request="",workbook_source_sha=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -971,10 +971,13 @@ class Relay:
                 grant=self.one("SELECT * FROM workbook_grant WHERE project=?",project)
                 check(grant.get("enabled"),"Enable verified workbook copies in Local settings.")
                 fingerprint=hashlib.sha256(raw).hexdigest()
+                check(not workbook_source_sha or fingerprint==workbook_source_sha,
+                      "The print log changed since the previous analysis. Attach the current file.")
                 self.register_artifact(files[0],project,fingerprint)
                 artifact=self.one("SELECT id,revision FROM artifacts WHERE normalized=?",files[0].casefold())
                 meta.update(owner=actor,workbook=dict(source=files[0],sha256=fingerprint,open=want_open,
-                    project=project,actor=actor,revision=grant["revision"],artifact=artifact))
+                    project=project,actor=actor,revision=grant["revision"],artifact=artifact,
+                    chart=projects.workbook_chart_requested(prompt)))
                 private=True
             elif mode=="desktop":
                 check(self.desktop_session(session["id"]),DESKTOP_EXPIRED)
@@ -1592,6 +1595,8 @@ class Relay:
                         results=web_research.gather(results[0]["url"],web_cancelled,live.status,question=job["prompt"])
                     elif meta.get("deepResearch"):
                         previous={row["url"] for row in results}
+                    elif job["mode"]=="pptx" and not action:
+                        results=web_research.complete_deck_sources(meta["webQuery"],results,web_cancelled,live.status)
                     else:
                         log("Using the previous evidence in this chat")
                     if prior["context"].get("wikipedia") and not meta.get("deepResearch"):

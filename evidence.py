@@ -129,7 +129,7 @@ def parse_question(question: str) -> Request | None:
         return None
     compare = text.endswith(". compare its share with its own percentage over plan")
     text = text.removesuffix(". compare its share with its own percentage over plan")
-    text = re.sub(r"[.?] show the (?:source cells and )?calculation$", "", text)
+    text = re.sub(r"[.?] show the (?:(?:source cells and )?calculation|cells and the math)$", "", text)
     if not compare:
         for pattern in _COST_QUESTIONS:
             if match := pattern.fullmatch(text):

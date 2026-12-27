@@ -254,6 +254,19 @@ def _diverse(results):
     return [row for _,_,row in ranked[:5]]
 
 
+def complete_deck_sources(query, results, cancelled, status):
+    """Try once to complete a prior public topic before the deck's citation check."""
+    if ("://" in query or not any(row.get("independent") for row in results)
+            or len(set(publisher_groups(results).values())) >= 2):
+        return results
+    status("Checking for another independent source")
+    sources = {row["url"]: row for row in results}
+    for row in gather(query, cancelled, status, previous=set(sources), independent=True):
+        if credible_publisher(row) or row["url"] not in sources:
+            sources[row["url"]] = row
+    return _diverse([dict(row) for row in sources.values()])
+
+
 def _candidates(groups, site, previous, topic):
     """Interleave angles, prioritizing fresh links from different hosts."""
     seen = set()

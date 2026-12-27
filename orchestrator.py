@@ -162,7 +162,8 @@ _PRIOR_RESULT = r"(?:this|that|the|those|these|your previous) (?:research|findin
 _RESEARCH_REFERENCE = re.compile(
     r"^(?:use|take|turn|convert|save|put|summari[sz]e|compare) (?:"+_PRIOR_RESULT+r"\b"
     r"|(?:this|that|it|them) (?:in|into|as|and)\b)"
-    r"|\b(?:about|on|from|using|based on|of|summari[sz]ing) (?:"+_PRIOR_RESULT+r"|it|that|this|them)[.?!]*$",re.I)
+    r"|\b(?:about|on|from|using|based on|of|summari[sz]ing) (?:"+_PRIOR_RESULT+r"|it|that|this|them)"
+    r"(?:,? with (?:presenter|speaker) notes)?[.?!]*$",re.I)
 _LOCAL = re.compile(r"\b(?:my (?:files?|documents?|notes?|account|password|email|inbox)|this (?:file|attachment|document)|the attached|(?:last|previous) (?:chat|conversation))\b|\.(?:pdf|docx|xlsx|pptx|csv|txt|jpg|png)\b",re.I)
 _PERSONAL = re.compile(r"\b(?:i|my|our|we|mine|us here|you (?:said|told)|clipboard|inbox|calendar appointment|contact list|chat history|this (?:conversation|screen|desktop|computer|chat)|on screen|offline|attached|attachments?|files?|folders?|directories|saved|invoice|payroll)\b",re.I)
 _ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would|should|could|might)|what if|pretend|imagine|explain how|"
@@ -3726,6 +3727,15 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
     topic = d.get("topic","")
     check(isinstance(topic,str),"Invalid chat.")
     check(isinstance(d.get("files",[]),list),"Choose attached files.")
+    if not d.get("assistantProfile") and projects.workbook_chart_requested(prompt):
+        source_sha = ""
+        if not d.get("files"):
+            prior = _previous_turn(core,session["id"],topic,anchor,immediate=True)
+            if prior and prior["state"] == "done":
+                source_sha = prior["context"].get("printLogSha256", "")
+                if source_sha:
+                    d["files"] = json.loads(prior["files"])
+        return core.submit(d,session,routed_key=routed_key,workbook_source_sha=source_sha)
     if not defer_image_edit:
         edit=image_edits.resolve(core,session,d)
         if edit:

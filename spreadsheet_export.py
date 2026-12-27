@@ -164,16 +164,44 @@ def _chart(sheet, data, kind):
     chart.height = max(9, len(labels) * 0.75) if kind == "bar" else 10
     # The only chart expressions are local ranges generated from the sheet dimensions.
     # Omit cached values so a later exact cell edit cannot leave stale chart data.
-    chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=len(data)), titles_from_data=True)
-    series = chart.series[0]
-    categories = Reference(sheet, min_col=1, min_row=2, max_row=len(data))
-    series.cat = AxDataSource(strRef=StrRef(f=str(categories)))
+    series = _point_series(chart, sheet, value_column=2, last_row=len(data))
     if kind == "line":
         series.graphicalProperties.line.solidFill = _ACCENT
         series.smooth = False
     else:
         series.graphicalProperties.solidFill = _ACCENT
     sheet.add_chart(chart, "D2")
+
+
+def _point_series(chart, sheet, *, value_column, last_row):
+    chart.add_data(Reference(sheet, min_col=value_column, min_row=1, max_row=last_row), titles_from_data=True)
+    series = chart.series[0]
+    categories = Reference(sheet, min_col=1, min_row=2, max_row=last_row)
+    series.cat = AxDataSource(strRef=StrRef(f=str(categories)))
+    return series
+
+
+def add_difference_chart(sheet):
+    chart = BarChart()
+    chart.type = "col"
+    chart.title = "Extra grams by part"
+    chart.legend = None
+    chart.x_axis.delete = chart.y_axis.delete = False
+    series = _point_series(chart, sheet, value_column=4, last_row=sheet.max_row - 1)
+    series.graphicalProperties.solidFill = _ACCENT
+    sheet.add_chart(chart, "F2")
+
+
+def verify_difference_chart(sheet, last_row):
+    charts = sheet._charts
+    check(len(charts)==1 and isinstance(charts[0],BarChart) and len(charts[0].series)==1,
+          "The saved print log is missing its difference chart.")
+    series = charts[0].series[0]
+    cats = str(Reference(sheet, min_col=1, min_row=2, max_row=last_row))
+    values = str(Reference(sheet, min_col=4, min_row=2, max_row=last_row))
+    check(series.cat and series.cat.strRef and series.cat.strRef.f==cats
+          and series.val and series.val.numRef and series.val.numRef.f==values,
+          "The saved chart does not reference the verified differences.")
 
 
 def _width(line):

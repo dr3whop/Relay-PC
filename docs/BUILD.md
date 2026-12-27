@@ -755,6 +755,10 @@ For [conversation tools](https://github.com/dr3whop/Relay-PC/issues/10) and [loc
 
 ### Excel tables and charts
 
+For the v1.0.0 soak follow-ups, `orchestrator._prepare` binds a verified chart request to an explicit print-log attachment or the digest recorded by the immediate analysis in the same chat. `operations.execute` retains its workbook grant and revision checks. `workbook.write_copy` and `verify_copy` use the existing openpyxl chart writer to bind Report columns A and D and reopen the result before publication. A changed or missing source stops the save.
+
+For decks, `web_research.complete_deck_sources` uses only the stored public query and attempts one additional lookup if the prior broad search fell short of the existing publisher requirement. `presentation_export.verify` checks the downloaded deck's presenter notes and its actual hyperlink targets against the approved URLs. Run `python -m unittest tests.test_orchestrator tests.test_operations tests.test_workbook tests.test_presentation_export tests.test_spreadsheet_export tests.test_web_research` and the hosted Windows checks. Revert the handoff, verification and exporter changes together to restore the prior behavior. The synced PC still needs the native Office and live retrieval trials.
+
 [`write_xlsx`](../spreadsheet_export.py) accepts CSV with up to 1,000 rows including the header and 50 columns. Freeze row 1 on `Report`. Give rectangular records with suitable unique headings a [native table](https://openpyxl.readthedocs.io/en/stable/worksheet_tables.html). Otherwise keep the original headings and use a filtered range.
 
 Match decimal places and keep recognized identifiers and long numbers as text. In date columns, store valid `YYYY-MM-DD` values from 1900 onward as [Excel dates](https://openpyxl.readthedocs.io/en/stable/datetime.html). Keep percentages written with `%`, formulas and URLs as literal text. Reject cells exceeding [Excel’s limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) before assignment. The [verified print-log workflow](../workbook.py) has separate input and calculation checks.
