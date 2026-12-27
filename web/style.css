@@ -35,6 +35,7 @@ h1{font-size:31px}h2{font-size:23px}h3{font-size:18px}
 .danger{color:var(--red)}
 button.danger:hover{background:#fce9e4}
 .icon{width:36px;height:36px;padding:0;color:var(--muted);flex-shrink:0}
+.icon.danger{color:var(--red)}
 .icon svg{width:18px;height:18px}
 #gate{min-height:100%;height:100%;overflow:auto;display:grid;place-items:center;padding:22px;background:var(--side)}
 #gate{place-items:safe center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
