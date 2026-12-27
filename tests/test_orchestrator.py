@@ -1627,7 +1627,9 @@ class Jobs(TestCase):
         steps = (dict(tool="diagram", arguments=dict(source="Make a flowchart: A -> B")),
                  dict(tool="validate_config", arguments=dict(text='{"test": true}')))
         ticket = self.core.submit(_UtilitySubmission(dict(prompt="Create two output files"), steps), self.owner)
-        self.assertTrue(self.core.process_one())
+        with mock.patch("orchestrator._classify_utility") as reroute:
+            self.assertTrue(self.core.process_one())
+        reroute.assert_not_called()
         row = self.core.job(ticket["id"])
         self.assertEqual(row["state"], "done", row["error"])
         self.assertEqual(row["events"], ["Step 1 of 2 · Diagram", "Step 2 of 2 · Validate config"])

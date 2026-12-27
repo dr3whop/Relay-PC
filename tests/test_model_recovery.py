@@ -48,6 +48,35 @@ class GenerationRecoveryTests(Base):
                 self.assertEqual(reply, '{"t":"chat"}')
         self.assertEqual(["response_format" in payload for payload in payloads], [True, False, False])
 
+    def test_route_usage_records_reported_token_counts_per_call(self):
+        studio = self.client
+        first_usage = {
+            "prompt_tokens": 520,
+            "completion_tokens": 10,
+            "prompt_tokens_details": {"cached_tokens": 480},
+            "completion_tokens_details": {"reasoning_tokens": 0},
+        }
+        second_usage = {
+            "prompt_tokens": 527,
+            "completion_tokens": 6,
+            "completion_tokens_details": {"reasoning_tokens": True},
+        }
+        choice = {"finish_reason": "stop", "message": {"content": '{"t":"chat"}'}}
+        with mock.patch.object(studio, "_intent_response", side_effect=[
+            {"choices": [choice], "usage": first_usage},
+            {"choices": [choice], "usage": second_usage},
+            {"choices": [choice]},
+        ]) as intent_response:
+            for expected in (
+                {"prompt_tokens": 520, "completion_tokens": 10, "cached_tokens": 480, "reasoning_tokens": 0},
+                {"prompt_tokens": 527, "completion_tokens": 6},
+                {},
+            ):
+                studio.classify_tool_intent(ORA, (), "Return JSON.", {}, None, lambda: False, 999999999)
+                self.assertEqual(studio.last_route_usage, expected)
+            for call in intent_response.call_args_list:
+                self.assertEqual(call.args[1]["reasoning_effort"], "none")
+
     def setUp(self):
         super().setUp()
         self.client=self.r.studio

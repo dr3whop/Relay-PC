@@ -2,6 +2,25 @@
 
 ## v1.0.0 stabilization evidence
 
+### Routing latency trial after PR 292
+
+The production candidate makes the Pass-1 system message byte-identical across permission scopes and puts dynamic metadata after it. Its compact JSON keeps the order and typed arguments of each chain. A successful chain executes from that plan. Pass 1 suppresses Ora's reasoning and retains an 85-token ceiling to carry arguments and artifact references.
+
+| Warm Ora at 8,192 context | Route matches | Two-tool matches | Pass-1 p95 | Two-tool p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Installed baseline `a07c3a0` | 28/28 | 8/8 | 3,695 ms | 3,381 ms |
+| Initial static prefix and compact chain | 28/28 | 8/8 | 3,784 ms | 2,623 ms |
+| Full typed plan with duplicate selector guidance | 28/28 | 8/8 | 3,267 ms | 2,698 ms |
+| Tool IDs only, diagnostic experiment | 28/28 | 8/8 | 1,545 ms | 1,645 ms |
+
+Each trial uses four replays of seven fixed cases, with warmup excluded and nearest-rank p95 computed over all 28 routes or eight chains. The production replay uses the real selector without running tools. The last two trials held installed Relay's GPU queue idle during the measurements.
+
+- Full typed replies reported 2,842–2,852 prompt tokens, 6–38 completion tokens and zero reasoning tokens. LM Studio reported 779–909 ms evaluating 201–212 tokens on warm calls. Native decode ran at 14.32–15.89 tokens per second. At that rate the 29-token artifact chain spends about 1.8 seconds on decode alone.
+- The diagnostic used the same resident Ora, a numeric ID enum and a 24-token ceiling. It reported 519–529 prompt tokens, 6–10 completion tokens and zero reasoning tokens. A separate runtime trace showed 567–1,041 ms evaluating only 25–36 tokens on warm calls and 13.74–16.67 tokens per second at decode. The difference between prompt size and evaluated tokens indicates prefix reuse. LM Studio did not return `cached_tokens` on either path.
+- The ID-only reply does not carry CAD dimensions, source text or other typed tool inputs. Both measured p95s exceed 1,500 ms even in that diagnostic. The production fallback keeps typed inputs and improves both p95s over the installed baseline. The 1,500 ms target remains open.
+
+On Windows, `Check.cmd --no-pause` passed 2,623 Python tests, 521 Node tests and dependency validation. The staging listener passed 16 live weather requests in PC Auto and 16 in an authenticated paired browser session.
+
 The four v1.0.0 fixes passed hosted Windows CI and the live workflows below on the installed Windows app at `8e3ac51` with Qwen4 35B Ora. The slide export passed with explicit sources and an outline. The original broad research prompt still stopped at the independent-source gate. Physical iPhone verification over Tailscale remains pending.
 
 | Soak item | Verification |

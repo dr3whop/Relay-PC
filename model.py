@@ -438,6 +438,7 @@ class Studio:
         from checked_planning import StructuredIntentUnavailable
 
         self.last_route_prompt_tokens = None
+        self.last_route_usage = {}
         payload = dict(
             model=self.primary_model, temperature=0, stream=False, max_tokens=max_tokens,
             messages=[dict(role="system", content=rules),
@@ -463,9 +464,18 @@ class Studio:
             else:
                 raise
         usage = result.get("usage")
-        observed = usage.get("prompt_tokens") if isinstance(usage, dict) else None
-        if type(observed) is int and observed > 0:
-            self.last_route_prompt_tokens = observed
+        if isinstance(usage, dict):
+            prompt = usage.get("prompt_tokens_details")
+            completion = usage.get("completion_tokens_details")
+            counters = {
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+                "cached_tokens": prompt.get("cached_tokens") if isinstance(prompt, dict) else None,
+                "reasoning_tokens": completion.get("reasoning_tokens") if isinstance(completion, dict) else None,
+            }
+            self.last_route_usage = {name: value for name, value in counters.items()
+                                     if type(value) is int and value >= 0}
+            self.last_route_prompt_tokens = self.last_route_usage.get("prompt_tokens") or None
         if result.get("error") or len(result["choices"]) != 1:
             return ""
         choice = result["choices"][0]

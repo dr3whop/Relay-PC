@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+The post-weather routing replay matched 28/28 selections and 8/8 ordered chains with the full typed plan. Warm Pass-1 p95 fell from 3,695 to 3,267 ms and two-tool p95 fell from 3,381 to 2,698 ms. A 519–529-token diagnostic with 6–10 completion tokens still measured 1,545 and 1,645 ms. The 1,500 ms gate remains open. [Before and after routing evidence](RELEASE_CANDIDATE.md#routing-latency-trial-after-pr-292)
+
 Weather is available in online Personal Chat and authenticated paired Chat. The provider supports named state samples, hourly forecasts and source links for available alerts and air quality. The narrow dark-theme toolbar keeps its action contrast and leaves space for the full dictation label. Repeat the [weather examples](../README.md#from-research-to-a-finished-file) on the PC and a paired browser.
 
 The soak fixes cover project-name recall, verified chart and slide exports, photo-to-STL scaling and P1S geometry preflight, and window identity during macro replay. The regression suites run on hosted Windows. Run the installed app acceptance and physical iPhone Tailscale trial after syncing the PC. See the [soak issues and remaining checks](KNOWN_ISSUES_V1.md).
