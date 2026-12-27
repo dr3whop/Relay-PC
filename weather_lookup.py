@@ -21,6 +21,12 @@ _NWS = "https://api.weather.gov"
 _TIMEOUT = 5
 _MAX_RESPONSE = 1_000_000
 _ZIP = re.compile(r"(?<!\w)([0-9]{5})(?:-[0-9]{4})?(?!\w)")
+_REQUEST_TIME = r"(?:today|tomorrow|tmrw|tmr|tonight|this (?:weekend|week)|(?:right|rite) now)"
+_REQUEST_LOCATION = re.compile(
+    r"\b(?:in|for|at) (?P<place>[\w .,'’-]{1,100}?)"
+    rf"(?: {_REQUEST_TIME})?[.?!]*$",
+    re.I,
+)
 _STATES = dict(entry.split(":", 1) for entry in (
     "AL:Alabama|AK:Alaska|AZ:Arizona|AR:Arkansas|CA:California|CO:Colorado|CT:Connecticut|"
     "DE:Delaware|DC:District of Columbia|FL:Florida|GA:Georgia|HI:Hawaii|ID:Idaho|IL:Illinois|"
@@ -137,6 +143,27 @@ def location_reply(text):
     if match := re.fullmatch(r"(?:in|for|at) (.+)", text, re.I):
         return match[1]
     return ""
+
+
+def request_location(text, model_location=""):
+    """Take a location from a request the router already identified as weather."""
+    match = _REQUEST_LOCATION.search(text)
+    if not match:
+        return ""
+    place = match["place"].strip(" .,")
+    if re.fullmatch(_REQUEST_TIME, place, re.I):
+        return ""
+    suggestion = model_location.split(",", 1)[0].strip()
+    # A model spelling can repair two nearby letters swapped in a city name.
+    # Do not carry a region or an unrelated inferred location from the model.
+    if place.isalpha() and suggestion.isalpha() and len(place) == len(suggestion):
+        original, corrected = place.casefold(), suggestion.casefold()
+        differences = [i for i, (left, right) in enumerate(zip(original, corrected)) if left != right]
+        if len(differences) == 2:
+            start, end = differences
+            if end - start <= 2 and original[start] == corrected[end] and original[end] == corrected[start]:
+                return suggestion
+    return place
 
 
 def _geocode(query, cancelled):
