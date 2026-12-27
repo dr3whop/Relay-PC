@@ -54,6 +54,24 @@ class ConversationTests(TestCase):
         self.assertEqual(self.core.many("SELECT topic FROM conversation_settings"),[{"topic":self.other["topic"]}])
         self.assertEqual(self.call("search",search="Temporary")["topics"],[])
 
+    def test_context_window_retry_branches_from_latest_completed_result(self):
+        self.core.persist("model", "synthetic")
+        session = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
+        failed = self.add("Based on this result, what are my next options?", "",
+                          topic=self.second["topic"], state="failed")
+        self.core.sql("UPDATE jobs SET origin='desktop',actor=?,error=? WHERE id=?", session["id"],
+                      "This request leaves too little reply space in the loaded context window.", failed["id"])
+        self.core.sql("INSERT INTO pc_topics VALUES(?)", failed["topic"])
+        retried = self.core.dispatch("action", dict(id=failed["id"], action="retry"), "desktop", session)
+        job = self.core.job(retried["id"])
+        self.assertNotEqual(job["topic"], failed["topic"])
+        self.assertEqual(job["prompt"], failed["prompt"])
+        self.assertTrue(self.core.pc_only(job["topic"]))
+        self.assertEqual(job["files"], [])
+        turns = chats.branch_context(self.core, job)[0]["turns"]
+        self.assertEqual(turns[-1]["answer"], "Later answer")
+        self.assertNotIn("Haystack", str(turns))
+
     def test_literal_search_matches_latest_message_and_bounds_the_snippet(self):
         q = "résumé [18%_.]"
         self.add("A different question","x"*1000 + q + "y"*1000,topic=self.first["topic"])
