@@ -2736,6 +2736,25 @@ class Jobs(TestCase):
         self.assertNotIn("write-paper",reopened)
         self.assertEqual(len(self.core.desk.listing()),1)
 
+    def test_word_paper_conversion_preserves_the_independent_source_gate(self):
+        sources = [
+            dict(title="Mars", url="https://en.wikipedia.org/wiki/Mars",
+                 snippet="Mars has polar ice.", kind="page", independent=True),
+            dict(title="Martian polar caps", url="https://en.wikipedia.org/wiki/Martian_polar_ice_caps",
+                 snippet="The permanent polar caps contain water ice.", kind="page", independent=True),
+        ]
+        with mock.patch("web_research.gather", return_value=sources) as gather:
+            search = self.submit("Research the polar ice on Mars. Give me a short summary with sources.")
+            self.finish(search, "Mars has polar ice [1][2].")
+            task = self.submit("Turn that research into a Word paper with citations.", topic=search["topic"])
+            self.assertTrue(self.core.job(task["id"])["context"]["paper"])
+            self.assertTrue(self.core.process_one())
+        job = self.core.job(task["id"])
+        self.assertEqual(job["state"], "failed")
+        self.assertIn("two independent institutions or journals", job["error"])
+        self.assertFalse(job["output"])
+        gather.assert_called_once()
+
     def test_paper_refusal_then_promise_fails_without_saving_or_offering_a_preview(self):
         self.studio.steps.extend(["I understand the deadline, but I can’t write the paper for you.",
                                   "I will research Mars and write the paper for you."])

@@ -246,6 +246,11 @@ _PAPER = re.compile(
     r"(?:(?:a|an|the|this|that|my|me a) )?(?:(?:short|full|complete|college|school|academic|research|"
     r"(?:one|two|three|\d+)[ -](?:page|word)) ){0,4}(?:paper|essay)\b"
     r"(?=$| (?:for me|on|about|regarding|based on|using|from|with|without|in|that|we|please)\b)",re.I)
+_PAPER_CONVERSION = re.compile(
+    r"^(?:turn|convert|make)\b.{1,100}\b(?:into|as) (?:an? |the )?"
+    r"(?:(?:short|cited|research|(?:microsoft )?word) ){0,3}(?:paper|essay)\b",
+    re.I,
+)
 _RESEARCH_PAPER = re.compile(
     r"^(?:(?:do|conduct|find|get|perform|gather|pull up) )?(?:some |the )?research"
     r"(?: (?!and |then |to )(?:(?:on|about|into|for) )?(.{1,160}?))?[,.;]? (?:and (?:then )?|then |to )"
@@ -2695,7 +2700,7 @@ def route(prompt, files=()):
     study=_study_topic(request)
     if study is not None:
         return ("web",request) if study and not files else ("chat",prompt)
-    if research_paper(request):
+    if research_paper(request) or (_RESEARCH_REFERENCE.search(request) and _PAPER_CONVERSION.match(request)):
         return "docx",request
     wiki=wiki_topic(request)
     if wiki is not None:
@@ -3918,6 +3923,8 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
         if previous:
             research_from=prior["id"]
     paper=paper_topic(_THEN.split(request)[-1]) if kind=="docx" else None
+    if paper is None and kind=="docx" and research_from and _PAPER_CONVERSION.search(request):
+        paper=""
     if (kind=="docx" and (decision.paper or paper is not None) and _needs_citations(prompt)
             and not (search or research_from or d.get("files"))):
         if previous and not (_changed_subject(prompt,meta) or _LOCAL.search(prompt)):
