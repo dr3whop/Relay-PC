@@ -28,6 +28,10 @@
 
 Keep the existing chat, files and settings actions as the three entries in `web/index.html`. In `web/app.js`, `commandPalette` filters available actions, `openStarter` prepares a reviewed draft and `settings` switches between Simple and Advanced controls. The shell helpers classify file extensions and read typed chain events. `relay.py` serves the bundled CSV and adds events from `run_chat_utility` in `orchestrator.py`. Missing samples report an error. Failed tools stop the chain. Run `Check.cmd --no-pause`, then try the tour, CSV draft, Settings modes and a real two-step chain on Windows. Revert the shell change and restart Relay to restore the previous entry points.
 
+## Shadow routing replay and patch review
+
+Use the resident model and the production Pass 1 selector on fixed, invented cases. Warm the stable catalog once before measuring cases. The receipt stores expected and observed tool IDs, ordered-chain results and nearest-rank p95 latency. An opt-in idle run rechecks after a model change or a day has elapsed and yields to foreground jobs. Use the existing source-improvement controller to draft and validate a diff scoped to the capability registry or routing instructions. Shadow-triggered proposals always require review, even when idle auto-apply is enabled. Check the score and proposal from Improve Relay, and stop idle replays before rolling back the feature.
+
 ## Private mesh satellite nodes
 
 Use the local mesh settings endpoint to verify the existing private HTTPS Serve route and enumerate untagged peers. Bind each ephemeral key to its peer addresses, account, origin and granting Personal session. The request boundary requires forwarded HTTPS identity from loopback and an independent scoped key. Tailscale Serve supplies identity headers for private requests and removes client-supplied values. Funnel traffic has no Serve identity. See [the Serve identity reference](https://tailscale.com/docs/features/tailscale-serve).

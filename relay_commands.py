@@ -117,6 +117,7 @@ _HELP_ALIASES = {
     "hardware": "hardware tier compact balanced enthusiast workstation gpu vram ram",
     "storyboard": "storyboard animatic movie draft preview shot",
     "calibrate": "calibrate calibration verify model loaded",
+    "shadow": "shadow replay p95 drift regression",
     "palette": "palette find action shortcut ctrl",
     "pair": "pair pairing paired",
     "satellite": "satellite satellites tailnet offload nodes",

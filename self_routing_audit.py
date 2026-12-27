@@ -65,3 +65,161 @@ def report(core, actor, action):
         core.improvements.queue_routing_review(actor, focus)
         result["review"] = "Queued in Personal → Memory → Improve Relay for manual review when idle."
     return result
+
+
+class ShadowEval:
+    """Run synthetic routing checks when Personal is available and the GPU is idle."""
+
+    def __init__(self, core):
+        from threading import Event
+
+        self.core = core
+        self.owner = None
+        self.task = None
+        self.queued = False
+        self.state = "idle"
+        self.message = ""
+        self.next_check = 0
+        self.stop = Event()
+
+    def observe(self, session):
+        with self.core.lock:
+            self.owner = dict(id=session["id"], _version=session.get("_version", 0))
+
+    def model_changed(self):
+        with self.core.lock:
+            self.next_check = 0
+            self.core.wake.set()
+
+    def _latest(self):
+        import json
+
+        return json.loads(self.core.pref("shadow.latest") or "null")
+
+    def view(self):
+        report = self._latest()
+        return dict(state=self.state, message=self.message, automatic=self.core.pref("shadow.automatic") == "1",
+                    report=report, canPropose=bool(report and self.core.improvements and
+                    report["model"] == self.core.studio.primary_model and
+                    any(row["outcome"] == "different" for row in report["cases"])))
+
+    def dispatch(self, actor, data):
+        from desk import check
+        import project_spaces
+
+        with self.core.lock:
+            project_spaces.require_current(self.core, actor, "owner", actor.get("_version", 0))
+            op = data.get("op")
+            if op == "shadow_run":
+                check(not self.task and not self.queued, "A shadow replay is already queued or running.")
+                self.observe(actor)
+                self.queued = True
+                self.state, self.message = "queued", "Waiting for the GPU to become idle."
+                self.core.wake.set()
+            elif op == "shadow_auto":
+                check(type(data["enabled"]) is bool, "Choose whether to run idle shadow checks.")
+                self.observe(actor)
+                self.core.persist("shadow.automatic", "1" if data["enabled"] else "0")
+                self.next_check = 0
+                self.core.wake.set()
+            elif op == "shadow_cancel":
+                self.queued = False
+                self.stop.set()
+                self.state, self.message = "idle", "Shadow replay cancelled."
+            elif op == "shadow_propose":
+                check(self.view()["canPropose"], "Run a shadow replay with a changed selection first.")
+                self.core.improvements.queue_shadow_review(actor, self._latest())
+                self.message = "Routing diff queued for manual review."
+            return self.view()
+
+    def idle(self):
+        from threading import Thread
+        from time import time
+        from model import Studio
+        import project_spaces
+        from source_improvements import _quiet
+
+        core = self.core
+        with core.lock:
+            if (self.task or not self.owner or core.offline or not isinstance(core.studio, Studio)
+                    or not core.pref("model") or not _quiet(core)):
+                return
+            automatic = core.pref("shadow.automatic") == "1"
+            if not self.queued and (not automatic or monotonic() < self.next_check):
+                return
+            model = core.studio.primary_model
+            prior = self._latest()
+            if not self.queued and prior and prior["model"] == model and time() < prior["completed"] + 86400:
+                self.next_check = monotonic() + 300
+                return
+            self.next_check = monotonic() + 300
+            actor = dict(self.owner)
+            try:
+                project_spaces.require_current(core, actor, "owner", actor.get("_version", 0))
+            except ValueError:
+                self.owner = None
+                self.queued = False
+                self.state, self.message = "idle", "Open Personal again to run a shadow replay."
+                return
+            self.stop.clear()
+            self.queued = False
+            self.state, self.message = "running", "Replaying fixed prompts with the active model."
+            self.task = Thread(target=self._run, args=(actor, model), name="Relay shadow eval", daemon=True)
+            self.task.start()
+
+    def _run(self, actor, model):
+        import json
+        from time import time
+        from uuid import uuid4
+        from gpu_queue import Busy, Cancelled
+        from model import Stopped
+        import project_spaces
+        from self_test_runner import replay_routes
+        from source_improvements import _foreground
+
+        core = self.core
+
+        def cancelled():
+            return self.stop.is_set() or core.stopping.is_set() or core.studio.primary_model != model or bool(_foreground(core))
+
+        try:
+            with core.gpu.reserve("shadow-" + uuid4().hex, "shadow replay", idle=True,
+                                  blocking=False, cancelled=cancelled) as lease:
+                result = replay_routes(core.studio, model, cancelled=lease.cancelled)
+                if all(case["outcome"] == "unavailable" for case in result["cases"]):
+                    raise ValueError("The active local model was unavailable for the replay.")
+                if lease.cancelled():
+                    raise Cancelled()
+            with core.lock:
+                if cancelled():
+                    raise Cancelled()
+                project_spaces.require_current(core, actor, "owner", actor.get("_version", 0))
+                prior = self._latest()
+                result["completed"] = time()
+                if prior:
+                    result["previous"] = {k: prior[k] for k in ("model", "passed", "total", "p95Milliseconds")}
+                core.persist("shadow.latest", json.dumps(result))
+                self.state, self.message = "complete", "Shadow results are ready."
+                changed = [row["id"] for row in result["cases"] if row["outcome"] == "different"]
+                previous = [row["id"] for row in prior["cases"] if row["outcome"] == "different"] if prior else []
+                if changed and core.improvements and (not prior or prior["model"] != model or previous != changed):
+                    try:
+                        core.improvements.queue_shadow_review(actor, result)
+                        self.message = "Shadow results are ready. A routing diff is queued for manual review."
+                    except ValueError:
+                        self.message = "Shadow results are ready. A queued source review is already in progress."
+        except (Busy, Cancelled, Stopped):
+            with core.lock:
+                self.state, self.message = "idle", "Shadow replay yielded to other work or cancellation."
+        except (OSError, ValueError, RuntimeError):
+            with core.lock:
+                self.state, self.message = "failed", "The active model could not complete the shadow replay."
+        finally:
+            with core.lock:
+                self.task = None
+
+    def close(self, timeout):
+        self.stop.set()
+        worker = self.task
+        if worker:
+            worker.join(min(timeout, 1))

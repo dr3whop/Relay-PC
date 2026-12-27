@@ -421,6 +421,7 @@
 !/mesh_nodes.py
 !/tools/mesh_satellite.py
 !/tests/test_mesh_nodes.py
+!/tests/test_shadow_eval.py
 !/tests/test_episodic_memory.py
 !/tests/test_event_reflexes.py
 !/tests/test_recurrences.py

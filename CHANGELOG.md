@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Shadow routing replay
+
+Run fixed routing cases on the active model, report accuracy, chain completeness and p95 latency, and route proposed fixes through manual source review.
+
 ## December 26, 2026 · Private Mesh Satellite Nodes
 
 Add per-peer access to local inference, Personal Library search and native video and music queues over private Tailscale HTTPS.

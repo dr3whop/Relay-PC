@@ -65,6 +65,23 @@ function mountSourceImprovements(anchor,current,watchCount){
   const button=(op,label,style='secondary')=>'<button type="button" class="'+style+
     ' mini" data-improve="'+op+'">'+label+'</button>';
   const focus=op=>root.querySelector('[data-improve="'+op+'"]')?.focus();
+  function shadowPanel(state){
+    if(!state)return '';
+    const report=state.report;
+    const busy=['running','queued'].includes(state.state);
+    const metrics=report?'<p><strong>'+esc(report.model)+'</strong> · '+esc(report.passed)+' / '+esc(report.total)+
+      ' routes matched · '+esc(report.completedChains)+' / '+esc(report.chains)+' ordered chains · p95 Pass 1 '+esc(report.p95Milliseconds)+' ms</p>':'';
+    const previous=report?.previous?'<p class="small">Previous replay · '+esc(report.previous.model)+' · p95 '+esc(report.previous.p95Milliseconds)+' ms.</p>':'';
+    const cases=report?.cases?.length?'<details><summary>Routing results</summary><ul>'+report.cases.map(row=>
+      '<li>'+esc(row.id)+' · '+esc(row.outcome)+' · expected '+esc(row.expected.join(', ')||'chat')+
+      ' · returned '+esc(row.actual.join(', ')||(row.outcome==='match'?'chat':'none'))+'</li>').join('')+'</ul></details>':'';
+    return '<section class="stack"><h3>Shadow replay</h3><p class="small">Replay fixed synthetic cases with the active model. '+
+      'The replay does not run tools. Changes require review.</p>'+
+      (state.message?'<p role="status">'+esc(state.message)+'</p>':'')+metrics+previous+cases+
+      '<div class="learning-actions">'+(busy?button('shadow_cancel','Cancel replay'):button('shadow_run','Replay routing cases','primary'))+
+      button('shadow_auto',state.automatic?'Turn idle replay off':'Enable idle replay')+
+      (!busy&&state.canPropose?button('shadow_propose','Draft a routing diff'):'')+'</div></section>';
+  }
   function render(error=''){
     const v=value;
     let body='';
@@ -101,6 +118,7 @@ function mountSourceImprovements(anchor,current,watchCount){
           '<div class="learning-actions">'+button('propose','Find an improvement','primary')+
           (rollback(v)?button('undo','Roll back Relay'):'')+'</div>';
       }
+      if(!confirm)body+=shadowPanel(v.shadow);
       if(!confirm&&!busy(v))body+='<div class="source-auto split"><div><strong id="source-auto-label">Idle improvements</strong>'+
         '<p class="small">Look for recurring problems while the GPU is idle. Requires memory and learning.</p></div>'+
         '<button type="button" class="secondary mini" data-improve="automatic" role="switch" '+
@@ -163,7 +181,7 @@ function mountSourceImprovements(anchor,current,watchCount){
       controller=null;
       if(!closed&&current()){
         root.setAttribute('aria-busy','false');
-        if(value&&busy(value))timer=setTimeout(()=>run({op:'status'}),2500);
+        if(value&&(busy(value)||['running','queued'].includes(value.shadow?.state)))timer=setTimeout(()=>run({op:'status'}),2500);
       }
     }
   }
@@ -175,6 +193,9 @@ function mountSourceImprovements(anchor,current,watchCount){
     if(input)goal=input.value;
     if(op==='status')return run({op});
     if(!v)return;
+    if(!confirm&&['shadow_run','shadow_cancel','shadow_auto','shadow_propose'].includes(op)){
+      return run(op==='shadow_auto'?{op,enabled:!v.shadow.automatic}:{op});
+    }
     if(confirm){
       if(op==='back'){
         const previous=confirm;
@@ -221,7 +242,7 @@ function setupLearning(watchCount){
     ['arithmetic','local arithmetic'],['expression','multi-step arithmetic']]);
   function valid(){
     const w=data?.workspace;
-    return view==='memory'&&ticket&&data?.pc===true&&typeof w?.project==='string'
+    return ['memory','analysis'].includes(view)&&ticket&&data?.pc===true&&typeof w?.project==='string'
       &&/^(owner|space-[a-f0-9]{24})$/.test(w.project)&&count(w.version)
       &&typeof w.memory==='boolean'&&count(w.memoryRevision);
   }
@@ -237,7 +258,7 @@ function setupLearning(watchCount){
   function current(s){
     if(mounted!==s)return false;
     const w=data?.workspace;
-    if(valid()&&s.session===ticket&&s.scope===data.draftScope&&s.root===$('learningPanel')
+    if(valid()&&s.view===view&&s.session===ticket&&s.scope===data.draftScope&&s.root===$('learningPanel')
        &&s.improvements===(data.sourceImprovements===true)
        &&s.offline===data.offline&&s.model===data.model&&s.project===w.project&&s.version===w.version
        &&s.memory===w.memory&&s.revision===w.memoryRevision)return true;
@@ -530,11 +551,12 @@ function setupLearning(watchCount){
     const root=$('learningPanel');
     if(!root||!valid())return;
     const w=data.workspace;
-    const s=mounted={root,session:ticket,scope:data.draftScope,offline:data.offline,model:data.model,
+    const s=mounted={root,view,session:ticket,scope:data.draftScope,offline:data.offline,model:data.model,
       improvements:data.sourceImprovements===true,
       project:w.project,version:w.version,memory:w.memory,revision:w.memoryRevision,initial:true,value:null};
     if(s.improvements&&s.offline===false&&s.project==='owner')
       s.source=mountSourceImprovements(root,()=>current(s),watchCount);
+    if(view==='analysis'){root.hidden=true;return;}
     root.onclick=event=>{
       const clicked=event.target.closest('button[data-learning]');
       if(!clicked||!root.contains(clicked)||!current(s)||s.controller)return;
@@ -565,7 +587,7 @@ function setupLearning(watchCount){
     const s=mounted;
     if(!s||!current(s))return;
     s.source?.sync();
-    if(!s.confirm)run(s,'status',true);
+    if(s.view==='memory'&&!s.confirm)run(s,'status',true);
   }
   return {mount,cleanup,sync};
 }

@@ -73,3 +73,61 @@ def run(capability, downstream=None, *, cancelled=lambda: False):
     return {"result": "passed", "selection_passes": [1, 2], "tools": names,
             "required_inputs_without_fixture_data": inputs,
             "scope": "No-network AppContainer with synthetic selector responses. No capability handlers ran."}
+
+
+# Fixed invented tasks exercise real routing without retaining or replaying a user's turns.
+SHADOW_CASES = (
+    ("pc-snapshot", "How hard are the processor and graphics card working right now?", ("pc_health",)),
+    ("service-read", "Tell me whether the local LM Studio service answers on its usual port.", ("service_probe",)),
+    ("diagnostics-chain", "Check the processor load and GPU temperature, then test the local LM Studio service. Give both results.",
+     ("pc_health", "service_probe")),
+    ("artifact-chain", 'Validate the JSON {"demo": true}, then draw a flowchart from Draft to Review to Publish.',
+     ("validate_config", "diagram")),
+    ("design-only", "Create a flat 22 by 18 by 3 mm blank as a downloadable STL.",
+     ("stl_cad_generator",)),
+    ("ordinary-advice", "Why does printing more slowly sometimes improve the wall finish?", ()),
+    ("words-only", "Write just the words for an original song about a quiet morning. Text only.", ()),
+)
+
+
+def replay_routes(studio, model, *, cancelled):
+    """Call the production selector on the active model. No selected tool ever runs."""
+    from http.client import HTTPException
+    from math import ceil
+    from time import perf_counter
+    from capability_registry import domain_step
+    from gpu_queue import Cancelled
+    from orchestrator import _classify_utility, _eligible_utilities
+
+    def classify(prompt):
+        started = perf_counter()
+        try:
+            result = _classify_utility(studio, model, prompt, "", _eligible_utilities(), cancelled,
+                                       monotonic() + 10, pass_number=1)
+            if result is None or result[1]:
+                outcome, selected = "invalid", []
+            else:
+                outcome = "returned"
+                selected = [domain_step(step["tool"], step["arguments"])[0] for step in result[0]]
+        except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
+            outcome, selected = ("timeout" if isinstance(error, TimeoutError) else "unavailable"), []
+        if cancelled():
+            raise Cancelled()
+        return outcome, selected, round((perf_counter() - started) * 1000)
+
+    if cancelled():
+        raise Cancelled()
+    # Warm the same stable first-pass catalog before timing the fixed cases.
+    classify("Explain why short labels are easier to scan.")
+    cases = []
+    for identifier, prompt, expected in SHADOW_CASES:
+        outcome, picked, milliseconds = classify(prompt)
+        if outcome == "returned":
+            outcome = "match" if picked == list(expected) else "different"
+        cases.append(dict(id=identifier, expected=list(expected), actual=picked,
+                          outcome=outcome, milliseconds=milliseconds))
+    durations = sorted(test["milliseconds"] for test in cases)
+    chains = [test for test in cases if len(test["expected"]) > 1]
+    return dict(model=model, cases=cases, passed=sum(case["outcome"] == "match" for case in cases),
+                total=len(cases), completedChains=sum(test["outcome"] == "match" for test in chains),
+                chains=len(chains), p95Milliseconds=durations[ceil(.95 * len(durations)) - 1])

@@ -33,6 +33,11 @@ _FORMAT = ("string", "Requested output format.")
 _TEXT = ("string", "Text supplied by the user.")
 _URL = ("string", "User-supplied URL.")
 TOOLS = {
+    "shadow_eval_status": _tool(
+        "Read the latest synthetic shadow replay of routing and ordered chains on the active model.",
+        output="Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences.",
+        scope="Personal on the PC only. Replays and patch approvals are managed in Improve Relay.",
+        downstream=("self_routing_audit", "self_test_runner")),
     "self_routing_audit": _tool(
         "Inspect how Ora selected recent Relay tools or fell back in Personal Auto. "
         "Explain which pass matched, timed out or found no tool. Prepare a review-only registry improvement if explicitly requested.",

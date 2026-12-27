@@ -924,7 +924,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           "event_reflexes", "episodic_recall", "mesh_satellite_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -2395,6 +2395,8 @@ _STANDALONE_UTILITIES = {
     "event_reflexes": _event_reflex_status,
     "episodic_recall": _episodic_recall,
     "mesh_satellite_status": _mesh_satellite_status,
+    "shadow_eval_status": lambda core, job, arguments: (
+        tool_result_markdown(core.shadow_eval.view(), title="Shadow replay status"), None),
     "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
     "clipboard_history": _clipboard_history,
