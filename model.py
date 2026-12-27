@@ -1397,7 +1397,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     retried_pixels=False
     limit=12 if roots or permissions["auto"] else 6
     step=retries=continuations=duplicates=0
-    evidence_retry=False
+    evidence_retry=slide_count_retry=False
     retry_kind=None
     correction=""
     repeated_tool=None
@@ -1425,6 +1425,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 checklist=None
                 log("Applied your new instruction")
                 retries=continuations=duplicates=0
+                slide_count_retry=False
                 retry_kind=None
                 previous_error=repeated_tool=None
                 prefix=""
@@ -1458,9 +1459,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         elif recovery=="prices":
             directive+=f" Start with the corrected result. Check the totals and savings. Correct arithmetic: {correction}."
         elif recovery=="slides":
-            directive+=f" Return all {slide_count} slides now. Start each with a title."
+            directive+=(f" Return exactly {slide_count} slides now. Start each with a unique title. "
+                        "Use two short bullets and a brief presenter note per slide.")
             if not structured:
-                directive+=" Put --- on a separate line between slides."
+                directive+=" Put --- on a separate line between slides and preserve numbered source references in the notes."
         elif recovery=="layout":
             directive+=(" Rewrite the complete presentation as separate slides. "+layout_error+
                         " Keep each title under 55 characters. Use at most three short bullet lines. "
@@ -1545,6 +1547,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     retries+=1
                     retry_kind="layout"
                     layout_error="Use the plain slide format with --- between slides."
+                    if slide_count:
+                        layout_error+=f" Deliver all {slide_count} slides."
                     if sources:
                         layout_error+=" Keep numbered citations in the notes, such as [1]."
                     log("Structured slide plan unavailable. Retrying with the text layout.")
@@ -1646,8 +1650,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 deck=_deck_text(text,slide_count)
                 if deck is None:
                     progress("",True)
-                    check(not retries and not continuations,
+                    check(not slide_count_retry and not continuations,
                           f"The draft did not contain {slide_count} slides. No presentation was saved.")
+                    slide_count_retry=True
                     retries+=1
                     retry_kind="slides"
                     log("Slide count did not match the request. Retrying the deck once.")
