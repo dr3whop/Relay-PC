@@ -260,7 +260,7 @@ In **Workspace → Memory → Improve Relay**, choose **Find an improvement** or
 
 Normal setup, public searches, online images and optional downloads can use the network. For the restricted profile, [prepare a private kit](docs/OFFLINE.md), run `.\Start.cmd --check-offline` and proceed with `.\Start.cmd --offline` only after it passes. Standalone Talk and online services are unavailable there. The [disconnected Windows trial](docs/DISCONNECTED.md) recorded no external connection attempts from the isolated processes. Its scope excluded the browser and interactive desktop.
 
-Run `Check.cmd` after setup with Node.js available. Keep `local-reports`, private files, credentials and weights out of this public repository. [Measure a real model](docs/MEASURE.md) separately. The [release candidate](docs/RELEASE_CANDIDATE.md) identifies the exact revision tested.
+Run `Check.cmd` after setup with Node.js available. Keep `local-reports`, private files, credentials and weights out of this public repository. [Measure a real model](docs/MEASURE.md) separately. The [release candidate](docs/RELEASE_CANDIDATE.md) identifies the exact revision tested. See the [v1.0.0 stabilization log](docs/KNOWN_ISSUES_V1.md) for outstanding Windows, browser and model checks.
 
 ## Personal Auto capability reference
 

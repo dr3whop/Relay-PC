@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### v1.0.0 stabilization
+
+[PR #272](https://github.com/dr3whop/Relay-PC/pull/272) passed 2,594 Python checks, 520 Node checks and dependency validation. A disposable Core Base profile served the real UI. Edge at 1,440 × 900 and 390 × 844 opened the starter cards and command palette. The bundled CSV attached on the first turn. The installed Windows server responded on the standard loopback address. The stock launcher opened a clean Core Base environment in 5.579 seconds after the installed app and profile were backed up. Its wizard showed four disabled packs and service startup guidance. The installed app restarted with one listener. WebKit at 390 × 844 with iPhone 13 emulation passed Simple and Advanced Settings, the Feature Pack toggle and confirmed deletion of a disposable file. The Canvas fix in PR #279 rewrote only the chosen Windows diagram label and saved it in Edge and WebKit. Both browsers received audio from Windows Read aloud. Other merged fixes retain retry context, move toasts above the dock, surface eligible Workspace delete controls, resolve common weather aliases, leave reply space for long Chat follow-ups, and clarify pasted style tags before routing. PR #281 passed 2,599 Python checks and 520 Node checks. Its live browser clarification submitted in 95 ms.
+
+The 25-turn disposable Ora run completed 23 jobs, reached one workbook review, and exposed one misrouted memory follow-up. A long result followed by a next-options question completed without a context error. Ora matched all 28 live Pass 1 selector replays, including eight ordered chains. Pass 1 p95 was 4,125 ms and warm two-tool p95 was 3,854 ms. The Muse model swap was skipped at the owner's direction. The first hosted Windows gate ran and reported nine Python failures despite a passing local gate and a passing local fresh-environment replay. The hosted recheck determines whether the gate is ready. [Release evidence](RELEASE_CANDIDATE.md#v100-stabilization-evidence) and [open checks](KNOWN_ISSUES_V1.md) distinguish completed tests from release blockers.
+
 ### Read aloud preparation feedback
 
 The button displays synthesis time until Windows voice playback begins. The browser test covers the pending label, playback transition and cancellation.
