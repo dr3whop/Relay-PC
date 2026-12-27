@@ -360,6 +360,31 @@ class GenerationRecoveryTests(Base):
         self.assertEqual(len(self.payloads()),2)
         self.assertFalse(self.r.desk.listing())
 
+    def test_wrong_slide_count_after_schema_fallback_gets_one_count_retry(self):
+        from pptx import Presentation
+        from io import BytesIO
+
+        refused = response({"error": "Unsupported response_format"}, status=400, stream=False)
+        first = response(delta("stop", content="Clouds\n- Water droplets\nNotes: Opening."))
+        correct = response(delta("stop", content=(
+            "Clouds\n- Water droplets\nNotes: Opening.\n---\n"
+            "Precipitation\n- Droplets combine\nNotes: Describe how rain starts."
+        )))
+        self.http.getresponse.side_effect = [refused, first, correct]
+        actor = self.r.auth("desktop", self.r.login("desktop", self.r.pin)["token"])
+        job = self.r.submit(dict(prompt="Create exactly two slides about clouds.", mode="pptx",
+                                 requestId="a"*32, files=[], saveCopy=True), actor)
+        self.assertTrue(self.r.process_one())
+        result = self.r.job(job["id"])
+        self.assertEqual(result["state"], "done", result["error"])
+        one, two, three = self.payloads()
+        self.assertIn("response_format", one)
+        self.assertNotIn("response_format", two)
+        self.assertIn("Return exactly 2 slides", three["messages"][0]["content"])
+        deck = Presentation(BytesIO(self.r.desk.read(result["output"])))
+        self.assertEqual(len(deck.slides), 2)
+        self.assertTrue(all(slide.has_notes_slide for slide in deck.slides))
+
     def test_unsupported_schema_still_allows_the_plain_slide_fallback(self):
         refused=response({"error":"Unsupported response_format PRIVATE_DETAIL"},status=400,stream=False)
         self.http.getresponse.side_effect=[refused,response(delta("stop",content="Clouds\nWater\nNotes: Start."))]
