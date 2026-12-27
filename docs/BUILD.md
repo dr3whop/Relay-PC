@@ -1168,3 +1168,7 @@ These are experiments, outside the first release commitments. Record the result 
 | Performance panel | Extend [status.py](../status.py) with bounded samples and show a collapsed view in the existing client. Check idle cost and missing NVIDIA metrics. Disable sampling if it slows interaction. |
 | Dedicated inference host | Replay the same GGUF and image through a separate adapter only if the current runtime fails a measured requirement. Keep pinned results and the original host available. |
 | Fine-tuning | Defer until reproducible errors survive retrieval, checks and routing. First compare a small independent held-out set against the current baseline. Decide on licensing, data rights and GPU feasibility before designing a separate training job. Never train automatically from conversations. |
+
+### Workspace file deletion controls
+
+[Workspace file rows](../web/app.js) use the server-issued file version to show Delete in Personal on the PC. The existing confirmation flow verifies the version and workspace before deletion. Named projects keep their separate removal control. Run `node --test tests/test_modes.js` and `python -m unittest tests.test_media_files`. Verify a managed CAD file in Workspace, cancel once, confirm and reload Workspace. Revert the patch to restore the old display rules.

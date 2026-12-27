@@ -4,7 +4,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;', '<':'&lt;', '>':
 const I=(k,c='')=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[k]||''}</svg>`;
 const tile=(name,c="")=>`<span class="tile ${c}">${I(name)}</span>`;
 const btn=(name,msg,icon='',cls='secondary',id='')=>`<button type="button" class="${cls}" data-do="${name}" data-id="${esc(id)}">${icon?I(icon):''}${esc(msg)}</button>`;
-const mini=(action,icon,label,id='')=>`<button type="button" class="icon" data-do="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${I(icon)}</button>`;
+const mini=(action,icon,label,id='',extra='')=>`<button type="button" class="icon${extra ? ` ${extra}` : ''}" data-do="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${I(icon)}</button>`;
 const when=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${title}</h3><p>${msg}</p>${action}</div>`;
 const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
@@ -2313,14 +2313,13 @@ function renderTasks(){
 function deletableFile(row){
   return data?.pc===true&&!namedProject()&&location.hostname==='127.0.0.1'&&
     typeof row?.mediaVersion==='string'&&!!row.mediaVersion.trim()&&typeof row.name==='string'&&
-    !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name)&&
-    (isImage(row.name)||/\.(?:mp4|wav|pdf|docx|pptx|xlsx|csv|tsv|txt|md|json|log)$/i.test(row.name));
+    !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name);
 }
 function fileRows(picking=false,rows=data.files){
   return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
     ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}
     ${!picking?mini('download','Download','Download',f.name):''}
-    ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name):''}
+    ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name,'danger'):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
 }

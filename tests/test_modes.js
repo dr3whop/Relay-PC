@@ -618,9 +618,10 @@ const mediaRow=(name,mediaVersion='v1')=>({name,mediaVersion,size:4096,ts:500});
 test('Only the Personal PC Files page offers deletion for all supported file types',async()=>{
   const images=['Photo & sky.PNG','image.jpg','PICTURE.JPEG','sky.webp','loop.gif','photo.bmp','render.MP4'];
   const documents=['notes.txt','draft.md','stats.csv','data.json','output.log','values.tsv','report.PDF','book.xlsx','plan.docx','slides.pptx'];
-  const eligibleFiles=[...images,...documents].map(name=>mediaRow(name));
+  const other=['part.3mf','mesh.stl','job.gcode','shape.scad','backup.zip','diagram.svg','song.mp3'];
+  const eligibleFiles=[...images,...documents,...other].map(name=>mediaRow(name));
   const rejected=[mediaRow('no-version.png',''),mediaRow('no-version.docx',''),
-    mediaRow('C:\\outside.jpg'),mediaRow('../other.pptx'),mediaRow('unsupported.webm')];
+    mediaRow('C:\\outside.jpg'),mediaRow('../other.pptx'),mediaRow('unsupported.webm','')];
   const files=[...eligibleFiles,...rejected];
   for(const [pc,home,eligible] of [[true,{files},true],[true,{files,offline:true},true],
     [false,{files},false],[true,{...projectHome(),files},false]]){
