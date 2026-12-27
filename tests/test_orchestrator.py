@@ -2925,6 +2925,29 @@ class Jobs(TestCase):
         self.assertNotIn("write-paper",reopened)
         self.assertEqual(len(self.core.desk.listing()),1)
 
+    def test_explicit_saved_evidence_survives_diagram_and_document_handoffs(self):
+        self.mars_pages()
+        lookup = self.submit("Research Mars")
+        self.finish(lookup, "Iron and dust affect Mars [1][2].")
+        diagram = self.submit("Draw a Mermaid diagram of Observation -> Dust -> Color.", topic=lookup["topic"])
+        self.utility_result(diagram, "diagram")
+        deck_text = ("Make five slides with presenter notes from the Mars research and source links. "
+                     "Use the two previously read sources.")
+        deck = self.submit(deck_text, topic=lookup["topic"])
+        row = self.core.job(deck["id"])
+        self.assertEqual(row["mode"], "pptx")
+        self.assertEqual(row["context"]["researchFrom"], lookup["id"])
+        self.core.update(deck["id"], state="done", answer="Verified draft.")
+        word = self.submit(
+            "Write a short cited Word paper from our Mars research for a science teacher. "
+            "Reference the two pages we already read.", topic=lookup["topic"])
+        row = self.core.job(word["id"])
+        self.assertEqual(row["mode"], "docx")
+        self.assertTrue(row["context"]["paper"])
+        self.assertEqual(row["context"]["researchFrom"], lookup["id"])
+        with self.assertRaisesRegex(ValueError, "research the topic in this conversation"):
+            self.submit(deck_text)
+
     def test_word_paper_conversion_preserves_the_independent_source_gate(self):
         sources = [
             dict(title="Mars", url="https://en.wikipedia.org/wiki/Mars",
