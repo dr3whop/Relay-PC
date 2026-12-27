@@ -62,6 +62,8 @@ _SYSTEM = {
     "Character Map": (r"System32\charmap.exe", ("charmap.exe",)),
 }
 _CALCULATOR_ID = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+_CLOCK_ID = "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"
+_HOSTED_APP_IDS = frozenset({_CALCULATOR_ID, _CLOCK_ID})
 
 # This command is constant. Only metadata from the user's registered AppsFolder
 # comes back. Do not read shortcut arguments into Relay, or execute shortcuts.
@@ -290,7 +292,7 @@ def matches(app: App, target: Target) -> bool:
         if not app_id and (PureWindowsPath(app.path).name.casefold() == "calc.exe"
                            and "calculatorapp.exe" in app.aliases):
             app_id = _CALCULATOR_ID
-        return bool(app_id and _hosted_app(target, app_id))
+        return app_id in _HOSTED_APP_IDS and _hosted_app(target, app_id)
     if app.app_id:
         return bool(target.pid and _process_app_id(target.pid) == app.app_id)
     return target.app.casefold() in (app.aliases or (PureWindowsPath(app.path).name.casefold(),))

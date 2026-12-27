@@ -67,7 +67,7 @@ class AppTests(TestCase):
                                      Target(23, 45, 6, "CalculatorApp.exe", "Standard")))
 
     def test_hosted_window_requires_the_requested_registered_child(self):
-        clock = apps.App("Clock", app_id="Example.Clock_abcdefghijklm!App")
+        clock = apps.App("Clock", app_id="Microsoft.WindowsAlarms_8wekyb3d8bbwe!App")
         frame = Target(123, 34, 5, "ApplicationFrameHost.exe", "Clock")
         with mock.patch("desktop_apps._hosted_app", return_value=False) as hosted:
             self.assertFalse(apps.matches(clock, frame))
