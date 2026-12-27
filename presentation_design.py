@@ -4,7 +4,7 @@ from decimal import Decimal
 import re
 
 from desk import check, slide_sections
-from presentation_export import _body_size, _cover, _fits, _picture_text, parse
+from presentation_export import omit_invalid_charts, _body_size, _cover, _fits, _picture_text, parse
 from web_research import credible_publisher
 
 
@@ -89,20 +89,18 @@ def _available(page):
     return not (page.chart or page.table or page.picture or page.diagram or page.takeaways)
 
 
-def _add_chart(parts, pages, sources, rows, log):
-    figures=list(_ranges(sources))
-    for page,part in zip(pages,parts):
-        if page.chart:
-            if rows:
-                check(dict(zip(page.chart[2],map(Decimal,map(str,page.chart[3]))))==
-                      {label:Decimal(value) for label,value in rows}, "Match the chart to the supplied values.")
-            else:
-                check(any(page.chart==parse("Range\n"+v.exhibit()).chart and v.matches(part) and
-                          f"[{v.number}]" in part for v in figures),
-                      "Use a text slide with the exact cited range. Omit unsupported numerical charts.")
+def _supported_chart(chart, part, rows, figures):
+    if rows:
+        return (dict(zip(chart[2], map(Decimal, map(str, chart[3]))))
+                == {label: Decimal(value) for label,value in rows})
+    return any(chart == parse("Range\n"+figure.exhibit()).chart and figure.matches(part)
+               and f"[{figure.number}]" in part for figure in figures)
+
+
+def _add_chart(parts, pages, figures, rows, log, omitted):
     if any(p.chart for p in pages):
         return
-    free=[i for i,p in enumerate(pages) if i and _available(p)]
+    free=[i for i,p in enumerate(pages) if i and (rows or i not in omitted) and _available(p)]
     if rows and free:
         i=free[0]
         parts[i]=_insert(parts[i],"Chart: Supplied values | "+" | ".join(k+"="+v for k,v in rows))
@@ -147,9 +145,18 @@ def _fits_picture(page, cover):
 def arrange(text,prompt,sources,photos,rows,log):
     """Use the existing slide count. Public pictures never enter the model's attachment namespace."""
     parts=slide_sections(text)
+    charts_allowed=allow(prompt,"chart")
+    omitted=set()
+    if charts_allowed:
+        figures=tuple(_ranges(sources))
+        for i,part in enumerate(parts):
+            parts[i],removed=omit_invalid_charts(part, lambda chart: _supported_chart(chart,part,rows,figures))
+            if removed:
+                omitted.add(i)
+                log(f"Skipped invalid or unsupported chart data on slide {i+1}.")
     pages=[parse(part) for part in parts]
-    if allow(prompt,"chart"):
-        _add_chart(parts,pages,sources,rows,log)
+    if charts_allowed:
+        _add_chart(parts,pages,figures,rows,log,omitted)
     else:
         check(not any(p.chart or p.diagram for p in pages), "Omit charts and diagrams as requested.")
     if not photos or not allow(prompt,"picture"):

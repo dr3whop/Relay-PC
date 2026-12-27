@@ -1530,7 +1530,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                                                   response_format=schema(slide_count,pictures,slide_rows),
                                                   history_pairs=history_pairs)
                     check(finish=="stop" and not answer.get("tool_calls"), "Incomplete slide plan.")
-                    draft=from_plan(answer["content"],slide_count,pictures,slide_rows)
+                    draft=from_plan(answer["content"],slide_count,pictures,slide_rows,
+                                    recover_charts=bool(publishers))
                     answer={"content":draft}
                     stream(draft)
                 except (ValueError,KeyError,TypeError,RecursionError) as exc:
