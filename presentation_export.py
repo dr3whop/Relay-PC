@@ -96,7 +96,7 @@ or "layout":"column","exhibit":["Count | A=5 | B=3"]. A text slide uses "exhibit
 Copy the user's values exactly in digits. Do not add unsupported totals, dates or causal claims."""
 
 
-def from_plan(raw, count, pictures, rows=()):
+def from_plan(raw, count, pictures, rows=(), *, recover_charts=False):
     """Translate constrained output into the same inspectable, editable draft as other writers."""
     obj = json.loads(raw)
     check(isinstance(obj,dict) and isinstance(obj.get("slides"),list) and
@@ -139,9 +139,13 @@ def from_plan(raw, count, pictures, rows=()):
         elif layout == "takeaways":
             check(points and not data, "Use one to four points and no exhibit on the takeaway slide.")
             lines.append("Layout: takeaways")
-        elif layout in ("column","line","picture") and len(data)==1 and "|" in data[0]:
-            check(layout!="picture" or pictures, "Choose an attached image.")
-            lines.append({"column":"Chart","line":"Trend","picture":"Picture"}[layout]+": "+data[0])
+        elif layout in ("column","line") and (recover_charts or len(data)==1 and "|" in data[0]):
+            # Keep the proposed data for the cited-draft recovery pass. The
+            # strict parser still validates every chart that reaches export.
+            lines.append(("Chart: " if layout=="column" else "Trend: ")+" | ".join(data))
+        elif layout=="picture" and len(data)==1 and "|" in data[0]:
+            check(pictures, "Choose an attached image.")
+            lines.append("Picture: "+data[0])
         else:
             check(layout=="text", "Check the exhibit layout and data.")
             # Text-only slides may contain an unused visual suggestion. It
@@ -189,6 +193,32 @@ def _series(kind, value):
         for s, limit in [(title, 55), *((s, 26) for s in labels)]),
         "Use short, distinct chart labels without links or formulas.")
     return kind, title, labels, numbers
+
+
+def omit_invalid_charts(part, supported):
+    """Remove malformed exhibit lines from generated slides, keeping cited references."""
+    title, *body = part.splitlines()
+    kept, citations = [title], set()
+    speaking = removed = False
+    for raw in body:
+        line = _wording(raw)
+        key, sep, value = line.partition(":")
+        key = key.strip().lower()
+        if sep and key in ("notes", "speaker notes", "presenter notes"):
+            speaking = True
+        if sep and key in ("chart", "trend") and ("|" in value or not speaking):
+            try:
+                chart = _series(key, value)
+            except ValueError:
+                chart = None
+            if chart is None or not supported(chart):
+                removed = True
+                citations.update(re.findall(r"\[\d{1,2}\]", value))
+                continue
+        kept.append(raw)
+    if citations:
+        kept.append("Notes: Source references from omitted chart " + " ".join(sorted(citations)))
+    return "\n".join(kept), removed
 
 
 def parse(part, pictures=(), sources=()):

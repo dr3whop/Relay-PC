@@ -38,6 +38,8 @@ The four v1.0.0 fixes passed hosted Windows CI and the live workflows below on t
 | Photo-to-STL | The live extrusion and 20% scaled copy both reopened as closed STL geometry. The scaled width was 96 mm. Relay ran the P1S geometry preflight on both downloads. |
 | Desktop macro replay | On the unlocked Windows desktop, Calculator → Clock and Notepad → Calculator both saved and replayed as macros. Hosted tests cover stopping on unexpected foreground changes. |
 
+The PowerPoint polish pass exercised malformed and unsupported chart specifications in the regression suite. Those cases reopened with the original slide count, presenter notes and source links. The live Windows research deck reopened with three slides, three notes pages and both verified source hyperlinks.
+
 The older source package described below is an archived rehearsal. Track the current release gate in [known issues](KNOWN_ISSUES_V1.md) and the [implementation checkpoint](STATUS.md#implementation-checkpoint).
 
 | Runtime | Windows evidence |

@@ -1,5 +1,6 @@
 """Exercise the research writer and actual saved copies without external requests."""
 from io import BytesIO
+import json
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
@@ -126,6 +127,46 @@ class ResearchDesignTests(TestCase):
         self.assertEqual(details.diagram, "concepts")
         self.assertEqual(len(pictures), 0)
 
+    def test_cited_deck_skips_malformed_charts_and_reopens_with_all_notes_and_links(self):
+        from presentation_export import check_draft, from_plan, verify, write_pptx
+
+        for spec in ("Chart: Duration | Crew A=8 [1]",
+                     "Trend: Duration | Crew A=8 | Crew B= [1]",
+                     "Chart: [1]",
+                     "Chart: Duration | Crew A=8 | Crew A=12 [1]"):
+            with self.subTest(spec=spec):
+                draft = ("Opening\n- Followed three crews\nNotes: Crew studies [2].\n---\n"
+                         "Measurements\n- Crews shared their observations\n" + spec +
+                         "\nNotes: Observations were made in isolation.\n---\n"
+                         "Conclusion\n- Share the findings\nNotes: Use these findings when planning [1].")
+                logs = []
+                body, pictures = arrange(draft, "Make three slides", SOURCES, (), (), logs.append)
+                self.assertIn("Skipped invalid or unsupported chart data on slide 2.", logs)
+                self.assertNotIn(spec, body)
+                self.assertIn("Observations were made in isolation.", body)
+                check_draft(body, 0)
+                output = BytesIO()
+                write_pptx(output, body, pictures, SOURCES)
+                output.seek(0)
+                deck = Presentation(output)
+                verify(deck, body, pictures, SOURCES)
+                self.assertEqual(len(deck.slides), 3)
+                self.assertTrue(all(s.has_notes_slide for s in deck.slides))
+                self.assertFalse(any(s.has_chart for s in deck.slides[1].shapes))
+                links = {r.hyperlink.address for slide in deck.slides
+                         for p in slide.notes_slide.notes_text_frame.paragraphs
+                         for r in p.runs if r.hyperlink.address}
+                self.assertEqual(links, {source["url"] for source in SOURCES})
+
+        raw = json.dumps({"slides": [{"title": "Measurements", "layout": "column",
+                                     "points": ["Crew observations"], "exhibit": [],
+                                     "notes": "Observations from both studies [1] [2]."}]})
+        draft = from_plan(raw, 1, 0, recover_charts=True)
+        body, _ = arrange(draft, "Make slides", SOURCES, (), (), lambda _: None)
+        self.assertNotIn("Chart:", body)
+        self.assertIn("Observations from both studies [1] [2].", body)
+        check_draft(body, 0)
+
     def test_chart_requires_same_range_units_and_source_or_uses_a_concept_diagram(self):
         for wrong in ("8–12 days", "9–12 months", "8–12 month"):
             draft=DECK.replace("8–12 month",wrong).replace("[1]","[2]")
@@ -134,5 +175,5 @@ class ResearchDesignTests(TestCase):
             self.assertIn("Diagram: concepts",result)
         for missing in ("-8–12 months","2018–2020","110-120%","8-12 kg/day","8-12 citations"):
             self.assertFalse(list(_ranges([dict(SOURCES[0],snippet=PASSAGE.replace("8–12 months",missing))])))
-        with self.assertRaisesRegex(ValueError,"unsupported"):
-            arrange(DECK+"\nChart: Fiction | A=37 | B=99","Make slides",SOURCES,(),(),mock.Mock())
+        result,_=arrange(DECK+"\nChart: Fiction | A=37 | B=99","Make slides",SOURCES,(),(),mock.Mock())
+        self.assertNotIn("Chart: Fiction",result)
