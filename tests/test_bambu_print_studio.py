@@ -65,7 +65,7 @@ class _Fixtures(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.directory = Path(directory.name)
+        self.directory = Path(directory.name).resolve(strict=True)
 
     def write(self, name, data):
         file = self.directory / name

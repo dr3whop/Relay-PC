@@ -397,7 +397,7 @@ class MediaVRAMTests(TestCase):
 
 class AutomaticComfyTests(TestCase):
     def setUp(self):
-        base = Path(self.enterContext(TemporaryDirectory()))
+        base = Path(self.enterContext(TemporaryDirectory())).resolve(strict=True)
         self.profile, self.comfy = base/"profile", base/"ComfyUI"
         (self.comfy/"models").mkdir(parents=True)
         (self.comfy/"main.py").touch()

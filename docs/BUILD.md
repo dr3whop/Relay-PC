@@ -871,6 +871,8 @@ Keep the matching result, limits and links in the README reference used by `rela
 
 ## Dependency order
 
+**Hosted Windows fixtures.** Resolve each newly created temporary root in the desktop app, disconnected folder, Bambu, ComfyUI, CAD and audio tests before passing it to a production path check or comparing a returned path. Windows can give the test process a temporary path through an alias. Production can require or return the canonical path. To reproduce, point `TEMP` and `TMP` at a disposable Windows junction and run the six matching unittest modules before `Check.cmd --no-pause`. Revert the fixture changes to restore their previous setup.
+
 **Music style clarification.** [The standalone tag check](../music_jobs.py) recognizes short comma-separated text with one tempo tag and no explicit action. [The orchestrator](../orchestrator.py) completes a clarification before model selection. [The Chat buttons](../web/app.js) draft an ACE Music request, lyrics request, or prompt refinement with the original tags. Choose and send a draft to start work. Run `python -m unittest tests.test_music_jobs` and `node --test tests/test_shell_experience.js`. Revert the tag and button changes to restore the former routing behavior.
 
 **Retry an oversized Chat follow-up.** [Relay's retry dispatch](../relay.py) uses the existing conversation branch for a PC text-only follow-up that exceeded context. It starts a new scoped conversation anchored to the most recent completed result and gives generation excerpts through the normal branch validation. Run `python -m unittest tests.test_conversations`. Reproduce with a failed follow-up and verify Retry in new chat still answers about its preceding result. Revert the patch to restore the previous retry behavior.

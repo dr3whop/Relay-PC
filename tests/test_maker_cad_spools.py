@@ -29,7 +29,7 @@ class CadTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name) / "output with spaces"
+        self.root = Path(temporary.name).resolve(strict=True) / "output with spaces"
 
     def test_parametric_templates_and_dimensions(self):
         cases = [
