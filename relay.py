@@ -2356,6 +2356,18 @@ class Relay:
                             data=dict(mode="chat",prompt=job["prompt"])
                             return self.submit(data,session,retrying=True,search=study,academic=True,
                                                deep=True,routed_key=projects.request_key(data))
+                    if (pc and state=="failed" and job["mode"]=="chat" and job["origin"]=="desktop"
+                            and job["actor"]==session["id"] and job["project"]==project
+                            and not (job["files"] or meta.get("targets") or meta.get("links"))
+                            and job["error"].startswith(("This request leaves too little reply space",
+                                                        "The request exceeded the model's context window"))):
+                        previous=self.one("""SELECT id FROM jobs WHERE topic=? AND project=? AND state='done'
+                                             AND created<? ORDER BY created DESC,rowid DESC LIMIT 1""",
+                                          job["topic"],project,job["created"])
+                        if previous:
+                            # The existing branch path carries scoped excerpts only.
+                            return self.submit(dict(mode="chat",prompt=job["prompt"],
+                                branch=dict(id=previous["id"],include=True)),session,retrying=True)
                     check(not self.pc_only(job["topic"]),"For a PC file task, check access and send again in this chat.")
                     return self.submit(dict(links=job["context"].get("links",[]),
                         **{k:job[k] for k in ("prompt","mode","files","option")}),session if pc else None,
