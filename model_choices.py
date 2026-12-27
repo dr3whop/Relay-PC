@@ -170,8 +170,11 @@ def load_primary(core):
         profile = {}
     if not isinstance(profile, dict) or profile.get("verified") is not True:
         model, profile = ORA, {}
+    changed = core.studio.primary_model != model
     core.studio.primary_model = model
     core.studio.primary_profile = profile
+    if changed and getattr(core,"shadow_eval",None):
+        core.shadow_eval.model_changed()
 
 
 def _probe(client, model, rows, cancelled):

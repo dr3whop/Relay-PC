@@ -34,7 +34,9 @@ function setupProjectSpaces(){
         ${btn('spaceEdit','Edit','','secondary mini',n.id)}
         ${btn('spaceDelete','Remove','','secondary mini danger',n.id)}
       </div></div>`).join('');
-    screen('Memory',`Saved notes for <bdi>${esc(w.name)}</bdi>`,btn('spaceAdd','Add note','Plus','primary'),
+    screen('Memory',`Saved notes for <bdi>${esc(w.name)}</bdi>`,btn('spaceAdd','Add note','Plus','primary')+
+      (data.sourceImprovements&&w.project==='owner'?btn('analysis','Improve Relay','ListChecks','secondary'):''),
+
       `<div class="stack space-memory"><div class="card split">
         <div><strong id="space-use">Use saved notes in this project</strong>
           <p id="space-explain" class="small">${w.memory?'Relay can include these notes in new requests.':'Notes stay here for review. Relay leaves them out of new requests.'} Existing messages stay unchanged.</p>

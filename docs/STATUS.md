@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Shadow routing replay
+
+Improve Relay can replay fixed routing cases against the active model and report ordered chains and p95 Pass 1 time. Optional idle replays follow model changes. A diff based on measured route differences goes through manual source review.
+
 ### Mesh satellites
 
 Personal Connections issues short-lived keys to an eligible Tailscale peer. The private HTTPS routes expose separately scoped text inference, Personal Library, and video or music jobs. The PC still hosts the queue and each node reads its own render results.

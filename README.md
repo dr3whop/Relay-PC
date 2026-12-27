@@ -190,6 +190,7 @@ In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed che
 
 | Tool | Result and scope | Common next steps |
 | --- | --- | --- |
+| `shadow_eval_status` | Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences. Personal on the PC only. Replays and patch approvals are managed in Improve Relay. | self_routing_audit, self_test_runner |
 | `self_routing_audit` | Recent tool IDs, routing passes, outcomes, elapsed times and review status. Current PC session. Stores no prompt text or tool arguments. | self_test_runner, self_doc_sync |
 | `self_test_runner` | Synthetic Pass 1 and Pass 2 selector results and required inputs. Windows AppContainer. Reads staged tool contracts. No device or tool handler runs. | self_doc_sync |
 | `self_vram_advisor` | GPU counters, Ora context setting, worker state and any cleanup result. Personal on the PC. Preserves Ora and externally started workers. | self_doc_sync |

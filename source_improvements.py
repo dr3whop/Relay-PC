@@ -130,7 +130,8 @@ class Controller:
                    state, self.key, active, summary, diff, explanation, checkpoint]
         token = update.digest(json.dumps(binding).encode())
         return dict(id=token,state=state,message=message,summary=summary,diff=diff,explanation=explanation,
-                    gitCheckpoint=checkpoint,automatic=self._automatic(),autoApply=self._auto_apply(),canRollback=bool(active))
+                    gitCheckpoint=checkpoint,automatic=self._automatic(),autoApply=self._auto_apply(),canRollback=bool(active),
+                    shadow=self.core.shadow_eval.view() if getattr(self.core, "shadow_eval", None) else None)
 
     def _begin(self, actor, goal, automatic=False):
         check(self._idle_locked() and not self.proposal, _BUSY)
@@ -144,16 +145,26 @@ class Controller:
         self._launch("generating","Preparing a patch with the local model.",self._generate,
                      actor, model, goal.strip(), candidate, automatic, self._auto_apply())
 
-    def queue_routing_review(self, actor, goal):
+    def queue_routing_review(self, actor, goal, *, model=None):
         """Accept a bounded review request from the active Personal chat."""
         with self.core.lock:
             self._current(actor)
             check(not self.task and not self.proposal and not self.handoff and
                   not self.pending.exists() and not self.routing_review, _BUSY)
             check(self.core.pref("model"), "Choose a local chat model first.")
-            self.routing_review = (actor, goal, time.monotonic() + 300)
+            self.routing_review = (actor, goal, time.monotonic() + 300, model)
             self.next_check = 0
             self.core.wake.set()
+
+    def queue_shadow_review(self, actor, report):
+        drift = ["{} expected {} got {}".format(case["id"], ",".join(case["expected"]) or "chat",
+                                                 ",".join(case["actual"]) or "chat")
+                 for case in report["cases"] if case["outcome"] == "different"]
+        check(drift and report["model"] == self.core.studio.primary_model, "Replay the active model before reviewing.")
+        goal = ("Inspect capability_registry.py and checked_planning.py using these synthetic routing differences. "
+                "Clarify the semantic contract or the routing instructions if justified. Keep dispatch and fixtures intact. "
+                + "; ".join(drift))[:1000]
+        self.queue_routing_review(actor, goal, model=report["model"])
 
     def overnight(self, actor, model, run, finished):
         """Start one review-only proposal while the scheduler holds the core lock."""
@@ -309,8 +320,8 @@ class Controller:
     def idle(self):
         with self.core.lock:
             if self.routing_review:
-                actor, goal, deadline = self.routing_review
-                if time.monotonic() >= deadline:
+                actor, goal, deadline, expected_model = self.routing_review
+                if time.monotonic() >= deadline or (expected_model and self.core.studio.primary_model != expected_model):
                     self.routing_review = None
                 elif self._idle_locked() and not self.proposal:
                     self.routing_review = None
@@ -341,6 +352,11 @@ class Controller:
         with self.core.lock:
             self._current(session)
             op = data.get("op")
+            shadow = {"shadow_run":{"op"}, "shadow_auto":{"op","enabled"}, "shadow_cancel":{"op"}, "shadow_propose":{"op"}}
+            if op in shadow:
+                check(data.keys()==shadow[op] and not self.pending.exists() and not self.handoff, _STALE)
+                self.core.shadow_eval.dispatch(session, data)
+                return self._view(session)
             valid = {"status":{"op"},"propose":{"op","goal"},"automatic":{"op","enabled"},
                      "auto_apply":{"op","enabled"}}
             check(op in (*valid,"approve","rollback","dismiss","cancel") and

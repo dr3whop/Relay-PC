@@ -238,8 +238,9 @@ class Relay:
         self.practice_pending={}
         self.practice_errors=set()
         self.improvements=None
-        from self_routing_audit import RoutingAudit
+        from self_routing_audit import RoutingAudit, ShadowEval
         self.routing_audit = RoutingAudit()
+        self.shadow_eval = ShadowEval(self)
         self.update_probe=""
         self.wake=threading.Event()
         self.stopping=threading.Event()
@@ -576,6 +577,7 @@ class Relay:
         development=self.desk.root.parent/"RelayDevelopment"/"Relay-Code"
         if live_available and self.improvements:
             self.improvements.observe(session,workspace["version"])
+            self.shadow_eval.observe(dict(id=session["id"], _version=workspace["version"]))
         return dict(pc=is_pc,offline=self.offline,desktopEpoch=self.desktop_epoch if personal else None,
                     improvementCount=learning.improvement_count(self,session,project,workspace["version"]) if workspace else 0,
                     sourceImprovements=bool(live_available and self.improvements),
@@ -1287,6 +1289,7 @@ class Relay:
             if not self.process_one() and not self.stopping.is_set():
                 learning.idle(self)
                 if self.improvements:
+                    self.shadow_eval.idle()
                     self.improvements.idle()
                 self.wake.wait(1.5)
 
@@ -2390,6 +2393,7 @@ class Relay:
 
     def close(self, worker_timeout=1):
         self.stopping.set()
+        self.shadow_eval.close(worker_timeout)
         talk_session.shutdown(self)
         if self.github:
             self.github.close()
