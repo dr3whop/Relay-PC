@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Personal memory wording
+
+Accept casual remember commands and use a matching saved preference when the user asks what they normally use.
+
 ## December 27, 2026 · Casual weather requests
 
 Keep an explicitly named location when Ora understands a weather request but drops or expands the city name. Relay still asks for a location when none was given.

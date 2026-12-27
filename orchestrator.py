@@ -3711,6 +3711,9 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
         return core.submit(d,session,routed_key=routed_key,clipboard=(action,source))
     if not d.get("files") and learning.memory_message(prompt):
         return core.submit(d,session,routed_key=routed_key)
+    if (not d.get("files") and not d.get("assistantProfile")
+            and learning.saved_preference_question(core, projects.OWNER, prompt)):
+        return core.submit(d,session,routed_key=routed_key)
     if (not d.get("files") and not (relay_help_request(prompt) and not d.get("assistantProfile"))
             and voice_settings.recognize(core,prompt)):
         d.pop("assistantProfile",None)
