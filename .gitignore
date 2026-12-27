@@ -90,6 +90,8 @@
 !/docs/RELEASES.md
 !/docs/PATCH_TEMPLATE.md
 !/.github/
+!/.github/workflows/
+!/.github/workflows/check.yml
 !/.github/pull_request_template.md
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/bug_report.md

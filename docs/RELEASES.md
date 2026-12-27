@@ -63,6 +63,10 @@ Before writing a profile, Relay checks the SQLite version. If the database has a
 3. For a tested build, choose the exact commit, version and compatibility notes. Draft a [GitHub Release](https://github.com/dr3whop/Relay-PC/releases) with the user-visible changes, setup requirements, checks, remaining gaps and rollback. Inspect files and distribution rights before publishing. Use a pre-release for a test build.
 4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#get-updates).
 
+## Pull request checks
+
+[Windows checks](../.github/workflows/check.yml) installs the release test dependencies on a hosted Windows runner and runs `Check.cmd --no-pause` for pull requests to main. It uses the simulated services and leaves the release's live model, browser and hardware checks to the local acceptance run. To reproduce the gate, use Python 3.12 and Node 24 in a clean checkout and install `requirements.txt` into `.venv`. Revert the workflow to remove the hosted gate.
+
 ## Background GitHub sync
 
 For unattended work use the GitHub connection or [tools/relay_sync.py](../tools/relay_sync.py). Run the helper from the intended checkout with `$python = '.\.venv\Scripts\python.exe'` or the path to an existing Relay interpreter. It disables [Git credential prompts](https://git-scm.com/docs/git-config), [terminal prompts](https://git-scm.com/docs/git) and [Git Credential Manager interaction](https://github.com/git-ecosystem/git-credential-manager/blob/main/docs/environment.md#gcm_interactive). Saved credentials can still work. These settings last only for the Git process and its children.

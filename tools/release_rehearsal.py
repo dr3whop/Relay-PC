@@ -44,7 +44,7 @@ _PUBLIC = re.compile(
     r"(?:tests|tools)/[\w-]+\.py|tools/required_tests\.json|"
     r"noca_win/(?:[\w-]+\.(?:md|py)|LICENSE|NOTICE)|"
     r"web/(?:[\w-]+\.(?:html|css|js|svg)|relay\.ico)|"
-    r"\.github/(?:ISSUE_TEMPLATE/)?[\w-]+\.md|"
+    r"\.github/(?:(?:ISSUE_TEMPLATE/)?[\w-]+\.md|workflows/check\.yml)|"
     r"docs/(?:[\w-]+\.md|previews/[\w-]+\.html|samples/(?:README\.md|"
     r"print-log\.(?:csv|xlsx)|clear\.png|covered\.png|label-card\.json)))", re.ASCII)
 _CHECKS = ("clean_commit", "reproducible_zip", "extracted_bytes", "offline_core",
