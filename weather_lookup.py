@@ -28,7 +28,7 @@ _TIMEOUT = 5
 _MAX_RESPONSE = 1_000_000
 _LOCATIONS = TTLCache(max_entries=128, default_ttl_sec=3600)
 _ZIP = re.compile(r"(?<!\w)([0-9]{5})(?:-[0-9]{4})?(?!\w)")
-_REQUEST_TIME = r"(?:today|tomorrow|tmrw|tmr|tonight|this (?:weekend|week)|(?:right|rite) now)"
+_REQUEST_TIME = r"(?:today|tomorrow|tmrw|tmr|tonight|this (?:weekend|wknd|week)|(?:right|rite) now)"
 _REQUEST_LOCATION = re.compile(
     r"\b(?:in|for|at) (?P<place>[\w .,'’-]{1,100}?)"
     rf"(?: {_REQUEST_TIME})?[.?!]*$",
@@ -565,7 +565,7 @@ def format_forecast(forecast, request):
         if not days:
             lines.append("Forecast unavailable for these dates.")
 
-    if re.search(r"\b(?:this )?weekend\b", request, re.I):
+    if re.search(r"\b(?:this )?(?:weekend|wknd)\b", request, re.I):
         saturday = today + timedelta(days=(5 - today.weekday()) % 7)
         if today.weekday() == 6:
             saturday = today - timedelta(days=1)

@@ -1783,6 +1783,52 @@ class Jobs(TestCase):
         self.assertIn("PDF document", classify.call_args.args[3])
         self.assertNotIn("folder_scan", classify.call_args.args[4])
 
+    def test_compound_weather_and_pc_health_use_one_semantic_plan_per_session(self):
+        from model import Studio
+
+        self.core.studio = Studio()
+        prompt = "yo whats the wether in fl tampa this wknd and also check my pc health"
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890", "iPhone Safari")["token"])
+
+        with (mock.patch.object(Studio, "classify_tool_intent",
+                                return_value='{"first":"weather","second":"pc_health"}') as classify,
+              mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Tampa weekend forecast") as render,
+              mock.patch("system_watchdog.collect_system_health_snapshot",
+                         return_value={"cpu": "Synthetic telemetry"}) as watchdog):
+            desktop = self.submit(prompt)
+            self.assertTrue(self.core.process_one())
+            desktop_row = self.core.job(desktop["id"])
+            self.assertEqual(desktop_row["state"], "done", desktop_row["error"])
+            self.assertIn("Tampa weekend forecast", desktop_row["answer"])
+            self.assertIn("Synthetic telemetry", desktop_row["answer"])
+
+            paired = self.core.dispatch("submit", {"prompt": prompt}, scope, phone)
+            self.assertTrue(self.core.process_one())
+            paired_row = self.core.job(paired["id"])
+            self.assertEqual(paired_row["state"], "done", paired_row["error"])
+            self.assertIn("Tampa weekend forecast", paired_row["answer"])
+            self.assertIn("This paired browser is connected", paired_row["answer"])
+            self.assertNotIn("Synthetic telemetry", paired_row["answer"])
+
+        watchdog.assert_called_once_with()
+        self.assertEqual([call.args[0] for call in lookup.call_args_list], ["fl tampa"] * 2)
+        self.assertEqual([call.args[1] for call in render.call_args_list],
+                         ["yo whats the wether in fl tampa this wknd"] * 2)
+        self.assertEqual(classify.call_count, 2)
+        for call in classify.call_args_list:
+            self.assertEqual(call.args[4]["json_schema"]["name"], "relay_read_only_pair")
+
+    def test_two_clause_read_only_router_abstains_on_other_actions(self):
+        from orchestrator import _read_only_pair
+
+        client = mock.Mock()
+        client.classify_tool_intent.return_value = '{"first":"weather","second":"other"}'
+        self.assertIsNone(_read_only_pair(client, "model", "Forecast in Tampa and also draw a diagram",
+                                         ("weather", "pc_health", "diagram"), lambda: False))
+
     def test_paired_weather_keeps_public_location_and_does_not_grant_pc_tools(self):
         from model import Studio
         from orchestrator import UtilityRouting
