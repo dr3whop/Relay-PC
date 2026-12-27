@@ -18,10 +18,11 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <header><img src="web/logo.svg" alt=""><h1>Relay</h1><strong>Windows setup guide</strong></header>
 <section>
 <h2>Quick start on this PC</h2>
+<p><b>Already installed?</b> Double-click <b>Start Relay.cmd</b>, enter the code from the Relay window in your browser, and type a question in <b>Chat</b> with <b>Auto</b> on. Keep the Relay window open.</p>
 <p><b>First run or upgrade?</b> Follow <a href="FIRST_SESSION.html">the checklist</a>. Before upgrading, stop Relay and back up the app and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All versions use that same data folder. Start only one copy at a time.</p>
 <p>Once configured, double-click <b>Start with Qwen.cmd</b> or a desktop shortcut to that file. The launcher checks LM Studio and loads Qwen if needed, then opens <a href="http://127.0.0.1:8765/">Relay</a> in your browser. Keep the Relay window running. Restore it from the taskbar for the unlock code.</p>
 <p>Use <b>Qwen4 35B Ora</b> as the single utility model with the PR #172 baseline. Routine intents exit after Pass 1. Relay asks for missing information and escalates difficult decisions through bounded later passes on Ora. The reference RTX 5070 Ti 16 GB setup reports about 4.68 GiB of model VRAM and less than two seconds for KV-cached Pass 1.</p>
-<p>Use <b>Start.cmd</b> alone to manage models yourself. To stop Relay, press <b>Ctrl+C</b> in its window. LM Studio stays open. Unload Qwen there to free memory and stop the server under <b>Developer</b> when finished.</p>
+<p>Use <b>Start Relay.cmd</b> when you already manage your own model in LM Studio. To stop Relay, press <b>Ctrl+C</b> in its window. LM Studio stays open. Unload Qwen there to free memory and stop the server under <b>Developer</b> when finished.</p>
 <p><b>Offline kit.</b> Follow <a href="docs/OFFLINE.md">the offline guide</a> to stage and verify local assets. In PowerShell, run <code>.\Start.cmd --check-offline</code>. Load the verified model in LM Studio, then run <code>.\Start.cmd --offline</code>. Open Relay manually. Offline mode keeps separate model selections and disables phone access, app launches, Desktop, Talk with Relay, web search and ComfyUI.</p>
 </section>
 <section>
@@ -29,7 +30,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <ol>
 <li>Right-click the ZIP in File Explorer and choose <b>Extract All</b>. Use a writable local folder in your Windows account. Open the extracted folder. Keep the files together.</li>
 <li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> if needed. Python 3.12 or 3.13 is a good starting point. If you use the Python Install Manager, install a Python runtime too. You can run <code>py install 3.13</code> with that manager.</li>
-<li>Double-click <b>Start.cmd</b>. Windows may display the name as <b>Start</b>. The first launch needs internet to install Python packages from PyPI in the app’s own <code>.venv</code> folder. Keep the terminal open. Use your regular user account.</li>
+<li>Double-click <b>Start Relay.cmd</b>. Windows may display the name as <b>Start Relay</b>. The first launch needs internet to install Python packages from PyPI in the app’s own <code>.venv</code> folder. Keep the terminal open. Use your regular user account.</li>
 <li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC and enter the unlock code in the Relay window. Each PC launch gets a new code. Keep it private.</li>
 </ol>
 <p class="tip"><b>Try it without Qwen.</b> Select <b>Run a PC task → Calculator</b>. The task should stop at Review. Choose <b>Approve &amp; open</b> to launch Calculator on your PC, or decline to leave it closed.</p>
@@ -40,8 +41,8 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <li>Open the current <a href="https://lmstudio.ai/download?os=windows">LM Studio for Windows</a>. Use a local model you already have or get one through Discover. This ZIP contains the app and source code. Model weights are separate.</li>
 <li>Install the Qwen4 35B Ora model in LM Studio. The Qwen launcher can load it after starting the local server and release idle extra models.</li>
 <li>Load one model. Try 8,192 tokens and automatic GPU offload first. Start lower if memory runs short. Under <b>Developer</b>, switch on <b>Start server</b>. Use port <b>1234</b> and leave <b>Serve on Local Network</b> off.</li>
-<li>In Relay, open <b>Settings → Refresh</b>. Select Qwen and click <b>Save model selection</b>. If LM Studio requires authentication, use the <b>LM Studio API token</b> field. This token lives in memory and must be reentered after restarting Relay.</li>
-<li>Ask a chat question, then try <b>Agent</b> and ask “Check my PC status and summarize my available memory.” A successful call shows a tool activity line. Use Ora for the normal online Chat and Agent workflow.</li>
+<li>In Relay, open <b>Settings → Advanced → Models &amp; Reasoning</b>. To use a different model, pick it under <b>Loaded model</b> and select <b>Calibrate &amp; Verify Model</b>. If LM Studio requires authentication, use the <b>LM Studio API token</b> field. This token lives in memory and must be reentered after restarting Relay.</li>
+<li>Open <b>Chat</b>, leave <b>Auto</b> on and ask a question. Then try <b>Agent</b> and ask “Check my PC status and summarize my available memory.” A successful call shows a tool activity line. Use Ora for the normal online Chat and Agent workflow.</li>
 </ol>
 <p class="tip">Only use locally hosted models for private work. Relay speaks to the local LM Studio API. It does not need an OpenAI key. An installed model or external workflow can have its own limitations and terms.</p>
 </section>
@@ -49,7 +50,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <h2 id="pair-an-iphone">3 &nbsp; Pair an iPhone</h2>
 <ol>
 <li>Get <a href="https://tailscale.com/download">Tailscale</a> for the Windows PC and phone. Sign in to the same private network on each device. Keep both connected. Use personal, untagged devices.</li>
-<li>Start Relay with <b>Start.cmd</b> and open <b>Pair your phone</b> in the signed-in PC session. Select <b>Start Phone.cmd</b> to set up <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve</a>. Approve Serve or HTTPS if prompted and keep Funnel off.</li>
+<li>Start Relay with <b>Start Relay.cmd</b>. On the signed-in PC, open <b>Settings → Advanced → Privacy &amp; Connections → Pair phone</b>. Select <b>Start Phone.cmd</b> to set up <a href="https://tailscale.com/docs/reference/tailscale-cli/serve">Tailscale Serve</a>. Approve Serve or HTTPS if prompted and keep Funnel off.</li>
 <li>Wait for Relay to fill the private HTTPS address, then choose <b>Create pairing code</b>. For manual setup, run <b>Phone.cmd</b>, keep its window open and paste the address shown there.</li>
 <li>Scan the QR with your iPhone camera. You can also open your private HTTPS address (for example, <code>https://your-pc.your-network.ts.net</code>) in Safari and enter the five-minute, single-use code. Bookmark the clean address. Pair each browser once. If repeated incorrect PINs trigger a cooldown, wait before trying again.</li>
 <li>Look for <b>Connected to Relay</b> in Safari and check <b>Pair phone → Refresh devices</b> on the PC. To verify access away from home, switch the iPhone to cellular with Tailscale connected and open <b>PC status</b>. Choose <b>Disconnect</b> on the PC to revoke that browser. Sessions expire after 28 days.</li>
@@ -61,6 +62,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 </section>
 <section>
 <h2>Using Relay</h2>
+<p><b>Chat</b> is where you ask questions and attach files. With <b>Auto</b> on, Relay chooses tools for your request. <b>Workspace</b> holds files, Library and Memory. Open <b>Settings</b> to check readiness, connect a model or add <b>Feature Packs</b>.</p>
 <p>Chat smooths streamed replies at a 60 fps target. Select <b>↻ Restart</b> in the local PC top bar to restart Relay.</p>
 <p><a href="#capability-setup">Set up optional capabilities</a> after the base launcher and local model work.</p>
 <h3>Remember your mode and link chats</h3>
@@ -110,7 +112,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <p>Table summaries use the first row as headers, up to 50 columns and 10,000 data rows. Numeric cells use US-style separators. For Excel, save after recalculating to update cached values. Verify important totals. For follow-ups, Relay includes up to eight completed turns, giving the most space to the latest one. Long excerpts keep the beginning and end. Reattach files for exact analysis. Explicit notes in <b>Memory</b> accompany new prompts.</p>
 <h3>Save a verified print-log copy</h3>
 <p>On the PC, start a fresh Chat, Agent or Excel conversation. Attach only <a href="docs/samples/print-log.xlsx">the sample workbook</a> or <a href="docs/samples/print-log.csv">the CSV</a>. Use <b>Calculate print log differences</b>, review the request and send it. The input needs literal values under <code>Part</code>, <code>Planned_g</code> and <code>Used_g</code>. Use the <code>Report</code> sheet for XLSX.</p>
-<p>Relay checks a separate workbook in Relay Files and opens it only when requested. The sample differences are 12, 66 and 12 grams, totaling 90. The original stays untouched. Use <b>Resume verified copy</b> after an interruption. This feature starts enabled for the PC owner. To disable it, open <b>Settings → Verified workbook copies → Turn off</b>.</p>
+<p>Relay checks a separate workbook in Relay Files and opens it only when requested. The sample differences are 12, 66 and 12 grams, totaling 90. The original stays untouched. Use <b>Resume verified copy</b> after an interruption. This feature starts enabled for the PC owner. To disable it, open <b>Settings → Advanced → Privacy &amp; Connections → Verified workbook copies → Turn off</b>.</p>
 <h3>Documents and scheduled work</h3>
 <p>Select <b>Create a document</b> and choose Word, Excel or Slides. Enter a prompt and review the text before saving. Relay creates basic Office drafts. For example, attach a CSV and ask for an Excel table showing totals. Existing files are preserved through automatic numbering. Review slide length and layout before using generated decks.</p>
 <p>Use the calendar icon, pick a time, and then send. One-time jobs wait in a local queue. Closing a browser tab is fine. Keep the PC awake, with Relay and the LM Studio server running. Overdue jobs start when Relay reopens. Interrupted jobs do not automatically repeat. Review tasks wait until you approve or decline them. Check the Tasks page for results.</p>
@@ -193,7 +195,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <li>Attach a high-contrast photo to request an SVG outline or optional STL. Check the print geometry in a slicer. Ask for an architecture diagram to get Mermaid source and an SVG preview.</li>
 <li>Grant one trusted folder to Agent and request a Smart File Organizer dry run. Review proposed moves and duplicate or stale file findings before approving changes.</li>
 <li>Ask for PC health to read the System Health Watchdog report. NVIDIA readings depend on available telemetry. Use Local API Workbench with a trusted local service or structured configuration and review the target and proposed edits.</li>
-<li>Set up the read-only GitHub connection before asking Personal Auto to triage Relay-PC issues or check PR readiness. <a href="README.md#connect-github-for-issue-reading">GitHub setup</a></li>
+<li>On the PC, use <b>Settings → Advanced → GitHub issues</b> after configuring the read-only connection. Then try asking Personal Auto to triage Relay-PC issues or check PR readiness. <a href="README.md#connect-github-for-issue-reading">GitHub setup</a></li>
 </ul>
 <h3 id="smart-home">Smart Home and Google Home</h3>
 <p>In Personal Auto on the PC, ask for a sensor reading or the state of a device. Configure Home Assistant with its local REST URL and long-lived access token. For Google Assistant commands or broadcasts, configure a local Google Assistant relay URL and its optional user. The Home Assistant connection provides entity status. Relay previews commands for explicit confirmation through the API.</p>
@@ -234,14 +236,14 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <h3>Standalone Chat utilities</h3>
 <p>Use Personal Auto for LAN diagnostics, bench voice notes, snippets, webhook validation, Relay backups, log diagnosis, dataset curation and prompt A/B tests. Attach a ComfyUI workflow JSON to inspect its graph. For research and Office work, use the Library, captions, PDF extraction, diagrams and Word, Excel or PowerPoint exports. <a href="README.md#research-documents-and-local-utilities">Capability catalog and prerequisites</a>.</p>
 <h3>Review local improvements</h3>
-<p>Open <b>Personal → Memory → Improve Relay</b> and request a candidate improvement. Relay can test a candidate in a copy before applying it. Read the risk badge and unified diff and approve installation only after reviewing the change. Keep its <code>relay-checkpoint-*</code> reference for <a href="docs/LEARNING.md#improve-relays-source">rollback</a>.</p>
+<p>Open <b>Workspace → Memory → Improve Relay</b> and request a candidate improvement. Relay can test a candidate in a copy before applying it. Read the risk badge and unified diff and approve installation only after reviewing the change. Keep its <code>relay-checkpoint-*</code> reference for <a href="docs/LEARNING.md#improve-relays-source">rollback</a>.</p>
 </section>
 <section>
 <h2>Storage and troubleshooting</h2>
 <p><b>Data stays on the PC.</b> Use File Explorer to open <code>%LOCALAPPDATA%\RelayPC</code>. Files are in <b>Files</b>. History, saved preferences and the task queue use <b>relay.sqlite3</b>. The app does not separately encrypt these files. Keep this Windows account and its browser profiles private. Limit uploads to trusted documents. Deleting a chat leaves the files intact.</p>
-<p><b>Stopping Relay.</b> Press Ctrl+C in the Phone window first, then in the Relay terminal. Use <b>Start.cmd</b> next time. <b>Phone.cmd</b> is only needed for remote access. Phone access stops if the PC sleeps or either window closes.</p>
+<p><b>Stopping Relay.</b> Press Ctrl+C in the Phone window first, then in the Relay terminal. Use <b>Start Relay.cmd</b> next time. <b>Phone.cmd</b> is only needed for remote access. Phone access stops if the PC sleeps or either window closes.</p>
 <p><b>Missing Python or packages.</b> Check <code>py -3 --version</code> in PowerShell. Use a standard, 64-bit Python installation with pip. If you move the app, extract a fresh copy and launch again to rebuild its private environment. No administrator rights are needed for Relay.</p>
-<p><b>Model unavailable.</b> Verify a local prompt in LM Studio. Check that the server is on and the selected model is available. Press <b>Settings → Refresh</b>. A failed job can be retried in a new chat. Shorten a document or turn down reasoning if you reach output or context limits.</p>
+<p><b>Model unavailable.</b> Verify a local prompt in LM Studio. Check that the server is on and the selected model is available. Check <b>Settings → Advanced → Models &amp; Reasoning</b>. A failed job can be retried in a new chat. Shorten a document or turn down reasoning if you reach output or context limits.</p>
 <p><b>Port already in use.</b> Check for an existing Relay window. Use only one copy. The PC interface is fixed to <code>127.0.0.1:8765</code>. Advanced settings use the environment variables <code>RELAY_LM_PORT</code>, <code>LM_API_TOKEN</code> and <code>RELAY_COMFY_PORT</code>.</p>
 <p><b>Application checks.</b> After setup, run <code>Check.cmd</code> with Node.js available for the JavaScript tests. Inspect the private report in <code>local-reports</code>. Run <a href="docs/MEASURE.md">live model trials</a> separately. See <a href="docs/WINDOWS_BUILD.md">the Windows build notes</a> for coverage and recovery.</p>
 <p class="links"><a href="https://lmstudio.ai/docs/developer/core/server">LM Studio local server</a><a href="https://lmstudio.ai/docs/developer/openai-compat/tools">Tool calling</a><a href="https://docs.comfy.org/development/comfyui-server/comms_routes">ComfyUI queue</a></p>

@@ -1897,14 +1897,14 @@ class Jobs(TestCase):
         self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the planner"))
         self.core.persist("model","")
         examples = {
-            "How do I link my phone?": ("START_HERE.html", "Tailscale", "Start.cmd", "Phone.cmd",
+            "How do I link my phone?": ("START_HERE.html", "Tailscale", "Start Relay.cmd", "Phone.cmd",
                                        ".ts.net", "Create pairing code", "Scan the QR"),
-            "How do I connect GitHub?": ("README.md", "Settings → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
+            "How do I connect GitHub?": ("README.md", "Settings → Advanced → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
             "How do I set up GitHub issues?": ("docs/GITHUB_READER.md", "RELAY_GITHUB_CLIENT_ID",
                                                "Read recent issues"),
             "What can you do?": ("What Relay can do", "Chat and Talk", "Library", "Code with Relay", "ComfyUI"),
             "What tools do you have?": ("What Relay can do", "check a spreadsheet"),
-            "How do I set up Relay?": ("First run on Windows", "FIRST_SESSION.html", "Save model selection"),
+            "How do I set up Relay?": ("First run on Windows", "FIRST_SESSION.html", "Calibrate & Verify Model"),
         }
         for index, (prompt, expected) in enumerate(examples.items()):
             with self.subTest(prompt=prompt):

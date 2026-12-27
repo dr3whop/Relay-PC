@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Windows landing page and setup guides
+
+The [Windows quick start](../README.md#first-run-on-windows), [setup guide](../START_HERE.html) and [first-session checklist](../FIRST_SESSION.html) show the standard launcher, the three views and optional setup. The [guide maintenance steps](BUILD.md#windows-landing-and-setup-guides) cover the bundled help and Windows checks. First-time download and launch times vary by machine.
+
 ### Modular feature packs and first launch
 
 The core setup launcher selects a core-only environment for a fresh Windows install. Personal Settings offers 3D Printing & Maker, Voice & Document OCR, Media Studio, and Desktop Vision & Smart-Home. The first-launch wizard can check four local service APIs and leave packs for later. Feature pack switches affect new requests. Existing profiles default to all four enabled. External model weights and optional service runtimes are managed separately.

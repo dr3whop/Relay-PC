@@ -1,44 +1,42 @@
 # Relay PC
 
-<img src="web/ridge.svg" alt="Relay mountain landscape" width="100%">
+Relay is a Windows assistant that uses AI models running on your PC through LM Studio. Ask a question, check a spreadsheet or turn research into a Word document without leaving the conversation.
 
-**Relay is a Windows assistant that runs AI models on your PC through LM Studio.** Type or speak in a browser. Ask Relay to check a spreadsheet, turn research into a Word draft or show you where to click in a Windows app.
+**Already set up?** Double-click **Start Relay.cmd**, enter the code shown in the Relay window, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start with Qwen.cmd** can load it for you.
 
-[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Research and writing](#from-research-to-a-finished-file) · [Voice](#talk-with-relay) · [Coding](#code-with-relay) · [Capability setup](#set-up-more-capabilities) · [Change history](CHANGELOG.md)
-
-**Windows source · PR #172 baseline with Bambu Print Studio Chat integration**
-
-Start with a question and keep working in the same conversation. For example, ask about Mars, check the pages Relay found, then ask for slides with speaker notes. You can change the assignment while the search is running. [See what was tested on Windows](docs/STATUS.md#implementation-checkpoint).
-
-
-In **Personal Auto**, ask for a QR code from a supplied URL or Wi-Fi configuration, a barcode in a named format, or the contents of an attached code image. Relay generates a local PNG with preview and download. A Wi-Fi QR carries the details you supply.
-
-Attach an STL or 3MF in **Personal Auto** and ask “Is this mesh watertight?” or “Repair the holes and save a new STL.” Relay reports dimensions and edge topology, and verifies supported repairs as a separate STL.
+[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [Change history](CHANGELOG.md)
 
 ## What Relay can do
 
-- **Chat and Talk.** Ask questions, draft text, dictate a prompt or hear a reply. Relay uses models running on your PC through LM Studio.
-- **Run utilities from Chat.** Ask in your own words. The keyword-free intent router selects supported tools, and Relay can run multiple tools in order. Attach `.wav`, `.mp3`, `.3mf`, `.gcode`, `.stl` or `.scad` files for compatible tools.
-- **Research and make files.** In Personal Auto, ask for public research with sources, check a spreadsheet, or create Word, Excel and PowerPoint files. Ask Relay to hand your research to its local writer for a cited paper or turn it into a presentation. Use the Library to search your project files.
-- **Work with your PC.** Use Agent to work in a folder you grant, Desktop to point out controls or review actions, and **Personal → Auto → Code with Relay** to check and propose edits in a local Git clone.
-- **Use the clipboard and read local files.** In Personal Auto, ask “summarize my clipboard” or, in a chat with a finished reply, “copy that to clipboard.” Attach or index a local HTML file, or let Relay try Markdown when its usual Office or PDF reader finds no text. Relay installs the required tool in its own Python environment on first use. [Optional tool setup](docs/BUILD.md#optional-local-tools)
-- **Create media.** With local ComfyUI and the matching models, generate images or videos. With the optional ACE Music setup, make music locally.
-- **Connect a phone or read GitHub issues.** Ask “How do I link my phone?” for private pairing or “How do I set up GitHub issues?” for the optional read-only connection. Both require the regular Windows session. Paired browsers have separate chats and files. [iPhone Quick-Remote setup](START_HERE.html#pair-an-iphone)
+Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Relay can choose a tool or run several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.
 
-Ask about Relay in Personal Chat or Auto, for example “Can I use Relay from my iPhone?” Relay looks up the relevant sections of its bundled guides and answers using your selected LM Studio model. If the model is unavailable, Relay shows the matching guide excerpts.
+- Ask Relay to check a spreadsheet or look up public information and show you the sources. Hand off the research to Relay’s local writer for a Word paper with citations, or turn it into a PowerPoint presentation.
+- **Chat and Talk.** Type a question, dictate it or hear a reply. The spoken preview can be shorter than the full reply on screen. **Read aloud** is still available.
+- Work in a folder you grant, ask for help finding a Windows control, or review a proposed edit to a local Git project with **Code with Relay**.
+- Ask “Summarize my clipboard” or “Copy that to clipboard” in Personal Auto. Attach or index local HTML, or let Relay try Markdown if its usual Office or PDF reader finds no text. Approve any package that Relay needs to add to its own Python environment. [Optional tool setup](docs/BUILD.md#optional-local-tools)
+- Add optional tools for 3D printing, voice, scanned documents, media or desktop control. Connect local ComfyUI for images and video. In Personal Auto, make a downloadable QR or barcode PNG, or read a code from an attached image. A Wi-Fi QR contains the details you supply. Attach an STL or 3MF to check its size and edges or save a verified repair as a separate STL. [Capability setup](#set-up-more-capabilities)
+- Pair a phone with **Phone.cmd** over private Tailscale. Keep Relay open on the PC. Each paired browser has its own chats and files. [Phone setup](START_HERE.html#pair-an-iphone)
+
+Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay from my iPhone?” Relay looks up its bundled guides and uses your selected LM Studio model to answer. If the model is unavailable, it shows the matching excerpts.
 
 ## First run on Windows
 
-**Upgrading?** Finish any jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Copies share the same Windows profile.
+Once the files and model are ready, open Relay, enter the code and start chatting. Initial package and model downloads take additional time.
 
-1. **Get the source.** [Clone Relay with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) and open [FIRST_SESSION.html](FIRST_SESSION.html) from the cloned folder.
-2. **Start a model.** Install or reuse 64-bit Python 3.11+ and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session), start the local server at `127.0.0.1:1234` and leave network sharing off. Model weights are separate downloads.
-3. **Open Relay.** Run `Start.cmd` as a regular user. First setup downloads Python packages from PyPI. Keep the window open and enter the displayed code at [Relay on this PC](http://127.0.0.1:8765/).
-4. **Choose the model.** In **Settings**, click **Refresh**, select the loaded model under **Chat & documents** and click **Save model selection**. If the list is empty, [check the server and port](docs/FIRST_BUILD.md#baseline).
+1. **Get Relay.** On GitHub, choose **Code → Download ZIP**, then **Extract All** in Windows. You can also [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository). If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
+2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
+3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep the launcher window open and enter its code in the browser. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
+4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.
 
-For later starts, `Start with Qwen.cmd` loads Qwen4 35B Ora and releases idle extra models. Use `Start.cmd` to start Relay separately and manage LM Studio yourself.
+Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio. It starts the local server if needed, loads Ora and releases idle extra models. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Windows setup and troubleshooting](START_HERE.html)
 
-For longer Talk answers, Relay reads a short preview and leaves the displayed reply available on screen. This does not change **Read aloud**.
+## Check a spreadsheet
+
+Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**
+
+The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
+
+To save a checked copy, make sure **Verified workbook copies** is enabled under **Settings → Advanced → Privacy & Connections**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Workspace → Files**. Check for **12 g, 66 g, and 12 g**. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
 
 ## Domain tools in Chat
 
@@ -66,7 +64,7 @@ Select **Attach a screenshot** to choose a screen, window or tab and attach a si
 
 ## Set up more capabilities
 
-Use the standard Windows launcher for optional tools. Check the capability and service readiness report before using features that need another package, model or service. Approve optional tool setup when Relay offers it. Keep packages in Relay's Python environment. The restricted offline profile and paired browsers expose a smaller set of tools. The [Windows setup guide](START_HERE.html#capability-setup) covers first-use steps, and the [implementation checkpoint](docs/STATUS.md#merged-capabilities-through-pr-172) tracks the PRs and verification.
+Start with the tools you need today. Use **Settings → Feature Packs** to enable a pack, install supported extras or see which local model or service is missing. Approve optional setup when Relay offers it. Relay keeps these packages in its own Python environment. The restricted offline profile and paired browsers offer fewer tools. [Windows capability setup](START_HERE.html#capability-setup) · [What has been verified](docs/STATUS.md#implementation-checkpoint)
 
 ### Reasoning, memory and Library
 
@@ -83,6 +81,8 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 - **Conditional schedules.** In Personal, create a schedule or watch a local file, folder or HTTP response. Choose a condition and whether to run a job or quietly record the change. Leave Relay running and Windows awake. Check **Schedules** for the baseline, checks and run history. [Scheduling guide](docs/WORKSPACE.md#project-profiles-and-schedules)
 
 ### Research, documents and local utilities
+
+Ask in **Chat** with **Auto** on. Attach the file you want Relay to read, or tell it which public page or local service to check. Open **Workspace** to find a saved result.
 
 | Capability | Setup and first task |
 | --- | --- |
@@ -108,7 +108,7 @@ Use the standard Windows launcher for optional tools. Check the capability and s
 
 ### Interface and capability readiness
 
-Use the four-tab **Settings** modal to find model, voice and connection controls. Chat smooths streamed tokens with a `requestAnimationFrame` loop targeting 60 fps, and cached sidebar views render in under 16 ms on the warm path. Use **↻ Restart** in the top bar of the local PC session to restart Relay. In **Pair your phone**, select **Start Phone.cmd** to set up private Tailscale Serve and fill the pairing address. Sign in to the same tailnet on both devices first. [Phone setup](START_HERE.html#pair-an-iphone) The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
+Open **Settings** and switch to **Advanced** for model, voice and connection controls. Chat smooths streamed tokens with a `requestAnimationFrame` loop targeting 60 fps, and cached sidebar views render in under 16 ms on the warm path. Use **↻ Restart** in the top bar of the local PC session to restart Relay. In **Pair your phone**, select **Start Phone.cmd** to set up private Tailscale Serve and fill the pairing address. Sign in to the same tailnet on both devices first. [Phone setup](START_HERE.html#pair-an-iphone) The header VRAM and model telemetry pill shows reported PC status. The Unified Capability Registry reports local tool and service readiness so you can identify missing dependencies.
 
 ## Connect through the local Chat API
 
@@ -120,105 +120,22 @@ On the signed-in PC, open **Settings → Connections → Advanced · Connect oth
 
 ## Core Base and Feature Packs
 
-For a fresh Windows checkout, run [the core setup launcher](tools/installer/Setup%20Relay.cmd). Unlock Relay and choose **Start setup**. Core Base includes Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools. Allow about 2–4 GB before model weights. Optional packs can be enabled or installed later in **Settings → Feature Packs**. An existing checkout starts with all packs enabled and uses its usual launcher.
+For a fresh Windows checkout, run [the core setup launcher](tools/installer/Setup%20Relay.cmd). Unlock Relay and choose **Start setup**. Core Base includes Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools. Allow about 2–4 GB before model weights. On the PC, open **Settings → Feature Packs** when you want to add something. **3D Printing & Maker** adds print and slicer tools. **Voice & Document OCR** adds speech and scanned-text tools. **Media Studio** adds local image, video and music tools. **Desktop Vision & Smart-Home** adds screen and connected-device tools. An existing checkout starts with all packs enabled and uses its usual launcher.
+
+Use these GPU memory ranges to decide what to try first. The model, system RAM and free GPU memory affect what will fit. Packs are optional at every tier.
+
+| Dedicated GPU memory | A starting point |
+| --- | --- |
+| **8–12 GB** | Start with **Core Base** and a smaller chat model. Add **3D Printing & Maker** for file checks and estimates. |
+| **16 GB** | Try **Voice & Document OCR** or **Desktop Vision & Smart-Home**. Speech and vision depend on the runtime and models you load. |
+| **24–32 GB** | Try **Media Studio** with a supported image or video workflow. Start with one render at a time. |
+| **48 GB+** | Try larger local models or heavier **Media Studio** workflows. Relay checks available memory before jobs that need it. |
 
 The wizard checks local LM Studio, Ollama, ComfyUI and ACE Music APIs on their default ports. **Install & Enable** in Voice & Document OCR downloads Relay’s Whisper file and verifies its SHA-256 checksum. ComfyUI and ACE Music models, and optional TTS and Desktop runtimes, have separate setup directions.
 
-## Personal Auto capability reference
-
-Personal Auto chooses capabilities from the task and its inputs. Review any proposed action in Relay before approving it.
-
-### Printing, hardware and workspace
-
-| Capability | Result and limits | Possible next steps |
-| --- | --- | --- |
-| `google_home_bridge` | Entity state or a proposed service or announcement. Uses the configured Home Assistant connection. Device changes require approval. | — |
-| `bambu_printer_bridge` | Live print and AMS telemetry, watchdog alerts, diagnoses or a proposed control action. Uses the configured LAN printer. Watchdog reads only. Physical controls require approval. | scheduled_briefing, log_doctor, nozzle_advisor |
-| `bluetooth_audio_switcher` | Endpoint and connection status or a proposed endpoint change. Uses paired Windows endpoints. Switching requires approval. | — |
-| `scheduled_briefing` | Schedule status, the last recap, or a fresh recap. Reads configured local job and spool sources. | — |
-| `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
-| `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
-| `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
-| `folder_scan` | Duplicate, large or stale file findings. Reads an explicitly supplied local directory. | folder_plan |
-| `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
-| `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
-| `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
-| `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |
-| `quick_action_deck` | Pending quick-action review count and the location of the drawer. Available in Personal on the PC. Chat reads review status; the drawer handles confirmations. | bluetooth_audio_switcher, google_home_bridge, bambu_printer_bridge |
-| `pc_health` | A readable PC snapshot with CPU, RAM, GPU and process measurements. Raw JSON is available on request. Reports local system telemetry without changing settings. | — |
-| `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
-| `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
-| `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
-| `validate_config` | Validation findings in Chat and a downloadable formatted JSON or YAML file for valid configuration. Reads supplied configuration without applying it. | — |
-| `service_probe` | A plain-English summary of the local service response and its HTTP status when available. Probes an explicitly supplied local service. | — |
-
-### Files, analysis and diagnostics
-
-| Capability | Result and limits | Possible next steps |
-| --- | --- | --- |
-| `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
-| `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
-| `mesh_repair` | Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair. Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing. | bambu_print_studio |
-| `log_doctor` | Likely exception cause and remediation guidance. Reads the supplied log without executing commands. | — |
-| `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
-| `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
-| `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
-
-### Chat, research and media
-
-| Capability | Result and limits | Possible next steps |
-| --- | --- | --- |
-| `xlsx` | A downloadable native Excel workbook. Uses supplied data or requested template and writes a new file. | file |
-| `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |
-| `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
-| `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |
-| `video` | A generated short video artifact. Requires a configured local video service and an allowed duration. | revise_media |
-| `weather` | Live conditions and forecast for the specified location. Requires a location and online weather provider access. | — |
-| `web` | Public research findings with source references. Requires online access and uses public sources. | — |
-| `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
-| `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
-
-### Mesh satellites
-
-| Tool | Result and scope | Common next steps |
-| --- | --- | --- |
-| `mesh_satellite_status` | A read-only count of current mesh keys and each scope. Personal on the PC only. Grant or revoke keys in Connections. | library, video, music |
-
-### Episodic project recall
-
-| Tool | Result and scope | Common next steps |
-| --- | --- | --- |
-| `episodic_recall` | Project and chat references, verified file and research receipts, and observed or user-entered print outcomes. Read-only, opted-in local episodic memory on the PC. Cross-project recall requires a separate setting. | library, bambu_print_studio |
-
-### Modular feature packs
-
-| Tool | Output and scope | Chains |
-| --- | --- | --- |
-| `feature_packs_status` | Enabled feature packs and setup directions. Read only in Personal on the PC. Change packs in Settings → Feature Packs. | pc_health |
-
-### Relay self-diagnostics
-
-In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed check of a capability or declared chain, check VRAM and worker status, or ask which Relay PRs are in the saved GitHub checkout. Request a routing proposal explicitly to queue it for manual review under **Memory → Improve Relay**.
-
-| Tool | Result and scope | Common next steps |
-| --- | --- | --- |
-| `shadow_eval_status` | Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences. Personal on the PC only. Replays and patch approvals are managed in Improve Relay. | self_routing_audit, self_test_runner |
-| `self_routing_audit` | Recent tool IDs, routing passes, outcomes, elapsed times and review status. Current PC session. Stores no prompt text or tool arguments. | self_test_runner, self_doc_sync |
-| `self_test_runner` | Synthetic Pass 1 and Pass 2 selector results and required inputs. Windows AppContainer. Reads staged tool contracts. No device or tool handler runs. | self_doc_sync |
-| `self_vram_advisor` | GPU counters, Ora context setting, worker state and any cleanup result. Personal on the PC. Preserves Ora and externally started workers. | self_doc_sync |
-| `self_doc_sync` | Saved PR history, checkout parity and relevant guide sections. Reads the installed Relay checkout. No fetch, source edit or publication. | — |
-
-## Check a spreadsheet
-
-Start a fresh **Chat** in **Personal** and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**
-
-The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
-
-To save a checked copy, enable **Settings → Verified workbook copies**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Files**. Check for 12, 66 and 12 g. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
-
 ## From research to a finished file
 
-Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these questions in order. You can leave desktop access off.
+Open **Chat** in **Personal** with **Auto** on, or open **Talk with Relay**. Ask for research first, check the sources, then ask for the file in the same conversation. You can leave desktop access off.
 
 | Ask | What to check |
 | --- | --- |
@@ -248,6 +165,8 @@ Start a fresh **Personal → Auto** chat or open **Talk with Relay**. Ask these 
 **If an answer stops.** When LM Studio unloads a model before an online text answer or tool call starts, Relay tries that step once more with the same model. If the model stays unloaded, load it in LM Studio and retry. Offline, image and review-only requests skip this recovery. A research request never needs GitHub sign-in. Maintainers can use [background sync](docs/RELEASES.md#background-github-sync).
 
 ### What can go in the file?
+
+Tell Relay which file type you need and what you want readers to see. Open the saved copy in **Workspace** to check it.
 
 | Format | Supported examples |
 | --- | --- |
@@ -283,7 +202,7 @@ During Live Desktop, a click, scroll or keypress stops the task. Use **Stop** or
 
 ## Create music
 
-On this PC, open **Personal → Create music**. Describe the sound, choose **5–600 seconds** and leave **Lyrics** blank for an instrumental. Add lyrics you have permission to use for a sung version. Try a 30-second cinematic piano track with a gentle build and a clean ending. Choose **Play music** or **Download WAV** when it finishes. The actual length can be a little shorter. Browser drafts keep only the description.
+On the PC, enable **Media Studio** in **Settings → Feature Packs** and set up ACE Music. In Personal **Chat**, choose **Create music**. Describe the sound, choose **5–600 seconds** and leave **Lyrics** blank for an instrumental. Add lyrics you have permission to use for a sung version. Try a 30-second cinematic piano track with a gentle build and a clean ending. Choose **Play music** or **Download WAV** when it finishes. The actual length can be a little shorter. Browser drafts keep only the description.
 
 This optional tool uses [ACE Music](https://acemusic.ai) V1 Flash locally. [Set up Flash on Windows](docs/BUILD.md#ace-music) before the first request. Read the [community license](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE). ACE also keeps a local song library with prompts, lyrics and audio. Deleting a Relay file leaves that separate copy intact. Tracks over 8 MiB can be played and downloaded from the chat but cannot be attached. The PC's standard launcher supports music. The restricted offline launcher, paired devices and named projects do not.
 
@@ -291,7 +210,7 @@ This optional tool uses [ACE Music](https://acemusic.ai) V1 Flash locally. [Set 
 
 ## Make a cinematic clip
 
-On the PC, open **Personal → Comfy → Cinematic clip (30s)**. Paste a synopsis or screenplay. When a supported local voice is installed, Relay selects **Local narration + music** and shows the narrator. Send the story to get a premise and a playable MP4. Allow several minutes per shot. [Install models and check your setup](docs/BUILD.md#cinematic-clips) before a long render.
+On the PC, enable **Media Studio** in **Settings → Feature Packs** and set up local ComfyUI. In Personal **Chat**, choose **Comfy → Cinematic clip (30s)**. Paste a synopsis or screenplay. When a supported local voice is installed, Relay selects **Local narration + music** and shows the narrator. Send the story to get a premise and a playable MP4. Allow several minutes per shot. [Install models and check your setup](docs/BUILD.md#cinematic-clips) before a long render.
 
 - **Video quality** defaults to LTX-2.3 Cinematic (1280 × 704 at 24 fps) for new cinematic clips and Personal Auto movies when both pinned models are installed. Otherwise Relay starts with Wan 2.2 Standard (832 × 480). You can choose Wan Standard, Cinematic (1280 × 720) or Full (1280 × 720, 20 steps) at 16 fps. Full skips fast adapters. All options export 1280 × 720.
 - **Length** is 30 seconds per cut, including a five-second title. Plan one action per five-second shot. For a longer trailer, aim for about a minute and stay under 90 seconds. Join separate cuts in an external editor and keep only the last title. Two cuts give 55 seconds, three give 80. Budget extra time for new starting images and checking character continuity.
@@ -314,7 +233,7 @@ For a single silent shot, **Text to video** and **Image to video** default to fi
 | Work on a project | [Keep files, notes and chats separate](docs/WORKSPACE.md#keep-projects-separate). Search selected files in the [Library](docs/WORKSPACE.md#search-a-project-library) and reopen the source passage. |
 | Review an answer | Use [Settings → Review depth](docs/WORKSPACE.md#review-a-draft-locally). **Edit draft** lets you compare revisions and save eligible answers as Word or PowerPoint copies. |
 | Read a screenshot | Attach one image in a fresh Chat and choose **Read exact text**. Check numbers against the original. [Vision examples](docs/VISION_TRIALS.md#windows-results) |
-| Delete a saved file | On the PC, open **Personal → Files** and select the trash icon beside **Download** for any supported file type. Check the filename, then choose **Cancel** or **Delete permanently**. Only the Relay copy is deleted. Chat text and separate copies stay intact. |
+| Delete a saved file | On the PC, open **Workspace → Files** and select the trash icon beside **Download** for any supported file type. Check the filename, then choose **Cancel** or **Delete permanently**. Only the Relay copy is deleted. Chat text and separate copies stay intact. |
 | Create a video | With local ComfyUI, [animate a chat image](docs/LIVE_DESKTOP.md#ask-for-research-and-use-images) for 5 or 10 seconds. |
 | Repeat a report or watch for changes | [Schedule a Chat, print-log workbook or change check](docs/WORKSPACE.md#project-profiles-and-schedules). Watch a local file, folder or URL. The PC must be awake with Relay running. |
 | Connect local data | [Inspect a Git branch or import a read-only mail or calendar snapshot](docs/APPS.md#available-in-settings--connections). The optional [GitHub issue reader](docs/GITHUB_READER.md) needs separate setup. Live sign-in remains untested. |
@@ -327,7 +246,7 @@ Choose **Check & review** to inspect the diff. With a selected unittest file, Re
 
 ## Connect GitHub for issue reading
 
-On your signed-in Windows PC, use a separate online session. Create a dedicated GitHub App with device sign-in, expiring tokens and read-only Issues and Metadata access. Install it for one repository. Set `RELAY_ENABLE_GITHUB=1`, `RELAY_GITHUB_APP_ID` and `RELAY_GITHUB_CLIENT_ID` before launching Relay. In Personal, open **Settings → GitHub issues**, confirm the repository and its numeric ID, then complete device sign-in and select **Read recent issues**.
+Relay can read recent issues from a repository you choose. On your signed-in Windows PC, use a separate online session and create a dedicated GitHub App with device sign-in, expiring tokens and read-only Issues and Metadata access. Install it for one repository. Set `RELAY_ENABLE_GITHUB=1`, `RELAY_GITHUB_APP_ID` and `RELAY_GITHUB_CLIENT_ID` before launching Relay. In Personal, open **Settings → Advanced → GitHub issues**, confirm the repository and its numeric ID, then complete device sign-in and select **Read recent issues**.
 
 The reader is off by default and reads recent issues from one repository. After connecting, ask Personal Auto to triage recent Relay-PC issues or check PR readiness. Use a local clone for coding. [Setup and recovery](docs/GITHUB_READER.md)
 
@@ -335,13 +254,109 @@ The reader is off by default and reads recent issues from one repository. After 
 
 Ask “How can you improve yourself?” or open **Memory → What improved** to see first attempts, corrections and repeated errors. The number beside **Memory** counts suggestions waiting for review.
 
-In **Personal → Memory → Improve Relay**, choose **Find an improvement** or give Relay a focus. Relay can find and test candidate improvements locally in a disposable sandbox. Review the explanation, risk badge and unified diff before applying anything. **Approve, test & install** runs the approved code with your Windows account’s access. Before authorizing a change, read the [testing and rollback guide](docs/LEARNING.md#improve-relays-source). Keep the recorded `relay-checkpoint-*` Git reference so you can restore the previous revision.
+In **Workspace → Memory → Improve Relay**, choose **Find an improvement** or give Relay a focus. Relay can find and test candidate improvements locally in a disposable sandbox. Review the explanation, risk badge and unified diff before applying anything. **Approve, test & install** runs the approved code with your Windows account’s access. Before authorizing a change, read the [testing and rollback guide](docs/LEARNING.md#improve-relays-source). Keep the recorded `relay-checkpoint-*` Git reference so you can restore the previous revision.
 
 ## Offline use and verification
 
 Normal setup, public searches, online images and optional downloads can use the network. For the restricted profile, [prepare a private kit](docs/OFFLINE.md), run `.\Start.cmd --check-offline` and proceed with `.\Start.cmd --offline` only after it passes. Standalone Talk and online services are unavailable there. The [disconnected Windows trial](docs/DISCONNECTED.md) recorded no external connection attempts from the isolated processes. Its scope excluded the browser and interactive desktop.
 
 Run `Check.cmd` after setup with Node.js available. Keep `local-reports`, private files, credentials and weights out of this public repository. [Measure a real model](docs/MEASURE.md) separately. The [release candidate](docs/RELEASE_CANDIDATE.md) identifies the exact revision tested.
+
+## Personal Auto capability reference
+
+Personal Auto chooses capabilities from the task and its inputs. Review any proposed action in Relay before approving it.
+
+### Printing, hardware and workspace
+
+Use these tools to check printers, devices, files and PC status.
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `google_home_bridge` | Entity state or a proposed service or announcement. Uses the configured Home Assistant connection. Device changes require approval. | — |
+| `bambu_printer_bridge` | Live print and AMS telemetry, watchdog alerts, diagnoses or a proposed control action. Uses the configured LAN printer. Watchdog reads only. Physical controls require approval. | scheduled_briefing, log_doctor, nozzle_advisor |
+| `bluetooth_audio_switcher` | Endpoint and connection status or a proposed endpoint change. Uses paired Windows endpoints. Switching requires approval. | — |
+| `scheduled_briefing` | Schedule status, the last recap, or a fresh recap. Reads configured local job and spool sources. | — |
+| `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
+| `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
+| `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
+| `folder_scan` | Duplicate, large or stale file findings. Reads an explicitly supplied local directory. | folder_plan |
+| `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
+| `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
+| `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
+| `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |
+| `quick_action_deck` | Pending quick-action review count and the location of the drawer. Available in Personal on the PC. Chat reads review status; the drawer handles confirmations. | bluetooth_audio_switcher, google_home_bridge, bambu_printer_bridge |
+| `pc_health` | A readable PC snapshot with CPU, RAM, GPU and process measurements. Raw JSON is available on request. Reports local system telemetry without changing settings. | — |
+| `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
+| `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
+| `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
+| `validate_config` | Validation findings in Chat and a downloadable formatted JSON or YAML file for valid configuration. Reads supplied configuration without applying it. | — |
+| `service_probe` | A plain-English summary of the local service response and its HTTP status when available. Probes an explicitly supplied local service. | — |
+
+### Files, analysis and diagnostics
+
+Use these tools to check or prepare local inputs and review the results.
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
+| `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
+| `mesh_repair` | Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair. Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing. | bambu_print_studio |
+| `log_doctor` | Likely exception cause and remediation guidance. Reads the supplied log without executing commands. | — |
+| `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
+| `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
+| `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
+
+### Chat, research and media
+
+Use these tools with an attachment, a topic or a media request.
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `xlsx` | A downloadable native Excel workbook. Uses supplied data or requested template and writes a new file. | file |
+| `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |
+| `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
+| `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |
+| `video` | A generated short video artifact. Requires a configured local video service and an allowed duration. | revise_media |
+| `weather` | Live conditions and forecast for the specified location. Requires a location and online weather provider access. | — |
+| `web` | Public research findings with source references. Requires online access and uses public sources. | — |
+| `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
+| `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
+
+### Mesh satellites
+
+Check which private satellite keys are active and what each can do.
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `mesh_satellite_status` | A read-only count of current mesh keys and each scope. Personal on the PC only. Grant or revoke keys in Connections. | library, video, music |
+
+### Episodic project recall
+
+Look up eligible project work or recorded print outcomes.
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `episodic_recall` | Project and chat references, verified file and research receipts, and observed or user-entered print outcomes. Read-only, opted-in local episodic memory on the PC. Cross-project recall requires a separate setting. | library, bambu_print_studio |
+
+### Modular feature packs
+
+Check which optional packs are enabled on the PC.
+
+| Tool | Output and scope | Chains |
+| --- | --- | --- |
+| `feature_packs_status` | Enabled feature packs and setup directions. Read only in Personal on the PC. Change packs in Settings → Feature Packs. | pc_health |
+
+### Relay self-diagnostics
+
+In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed check of a capability or declared chain, check VRAM and worker status, or ask which Relay PRs are in the saved GitHub checkout. Request a routing proposal explicitly to queue it for manual review under **Memory → Improve Relay**.
+
+| Tool | Result and scope | Common next steps |
+| --- | --- | --- |
+| `shadow_eval_status` | Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences. Personal on the PC only. Replays and patch approvals are managed in Improve Relay. | self_routing_audit, self_test_runner |
+| `self_routing_audit` | Recent tool IDs, routing passes, outcomes, elapsed times and review status. Current PC session. Stores no prompt text or tool arguments. | self_test_runner, self_doc_sync |
+| `self_test_runner` | Synthetic Pass 1 and Pass 2 selector results and required inputs. Windows AppContainer. Reads staged tool contracts. No device or tool handler runs. | self_doc_sync |
+| `self_vram_advisor` | GPU counters, Ora context setting, worker state and any cleanup result. Personal on the PC. Preserves Ora and externally started workers. | self_doc_sync |
+| `self_doc_sync` | Saved PR history, checkout parity and relevant guide sections. Reads the installed Relay checkout. No fetch, source edit or publication. | — |
 
 ## Follow updates
 

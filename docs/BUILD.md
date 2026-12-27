@@ -4,6 +4,12 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Windows landing and setup guides
+
+Keep the first-run steps in README.md, START_HERE.html and FIRST_SESSION.html aligned with `web/app.js`, `Start Relay.cmd`, `Start with Qwen.cmd`, `Phone.cmd` and the core installer. Show how to open Relay, unlock it and try Chat on a prepared PC. Describe the fresh-install prerequisites and optional packs separately. The GPU table is a starting guide, while `system_watchdog.hardware_profile` determines the runtime tier from the machine.
+
+Keep headings, setup facts and the complete capability rows readable by `relay_commands._guide_sections` and `help_sections`. Compare the guide anchors, reference rows, local links and the spreadsheet answer with the previous revision. Run `Check.cmd --no-pause` in a clean Windows worktree. Actual model download and cold-start times depend on the PC. Revert the documentation commit to restore the previous guides. No runtime or profile migration is needed.
+
 ## Domain actions and test layout
 
 `capability_registry.DOMAIN_SUB_ACTIONS` describes grouped Chat operations. The selector exposes Bambu Print Studio, ComfyUI and ACE Studio, and PC health with typed sub-actions. `domain_step` validates the operation before the existing handler authorizes its file or device scope. Domain handlers live in `bambu_print_studio.py`, `comfy_ace_studio.py` and `system_watchdog.py`. Older module names re-export the same implementations, so saved jobs and direct imports still resolve. The internal dataset, prompt comparison and demo helpers live in `tools/`.
