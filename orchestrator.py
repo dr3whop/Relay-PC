@@ -137,7 +137,7 @@ _FORMAT = r"(?:an? )?(?:csv|pdf|xlsx|docx|pptx|png|jpg|jpeg|txt|json|md|tsv|imag
 _FORMAT_QUESTION = re.compile(
     rf"(?:explain (?:what {_FORMAT} (?:is|are)|{_FORMAT})"
     rf"|(?:compare|explain the difference between) {_FORMAT} (?:and|with|to|vs\.?|versus) {_FORMAT})[.?!]*",re.I)
-_OUTPUT = re.compile(r"\b(?P<pptx>slides?|powerpoint|slide deck|presentation|pptx)\b|\b(?P<xlsx>excel|workbook|spreadsheet|xlsx)\b|\b(?P<docx>word document|word doc|docx|in(?:to)? word)\b",re.I)
+_OUTPUT = re.compile(r"\b(?P<pptx>slides?|powerpoint|slide deck|presentation|pptx)\b|\b(?P<xlsx>excel|workbook|spreadsheet|xlsx)\b|\b(?P<docx>word document|word doc|word paper|docx|in(?:to)? word)\b",re.I)
 _FIND_SOURCES = re.compile(r"^find (?:me )?(?:(two|three|four|five|[2-5]) )?"
                            r"(?:(?:reliable|credible|public|official) )?sources (?:about|on|for) ",re.I)
 _THEN = re.compile(r"(?:[,.;?!]\s*|\s+)(?:and\s+)?(?:then\s+)?(?=(?:make|create|give|write|produce|build|generate|prepare|draft|turn|convert|export|save|put)\s)",re.I)
@@ -165,6 +165,11 @@ _RESEARCH_REFERENCE = re.compile(
     r"|(?:this|that|it|them) (?:in|into|as|and)\b)"
     r"|\b(?:about|on|from|using|based on|of|summari[sz]ing) (?:"+_PRIOR_RESULT+r"|it|that|this|them)"
     r"(?:,? with (?:presenter|speaker) notes)?[.?!]*$",re.I)
+_SAVED_RESEARCH = re.compile(
+    r"\b(?:from|using|based on) (?:our|this|that|the) (?:[\w-]+ )?research\b"
+    r"|\b(?:previously|already) read (?:sources|pages)\b"
+    r"|\b(?:sources|pages) (?:we|you) (?:previously|already) read\b", re.I,
+)
 _LOCAL = re.compile(r"\b(?:my (?:files?|documents?|notes?|account|password|email|inbox)|this (?:file|attachment|document)|the attached|(?:last|previous) (?:chat|conversation))\b|\.(?:pdf|docx|xlsx|pptx|csv|txt|jpg|png)\b",re.I)
 _PERSONAL = re.compile(r"\b(?:i|my|our|we|mine|us here|you (?:said|told)|clipboard|inbox|calendar appointment|contact list|chat history|this (?:conversation|screen|desktop|computer|chat)|on screen|offline|attached|attachments?|files?|folders?|directories|saved|invoice|payroll)\b",re.I)
 _ADVICE = re.compile(r"^(?:don't|do not|never|how (?:do|can|would|should|could|might)|what if|pretend|imagine|explain how|"
@@ -2973,6 +2978,28 @@ def _previous_turn(core,actor,topic,anchor,*,focus="",immediate=False):
     return saved if saved["context"].get("webEvidence") and saved["context"].get("webQuery") else None
 
 
+def _saved_document_research(core, actor, topic):
+    """Resolve a typed reference to verified evidence through adjacent artifacts."""
+    if not topic:
+        return None
+    with core.lock:
+        rows = core.many("""SELECT id,actor,project,origin,state,files,mode,prompt,context FROM jobs
+            WHERE topic=? ORDER BY created DESC,rowid DESC LIMIT 4""", topic)
+        for row in rows:
+            if (row["actor"] != actor or row["project"] != projects.OWNER or row["origin"] != "desktop"
+                    or row["state"] not in ("done", "failed") or row["files"] != "[]"):
+                break
+            meta = row["context"] = json.loads(row["context"])
+            if row["state"] == "done" and meta.get("webEvidence") and meta.get("webQuery"):
+                return row
+            step = meta.get("chatUtility")
+            diagram = row["state"] == "done" and isinstance(step, dict) and step.get("tool") == "diagram"
+            document = row["mode"] in ("docx", "pptx") and _SAVED_RESEARCH.search(row["prompt"])
+            if not (diagram or document):
+                break
+    return None
+
+
 def _public_topic(meta):
     query=meta.get("webQuery","")
     return "" if not query or "://" in query else web_lookup._topic(research_topic(query))
@@ -3412,6 +3439,10 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     text=_request(prompt)
     if core.offline:
         return Decision("chat",prompt)
+    if (anchor is None and kind in ("docx", "pptx") and not files
+            and not research and _SAVED_RESEARCH.search(text) and not (_CHAT_ONLY.search(text)
+                or _NO_ACTION.search(text) or _LOCAL.search(text))):
+        return direct
     if not research and not data.get("assistantProfile"):
         if photo := _photo_mesh_decision(core, actor, data, anchor, text):
             return photo
@@ -3923,6 +3954,12 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     searched=bool(decision.prior and decision.evidence)
     prior=_previous_turn(core,session["id"],topic,anchor,
                          focus=focus,immediate=searched or (follow and not decision.evidence)) if needs_previous else None
+    saved_document = (anchor is None and kind in ("docx", "pptx") and not d.get("files")
+                      and not (decision.evidence or decision.prior or decision.lookup)
+                      and not _LOCAL.search(request) and _SAVED_RESEARCH.search(_request(request)))
+    if saved_document:
+        prior = _saved_document_research(core, session["id"], topic)
+        check(prior, "Please research the topic in this conversation first.")
     meta=prior["context"] if prior else {}
     previous=bool(prior and prior["state"]=="done" and meta.get("webEvidence") and meta.get("webQuery"))
     if decision.prior:
@@ -3960,7 +3997,9 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
     related = ""
     source=None
     combined=research_paper(request) if kind=="docx" else None
-    if decision.evidence:
+    if saved_document:
+        research_from=prior["id"]
+    elif decision.evidence:
         check(previous and prior["id"]==decision.evidence,"The research changed. Please check the sources again.")
         research_from=prior["id"]
     elif decision.lookup:
@@ -4067,7 +4106,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
         if previous:
             research_from=prior["id"]
     paper=paper_topic(_THEN.split(request)[-1]) if kind=="docx" else None
-    if paper is None and kind=="docx" and research_from and _PAPER_CONVERSION.search(request):
+    if paper is None and kind=="docx" and research_from and (saved_document or _PAPER_CONVERSION.search(request)):
         paper=""
     if (kind=="docx" and (decision.paper or paper is not None) and _needs_citations(prompt)
             and not (search or research_from or d.get("files"))):
