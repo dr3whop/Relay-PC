@@ -1,6 +1,6 @@
 .render-receipt,.render-warning{
   margin:12px 0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;
-  color:var(--ink);background:var(--panel,#fff);overflow-wrap:anywhere
+  color:var(--ink);background:var(--panel);overflow-wrap:anywhere
 }
 .render-receipt{
   display:grid;grid-template-columns:minmax(0,1fr);gap:7px;container-type:inline-size;

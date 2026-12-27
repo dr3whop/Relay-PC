@@ -232,8 +232,29 @@ class ReleaseAccessibility(unittest.TestCase):
                     for fg, bg in (("--ink", "--bg"), ("--muted", "--side"), ("--green", "--soft")):
                         self.assertGreaterEqual(contrast(palette[fg], palette[bg]), 4.5)
 
+    def test_mobile_composer_disclosures_and_single_set_of_controls(self):
+        page = Page(web("index.html"))
+        tools = page.ids["composerToolsToggle"]
+        minimize = page.ids["composerMinimize"]
+        self.assertEqual(tools["aria-expanded"], "false")
+        self.assertEqual(minimize["aria-expanded"], "true")
+        for disclosure in (tools, minimize):
+            self.assertTrue(set(disclosure["aria-controls"].split()) <= page.ids.keys())
+        for control in ("prompt", "voiceChoice", "mic", "send", "startLive", "mode"):
+            self.assertIn(control, page.ids)
+        self.assertEqual(rule(self.css, "#box.composer-tools-open #composerOptions")["display"], "flex")
+        self.assertEqual(rule(self.css, "#composerGrid textarea#prompt")["min-height"], "44px")
+
+    def test_dialog_cards_and_form_fields_share_the_theme_panel(self):
+        for selector in (".card", ".list", "dialog", "input", "select", "textarea"):
+            with self.subTest(selector=selector):
+                self.assertEqual(rule(self.css, selector)["background"], "var(--panel)")
+        for palette in (self.base, rule(self.css, "html:root:not([data-relay-theme=paper])")):
+            self.assertGreaterEqual(contrast(palette["--ink"], palette["--panel"]), 4.5)
+            self.assertGreaterEqual(contrast(palette["--muted"], palette["--panel"]), 4.5)
+
     def test_secondary_actions_use_the_dark_panel_and_mobile_dictation_has_label_space(self):
-        self.assertEqual(rule(self.css, ".secondary")["background"], "var(--panel,white)")
+        self.assertEqual(rule(self.css, ".secondary")["background"], "var(--panel)")
         self.assertEqual(rule(self.css, ".secondary")["color"], "var(--ink)")
         palette = rule(self.css, "html:root:not([data-relay-theme=paper])")
         self.assertGreaterEqual(contrast(palette["--ink"], palette["--panel"]), 4.5)

@@ -18,8 +18,8 @@
 #desktopCheckpoint{border-left:3px solid var(--green);padding-left:10px;overflow-wrap:anywhere}
 .desktop-chip{max-width:100%}
 .desktop-chip:hover{background:#dbece2}
-.desktop-toggle{background:#fff;box-shadow:inset 0 0 0 1px #ccdad1}
-.desktop-toggle:hover{background:#eff5f0}
+.desktop-toggle{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.desktop-toggle:hover{background:var(--hover,var(--soft))}
 .desktop-allowed,.desktop-opt-in button{color:#783e12;background:#fff0d6;box-shadow:inset 0 0 0 1px #ebc890}
 .desktop-allowed:hover,.desktop-opt-in button:hover{background:#ffe5b9}
 .desktop-opt-in{display:grid;gap:9px;justify-items:start;border-top:1px solid #ead9b8;padding-top:12px}
@@ -33,7 +33,7 @@
 .desktop-live kbd,.desktop-opt-in kbd,.desktop-entire kbd{font:inherit;font-weight:650;white-space:nowrap}
 .desktop-review{grid-template-columns:minmax(0,1fr);gap:12px}
 .desktop-review h3{flex:1;min-width:0}
-#desktopPreview{position:relative;justify-self:center;width:fit-content;max-width:100%;background:#fff;box-shadow:0 0 0 1px #c8cfc6}
+#desktopPreview{position:relative;justify-self:center;width:fit-content;max-width:100%;background:var(--panel);box-shadow:0 0 0 1px var(--line)}
 #desktopPreview[tabindex]{cursor:crosshair;touch-action:manipulation}
 #desktopPreview:focus-visible{outline:3px solid #548975;outline-offset:3px}
 #desktopImage{display:block;max-width:100%;max-height:52dvh;width:auto;height:auto;user-select:none}
@@ -54,7 +54,7 @@
 }
 #talkWidget.popped{position:static;width:100%;max-height:100dvh;filter:none;padding:4px}
 .talk-head,#talkSettings,#talkNotice,#talkTask,.talk-caption{
-  pointer-events:auto;background:var(--panel,#fff);border:1px solid var(--line);border-radius:16px
+  pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px
 }
 .talk-head{display:flex;align-items:center;flex:none;gap:2px;padding:6px 8px;color:var(--green);border-radius:28px}
 .talk-head button.icon{flex:none;width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;color:inherit}
@@ -67,7 +67,7 @@
   .talk-head:has(#talkPop) .talk-drag::before{display:none}
 }
 .talk-head button[aria-expanded=true],.talk-head button:hover{background:var(--soft)}
-.talk-head #talkPause{background:var(--green);color:var(--panel,#fff)}
+.talk-head #talkPause{background:var(--green);color:var(--panel)}
 .talk-head #talkEnd{color:var(--red)}
 .talk-head .grow,.talk-head .talk-drag{min-width:0}
 .talk-drag{display:flex;align-items:center;gap:7px;flex:1;cursor:grab;touch-action:none;user-select:none;border-radius:6px}
@@ -81,9 +81,9 @@
 .talk-head strong{font-size:14px;line-height:1.3}
 #talkIcon{color:var(--green);background:var(--soft);border-radius:50%;height:30px;width:30px;display:grid;place-items:center;flex:none}
 #talkIcon svg{width:17px;height:17px}
-#talkIcon[data-voicing=true]{background:var(--green);color:var(--panel,#fff);outline:3px solid var(--soft)}
+#talkIcon[data-voicing=true]{background:var(--green);color:var(--panel);outline:3px solid var(--soft)}
 #talkIcon[data-state=paused]{background:var(--side);color:var(--muted)}
-#talkIcon[data-state=speaking]{background:var(--warm);color:var(--panel,#fff)}
+#talkIcon[data-state=speaking]{background:var(--warm);color:var(--panel)}
 #talkSettings{display:flex;flex-direction:column;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 14px;gap:11px;margin-top:6px}
 #talkSettings>*{flex:none}
 #talkSettings .small{line-height:1.45;font-size:12px}

@@ -199,6 +199,7 @@ function saveDraft(pendingRevision){
   return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
 }
 $('prompt').addEventListener('input',()=>{
+  sizeMobilePrompt();
   saveDraft();
   if((desktopMode()&&canStartTalk()&&instantTalk!==showInstantTalk())||
     (mode==='live'&&desktopWindow?.liveKind==='act'&&desktopWindow.gameOffer!==gameOffer()))renderComposer();
@@ -798,6 +799,9 @@ function syncSidebarSelection(){
   }
 }
 function resetDraft(){
+  setComposerMinimized(false);
+  setComposerTools(false);
+  if($('prompt').style)$('prompt').style.height='';
   branchDraft=null;
   capability='';
   ignoreStyle=false;
@@ -2108,7 +2112,10 @@ function renderComposer(){
   $('startLive').hidden=!live;
   $('mic').title=data.pc?'Dictate in English · hold Ctrl+Shift+Space in the prompt to talk':'Dictate in English · transcribed on your PC';
   const micUnavailable=!data.pc&&(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function');
-  $('mic').closest('.voice-picker').hidden=micUnavailable;
+  $('mic').hidden=micUnavailable;
+  $('composerDictation').hidden=micUnavailable;
+  if(voice.active) setComposerMinimized(false);
+  sizeMobilePrompt();
   $('micFallback').hidden=!micUnavailable;
   const screenshot=$('captureScreen');
   if(screenshot){
@@ -4302,6 +4309,39 @@ function attach(screenshot=false){
   <div class="split"><strong>${namedProject()?'Project files':'Relay Files'}</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
   showPreviews();
 }
+function setComposerTools(open){
+  $('box').classList.toggle('composer-tools-open',open);
+  $('composerToolsToggle').setAttribute('aria-expanded',String(open));
+}
+function setComposerMinimized(minimized){
+  $('box').classList.toggle('composer-minimized',minimized);
+  const toggle=$('composerMinimize');
+  toggle.setAttribute('aria-expanded',String(!minimized));
+  toggle.setAttribute('aria-label',minimized?'Expand composer':'Minimize composer');
+  if(minimized)setComposerTools(false);
+}
+$('composerToolsToggle').addEventListener('click',()=>{
+  setComposerTools($('composerToolsToggle').getAttribute('aria-expanded')!=='true');
+});
+$('composerMinimize').addEventListener('click',()=>{
+  setComposerMinimized(!$('box').classList.contains('composer-minimized'));
+});
+$('box').addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&$('box').classList.contains('composer-tools-open')){
+    event.stopPropagation();
+    setComposerTools(false);
+    $('composerToolsToggle').focus();
+  }
+});
+function sizeMobilePrompt(){
+  const prompt=$('prompt');
+  if(!prompt.style)return;
+  prompt.style.height='';
+  if(matchMedia('(max-width:640px)').matches&&prompt.value){
+    prompt.style.height=Math.min(prompt.scrollHeight,106)+'px';
+  }
+}
+
 async function submit(options={}){
   if(voice.active||changingProject||!data)return;
   const live=mode==='live'&&!options.mode;
@@ -4475,6 +4515,7 @@ async function submit(options={}){
       if(res.needsDesktop&&!res.id)throw Error('Desktop access changed. Review your request and try again.');
     }
     if(!res.topic)throw Error('Relay did not confirm this request. Check Tasks before sending it again.');
+    setComposerTools(false);
     restoreInput=null;
     if(live&&windowChoice===desktopWindow)desktopWindow=null;
     if(receipt)drafts.acknowledge(owner,receipt);
