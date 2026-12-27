@@ -1172,3 +1172,7 @@ These are experiments, outside the first release commitments. Record the result 
 ### Workspace file deletion controls
 
 [Workspace file rows](../web/app.js) use the server-issued file version to show Delete in Personal on the PC. The existing confirmation flow verifies the version and workspace before deletion. Named projects keep their separate removal control. Run `node --test tests/test_modes.js` and `python -m unittest tests.test_media_files`. Verify a managed CAD file in Workspace, cancel once, confirm and reload Workspace. Revert the patch to restore the old display rules.
+
+### Common city weather requests
+
+[Weather lookup](../weather_lookup.py) expands exact bare aliases before the existing state-filtered city lookup. Chat accepts the apostrophe-free `whats` spelling in its existing forecast request pattern. The providers and cancellation flow are shared with city and ZIP requests. Run `python -m unittest tests.test_weather_lookup tests.test_orchestrator`, then ask about LA, NYC, SF and Chicago from online Personal Auto. Revert the patch to restore the previous city lookup.

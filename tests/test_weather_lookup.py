@@ -117,6 +117,27 @@ class WeatherLookupTests(TestCase):
                 self.assertIn("Sun, Dec 27: Rain", answer)
                 self.assertIn("Mon, Dec 21: Light snow", answer)
 
+    def test_common_city_requests_resolve_in_the_expected_state(self):
+        from orchestrator import _WEATHER
+
+        cases = (
+            ("whats the weather in LA", "Los Angeles", "California"),
+            ("weather in NYC", "New York", "New York"),
+            ("weather in SF", "San Francisco", "California"),
+            ("weather in Chicago", "Chicago", "Illinois"),
+        )
+        for request, city, state in cases:
+            with self.subTest(request=request):
+                location = _WEATHER.fullmatch(request)["place"]
+                other = dict(name=city, admin1="Other State", country_code="US",
+                             latitude=1, longitude=2)
+                expected = dict(other, admin1=state, latitude=3, longitude=4)
+                self.respond({"results": [other, expected]}, OPEN_METEO)
+                forecast = weather_lookup.lookup(location)
+                self.assertEqual(forecast.location.name, ", ".join(dict.fromkeys((city, state))))
+                self.assertEqual(forecast.location.latitude, 3)
+                self.assertIn("another city or ZIP code", weather_lookup.format_forecast(forecast, request))
+
     def test_zip_plus_four_uses_five_digits_and_can_fall_back_to_geocoding(self):
         result = dict(GEOCODES["results"][2], postcodes=["45013"])
         self.respond(TimeoutError(), {"results": [result]}, OPEN_METEO)

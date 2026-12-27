@@ -94,7 +94,7 @@ _FRESH = re.compile(
     r"how much (?:is|does)\b.+\b(?:cost|selling for)\b|when is (?:the )?next\b)",re.I)
 _WEATHER_TIME = r"(?:today|tomorrow|tonight|this (?:weekend|week)|right now)"
 _WEATHER = re.compile(
-    r"(?:(?:what(?:'s| is| will)?|how(?:'s| is| will)|check|show me|tell me|look up|give me) )?(?:the )?"
+    r"(?:(?:what(?:['’]?s| is| will)?|how(?:'s| is| will)|check|show me|tell me|look up|give me) )?(?:the )?"
     r"(?:(?:current|local|latest) )?(?:weather(?: forecast)?|forecast)"
     r"(?: (?:going to be like|be like|like))?"
     rf"(?: (?:for )?{_WEATHER_TIME})?"
