@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Read aloud preparation feedback
+
+The button displays synthesis time until Windows voice playback begins. The browser test covers the pending label, playback transition and cancellation.
+
 ### Windows landing page and setup guides
 
 The [Windows quick start](../README.md#first-run-on-windows), [setup guide](../START_HERE.html) and [first-session checklist](../FIRST_SESSION.html) show the standard launcher, the three views and optional setup. The [guide maintenance steps](BUILD.md#windows-landing-and-setup-guides) cover the bundled help and Windows checks. First-time download and launch times vary by machine.

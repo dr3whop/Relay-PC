@@ -3,19 +3,29 @@
 // One explicit playback per tab. Keep neither the audio nor the source text in storage.
 function setupReadAloud(){
   let play=null;
+  function caption(p){
+    if(!p)return 'Read aloud';
+    if(p.playing)return 'Stop reading';
+    return `Preparing audio\u2026 ${((performance.now()-p.started)/1000).toFixed(1)}s`;
+  }
   function button(j){
     if(!data?.pc||!j.canSpeak)return '';
-    return btn('speak',play?.id===j.id?'Stop reading':'Read aloud','','secondary mini',j.id);
+    const p=play?.id===j.id?play:null;
+    const classes=p&&!p.playing?'secondary mini preparing-speech':'secondary mini';
+    return btn('speak',caption(p),'',classes,j.id);
   }
-  function label(id,text){
+  function updateButton(id,p){
     for(const el of document.querySelectorAll('[data-do="speak"]')){
-      if(el.dataset.id===id)el.textContent=text;
+      if(el.dataset.id!==id)continue;
+      el.textContent=caption(p);
+      el.classList.toggle('preparing-speech',!!p&&!p.playing);
     }
   }
   function stop(){
     const p=play;
     if(!p)return;
     play=null;
+    clearInterval(p.timer);
     p.req.abort();
     if(p.audio){
       p.audio.onended=p.audio.onerror=null;
@@ -24,7 +34,7 @@ function setupReadAloud(){
       p.audio.load();
     }
     if(p.url)URL.revokeObjectURL(p.url);
-    label(p.id,'Read aloud');
+    updateButton(p.id,null);
   }
   function currentPage(p){
     return play===p&&data?.pc&&p.session===ticket&&p.topic===current&&view==='chat'&&
@@ -35,9 +45,10 @@ function setupReadAloud(){
     const active=play?.id===id;
     stop();
     if(active)return;
-    const p=play={id,topic:current,session:ticket,req:new AbortController()};
+    const p=play={id,topic:current,session:ticket,req:new AbortController(),started:performance.now()};
     if(!currentPage(p))return stop();
-    label(id,'Stop reading');
+    updateButton(id,p);
+    p.timer=setInterval(()=>updateButton(id,p),100);
     const finish=()=>{if(play===p)stop()};
     function fail(){
       if(play!==p)return;
@@ -53,7 +64,10 @@ function setupReadAloud(){
       p.url=URL.createObjectURL(bytes);
       p.audio.src=p.url;
       await p.audio.play();
-      if(!currentPage(p))finish();
+      if(!currentPage(p))return finish();
+      clearInterval(p.timer);
+      p.playing=true;
+      updateButton(id,p);
     }catch{fail()}
   }
   document.addEventListener('visibilitychange',sync);

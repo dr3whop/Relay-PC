@@ -754,3 +754,7 @@ html #shell #mainView #box #promptTools :is(#send,#startLive){margin-inline-star
 }
 .starter-footer button svg{display:block;width:16px;height:16px;flex-shrink:0}
 .follow-up-pill{border:1px solid var(--line);border-radius:999px}
+
+.preparing-speech::before{content:"";display:inline-block;width:.72em;height:.72em;margin-inline-end:.4em;border:1px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:speech-preparing .85s linear infinite}
+@keyframes speech-preparing{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.preparing-speech::before{animation:none}}

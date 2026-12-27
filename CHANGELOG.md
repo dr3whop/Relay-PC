@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Read aloud feedback
+
+Read aloud displays elapsed preparation time until playback begins.
+
 ## December 27, 2026 · Windows quick start
 
 Updated the GitHub landing page and both setup guides for Start Relay.cmd, Chat, Workspace and Settings. Added a GPU memory and Feature Pack guide and kept the bundled help headings and capability tables.
