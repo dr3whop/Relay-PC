@@ -2,14 +2,14 @@
 
 ## v1.0.0 stabilization evidence
 
-The four code items from the v1.0.0 soak are resolved in code and hosted Windows CI. Live verification on the synced Windows installation and a physical iPhone over Tailscale remains pending.
+The four v1.0.0 fixes passed hosted Windows CI and the live workflows below on the installed Windows app at `8e3ac51` with Qwen4 35B Ora. The slide export passed with explicit sources and an outline. The original broad research prompt still stopped at the independent-source gate. Physical iPhone verification over Tailscale remains pending.
 
-| Soak item | Regression coverage |
+| Soak item | Verification |
 | --- | --- |
-| Project-name recall | Named project context, project isolation, Temporary Chat isolation and Personal Chat saved-fact recall. |
-| Chart and slide exports | Reopen a native Excel chart, and reopen five PowerPoint slides with notes and verified hyperlinks. |
-| Photo-to-STL | Reopen both the original extrusion and a scaled copy, and run geometry preflight for the P1S. |
-| Desktop macro replay | Accept a title change on the same window and stop on unexpected foreground changes. |
+| Project-name recall | On Windows, Ora recalled the exact project name on a follow-up and in a second chat. A separate project returned its own name. Hosted tests also cover Temporary Chat isolation and Personal Chat saved-fact recall. |
+| Chart and slide exports | Native Excel reopened one chart and the verified 12 g, 66 g and 12 g differences. Native PowerPoint reopened five slides with five notes pages, and the download contained both verified source hyperlinks. |
+| Photo-to-STL | The live extrusion and 20% scaled copy both reopened as closed STL geometry. The scaled width was 96 mm. Relay ran the P1S geometry preflight on both downloads. |
+| Desktop macro replay | On the unlocked Windows desktop, Calculator → Clock and Notepad → Calculator both saved and replayed as macros. Hosted tests cover stopping on unexpected foreground changes. |
 
 The older source package described below is an archived rehearsal. Track the current release gate in [known issues](KNOWN_ISSUES_V1.md) and the [implementation checkpoint](STATUS.md#implementation-checkpoint).
 
@@ -51,7 +51,7 @@ The numbers refer to the [20 evaluation cases](EVALUATION.md). Each row describe
 
 ## Verified Office exports after the v1.0.0 soak
 
-The Excel regression reopens the verified print-log copy with a native chart tied to the three differences. The PowerPoint regression reopens the requested five slides and checks the presenter notes and source hyperlinks. Repeat both workflows on the synced Windows installation with native Office and live public retrieval.
+The Excel retest used the bundled print log and verified a 90 g total. The PowerPoint retest used two public pages from NASA and the University of Arizona and five explicit slide titles. Live retrieval reached both pages. The independent-source gate stopped the broad search when it could verify only one publisher. The shorter request with two sources reached the exporter, which withheld the file when Ora drafted the wrong number of slides.
 
 ## Before a stable release
 
