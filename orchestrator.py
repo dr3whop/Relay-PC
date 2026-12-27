@@ -1339,10 +1339,17 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     literal = (original + " " + prompt).casefold()
     for index, step in enumerate(steps):
         name, args = step["tool"], step["arguments"]
+        location_hint = args.get("location", "") if name == "weather" else ""
         literal_fields = {"google_home_bridge": {"entity_id", "service"},
                           "bluetooth_audio_switcher": {"device"}, "weather": {"location"}}.get(name, ())
         step["arguments"] = args = {key: value for key, value in args.items()
                                     if key not in literal_fields or value.casefold() in literal}
+        if name == "weather" and not args.get("location") and len(steps) == 1 and _standalone_public(original):
+            from weather_lookup import request_location
+
+            location = request_location(original, location_hint)
+            if location and _weather_place(location):
+                args["location"] = location
         if name == "video":
             try:
                 seconds = video_seconds(prompt, data.get("videoSeconds"))

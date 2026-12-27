@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Casual weather requests
+
+Keep an explicitly named location when Ora understands a weather request but drops or expands the city name. Relay still asks for a location when none was given.
+
 ## December 27, 2026 · Hosted Windows checks
 
 Run the full Relay check on Windows pull requests. Resolve temporary test fixtures to their canonical paths so the suite also works when a runner uses a path alias.

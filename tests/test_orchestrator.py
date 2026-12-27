@@ -1220,6 +1220,26 @@ class Jobs(TestCase):
         self.assertEqual(job["context"]["chatUtility"]["arguments"]["location"], "Paris")
         self.assertNotIn("webQuery", job["context"])
 
+    def test_semantic_weather_preserves_the_supplied_city_with_casual_wording(self):
+        from orchestrator import UtilityRouting
+
+        cases = (
+            ("whats the wether in LA", "Los Angeles", "LA"),
+            ("temp in nyc rite now", "", "nyc"),
+            ("is it gonna rain in chigaco tmrw", "Chicago, IL", "Chicago"),
+            ("will it rain in Dublin tomorrow", "Boston", "Dublin"),
+        )
+        for prompt, inferred, city in cases:
+            with (self.subTest(prompt=prompt),
+                  mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(
+                      (dict(tool="weather", arguments={"location": inferred}),))) as select,
+                  mock.patch("weather_lookup.lookup") as lookup,
+                  mock.patch("weather_lookup.format_forecast", return_value="Weather outlook") as render):
+                self.utility_result(self.submit(prompt), "weather")
+                select.assert_called_once()
+                lookup.assert_called_once_with(city, cancelled=mock.ANY)
+                render.assert_called_once_with(lookup.return_value, prompt)
+
     def test_weekend_forecast_clarifies_and_uses_typed_zip_without_model_routing(self):
         with (mock.patch("orchestrator._utility_steps") as select,
               mock.patch("weather_lookup.lookup") as lookup,
