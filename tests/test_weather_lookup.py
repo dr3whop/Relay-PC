@@ -54,6 +54,64 @@ HOURLY = {"properties": {"periods": [
 
 
 class WeatherLookupTests(TestCase):
+    def test_state_codes_and_names_use_named_cities_without_losing_partial_forecasts(self):
+        expected = {
+            "fl": ("Florida", ("Tallahassee", "Miami", "Orlando", "Tampa")),
+            "Florida": ("Florida", ("Tallahassee", "Miami", "Orlando", "Tampa")),
+            "oh": ("Ohio", ("Columbus", "Cleveland", "Cincinnati", "Toledo")),
+            "ky": ("Kentucky", ("Frankfort", "Louisville", "Lexington", "Bowling Green")),
+            "ca": ("California", ("Sacramento", "Los Angeles", "San Diego", "San Francisco")),
+            "ny": ("New York", ("Albany", "New York", "Buffalo", "Rochester")),
+        }
+        real_forecast = weather_lookup.Forecast(
+            weather_lookup.Location("City", 1, 2, "US"),
+            weather_lookup.Conditions("2026-12-21T08:00", 32, 30, "Clear", 60, 3, "N"),
+            (weather_lookup.ForecastDay(MONDAY, 41, 23, "Clear"),),
+            "Open-Meteo", "https://api.open-meteo.com/v1/forecast")
+        for code, (state, cities) in expected.items():
+            def city_forecast(query, details, cancelled):
+                city = query.split(", ")[0]
+                if city == "Tampa":
+                    raise weather_lookup.WeatherError("Temporary provider failure")
+                return weather_lookup.replace(real_forecast, location=weather_lookup.replace(real_forecast.location, name=city))
+            with self.subTest(code=code), mock.patch("weather_lookup._city_forecast", side_effect=city_forecast) as lookup:
+                result = weather_lookup.lookup(code)
+                self.assertEqual(result.name, state)
+                self.assertCountEqual([c.args[0].split(", ")[0] for c in lookup.call_args_list], cities)
+                self.assertEqual(result.missing, ("Tampa",) if "Tampa" in cities else ())
+                answer = weather_lookup.format_forecast(result, "")
+                self.assertIn(cities[0], answer)
+                self.assertIn("3-day outlook", answer)
+
+    def test_international_qualified_city_layout_and_provider_details(self):
+        london = dict(name="London", admin1="England", country_code="GB", country="United Kingdom",
+                      latitude=51.5, longitude=-.12)
+        london_ca = dict(london, country_code="CA", country="Canada")
+        payload = dict(OPEN_METEO, hourly={"time": ["2026-12-21T07:00", "2026-12-21T08:00"],
+                                         "temperature_2m": [31, 32], "weather_code": [2, 71],
+                                         "precipitation_probability": [10, 80]})
+        payload["daily"] = dict(payload["daily"], precipitation_probability_max=[80]*7, uv_index_max=[2]*7)
+        self.respond({"results": [london_ca, london]}, payload, {"current": {"us_aqi": 28}})
+        prompt = "Hourly forecast, tomorrow and air quality"
+        answer = weather_lookup.format_forecast(
+            weather_lookup.lookup("London UK", details=weather_lookup.forecast_details(prompt)), prompt)
+        self.assertEqual(parse_qs(urlsplit(self.urls()[0]).query)["countryCode"], ["GB"])
+        self.assertIn("London, England, United Kingdom", answer)
+        for value in ("08:00", "Tomorrow", "Precipitation chance 80%", "UV index 2.0", "US AQI 28", "Open-Meteo air quality"):
+            self.assertIn(value, answer)
+        self.assertNotIn("07:00", answer)
+
+    def test_missing_alert_feed_is_distinct_from_no_active_alerts(self):
+        prompt = "Severe weather alerts"
+        for reply, label in (({"features": []}, "No active alerts reported"),
+                             (URLError("offline"), "Official alert data unavailable"),
+                             ({"features": [{"properties": {"headline": "Flood Watch"}}]}, "Flood Watch")):
+            with self.subTest(reply=reply):
+                self.respond(ZIP, OPEN_METEO, reply)
+                rendered = weather_lookup.format_forecast(
+                    weather_lookup.lookup("45013", details=weather_lookup.forecast_details(prompt)), prompt)
+                self.assertIn(label, rendered)
+                self.assertIn("3-day outlook", rendered)
     def test_temperature_near_freezing_does_not_display_negative_zero(self):
         from weather_lookup import _temperature
 
@@ -61,11 +119,14 @@ class WeatherLookupTests(TestCase):
         self.assertEqual(_temperature(31), "31°F (-1°C)")
 
     def setUp(self):
+        weather_lookup._LOCATIONS.clear()
+        self.addCleanup(weather_lookup._LOCATIONS.clear)
         patcher = mock.patch("weather_lookup.urlopen")
         self.open = patcher.start()
         self.addCleanup(patcher.stop)
 
     def respond(self, *responses):
+        weather_lookup._LOCATIONS.clear()
         def fetch(request, *, timeout):
             self.assertGreater(timeout, 0)
             self.assertLessEqual(timeout, 10)
@@ -79,6 +140,13 @@ class WeatherLookupTests(TestCase):
 
     def urls(self):
         return [call.args[0].full_url for call in self.open.call_args_list]
+
+    def test_geocoder_retries_a_transient_failure_and_caches_only_the_location(self):
+        latest = dict(OPEN_METEO, current=dict(OPEN_METEO["current"], temperature_2m=35))
+        self.respond(URLError("temporary timeout"), GEOCODES, OPEN_METEO, latest)
+        self.assertEqual(weather_lookup.lookup("Columbus OH").current.temperature_f, 32)
+        self.assertEqual(weather_lookup.lookup("columbus OH").current.temperature_f, 35)
+        self.assertEqual(sum("geocoding-api" in url for url in self.urls()), 2)
 
     def test_zip_45013_uses_provider_name_and_both_unit_systems(self):
         self.respond(ZIP, OPEN_METEO)

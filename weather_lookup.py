@@ -1,13 +1,16 @@
 """Key-free weather facts from Open-Meteo and the US National Weather Service."""
 
-from dataclasses import dataclass
-from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from http.client import HTTPException
 import json
 import math
 import re
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from response_cache import TTLCache
 
 _PRIMARY_CITIES = {
     "la": "Los Angeles, CA",
@@ -17,9 +20,13 @@ _PRIMARY_CITIES = {
 }
 _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 _FORECAST = "https://api.open-meteo.com/v1/forecast"
+_AIR_QUALITY = "https://air-quality-api.open-meteo.com/v1/air-quality"
 _NWS = "https://api.weather.gov"
+_PROVIDER_HOSTS = frozenset({"geocoding-api.open-meteo.com", "api.open-meteo.com",
+                             "air-quality-api.open-meteo.com", "api.weather.gov", "api.zippopotam.us"})
 _TIMEOUT = 5
 _MAX_RESPONSE = 1_000_000
+_LOCATIONS = TTLCache(max_entries=128, default_ttl_sec=3600)
 _ZIP = re.compile(r"(?<!\w)([0-9]{5})(?:-[0-9]{4})?(?!\w)")
 _REQUEST_TIME = r"(?:today|tomorrow|tmrw|tmr|tonight|this (?:weekend|week)|(?:right|rite) now)"
 _REQUEST_LOCATION = re.compile(
@@ -40,6 +47,22 @@ _STATES = dict(entry.split(":", 1) for entry in (
 _STATE_SUFFIX = re.compile(
     r"^(.+?)[, ]+(" + "|".join((*_STATES, *_STATES.values())) + r")$", re.I
 )
+_STATE_CODES = {name.casefold(): code for code, name in _STATES.items()}
+_CAPITALS = dict(zip(_STATES, (
+    "Montgomery|Juneau|Phoenix|Little Rock|Sacramento|Denver|Hartford|Dover|Washington|Tallahassee|Atlanta|"
+    "Honolulu|Boise|Springfield|Indianapolis|Des Moines|Topeka|Frankfort|Baton Rouge|Augusta|Annapolis|"
+    "Boston|Lansing|Saint Paul|Jackson|Jefferson City|Helena|Lincoln|Carson City|Concord|Trenton|"
+    "Santa Fe|Albany|Raleigh|Bismarck|Columbus|Oklahoma City|Salem|Harrisburg|Providence|"
+    "Columbia|Pierre|Nashville|Austin|Salt Lake City|Montpelier|Richmond|Olympia|Charleston|"
+    "Madison|Cheyenne"
+).split("|"), strict=True))
+_STATE_METROS = {
+    "CA": ("Los Angeles", "San Diego", "San Francisco"),
+    "FL": ("Miami", "Orlando", "Tampa"),
+    "KY": ("Louisville", "Lexington", "Bowling Green"),
+    "NY": ("New York", "Buffalo", "Rochester"),
+    "OH": ("Cleveland", "Cincinnati", "Toledo"),
+}
 _CONDITIONS = {
     0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast",
     45: "Fog", 48: "Freezing fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
@@ -50,6 +73,17 @@ _CONDITIONS = {
     95: "Thunderstorms", 96: "Thunderstorms with hail", 99: "Thunderstorms with heavy hail",
 }
 _DATA_ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError, AttributeError)
+
+
+class _WeatherRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, url):
+        target = urlsplit(url)
+        if target.scheme != "https" or target.netloc != urlsplit(request.full_url).netloc:
+            raise URLError("A weather provider redirected to another origin.")
+        return super().redirect_request(request, fp, code, message, headers, url)
+
+
+urlopen = build_opener(_WeatherRedirect()).open
 
 
 class WeatherError(ValueError):
@@ -86,6 +120,16 @@ class ForecastDay:
     low_f: float | None
     condition: str
     overnight_condition: str = ""
+    rain_percent: float | None = None
+    uv_index: float | None = None
+
+
+@dataclass(frozen=True)
+class ForecastHour:
+    time: str
+    temperature_f: float | None
+    condition: str
+    rain_percent: float | None
 
 
 @dataclass(frozen=True)
@@ -96,6 +140,18 @@ class Forecast:
     source: str
     source_url: str
     current_is_forecast: bool = False
+    hours: tuple[ForecastHour, ...] = ()
+    air_quality: float | None = None
+    air_url: str = ""
+    alerts: tuple[str, ...] | None = None
+    alerts_url: str = ""
+
+
+@dataclass(frozen=True)
+class RegionalForecast:
+    name: str
+    forecasts: tuple[Forecast, ...]
+    missing: tuple[str, ...]
 
 
 def _number(value):
@@ -122,6 +178,9 @@ def _json(url, cancelled):
     if cancelled():
         from model import Stopped
         raise Stopped()
+    target = urlsplit(url)
+    if target.scheme != "https" or target.netloc not in _PROVIDER_HOSTS:
+        raise ValueError("Unrecognized weather provider")
     request = Request(url, headers={
         "User-Agent": "Relay-PC weather (https://github.com/dr3whop/Relay-PC)",
         "Accept": "application/geo+json, application/json",
@@ -138,17 +197,31 @@ def _json(url, cancelled):
 
 def location_reply(text):
     """Recognize an explicit location in reply to a weather clarification."""
-    if _ZIP.fullmatch(text) or _STATE_SUFFIX.fullmatch(text):
+    if _ZIP.fullmatch(text) or _STATE_SUFFIX.fullmatch(text) or _state_code(text):
         return text
     if match := re.fullmatch(r"(?:in|for|at) (.+)", text, re.I):
         return match[1]
     return ""
 
 
+def _state_code(location):
+    if location.casefold() in _PRIMARY_CITIES:
+        return None
+    return location.upper() if location.upper() in _STATES else _STATE_CODES.get(location.casefold())
+
+
 def request_location(text, model_location=""):
     """Take a location from a request the router already identified as weather."""
     match = _REQUEST_LOCATION.search(text)
     if not match:
+        if zip_match := _ZIP.search(text):
+            return zip_match[0]
+        if model_location:
+            literal = re.sub(r"[, ]+", " ", model_location).strip()
+            match = re.search(r"(?<!\w)" + re.escape(literal) + r"(?!\w)",
+                              re.sub(r"[, ]+", " ", text), re.I)
+            if match:
+                return match[0]
         return ""
     place = match["place"].strip(" .,")
     if re.fullmatch(_REQUEST_TIME, place, re.I):
@@ -185,11 +258,15 @@ def _geocode(query, cancelled):
             query = match[1]
             state = _STATES.get(match[2].upper(), match[2]).casefold()
             params["countryCode"] = "US"
+        elif match := re.fullmatch(r"(.+?)[, ]+([a-zA-Z]{2})", query):
+            query = match[1]
+            country = match[2].upper()
+            params["countryCode"] = "GB" if country == "UK" else country
         params["name"] = query
     results = _json(f"{_GEOCODE}?{urlencode(params)}", cancelled).get("results", [])
     for place in results:
         country = place.get("country_code", "")
-        if params.get("countryCode") and country != "US":
+        if params.get("countryCode") and country != params["countryCode"]:
             continue
         if state and place.get("admin1", "").casefold() != state:
             continue
@@ -219,7 +296,8 @@ def _open_meteo(place, cancelled):
         forecast_days=7, temperature_unit="fahrenheit", wind_speed_unit="mph",
         current="temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,"
                 "wind_speed_10m,wind_direction_10m",
-        daily="weather_code,temperature_2m_max,temperature_2m_min",
+        daily="weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max",
+        hourly="temperature_2m,weather_code,precipitation_probability",
     ))
     payload = _json(url, cancelled)
     current, daily = payload["current"], payload["daily"]
@@ -233,12 +311,22 @@ def _open_meteo(place, cancelled):
                             _optional_number(current.get("wind_speed_10m")),
                             "" if direction is None else _direction(direction))
     days = tuple(ForecastDay(date.fromisoformat(day), _optional_number(high),
-                             _optional_number(low), _condition(code))
-                 for day, high, low, code in zip(daily["time"], daily["temperature_2m_max"],
-                                                 daily["temperature_2m_min"], daily["weather_code"], strict=True))
+                             _optional_number(low), _condition(code),
+                             rain_percent=_optional_number(rain), uv_index=_optional_number(uv))
+                 for day, high, low, code, rain, uv in zip(
+                     daily["time"], daily["temperature_2m_max"], daily["temperature_2m_min"],
+                     daily["weather_code"], daily.get("precipitation_probability_max", [None]*len(daily["time"])),
+                     daily.get("uv_index_max", [None]*len(daily["time"])), strict=True))
     if not days or not any(day.high_f is not None or day.low_f is not None for day in days):
         raise ValueError("Missing daily weather forecast")
-    return Forecast(place, conditions, days, "Open-Meteo", url)
+    hourly = payload.get("hourly") or {}
+    since = datetime.fromisoformat(stamp).replace(minute=0, second=0, microsecond=0).isoformat(timespec="minutes")
+    hours = tuple(ForecastHour(hour, _optional_number(temp), _condition(code), _optional_number(rain))
+                  for hour, temp, code, rain in zip(hourly.get("time", ()), hourly.get("temperature_2m", ()),
+                                                    hourly.get("weather_code", ()),
+                                                    hourly.get("precipitation_probability", ()))
+                  if hour >= since)
+    return Forecast(place, conditions, days, "Open-Meteo", url, hours=hours)
 
 
 def _nws_json(url, cancelled):
@@ -282,8 +370,7 @@ def _nws_temp(period):
     return _fahrenheit(temperature) if period.get("temperatureUnit") == "C" else temperature
 
 
-def _nws_hourly(url, cancelled):
-    hour = _nws_json(url, cancelled)["properties"]["periods"][0]
+def _nws_hourly_condition(hour):
     # A range cannot be represented as one speed. Report the high end.
     speeds = re.findall(r"\d+(?:\.\d+)?", hour.get("windSpeed") or "")
     return Conditions(hour["startTime"], _nws_temp(hour), None,
@@ -291,7 +378,7 @@ def _nws_hourly(url, cancelled):
                       max(map(float, speeds), default=None), hour.get("windDirection") or "")
 
 
-def _nws_forecast(place, cancelled):
+def _nws_forecast(place, cancelled, *, hourly=False):
     url = f"{_NWS}/points/{place.latitude:.4f},{place.longitude:.4f}"
     point = _nws_json(url, cancelled)["properties"]
     forecast_url = point["forecast"]
@@ -303,37 +390,122 @@ def _nws_forecast(place, cancelled):
     days = []
     for day, periods in sorted(grouped.items()):
         daytime, night = periods.get("day"), periods.get("night")
+        rain = max((value for p in (daytime, night) if p
+                    and (value := _nws_value(p, "probabilityOfPrecipitation")) is not None), default=None)
         days.append(ForecastDay(day, _nws_temp(daytime) if daytime else None,
                                 _nws_temp(night) if night else None,
                                 (daytime or night).get("shortForecast") or "Unavailable",
-                                (night.get("shortForecast") or "") if daytime and night else ""))
+                                (night.get("shortForecast") or "") if daytime and night else "", rain))
     if not days:
         raise ValueError("Missing NWS forecast periods")
+    is_forecast = False
+    hours = ()
+    if hourly:
+        try:
+            hours = _nws_json(point["forecastHourly"], cancelled)["properties"]["periods"]
+        except _DATA_ERRORS:
+            pass
     try:
         conditions = _nws_observation(point["observationStations"], cancelled)
     except _DATA_ERRORS:
-        conditions = _nws_hourly(point["forecastHourly"], cancelled)
-        return Forecast(place, conditions, tuple(days), "National Weather Service", forecast_url, True)
-    return Forecast(place, conditions, tuple(days), "National Weather Service", forecast_url)
+        hours = hours or _nws_json(point["forecastHourly"], cancelled)["properties"]["periods"]
+        conditions = _nws_hourly_condition(hours[0])
+        is_forecast = True
+    outlook = tuple(ForecastHour(p["startTime"], _nws_temp(p), p.get("shortForecast") or "Unavailable",
+                                 _nws_value(p, "probabilityOfPrecipitation")) for p in hours[:8])
+    return Forecast(place, conditions, tuple(days), "National Weather Service", forecast_url, is_forecast, outlook)
 
 
-def lookup(location, *, cancelled=lambda: False):
-    """Resolve a user-provided city or ZIP and return provider-attributed facts."""
+def forecast_details(request):
+    """Choose supplemental data for a request already routed to weather."""
+    return frozenset(key for key, pattern in (
+        ("hourly", r"\b(?:hourly|by the hour|next \d+ hours?)\b"),
+        ("air", r"\b(?:air quality|aqi|particulates?)\b"),
+        ("alerts", r"\b(?:alerts?|severe|warnings?|weather advisories)\b"),
+    ) if re.search(pattern, request, re.I))
+
+
+def _extra_weather(forecast, details, cancelled):
+    place = forecast.location
+    if "air" in details:
+        url = _AIR_QUALITY + "?" + urlencode(dict(latitude=place.latitude, longitude=place.longitude,
+                                                  timezone="auto", current="us_aqi"))
+        try:
+            aqi = _number(_json(url, cancelled)["current"]["us_aqi"])
+            forecast = replace(forecast, air_quality=aqi, air_url=url)
+        except _DATA_ERRORS:
+            pass
+    if "alerts" in details and place.country_code == "US":
+        url = f"{_NWS}/alerts/active?point={place.latitude:.4f},{place.longitude:.4f}"
+        try:
+            features = _nws_json(url, cancelled)["features"]
+            alerts = tuple(" ".join(item["properties"]["headline"].split())[:220] for item in features[:5])
+            forecast = replace(forecast, alerts=alerts, alerts_url=url)
+        except _DATA_ERRORS:
+            pass
+    return forecast
+
+
+def _public_place(location, cancelled):
+    query = " ".join(location.split())
+    key = query.casefold()
+    if place := _LOCATIONS.get("weather", key):
+        if cancelled():
+            from model import Stopped
+            raise Stopped()
+        return place
     try:
-        place = _geocode(location.strip(), cancelled)
+        place = _geocode(query, cancelled)
+    except (OSError, HTTPException) as error:
+        if isinstance(error, HTTPError) and error.code < 500:
+            raise
+        place = _geocode(query, cancelled)
+    _LOCATIONS.set("weather", key, place)
+    return place
+
+
+def _city_forecast(location, details, cancelled):
+    try:
+        place = _public_place(location, cancelled)
     except _LocationNotFound:
         raise
     except _DATA_ERRORS as error:
         raise WeatherError("The location service is unavailable right now. Please try again shortly.") from error
     try:
-        return _open_meteo(place, cancelled)
+        forecast = _open_meteo(place, cancelled)
     except _DATA_ERRORS:
         if place.country_code == "US":
             try:
-                return _nws_forecast(place, cancelled)
+                forecast = _nws_forecast(place, cancelled, hourly="hourly" in details)
             except _DATA_ERRORS:
-                pass
-    raise WeatherError(f"Weather data for {place.name} is unavailable right now. Please try again shortly.")
+                forecast = None
+        else:
+            forecast = None
+    if forecast is None:
+        raise WeatherError(f"Weather data for {place.name} is unavailable right now. Please try again shortly.")
+    return _extra_weather(forecast, details, cancelled)
+
+
+def lookup(location, *, cancelled=lambda: False, details=frozenset()):
+    """Resolve a public location to provider-attributed weather facts."""
+    code = _state_code(location.strip())
+    if not code:
+        return _city_forecast(location, details, cancelled)
+    cities = (_CAPITALS[code], *_STATE_METROS.get(code, ()))
+
+    def get_city(city):
+        try:
+            return city, _city_forecast(f"{city}, {code}", details, cancelled)
+        except WeatherError:
+            return city, None
+
+    with ThreadPoolExecutor(max_workers=len(cities)) as pool:
+        items = tuple(pool.map(get_city, cities))
+    forecasts = tuple(forecast for _, forecast in items if forecast)
+    missing = tuple(city for city, forecast in items if forecast is None)
+    if not forecasts:
+        raise WeatherError(f"Weather data for {_STATES[code]} is unavailable right now. Please try again shortly.")
+    return RegionalForecast(_STATES[code], forecasts, missing)
 
 
 def _temperature(fahrenheit):
@@ -344,6 +516,11 @@ def _temperature(fahrenheit):
 
 def format_forecast(forecast, request):
     """Render a direct answer in both unit systems, with a local-date outlook."""
+    if isinstance(forecast, RegionalForecast):
+        lead = f"**{forecast.name} regional weather**\n\nConditions vary by city."
+        if forecast.missing:
+            lead += " Data unavailable for " + ", ".join(forecast.missing) + "."
+        return "\n\n".join((lead, *(format_forecast(city, request) for city in forecast.forecasts)))
     current = forecast.current
     heading = "Latest hourly forecast" if forecast.current_is_forecast else "Current conditions"
     stamp = current.time.replace("T", " ")
@@ -362,8 +539,10 @@ def format_forecast(forecast, request):
         lines.extend(("", f"**{title}**"))
         for entry in days:
             night = f". Overnight: {entry.overnight_condition}" if entry.overnight_condition else ""
+            rain = f" Precipitation chance {entry.rain_percent:.0f}%." if entry.rain_percent is not None else ""
+            uv = f" UV index {entry.uv_index:.1f}." if entry.uv_index is not None else ""
             lines.append(f"- {entry.day:%a, %b %d}: {entry.condition}{night}. "
-                         f"High {_temperature(entry.high_f)}, low {_temperature(entry.low_f)}.")
+                         f"High {_temperature(entry.high_f)}, low {_temperature(entry.low_f)}.{rain}{uv}")
         if not days:
             lines.append("Forecast unavailable for these dates.")
 
@@ -373,7 +552,29 @@ def format_forecast(forecast, request):
             saturday = today - timedelta(days=1)
         outlook("Weekend forecast", tuple(day for day in forecast.days
                                           if saturday <= day.day <= saturday + timedelta(days=1)))
+    if re.search(r"\b(?:tomorrow|tmrw|tmr)\b", request, re.I):
+        outlook("Tomorrow", tuple(day for day in forecast.days if day.day == today + timedelta(days=1)))
+    details = forecast_details(request)
+    if "hourly" in details:
+        lines.extend(("", "**Hourly forecast (local time)**"))
+        for hour in forecast.hours[:8]:
+            rain = f". Precipitation chance {hour.rain_percent:.0f}%" if hour.rain_percent is not None else ""
+            lines.append(f"- {hour.time.replace('T', ' ')[:16]}: {hour.condition}, "
+                         f"{_temperature(hour.temperature_f)}{rain}.")
+        if not forecast.hours:
+            lines.append("Hourly data unavailable.")
     outlook("3-day outlook", forecast.days[:3])
+    if "alerts" in details:
+        if forecast.alerts is None:
+            lines.extend(("", "Official alert data unavailable for this location."))
+        else:
+            headlines = forecast.alerts or ("No active alerts reported for this point.",)
+            lines.extend(("", "**National Weather Service alerts**", *("- " + item for item in headlines),
+                          f"[Official alert feed]({forecast.alerts_url})"))
+    if "air" in details:
+        context = ("Air quality data unavailable." if forecast.air_quality is None else
+                   f"US AQI {forecast.air_quality:.0f}. [Open-Meteo air quality]({forecast.air_url})")
+        lines.extend(("", context))
     lines.extend(("", f"Source: [{forecast.source}]({forecast.source_url})"))
     lines.extend(("", "For a different location, ask for the weather in another city or ZIP code."))
     return "\n".join(lines)

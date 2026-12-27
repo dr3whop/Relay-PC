@@ -603,6 +603,24 @@ def _weather_place(text):
             and not _NO_WEB.search(text) and not web_lookup._PRIVATE.search(text))
 
 
+def _public_weather(prompt, files):
+    return not (files or _NO_WEB.search(prompt) or _LOCAL.search(prompt)
+                or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt))
+
+
+def _weather_location(prompt, hint, *, reply=""):
+    from weather_lookup import request_location
+
+    location = request_location(prompt, hint)
+    if prompt != reply and hint and re.fullmatch(re.escape(hint), reply.strip(" .?!"), re.I) and _weather_place(hint):
+        return hint
+    if location and _weather_place(location):
+        return location
+    if hint and _weather_place(hint) and re.search(r"(?<!\w)" + re.escape(hint) + r"(?!\w)", prompt, re.I):
+        return hint
+    return ""
+
+
 def _look_into(request):
     """Return a public request, an empty string for local chat, or None for ordinary routing."""
     if not request.casefold().startswith("look into "):
@@ -1293,7 +1311,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         names += ("revise_media",)
     if not files:
         names += ("music",)
-    if files or _NO_WEB.search(prompt) or _LOCAL.search(prompt) or _SENSITIVE.search(prompt) or web_lookup._PRIVATE.search(prompt):
+    if not _public_weather(prompt, files):
         names = tuple(name for name in names if name != "weather")
     elif not inputs and _standalone_public(_request(prompt)):
         names += ("web",)
@@ -1346,17 +1364,12 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     literal = (original + " " + prompt).casefold()
     for index, step in enumerate(steps):
         name, args = step["tool"], step["arguments"]
-        location_hint = args.get("location", "") if name == "weather" else ""
         literal_fields = {"google_home_bridge": {"entity_id", "service"},
-                          "bluetooth_audio_switcher": {"device"}, "weather": {"location"}}.get(name, ())
+                          "bluetooth_audio_switcher": {"device"}}.get(name, ())
         step["arguments"] = args = {key: value for key, value in args.items()
                                     if key not in literal_fields or value.casefold() in literal}
-        if name == "weather" and not args.get("location") and len(steps) == 1 and _standalone_public(original):
-            from weather_lookup import request_location
-
-            location = request_location(original, location_hint)
-            if location and _weather_place(location):
-                args["location"] = location
+        if name == "weather":
+            args["location"] = _weather_location(original, args.get("location", ""), reply=prompt)
         if name == "video":
             try:
                 seconds = video_seconds(prompt, data.get("videoSeconds"))
@@ -1430,6 +1443,29 @@ def _library_route(core, actor, prompt, query, pass_number, stopped):
     return Decision("utility", prompt, utility=_route_message(answer))
 
 
+def _paired_weather_intent(studio, prompt, pending, cancelled):
+    """Resolve a paired Chat abstention using only the public weather contract."""
+    fields = {"weather": {"type": "boolean"}, "location": {"type": "string"}, "continued": {"type": "boolean"}}
+    schema = {"type": "json_schema", "json_schema": {"name": "relay_paired_weather", "schema": {
+        "type": "object", "additionalProperties": False, "required": list(fields), "properties": fields,
+    }}}
+    rules = (TOOLS["weather"]["purpose"] + " The paired session has this read-only public capability. "
+             "Decide if the message asks Relay to retrieve actual weather or supplies a location for the "
+             "pending forecast. Ordinary conversation, fictional weather and conceptual explanations do not "
+             "request a lookup. For a lookup, use only the location written by the user, or an empty "
+             "location when none was supplied. Mark continued only for answers to the pending forecast.")
+    raw = studio.classify_tool_intent(
+        studio.primary_model, (), rules, dict(request=prompt, pending=pending or ""), schema, cancelled,
+        time.monotonic() + 6, max_tokens=64,
+    )
+    result = json.loads(raw)
+    if (type(result) is dict and result.keys() == fields.keys() and result["weather"] is True
+            and type(result["location"]) is str and type(result["continued"]) is bool):
+        return UtilityRouting((dict(tool="weather", arguments={"location": result["location"]}),),
+                              continued=result["continued"])
+    return None
+
+
 def run_paired_utility(studio, desk, job, cancelled, stage):
     """Dispatch within the paired Chat worker's existing model reservation."""
     from model import Studio, Stopped
@@ -1447,11 +1483,28 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     if not isinstance(studio, Studio) or any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
     names = _eligible_utilities(paired=True)
+    weather_allowed = _public_weather(prompt, files)
+    pending = None
+    if weather_allowed:
+        names += ("weather",)
+        previous = desk.core.one("""SELECT state,context FROM jobs WHERE topic=? AND actor=? AND project=?
+                                  AND origin='paired' AND id<>?
+                                  ORDER BY created DESC,rowid DESC LIMIT 1""",
+                                 job["topic"], job["actor"], job["project"], job["id"])
+        if previous.get("state") == "done":
+            pending = json.loads(previous["context"]).get("weatherPending")
     context = attachment_context(prompt, ((name, desk.read(name)) for name in files))
     try:
         blocked = blocked_pack_tools(tool_provisioner.enabled(desk.core))
+        continuation = {"steps": [{"tool": "weather", "arguments": {}}], "request": pending} if pending else None
         routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled,
+                                **({"pending": continuation} if continuation else {}),
                                 **({"blocked": blocked} if blocked else {}))
+        if weather_allowed and not routed.steps:
+            try:
+                routed = _paired_weather_intent(studio, prompt, pending, cancelled) or routed
+            except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                pass
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     if cancelled():
@@ -1459,6 +1512,13 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     if routed.answer:
         return routed.answer
     steps = routed.steps
+    if len(steps) == 1 and steps[0]["tool"] == "weather" and weather_allowed:
+        question = pending if routed.continued and pending else prompt
+        location = _weather_location(question, steps[0]["arguments"].get("location", ""), reply=prompt)
+        if not location:
+            desk.core.update(job["id"], context=json.dumps(dict(meta, weatherPending=question)))
+            return "I can look up the weather. What city, state or US ZIP code should I use?"
+        steps = (dict(tool="weather", arguments=dict(location=location, request=question)),)
     if not (plan := _utility_plan(steps)):
         return None
     if clarification := _clarify_utility(steps, attached=bool(files), prompt=prompt):
@@ -2503,18 +2563,21 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
     if kind == "route_message":
         return arguments["answer"], None
     if kind == "weather":
-        from weather_lookup import WeatherError, format_forecast, lookup
+        from weather_lookup import WeatherError, forecast_details, format_forecast, lookup
         location = arguments["location"]
-        check(not core.offline and os.getenv("RELAY_OFFLINE", "0") == "0"
-              and job["origin"] == "desktop" and job["project"] == projects.OWNER and not job["files"]
-              and not _NO_WEB.search(job["prompt"]) and _weather_place(location),
-              "Use an online Personal chat and name a public city or ZIP code.")
+        if core.offline or os.getenv("RELAY_OFFLINE", "0") != "0":
+            return "Live weather requires an internet connection and is unavailable in Offline mode.", None
+        check((job["origin"] == "paired" or job["origin"] == "desktop" and job["project"] == projects.OWNER)
+              and _public_weather(job["prompt"], job["files"]) and _weather_place(location),
+              "Use an online chat and name a public city, state or US ZIP code.")
         stage("Getting current weather and forecast")
+        request = arguments.get("request", job["prompt"])
+        details = forecast_details(request)
         try:
-            forecast = lookup(location, cancelled=cancelled)
+            forecast = lookup(location, cancelled=cancelled, **({"details": details} if details else {}))
         except WeatherError as error:
             return str(error), None
-        return format_forecast(forecast, arguments["request"]), None
+        return format_forecast(forecast, request), None
     check(kind in _BASE_UTILITIES or kind in _STANDALONE_UTILITIES or kind in _SELF_UTILITIES, "Unknown chat utility.")
     prompt = job["prompt"]
     paired = job["origin"] == "paired"

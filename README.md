@@ -158,7 +158,7 @@ Open **Chat** in **Personal** with **Auto** on, or open **Talk with Relay**. Ask
 
 **Edit a picture.** In Personal on the PC, attach a picture in Auto, Chat or Agent and ask “Replace the balloon with a sunflower, change the heading to Spring and brighten the picture.” Relay saves a new PNG in Files and shows it in chat. Follow up with “Flip it horizontally” to edit the new copy. You can also crop, adjust colors, blur a region or remove a plain background. The editor uses the first frame and supports up to 12 operations, 16 megapixels, 8,192 pixels per side and an 8 MB result. Check the placement and lettering. Complex redraws and realistic reconstruction of hidden detail are outside the [editor’s capabilities](docs/BUILD.md#automatic-image-edits).
 
-**Check the weather.** In online Personal Auto or Talk, ask “weather in Columbus OH,” “weather 45013” or “forecast this weekend.” If Relay asks for a location, reply with a city and state or a US ZIP. Relay uses public weather providers and includes a source link, current conditions and a three-day outlook. Weather lookup needs an internet connection.
+**Check the weather.** Use online Personal Auto or Talk on the PC, or Chat in a paired phone browser over private Tailscale. Try “weather in Columbus OH,” “weather in FL,” “weather 45013,” “forecast this weekend in Tampa,” “will it rain tomorrow in Chicago,” “hourly forecast for Cincinnati OH,” “weather in Tokyo,” or “forecast London UK.” A state request shows current conditions and an outlook for named cities. Relay includes provider links and shows precipitation chances, UV, official US alerts and air-quality data when available. If Relay asks for a location, reply with a city, state or US ZIP.
 
 **Keep private information local.** For picture edits, Relay uses additional attached pictures as references. With just the original, it can look up short public subject names from your request on Wikipedia and Wikimedia Commons. The picture stays local. Credits appear with the result. Add “local only” to skip lookup. Auto and Talk can also send public research queries to Bing, Wikipedia or Europe PMC and visit public pages. Paper retrieval sends a public article ID to the PubMed Central archive. For private material say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
 
@@ -317,7 +317,7 @@ Use these tools with an attachment, a topic or a media request.
 | `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
 | `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |
 | `video` | A generated short video artifact. Requires a configured local video service and an allowed duration. | revise_media |
-| `weather` | Live conditions and forecast for the specified location. Requires a location and online weather provider access. | — |
+| `weather` | Live conditions, dated forecasts and available provider advisories with source links. Read-only public lookup in online Personal or authenticated paired Chat. Requires a public location. | — |
 | `web` | Public research findings with source references. Requires online access and uses public sources. | — |
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
 | `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |

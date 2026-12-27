@@ -324,10 +324,12 @@ TOOLS = {
                    scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds."),
         output="A generated short video artifact.", scope="Requires a configured local video service and an allowed duration.",
         downstream=('revise_media',)),
-    "weather": _tool("Get live conditions and a multi-day weather forecast from dedicated weather APIs. "
-                     "Use for current temperature, rain, wind or a weekend forecast. Ask for a location if missing.",
-                     location=("string", "Literal city and optional state, or US ZIP code, supplied by the user."),
-        output="Live conditions and forecast for the specified location.", scope="Requires a location and online weather provider access.",
+    "weather": _tool("Get current public weather and dated forecasts for a city or regional overview. "
+                     "Use for temperature, precipitation, wind, humidity, UV, hourly or weekend outlooks, "
+                     "official severe alerts or air quality. Ask for a location if missing.",
+                     location=("string", "Location as stated by the user. A city with optional state or country, a US state name or abbreviation, or a US ZIP code."),
+        output="Live conditions, dated forecasts and available provider advisories with source links.",
+        scope="Read-only public lookup in online Personal or authenticated paired Chat. Requires a public location.",
         downstream=()),
     "web": _tool("Search public web sources for a current fact or a requested public topic.", query=_TEXT,
         output="Public research findings with source references.", scope="Requires online access and uses public sources.",

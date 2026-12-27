@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Weather and phone layout
+
+Enable public forecast lookup in paired Chat, add state and country resolution, and show provider-attributed hourly data, air quality and US alerts. Use theme-aware action surfaces and preserve the dictation label in the narrow composer.
+
 ## December 27, 2026 · v1.0.0 soak follow-ups
 
 Preserve named-project recall within its chat scope. Save and reopen verified print-log charts and cited slide decks. Pass extruded images to the STL geometry check and preserve the saved mesh for scaling follow-ups.
