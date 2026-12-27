@@ -52,7 +52,7 @@ class FeaturePacksTests(unittest.TestCase):
         self.assertEqual(parts[0][0], parts[1][0])
         self.assertEqual(parts[0][2], parts[1][2])
         self.assertEqual(parts[0][1]["available"], ["pc_health"])
-        enum = parts[0][2]["json_schema"]["schema"]["properties"]["t"]["enum"]
+        enum = parts[0][2]["json_schema"]["schema"]["properties"]["t"]["anyOf"][0]["enum"]
         self.assertTrue(set(enum).isdisjoint(PACK_TOOLS["media"]))
         self.assertIn("feature_packs_status", enum)
         self.assertIn("music:", compact_capability_manifest())

@@ -134,7 +134,8 @@ class SemanticRoutingTests(TestCase):
                 self.assertEqual(endpoint, "/v1/chat/completions")
                 self.assertEqual(payload["model"], self.ora)
                 self.assertEqual(payload["temperature"], 0)
-                self.assertLessEqual(payload["max_tokens"], 160)
+                self.assertLessEqual(payload["max_tokens"], 96)
+                self.assertEqual(payload["reasoning_effort"], "none")
                 self.assertTrue(payload["messages"][0]["content"].endswith(compact_capability_manifest()))
                 inputs = json.loads(payload["messages"][1]["content"])
                 self.assertEqual(inputs["available"], ["bambu_printer_bridge", "music", "video", "weather"])
@@ -194,6 +195,47 @@ class SemanticRoutingTests(TestCase):
         self.assertEqual(first_inputs["available"], second_inputs["available"])
         self.assertNotIn("observed", first_inputs)
         self.assertIn("observed", second_inputs)
+
+    def test_compact_chain_preserves_order_and_exact_arguments_in_one_call(self):
+        names = ("validate_config", "diagram")
+        args = [{"text": '{"demo": true}'}, {"source": "Draft -> Review -> Publish"}]
+        result = self.route({"t": list(names), "a": args}, names=names)
+        self.assertEqual(result.steps, tuple(dict(tool=tool, arguments=value)
+                                            for tool, value in zip(names, args)))
+        self.assertFalse(result.continued)
+        self.infer.assert_called_once()
+
+    def test_first_pass_prefix_is_identical_across_permissions_and_turn_data(self):
+        from checked_planning import select_tools
+
+        sent = []
+        def classify(rules, inputs, schema):
+            sent.append((rules.encode("utf-8"), inputs, schema))
+            return '{"t":"chat"}'
+        select_tools("first request", "private attachment", classify, names=("video",), route_pass=1)
+        select_tools("another request", "other context", classify, names=("weather", "music"), route_pass=1,
+                     blocked=frozenset({"video"}), pending={"request": "previous request"})
+        self.assertEqual(sent[0][0], sent[1][0])
+        self.assertNotEqual(sent[0][1]["available"], sent[1][1]["available"])
+        self.assertNotIn(b"previous request", sent[1][0])
+        self.assertIn("pending", sent[1][1])
+
+    def test_replay_reports_both_p95s_excluding_warmup(self):
+        from self_test_runner import SHADOW_CASES, replay_routes
+
+        durations = (9.0, .31, .4, .8, 1.2, .6, .2, .25)
+        clock = [value for n, elapsed in enumerate(durations) for value in (10*n, 10*n + elapsed)]
+        plans = [((), False)] + [
+            (tuple(dict(tool=name, arguments={}) for name in expected), False)
+            for _, _, expected in SHADOW_CASES
+        ]
+        with (mock.patch("time.perf_counter", side_effect=clock),
+              mock.patch("orchestrator._classify_utility", side_effect=plans) as classify):
+            report = replay_routes(self.client, self.ora, cancelled=lambda: False)
+        self.assertEqual(classify.call_count, 8)
+        self.assertEqual((report["passed"], report["completedChains"]), (7, 2))
+        self.assertEqual(report["p95Milliseconds"], 1200)
+        self.assertEqual(report["chainP95Milliseconds"], 1200)
 
     def test_tpu_preflight_recovery_keeps_the_mapping_typed(self):
         from orchestrator import _route_utility

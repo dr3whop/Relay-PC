@@ -124,10 +124,15 @@ def replay_routes(studio, model, *, cancelled):
         outcome, picked, milliseconds = classify(prompt)
         if outcome == "returned":
             outcome = "match" if picked == list(expected) else "different"
+        usage = getattr(studio, "last_route_usage", None)
         cases.append(dict(id=identifier, expected=list(expected), actual=picked,
-                          outcome=outcome, milliseconds=milliseconds))
-    durations = sorted(test["milliseconds"] for test in cases)
+                          outcome=outcome, milliseconds=milliseconds,
+                          **({"usage": usage} if isinstance(usage, dict) and usage else {})))
     chains = [test for test in cases if len(test["expected"]) > 1]
+    def p95(rows):
+        durations = sorted(row["milliseconds"] for row in rows)
+        return durations[ceil(.95 * len(durations)) - 1] if durations else None
+
     return dict(model=model, cases=cases, passed=sum(case["outcome"] == "match" for case in cases),
                 total=len(cases), completedChains=sum(test["outcome"] == "match" for test in chains),
-                chains=len(chains), p95Milliseconds=durations[ceil(.95 * len(durations)) - 1])
+                chains=len(chains), p95Milliseconds=p95(cases), chainP95Milliseconds=p95(chains))
