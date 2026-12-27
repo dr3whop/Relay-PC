@@ -1374,7 +1374,10 @@ class Relay:
             if isinstance(last, dict):
                 kind, _ = orchestrator.domain_step(last["tool"], last["arguments"])
             context = self.job(job["id"])["context"]
-            if kind != "route_message":
+            if kind == "route_message":
+                if isinstance(last, dict) and last["arguments"].get("clarification") == "music_style":
+                    context["toolResult"] = "music_style"
+            else:
                 context["toolResult"] = kind if kind in {"pc_health", "service_probe"} else "utility"
             self.update(job["id"], state="done", answer=answer, output=output, plan=None, context=json.dumps(context))
 

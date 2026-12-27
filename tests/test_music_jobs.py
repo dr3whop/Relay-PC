@@ -9,6 +9,20 @@ from tests import test_project_boundaries as boundaries
 from tests.test_movie_edit import wav
 
 
+class StyleTagTests(TestCase):
+    def test_style_tags_need_tempo_and_no_directive(self):
+        from music_jobs import style_tags_only
+
+        brief = "Warm acoustic country-rock, 96 BPM, fingerpicked acoustic guitar"
+        self.assertTrue(style_tags_only(brief + "..."))
+        self.assertTrue(style_tags_only("Soft electronic, 128bpm, hollow synths, light drums"))
+        for request in (f"Generate an original track, {brief}",
+                        f"Write lyrics for {brief}", f"Refine this style: {brief}",
+                        f"{brief}, add drums", f"{brief}?", brief.replace("96 BPM", "steady tempo")):
+            with self.subTest(request=request):
+                self.assertFalse(style_tags_only(request))
+
+
 class MusicTests(TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, RELAY_OFFLINE="0"))
@@ -32,6 +46,17 @@ class MusicTests(TestCase):
         self.assertEqual(job["state"], state, job["error"])
         self.assertFalse(self.core.gpu.status()["busy"])
         return job
+
+    def test_style_only_prompt_asks_for_intent_without_running_route_or_ace(self):
+        brief = "Warm acoustic country-rock, 96 BPM, fingerpicked acoustic guitar"
+        with mock.patch("orchestrator._semantic_utility") as route:
+            req = self.api("pc", "submit", mode="chat", autoRoute=True, prompt=brief)
+            route.assert_not_called()
+        job = self.run_job(req)
+        self.assertIn("write lyrics, or refine this prompt?", job["answer"])
+        self.assertEqual(job["context"]["toolResult"], "music_style")
+        self.assertFalse(job["output"])
+        self.generate.assert_not_called()
 
     def test_generate_with_lyrics_without_chat_model_and_replay_request(self):
         lyrics = "[Verse]\nTest line"

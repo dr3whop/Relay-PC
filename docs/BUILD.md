@@ -871,6 +871,8 @@ Keep the matching result, limits and links in the README reference used by `rela
 
 ## Dependency order
 
+**Music style clarification.** [The standalone tag check](../music_jobs.py) recognizes short comma-separated text with one tempo tag and no explicit action. [The orchestrator](../orchestrator.py) completes a clarification before model selection. [The Chat buttons](../web/app.js) draft an ACE Music request, lyrics request, or prompt refinement with the original tags. Choose and send a draft to start work. Run `python -m unittest tests.test_music_jobs` and `node --test tests/test_shell_experience.js`. Revert the tag and button changes to restore the former routing behavior.
+
 **Retry an oversized Chat follow-up.** [Relay's retry dispatch](../relay.py) uses the existing conversation branch for a PC text-only follow-up that exceeded context. It starts a new scoped conversation anchored to the most recent completed result and gives generation excerpts through the normal branch validation. Run `python -m unittest tests.test_conversations`. Reproduce with a failed follow-up and verify Retry in new chat still answers about its preceding result. Revert the patch to restore the previous retry behavior.
 
 **Read aloud feedback.** [The playback controller](../web/read-aloud.js) starts an elapsed timer when it requests the stored answer's WAV, then switches the button to Stop reading once playback begins. Existing stop and navigation paths clear the timer and release audio. Run `node --test tests/test_read_aloud.js` and `Check.cmd --no-pause`. In Personal Chat use Read aloud on a long reply, wait for playback and stop it. Revert the patch to restore the earlier button labels.
