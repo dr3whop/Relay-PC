@@ -1,5 +1,14 @@
 # Relay 2.0 release candidate for Windows
 
+## v1.0.0 stabilization evidence
+
+The older source package described below is an archived rehearsal. Track the current release gate in [known issues](KNOWN_ISSUES_V1.md) and the [implementation checkpoint](STATUS.md#implementation-checkpoint).
+
+| Runtime | Windows evidence |
+| --- | --- |
+| Qwen4 35B Ora | Sole resident model with an 8,192-token context at baseline. Four warm selector replays matched 28 of 28 expected routes and 8 of 8 ordered two-tool chains. Pass 1 p95 was 4,125 ms and two-tool p95 was 3,854 ms. These replays use the production selector without executing its tools. A separate 25-turn run returned 23 completed jobs, one workbook review that was declined, and one misrouted memory follow-up. The long prior-result follow-up completed at 8,192 context. Dedicated GPU use was 4,264 MiB before and 4,236 MiB after the run. The live local Chat API retained an earlier numeric fact in 4.118 seconds and returned HTTP 401 after key revocation. |
+| Muse Glimmer 1.5 30B | Model-swap testing was skipped at the owner's direction after the throttled IQ3_XXS download. No calibration or live routing metrics are recorded for Muse. Ora remained the sole resident model. |
+
 **Test build · December 23, 2026.** Read the [status and evidence](STATUS.md#implementation-checkpoint) before upgrading. This is a source distribution. Use the full Git commit in the package name to identify its code and tests. Keep the matching tested archive, checksum and recovery copy private.
 
 ## Reproduce this build
