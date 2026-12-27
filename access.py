@@ -6,6 +6,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 from desk import OFFICE, SIZES, check, make_file
 import workspace_files as fs
 from edits import inspect_bytes, replace_text
@@ -25,6 +26,47 @@ def prepare_pairing_audit(db):
         device_label TEXT NOT NULL CHECK(device_label IN ('iPhone','iPad','Android','Phone browser')),
         connection_type TEXT NOT NULL CHECK(connection_type IN ('LAN','Tailscale')),
         timestamp REAL NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS paired_memory (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS paired_facts (
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        slot TEXT NOT NULL, fact TEXT NOT NULL, updated REAL NOT NULL,
+        PRIMARY KEY(session_id,slot))""")
+
+
+def paired_memory_shared(core, actor):
+    """Use the live session grant, never a request-provided workspace."""
+    return bool(actor and core.one(
+        """SELECT 1 FROM paired_memory m JOIN sessions s ON s.id=m.session_id
+           WHERE s.id=? AND s.scope!='desktop' AND s.expires>?""", actor, time.time()))
+
+
+def set_paired_memory(core, actor, enabled):
+    check(type(enabled) is bool, "Choose whether to share saved Personal facts.")
+    check(core.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+                   actor, time.time()), "This paired browser is unavailable.")
+    if enabled:
+        core.sql("INSERT OR IGNORE INTO paired_memory(session_id) VALUES(?)", actor)
+    else:
+        core.sql("DELETE FROM paired_memory WHERE session_id=?", actor)
+
+
+def paired_facts(core, actor):
+    return core.many("""SELECT slot,fact FROM paired_facts WHERE session_id=?
+                        ORDER BY updated DESC,slot""", actor)
+
+
+def save_paired_fact(core, actor, slot, fact):
+    core.sql("""INSERT INTO paired_facts VALUES(?,?,?,?) ON CONFLICT(session_id,slot)
+                DO UPDATE SET fact=excluded.fact,updated=excluded.updated""",
+             actor, slot, fact, time.time())
+    core.sql("""DELETE FROM paired_facts WHERE session_id=? AND slot IN
+                (SELECT slot FROM paired_facts WHERE session_id=?
+                 ORDER BY updated DESC,slot LIMIT -1 OFFSET 128)""", actor, actor)
+
+
+def forget_paired_fact(core, actor, slot):
+    core.sql("DELETE FROM paired_facts WHERE session_id=? AND slot=?", actor, slot)
 
 
 def pairing_device_label(user_agent):

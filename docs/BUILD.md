@@ -50,6 +50,14 @@ Use the existing OpenAI-compatible client for `/v1/chat/completions`. Remote inf
 
 Run the transport and key-scope tests, then Check.cmd. Verify the private route and issue a disposable key for an active peer. Confirm that its allowed operation works and that another scope and a revoked key fail. Revoke all keys before reverting the routes. The existing loopback API and the Phone Serve configuration remain independently usable.
 
+## Text chat recall and paired memory
+
+`learning.relevant_facts` supplies matching saved facts to `conversations.branch_context` before the conversation is sent to the model. A referential follow-up can also receive up to two matching user excerpts from recent completed chats in the same workspace. Use the exact workspace and ignore temporary chats, private PC threads and sensitive excerpts. These references are context only.
+
+Paired sessions have their own saved facts. The signed-in PC can grant a specific paired browser read access to Personal facts. The grant follows that session, respects the PC memory switch and is removed when the paired session is revoked. Pairing does not expose Personal chat history or change PC file and desktop access.
+
+Run `python -m unittest tests.test_conversations tests.test_access tests.test_desktop_learning` and `Check.cmd --no-pause`. Save a simple family or move detail in one Personal chat and ask a pronoun follow-up in a fresh chat. Repeat in a paired session before and after the PC enables sharing. Verify the paired session can recall its own saved fact and cannot read Personal or another pairing's facts without the grant. Revert the UI, memory adapter and grant code together. Keep the existing profile backup for data recovery.
+
 ## Episodic project memory
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.

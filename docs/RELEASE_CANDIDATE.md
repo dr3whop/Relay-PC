@@ -2,6 +2,14 @@
 
 ## v1.0.0 stabilization evidence
 
+### Mobile and cross-chat trial
+
+At 390 × 844 in WebKit, the empty composer measured 58 pixels. The transcript had 72.9% of the viewport in PC Chat and 84.2% in the paired browser. The narrow composer grows with text, closes the tool tray after a successful send, and lets the reader minimize it without losing a draft. The named dark surfaces at 390 × 844 and 1440 × 900 had a minimum measured text contrast of 7.99:1. Fourteen Workspace fixtures showed downloads and red delete confirmation controls.
+
+The Windows weather trial passed twelve state-first requests across PC Auto and paired Chat. The saved-fact and recent-context trials used disposable PC and paired chats. Personal facts require a specific PC-granted read permission for the paired browser. Separate paired facts stay in that device's session.
+
+The warm replay on `57ff405` matched 28/28 route selections and 8/8 ordered chains with resident Ora. Pass-1 p95 was 3,310 ms and two-tool p95 was 2,943 ms. The combined colloquial weather and PC-health request remains open.
+
 ### Routing latency trial after PR 292
 
 The production candidate makes the Pass-1 system message byte-identical across permission scopes and puts dynamic metadata after it. Its compact JSON keeps the order and typed arguments of each chain. A successful chain executes from that plan. Pass 1 suppresses Ora's reasoning and retains an 85-token ceiling to carry arguments and artifact references.
