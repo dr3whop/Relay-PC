@@ -66,6 +66,18 @@ class AppTests(TestCase):
         self.assertTrue(apps.matches(apps.App("Calculator", "calc.exe", aliases=("calculatorapp.exe",)),
                                      Target(23, 45, 6, "CalculatorApp.exe", "Standard")))
 
+    def test_hosted_window_requires_the_requested_registered_child(self):
+        clock = apps.App("Clock", app_id="Microsoft.WindowsAlarms_8wekyb3d8bbwe!App")
+        frame = Target(123, 34, 5, "ApplicationFrameHost.exe", "Clock")
+        with mock.patch("desktop_apps._hosted_app", return_value=False) as hosted:
+            self.assertFalse(apps.matches(clock, frame))
+            hosted.assert_called_once_with(frame, clock.app_id)
+            hosted.return_value = True
+            self.assertTrue(apps.matches(clock, frame))
+            hosted.reset_mock()
+            self.assertFalse(apps.matches(apps.App("Clock", "clock.exe"), frame))
+            hosted.assert_not_called()
+
     def test_discovery_filters_synthetic_registered_apps_and_prevents_duplicates(self):
         rows = [dict(name=self.packaged.name, path="", id=self.packaged.app_id)] * 2
         for name in ("Admin Tools", "Terminal", "Windows PowerShell", "Password Manager",

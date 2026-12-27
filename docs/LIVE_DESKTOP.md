@@ -253,6 +253,8 @@ text, model ID and action summaries stay in the PC chat.
 
 ## Proof and rollback
 
+**Desktop macro window verification.** [The app matcher](../desktop_apps.py) recognizes a hosted window using the registered identity of its verified child process. [Activation](../window_control.py) follows changes to the title of the same window, and [macro replay](../desktop_navigation.py) checks the foreground target between steps. An unexpected foreground change stops the sequence before another app launch or input. Run `python -m unittest tests.test_desktop_apps tests.test_desktop_navigation tests.test_desktop_learning tests.test_live_desktop`. On the unlocked PC, repeat the Calculator and Clock sequence, save it as a disposable macro, and verify replay and takeover. Revert the matcher and guard changes together to restore the former behavior.
+
 Run `.\.venv\Scripts\python.exe -E -s -B -m unittest tests.test_live_desktop -v`
 and `Check.cmd --no-pause`. Check Guide with a hostile proposed input, expired
 tokens, cancellation before commit, an incorrect field and a contradictory readback.

@@ -625,6 +625,20 @@ class ActivationTests(unittest.TestCase):
         self.focus.assert_called_once()
         self.assertEqual(self.target.call_count,3)
 
+    def test_activation_accepts_title_changes_on_the_same_window(self):
+        from dataclasses import replace
+
+        renamed = replace(prior.EDITOR, title="Ready")
+        self.target.return_value = renamed
+        self.api._user32.SetForegroundWindow.side_effect = lambda _: setattr(self.api.active_root_handle, "return_value", 1)
+        self.assertEqual(self.activate(), renamed)
+
+    def test_activation_aborts_when_an_unexpected_window_takes_foreground(self):
+        self.api._user32.SetForegroundWindow.side_effect = lambda _: setattr(self.api.active_root_handle, "return_value", 3)
+        with self.assertRaisesRegex(ValueError, "foreground window changed"):
+            self.activate()
+        self.resolve.assert_not_called()
+
 
 class CatalogTests(unittest.TestCase):
     def test_focused_editor_rejects_a_second_click_even_at_a_new_point(self):

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Desktop macro targets
+
+Verify the registered app inside a hosted Windows frame and stop a macro if an unexpected window takes focus.
+
 ## December 27, 2026 · Research-to-paper citations
 
 Apply the existing independent-publisher requirement when a follow-up turns broad research into a Word paper or essay.
