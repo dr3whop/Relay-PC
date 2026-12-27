@@ -973,8 +973,8 @@ def subject_prompt(prompt,subject,history):
 
 
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
-    from capability_registry import (attachment_context, build_capability_manifest,
-                                     compact_capability_manifest, small_capability_manifest)
+    from capability_registry import (attachment_context, compact_capability_manifest,
+                                     small_capability_manifest)
     from orchestrator import reasoning_pass, run_paired_utility
 
     mode=job["mode"]
@@ -999,14 +999,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     and not reasoning_pass(job))
     rules=SYSTEM
     if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"] and not one_sentence:
-        # The gateway has already routed the latest user turn. Keep capability
-        # names and purposes available to the reply without repeating every contract.
+        # Dispatch already selected the job. Use the reply catalog to leave room
+        # for the user's current request and prior results in an 8,192-token context.
         limited = (studio.hardware_limits or {}).get("context",8192) < 8192
-        catalog = (small_capability_manifest() if limited else
-                   compact_capability_manifest() if "gatewayHistory" in context
-                   or studio.primary_model != ORA and studio.primary_profile.get("context",0) < 8192
-                   else build_capability_manifest())
-        rules=catalog+"\n\n"+rules
+        catalog = small_capability_manifest() if limited else compact_capability_manifest()
+        rules="Relay capability catalog (reply reference):\n"+catalog+"\n\n"+rules
     if (isinstance(studio, Studio) and not studio.offline and studio.primary_model != ORA
             and mode in ("chat", "agent")):
         if mode == "agent" or job["files"] or one_sentence:
@@ -1093,7 +1090,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     if not transform:
         if mode in ("chat","agent"):
             active_paths=job["files"]+[target["path"] for target in job["context"].get("targets",[])]
-            digest,recent=compact_history(history,active_paths)
+            history_limit = 2048 if mode == "chat" and "RELAY_HISTORY_TOKENS" not in os.environ else None
+            digest,recent=compact_history(history,active_paths,token_limit=history_limit)
         for p,a in recent:
             messages.extend([{"role":"user","content":p},{"role":"assistant","content":a}])
     history_pairs = len(recent) if not transform else 0

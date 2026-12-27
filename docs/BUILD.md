@@ -1176,3 +1176,7 @@ These are experiments, outside the first release commitments. Record the result 
 ### Common city weather requests
 
 [Weather lookup](../weather_lookup.py) expands exact bare aliases before the existing state-filtered city lookup. Chat accepts the apostrophe-free `whats` spelling in its existing forecast request pattern. The providers and cancellation flow are shared with city and ZIP requests. Run `python -m unittest tests.test_weather_lookup tests.test_orchestrator`, then ask about LA, NYC, SF and Chicago from online Personal Auto. Revert the patch to restore the previous city lookup.
+
+### Reply context for long chat follow-ups
+
+[Model generation](../model.py) uses the existing compact capability catalog for final Chat replies at the standard 8,192-token window and gives prior Chat exchanges a default 2,048-token budget before its transport checks reply headroom. The semantic router keeps its own catalog and tool contracts. Run `python -m unittest tests.test_model_recovery` and replay a follow-up to a long result with Ora at 8,192. Revert the patch to restore the previous prompt budgeting.

@@ -152,6 +152,32 @@ class GenerationRecoveryTests(Base):
                 dict(id=ORA, config=dict(context_length=2048))])])
         self.http.request.assert_not_called()
 
+    def test_8192_followup_keeps_result_and_reply_headroom_after_large_history(self):
+        from model import run_job
+
+        newest = "The tray accounted for 66 grams. " + "long payload " * 2000
+        history = [("Earlier request", "tool evidence " * 1000)] * 25 + [
+            ("What changed on the print log?", newest)
+        ]
+        prompt = "Based on this result, what are my next options? Explain before taking action."
+        job = dict(mode="chat", origin="desktop", prompt=prompt, context={"personalAuto": True},
+                   files=[], model=ORA)
+        rows = [dict(key=ORA, loaded_instances=[dict(id=ORA, config=dict(context_length=8192))])]
+        self.http.getresponse.side_effect = [response(dict(models=rows), stream=False), response(ANSWER)]
+        self.client.manage_ora = False
+        with mock.patch.dict(os.environ):
+            os.environ.pop("RELAY_HISTORY_TOKENS", None)
+            answer, _ = run_job(self.client, self.r.desk, job, history, [],
+                                lambda *_: None, lambda *_: None, lambda: False)
+        self.assertEqual(answer, "Completed.")
+        request = next(call for call in self.http.request.call_args_list
+                       if call.args[:2] == ("POST", "/v1/chat/completions"))
+        payload = json.loads(request.args[2])
+        self.assertGreaterEqual(payload["max_tokens"], 1024)
+        self.assertIn(prompt, payload["messages"][-1]["content"])
+        self.assertTrue(any("tray accounted for 66 grams" in message["content"]
+                            for message in payload["messages"]))
+
     def test_stream_unload_retries_same_request_and_closes_both_connections(self):
         first=response(delta(role="assistant"),delta(reasoning_content="hidden"),UNLOADED)
         second=response(ANSWER)
