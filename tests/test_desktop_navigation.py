@@ -244,6 +244,16 @@ class NavigationTests(TestCase):
         self.launch.assert_not_called()
         self.win.activate.assert_not_called()
 
+    def test_verified_sequence_stops_before_second_launch_when_focus_is_lost(self):
+        self.task.conversation = mock.Mock()
+        self.task.conversation.core.offline = False
+        self.win.desktop_windows.return_value = [NOTE]
+        self.win.current_target.return_value = NUMBER
+        with self.assertRaisesRegex(ValueError, "foreground window changed"):
+            self.execute("Open Notepad, then open Calculator")
+        self.win.activate.assert_called_once_with(NOTE, self.guard, self.commit)
+        self.launch.assert_not_called()
+
     def test_spoken_app_name_with_article_and_question_mark(self):
         self.win.desktop_windows.return_value = [NUMBER]
         self.assertEqual(self.execute("Bring up the calculator?"), "Calculator is in front.")

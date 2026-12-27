@@ -806,7 +806,12 @@ def _verified_sequence(nav, steps, studio, job, cancelled, model_chosen):
         planner = job["context"].get("desktop_planner") or vision
         return _operate(nav, studio, planner, vision, request, cancelled)
 
-    return run_macro_steps(targets, execute, nav.guard, nav.stage, nav.log)
+    def verify_window():
+        nav.guard()
+        if nav.selected and not nav.selected.matches(windows.current_target()):
+            raise ValueError("The foreground window changed. Desktop stopped without sending input.")
+
+    return run_macro_steps(targets, execute, verify_window, nav.stage, nav.log)
 
 
 def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_chosen):

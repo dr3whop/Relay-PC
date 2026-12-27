@@ -141,12 +141,14 @@ def activate(selected, guard, commit):
 
     def validated():
         root = api.window_snapshot(selected.handle)
-        if not api.session_snapshot().interactive or target(root, minimized=True, dialogs=True) != selected:
+        if not api.session_snapshot().interactive or not selected.matches(target(root, minimized=True, dialogs=True)):
             raise ValueError("The window changed before Relay could switch to it.")
         return root
 
     def request():
         root = validated()
+        if api.active_root_handle() not in (foreground, selected.handle):
+            raise ValueError("The foreground window changed. Desktop stopped without sending input.")
         if root.minimized:
             api._user32.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
         api._user32.SetForegroundWindow(hwnd)
@@ -167,9 +169,14 @@ def activate(selected, guard, commit):
     while time.monotonic() - started < 3:
         guard()
         active = api.active_root_handle()
+        if active and active not in (foreground, selected.handle):
+            raise ValueError("The foreground window changed. Desktop stopped without sending input.")
         if active == selected.handle:
-            current = target(api.window_snapshot(selected.handle), dialogs=True)
-            if selected.matches(current):
+            root = api.window_snapshot(selected.handle)
+            current = target(root, minimized=True, dialogs=True)
+            if not selected.matches(current):
+                raise ValueError("The window changed before Relay could switch to it.")
+            if not root.minimized:
                 return current
         elif not attempted and active == foreground and time.monotonic() - started >= .32:
             attempted = True
