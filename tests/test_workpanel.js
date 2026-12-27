@@ -223,6 +223,22 @@ test('Canvas sends only the selected span then saves a reusable copy',async()=>{
   assert.match(job.answer,/cobalt/);
 });
 
+test('Canvas keeps textarea offsets aligned with a Windows diagram file',async()=>{
+  const {panel,live,job,get,canvasCalls}=fixture(true);
+  job.output='flowchart.html';
+  live.read=async()=>'<pre><code id="source">flowchart TD\r\n  a["Draft"]\r\n  b["Review"]\r\n  a --&gt; b</code></pre>';
+  live.rewrite=async()=> 'Approval';
+  assert.ok(await panel.openCanvas(job,'file'));
+  const field=get('workText');
+  assert.equal(field.value,'flowchart TD\n  a["Draft"]\n  b["Review"]\n  a --> b');
+  const start=field.value.indexOf('Review');
+  field.setSelectionRange(start,start+6);
+  get('workInstruction').value='Use Approval';
+  await get('workRewrite').onclick();
+  assert.equal(canvasCalls[0].selection,'Review');
+  assert.equal(field.value,'flowchart TD\n  a["Draft"]\n  b["Approval"]\n  a --> b');
+});
+
 test('Canvas discards a replacement when the draft is edited during the request',async()=>{
   const {panel,live,job,get,edit}=fixture(true);
   let resolved;live.rewrite=()=>new Promise(yes=>{resolved=yes});

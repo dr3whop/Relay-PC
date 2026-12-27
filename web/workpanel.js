@@ -318,7 +318,8 @@ function setupWorkPanel({exportCopy,canvas}={}){
       if(latest?.state!=='done'||latest.output!==row.output||original(latest)!==original(row))return false;
       if(!item.text?.trim()||item.text.length>limit)throw Error('The artifact is empty or exceeds the Canvas length limit.');
     }catch(error){if(!automatic&&pass===opening&&sameSession())notify(error.message);return false;}
-    show(row,item.text,{item,available},automatic);
+    // Textareas use LF for selection offsets even when an artifact uses CRLF.
+    show(row,item.text.replace(/\r\n?/g,'\n'),{item,available},automatic);
     return true;
   }
   function observe(job){
