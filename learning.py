@@ -38,10 +38,16 @@ MAX_CASES = 64
 _INVALID = "This practice case is unavailable. Refresh the project."
 _PATTERN = re.compile(r"what fraction of the combined overrun came from (?:the )?"
                       r"([\w]+(?:[ -][\w]+){0,5}), as a percentage[?.]?")
-_REMEMBER = re.compile(r"^(?:remember that |/remember\s+)(.*)$", re.I)
+_REMEMBER = re.compile(
+    r"^(?:(?:remember|rember)\s+(?:that\s+|(?=(?:i|my)\b))|/remember\s+)(.*)$",
+    re.I,
+)
 _FORGET = re.compile(r"^(?:forget (?:my |that |the remembered )|/forget\s+)(.*)$", re.I)
 _SELF_FACT = re.compile(r"^(?:my |the )?(.{1,70}?) (?:is|are|has|have) (.+)$", re.I)
 _PREFERENCE = re.compile(r"^I (?:prefer|use|always use|usually use) (.+)$", re.I)
+_PREFERENCE_QUESTION = re.compile(
+    r"^what [\w -]{1,60} do i (?:usually )?use(?: for [\w -]{1,60})?[.?!]*$", re.I
+)
 _SENSITIVE = re.compile(
     r"\b(?:password|passphrase|secret|credentials?|(?:api|private|ssh|access)[ -]key|(?:access|auth|bearer)[ -]token)\b"
     r"|https?://[^/\s]+@|https?://\S*[?&][^=\s]+=", re.I)
@@ -135,6 +141,15 @@ def memory_command(prompt):
 
 def memory_message(prompt):
     return memory_command(prompt) or _extract_fact(prompt.strip()) is not None
+
+
+def saved_preference_question(core, project, prompt):
+    """Keep a question about a matching saved preference in ordinary Chat."""
+    if not _PREFERENCE_QUESTION.fullmatch(prompt.strip()) or not _facts_available(core, project):
+        return False
+    words = _keywords(prompt)
+    return any(len(words & _keywords(row["fact"])) >= 2
+               for row in preferences.remembered_facts(core, project))
 
 
 def remember_chat(core, job):

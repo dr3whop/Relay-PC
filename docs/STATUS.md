@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+After [PR #282](https://github.com/dr3whop/Relay-PC/pull/282), the installed Windows app resolved the four requested casual weather inputs to Los Angeles, Hamilton ZIP 45013, New York and Chicago. A new sweep reproduced a cross-chat recall failure after a misspelled memory command. The memory fix uses the existing Personal Chat fact storage and retrieval paths. Live desktop input remains blocked while Windows reports the screen-saver desktop.
+
 The hosted Windows gate passed 2,600 Python checks, 521 Node checks and dependency validation before [PR #274](https://github.com/dr3whop/Relay-PC/pull/274) merged. The installed Windows checkout matched the merge and restarted from a verified backup. The first post-merge live trial reproduced three weather requests that asked for a city already in the prompt. The weather handoff now recovers a safe location after Ora selects the capability.
 
 The MCP-enabled hosted check identified eight Python cases that assumed a canonical temporary directory. A Windows junction reproduced all eight failures. All 102 checks in the six affected modules passed after their fixtures resolved the temporary root. [Hosted check and merge evidence](https://github.com/dr3whop/Relay-PC/pull/274).

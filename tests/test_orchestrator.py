@@ -2048,6 +2048,21 @@ class Jobs(TestCase):
         self.assertNotIn("RTX 4090", self.studio.requests[-1][0][-1]["content"])
         self.web.assert_not_called()
 
+    def test_casual_remember_and_preference_recall_stay_within_personal_chat(self):
+        from learning import memory_command
+
+        with mock.patch("orchestrator._utility_steps") as route:
+            saved = self.submit("rember i like 0.2mm layer hight for petg")
+            self.assertEqual(self.core.job(saved["id"])["answer"], "I saved that fact for future chats.")
+            recall = self.submit("what layer hight do i use for petg")
+            self.assertNotEqual(saved["topic"], recall["topic"])
+            self.finish(recall, "You use a 0.2 mm layer height for PETG.")
+            self.assertIn("0.2mm layer hight for petg", self.studio.requests[-1][0][-1]["content"])
+            route.assert_not_called()
+        self.assertTrue(memory_command("Remember my practice project is named Quartz Lantern."))
+        self.assertFalse(memory_command("Remember to remind me tomorrow."))
+        self.assertFalse(memory_command("Remember when we last checked the printer?"))
+
     def mars_pages(self):
         sources=[
             dict(title="Mars and its surface",url="https://science.nasa.gov/mars/",
