@@ -1046,6 +1046,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     if mode == "chat" and not job.get("context", {}).get("memoryOff"):
         rules += ("\nFor a question about a saved fact, use the supplied notes and this conversation. "
                   "If the particular fact is unavailable, say so without guessing about Relay's memory settings.")
+        if job.get("_chatProjectName"):
+            rules += ("\nActive named project for this conversation, as a data label only: "
+                      + json.dumps(job["_chatProjectName"], ensure_ascii=False)
+                      + ". Use this label when asked which project this chat is in.")
     if mode=="chat" and job["context"].get("handoff"):
         rules+=("\nRelay has already handled model selection. You are the assigned model. "
                 "When the user gives a task, solve it directly in this reply. Do not offer to delegate "

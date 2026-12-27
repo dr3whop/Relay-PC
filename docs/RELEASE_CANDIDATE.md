@@ -2,6 +2,8 @@
 
 ## v1.0.0 stabilization evidence
 
+The project-name regression covers named project context, isolation between projects, and saved project-name recall in Personal Chat. Live Windows and physical iPhone Tailscale acceptance will run after the PC is synced.
+
 The older source package described below is an archived rehearsal. Track the current release gate in [known issues](KNOWN_ISSUES_V1.md) and the [implementation checkpoint](STATUS.md#implementation-checkpoint).
 
 | Runtime | Windows evidence |

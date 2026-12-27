@@ -1778,6 +1778,7 @@ class Relay:
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
+            job["_chatProjectName"] = project_spaces.chat_project_name(self, job)
             direct = None
             if job["context"].get("reviewDepth") in review.DEPTHS:
                 live.status("Checking the request and planning local checks")

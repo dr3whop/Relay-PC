@@ -195,6 +195,18 @@ def context_notes(core, project):
         return notes(core, project) if memory_enabled(core, project) else []
 
 
+def chat_project_name(core, job):
+    """Read identity from the queued job's scope, never the browser's current selection."""
+    project = job["project"]
+    if (job["origin"] != "desktop" or job["mode"] != "chat" or not _SPACE.fullmatch(project)
+            or job["context"].get("memoryOff") or job["context"].get("temporary")):
+        return ""
+    with core.lock:
+        if not memory_enabled(core, project):
+            return ""
+        return core.one("SELECT name FROM project_spaces WHERE id=?", project)["name"]
+
+
 def change_note(core, session, project, version, op, data):
     """The current note alone is stored. Edits and deletion require its displayed revision."""
     with core.lock, core.db:

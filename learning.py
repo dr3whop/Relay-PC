@@ -48,6 +48,9 @@ _PREFERENCE = re.compile(r"^I (?:prefer|use|always use|usually use) (.+)$", re.I
 _PREFERENCE_QUESTION = re.compile(
     r"^what [\w -]{1,60} do i (?:usually )?use(?: for [\w -]{1,60})?[.?!]*$", re.I
 )
+_REMEMBERED_PROJECT_QUESTION = re.compile(
+    r"^(?:what|which) project(?: name)? did i (?:ask you to remember|tell you to remember)[.?!]*$", re.I
+)
 _SENSITIVE = re.compile(
     r"\b(?:password|passphrase|secret|credentials?|(?:api|private|ssh|access)[ -]key|(?:access|auth|bearer)[ -]token)\b"
     r"|https?://[^/\s]+@|https?://\S*[?&][^=\s]+=", re.I)
@@ -145,9 +148,14 @@ def memory_message(prompt):
 
 def saved_preference_question(core, project, prompt):
     """Keep a question about a matching saved preference in ordinary Chat."""
-    if not _PREFERENCE_QUESTION.fullmatch(prompt.strip()) or not _facts_available(core, project):
+    prompt = prompt.strip()
+    project_recall = _REMEMBERED_PROJECT_QUESTION.fullmatch(prompt)
+    if not (project_recall or _PREFERENCE_QUESTION.fullmatch(prompt)) or not _facts_available(core, project):
         return False
     words = _keywords(prompt)
+    if project_recall:
+        return any("project" in _keywords(row["fact"])
+                   for row in preferences.remembered_facts(core, project))
     return any(len(words & _keywords(row["fact"])) >= 2
                for row in preferences.remembered_facts(core, project))
 
