@@ -126,7 +126,7 @@ _HELP_ALIASES = {
     "desktop": "desktop screen keyboard mouse click clicks",
     "handoff": "handoff handoffs hand delegate delegation delegating transfer transferring specialist specialists",
     "media": "media comfyui image images video videos music render",
-    "mesh": "mesh geometry triangles watertight manifold stl 3mf",
+    "mesh": "mesh geometry triangles watertight manifold stl 3mf silhouette extrusion preflight",
     "watchdog": "watchdog monitor monitoring alerts reflex reflexes watches notifications",
     "macro": "macro macros preset presets layout layouts",
     "gallery": "gallery galleries artifacts exports",

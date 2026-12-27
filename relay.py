@@ -1377,6 +1377,11 @@ class Relay:
             if isinstance(last, dict):
                 kind, _ = orchestrator.domain_step(last["tool"], last["arguments"])
             context = self.job(job["id"])["context"]
+            if isinstance(last, dict) and last.get("_photo_mesh"):
+                if artifact:
+                    context["photoMesh"] = dict(name=output,sha256=hashlib.sha256(content).hexdigest())
+                elif last.get("_photo_mesh_sha"):
+                    context["photoMesh"] = dict(name=last["arguments"]["file"],sha256=last["_photo_mesh_sha"])
             if kind == "route_message":
                 if isinstance(last, dict) and last["arguments"].get("clarification") == "music_style":
                     context["toolResult"] = "music_style"

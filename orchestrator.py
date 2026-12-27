@@ -1,5 +1,6 @@
 """Route requests into Relay capabilities without granting new access."""
 import json
+from hashlib import sha256
 from io import BytesIO
 import os
 import re
@@ -1715,6 +1716,7 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
     answers, artifacts = [], []
     bridge = getattr(core, "mcp", None)
     previous_tool, previous_answer = None, None
+    previous_artifact = None
     for number, step in enumerate(steps, 1):
         authorize()
         kind = step if isinstance(step, str) else step["tool"]
@@ -1728,6 +1730,11 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
         if isinstance(step, dict) and kind.startswith("mcp_") and bridge:
             step = dict(step, arguments=bridge.resolve(kind, step["arguments"], previous_tool, previous_answer))
         selected = dict(job, context=dict(job["context"], chatUtility=step))
+        photo_input = (previous_artifact if previous_tool == "vectorize" and kind == "mesh_repair"
+                       and isinstance(step, dict) and step.get("_photo_mesh") else None)
+        if photo_input:
+            check(Path(photo_input[0]).suffix.lower() == ".stl", "The image trace did not produce an STL.")
+            selected["_photo_mesh_input"] = photo_input
         try:
             if isinstance(step, dict) and step.get("_route_pass"):
                 _utility_blocker(core, kind, step["arguments"])
@@ -1749,11 +1756,14 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
             else:
                 raise ValueError(f"{label}: {error}") from error
         previous_tool, previous_answer = kind, answer
+        previous_artifact = artifact
         display_artifact = None
         if kind != "route_message":
             answer, display_artifact = present_tool_result(answer, job.get("prompt", ""))
         answers.append(f"## {label}\n\n{answer}" if len(steps) > 1 else answer)
         if artifact:
+            if photo_input:
+                artifacts.remove(photo_input)
             artifacts.append(artifact)
         if display_artifact:
             artifacts.append(display_artifact)
@@ -1805,23 +1815,36 @@ def _barcode_utility(core, job, arguments):
 def _mesh_utility(core, job, arguments):
     try:
         from bambu_print_studio import describe_mesh_preflight, preflight_mesh
-        from mesh_repair import inspect_or_repair
+        from mesh_repair import inspect_or_repair, scale_stl
     except ImportError as error:
         raise ValueError("Start Relay with Start.cmd to install its local mesh packages.") from error
 
-    name, raw = _utility_input(core, job, {".stl", ".3mf"}, "Attach one STL or 3MF mesh.", arguments)
+    name, raw = job.get("_photo_mesh_input") or _utility_input(
+        core, job, {".stl", ".3mf"}, "Attach one STL or 3MF mesh.", arguments)
+    step = job["context"]["chatUtility"]
+    if isinstance(step, dict) and (expected_sha := step.get("_photo_mesh_sha")):
+        check(sha256(raw).hexdigest() == expected_sha, "The saved STL changed. Attach it explicitly.")
     action = arguments.get("action", "inspect").casefold()
-    check(action in ("inspect", "repair"), "Choose whether to inspect the mesh or export a repaired copy.")
+    check(action in ("inspect", "repair", "scale"), "Choose whether to inspect, repair or scale the mesh.")
     extension = Path(name).suffix.lower()
     output_format = arguments.get("format", "3mf").casefold()
-    report, repaired = inspect_or_repair(raw, extension, repair=action == "repair", output_format=output_format)
+    if action == "scale":
+        check(extension == ".stl" and arguments.get("format","stl").casefold() == "stl",
+              "Attach one STL to save a scaled STL copy.")
+        output_format = "stl"
+        report, repaired = scale_stl(raw, factor=arguments.get("scale_factor"), width_mm=arguments.get("width_mm"))
+    else:
+        report, repaired = inspect_or_repair(raw, extension, repair=action == "repair", output_format=output_format)
     checked = preflight_mesh(repaired if repaired is not None else raw,
                              "." + output_format if repaired is not None else extension,
                              material=arguments.get("material", ""), feed_route=arguments.get("feed_route", ""))
+    if job.get("_photo_mesh_input"):
+        check(not any(issue["code"] == "mesh_topology" for issue in checked["issues"]),
+              "The traced image did not produce a closed mesh. Try a simpler high-contrast image.")
     report += "\n\n" + describe_mesh_preflight(checked)
     if repaired is None:
         return report, None
-    tail = f"_repaired.{output_format}"
+    tail = f"_scaled.{output_format}" if action == "scale" else f"_repaired.{output_format}"
     stem = Path(name).stem[:NAME_LIMIT - len(tail)].rstrip(" .")
     if os.name != "nt":
         stem = stem.encode()[:255 - len(tail)].decode(errors="ignore").rstrip(" .")
@@ -3224,6 +3247,51 @@ def _explicit_file_inspection(prompt, files):
     return None
 
 
+_PHOTO_STL = re.compile(
+    r"^(?:(?:turn|convert|transform|trace|extrude)\b.{0,90}\b(?:image|photo|picture|attachment|outline|it|this)\b"
+    r"|(?:make|create|generate|export)\b.{0,90}\bstl\b.{0,40}\bfrom\b).{0,150}$", re.I)
+_MESH_PERCENT = re.compile(
+    r"\b(?:make|scale|resize|enlarge|shrink) (?:it|(?:the |this |that )?(?:mesh|stl|model)) "
+    r"(?:(?P<direction>up|down) by |by |to )?(?P<percent>\d{1,3}(?:\.\d{1,3})?)\s*%"
+    r"(?: (?P<relative>larger|bigger|smaller))?", re.I)
+_MESH_WIDTH = re.compile(
+    r"\b(?:make|scale|resize) (?:it|(?:the |this |that )?(?:mesh|stl|model)) (?:to )?"
+    r"(?P<width>\d{1,5}(?:\.\d{1,3})?)\s*mm (?:wide|in width)\b", re.I)
+_MESH_PREFLIGHT = re.compile(r"\b(?:preflight|bed fit|fit (?:on|in) (?:the |a )?(?:Bambu )?P1S)\b", re.I)
+_MESH_CHECK = re.compile(r"^(?:(?:re-?)?check|verify|test|run|preflight|does it fit)\b", re.I)
+
+
+def _photo_mesh_decision(core, actor, data, anchor, text):
+    if _ADVICE.match(text) or _CHAT_ONLY.search(text) or _NO_ACTION.search(text):
+        return None
+    files = data.get("files", [])
+    scale = {}
+    if width := _MESH_WIDTH.search(text):
+        scale = {"width_mm": float(width["width"])}
+    elif percent := _MESH_PERCENT.search(text):
+        amount = float(percent["percent"]) / 100
+        relative = (percent["direction"] or percent["relative"] or "").casefold()
+        scale = {"scale_factor": 1 - amount if relative in ("down", "smaller")
+                 else 1 + amount if relative else amount}
+    mesh = dict(tool="mesh_repair", arguments=dict(action="scale", **scale) if scale else {"action": "inspect"},
+                _photo_mesh=True)
+    if (len(files) == 1 and isinstance(files[0], str) and Path(files[0]).suffix.lower() in IMAGE_TYPES
+            and re.search(r"\bstl\b", text, re.I) and _PHOTO_STL.fullmatch(text)):
+        trace = dict(tool="vectorize", arguments={"file": files[0], "format": "stl"}, _photo_mesh=True)
+        plan = (trace, mesh) if scale or _MESH_PREFLIGHT.search(text) else trace
+        return Decision("utility", data["prompt"], utility=plan)
+    if files or not (scale or _MESH_CHECK.match(text) and _MESH_PREFLIGHT.search(text)):
+        return None
+    with core.lock:
+        prior = _previous_turn(core,actor["id"],data.get("topic",""),anchor,immediate=True)
+    if not prior or prior["state"] != "done" or not (artifact := prior["context"].get("photoMesh")):
+        return None
+    mesh["_photo_mesh_sha"] = artifact["sha256"]
+    mesh["arguments"]["file"] = artifact["name"]
+    return Decision("utility", data["prompt"], prior=prior["id"], utility=mesh,
+                    inherited_files=(artifact["name"],))
+
+
 def _explicit_video_reply(core, actor, data, anchor, text):
     if not _VIDEO_REPLY.match(text) or not (topic := data.get("topic")):
         return None
@@ -3281,6 +3349,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if core.offline:
         return Decision("chat",prompt)
     if not research and not data.get("assistantProfile"):
+        if photo := _photo_mesh_decision(core, actor, data, anchor, text):
+            return photo
         if step := explicit_prompt_rewrite(data):
             return Decision("utility", prompt, utility=step)
         if kind == "chat" and not (files or data.get("links") or data.get("targets")):

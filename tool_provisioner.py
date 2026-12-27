@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 PREF = "feature_packs"
 WIZARD_DONE = "feature_pack_setup_done"
 PACKS = {
-    "maker": ("3D Printing & Maker", "About 150 MB", ("trimesh>=5.2.6,<6", "networkx>=3.5,<3.6"),
+    "maker": ("3D Printing & Maker", "About 150 MB", ("trimesh>=5.2.6,<6", "networkx>=3.5,<3.6", "shapely>=2.1,<3"),
               "Configure the Bambu printer in Connections for printer status or controls."),
     "voice": ("Voice & Document OCR", "About 1.2–2.5 GB",
               ("pywhispercpp>=1.5.1,<2", "faster-whisper==1.2.1", "rapidocr>=3,<4",

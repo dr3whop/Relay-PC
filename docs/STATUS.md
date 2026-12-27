@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+The soak fixes cover project-name recall, verified chart and slide exports, photo-to-STL scaling and P1S geometry preflight, and window identity during macro replay. The regression suites run on hosted Windows. Run the installed app acceptance and physical iPhone Tailscale trial after syncing the PC. See the [soak issues and remaining checks](KNOWN_ISSUES_V1.md).
+
 After the Windows desktop returned to interactive mode, the installed app with Ora rediscovered windows through MCP, highlighted an empty field in Guide me, entered `R-728` exactly once in Act for me, and cancelled active jobs through both Stop and Ctrl+Shift+F8. A disposable named workspace restored its original native window bounds. Two macro trials stopped at foreground or window-identity verification. The clipboard was preserved because it held rich content. [PR #285](https://github.com/dr3whop/Relay-PC/pull/285) passed 2,603 Python checks, 521 Node checks and dependency validation. Live verification confirmed that a Word paper request inherited the one-publisher research, applied the independent-publisher gate and saved no file.
 
 Eight trial rounds exercised the workflows that were available. The six follow-up rounds passed 91 of 97 automated checks, including the nine-turn context trial and cross-chat PETG preference recall. Explicit project-name recall continued to route to episodic memory. Opening both Word exports showed that their five links all came from Wikipedia. The research-to-paper handoff now applies the documented independent-publisher gate.

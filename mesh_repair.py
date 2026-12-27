@@ -176,6 +176,28 @@ def inspect_mesh(raw, extension):
     return _statistics(_read_meshes(raw, extension))
 
 
+def scale_stl(raw, *, factor=None, width_mm=None):
+    """Scale a closed STL uniformly about its origin and verify the serialized copy."""
+    meshes = _read_meshes(raw, ".stl")
+    before = _statistics(meshes)
+    check(before["volumes"] and not before["non_manifold"] and not before["degenerate"],
+          "Scaling requires a closed, manifold STL.")
+    check((factor is None) != (width_mm is None), "Specify a scale factor or a target width in millimeters.")
+    if width_mm is not None:
+        factor = width_mm / before["dimensions"][0]
+    expected = np.array(before["dimensions"]) * factor
+    check(0.01 <= factor <= 100 and np.all(expected <= 10_000),
+          "Choose a scale between 1% and 10,000% and dimensions up to 10,000 mm.")
+    for mesh in meshes:
+        mesh.apply_scale(factor)
+    scaled = trimesh.util.concatenate(meshes).export(file_type="stl")
+    after = inspect_mesh(scaled, ".stl")
+    check(after["faces"] == before["faces"] and after["volumes"] and not after["non_manifold"]
+          and not after["degenerate"] and np.allclose(after["dimensions"], expected, rtol=1e-5, atol=.001),
+          "The scaled STL did not preserve the verified geometry.")
+    return _describe(after), scaled
+
+
 def inspect_or_repair(raw, extension, *, repair=False, output_format="stl"):
     check(output_format in {"stl", "3mf"}, "Choose STL or 3MF for the repaired model.")
     meshes = _read_meshes(raw, extension)

@@ -2,7 +2,14 @@
 
 ## v1.0.0 stabilization evidence
 
-The project-name regression covers named project context, isolation between projects, and saved project-name recall in Personal Chat. Live Windows and physical iPhone Tailscale acceptance will run after the PC is synced.
+The four code items from the v1.0.0 soak are resolved in code and hosted Windows CI. Live verification on the synced Windows installation and a physical iPhone over Tailscale remains pending.
+
+| Soak item | Regression coverage |
+| --- | --- |
+| Project-name recall | Named project context, project isolation, Temporary Chat isolation and Personal Chat saved-fact recall. |
+| Chart and slide exports | Reopen a native Excel chart, and reopen five PowerPoint slides with notes and verified hyperlinks. |
+| Photo-to-STL | Reopen both the original extrusion and a scaled copy, and run geometry preflight for the P1S. |
+| Desktop macro replay | Accept a title change on the same window and stop on unexpected foreground changes. |
 
 The older source package described below is an archived rehearsal. Track the current release gate in [known issues](KNOWN_ISSUES_V1.md) and the [implementation checkpoint](STATUS.md#implementation-checkpoint).
 
