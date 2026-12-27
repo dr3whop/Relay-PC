@@ -33,6 +33,11 @@ _FORMAT = ("string", "Requested output format.")
 _TEXT = ("string", "Text supplied by the user.")
 _URL = ("string", "User-supplied URL.")
 TOOLS = {
+    "feature_packs_status": _tool(
+        "Explain which modular feature packs are enabled and where to enable, install or disable them.",
+        output="Enabled feature packs and setup directions.",
+        scope="Read only in Personal on the PC. Change packs in Settings → Feature Packs.",
+        downstream=("pc_health",)),
     "shadow_eval_status": _tool(
         "Read the latest synthetic shadow replay of routing and ordered chains on the active model.",
         output="Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences.",
@@ -348,6 +353,22 @@ DEVELOPER_CHAT_TOOLS = frozenset({"dataset_curator", "prompt_ab_tester"})
 COMPATIBILITY_TOOLS = {tool:domain for domain, actions in DOMAIN_SUB_ACTIONS.items() for tool in actions.values()}
 DISCOVERABLE_TOOLS = frozenset(TOOLS) - COMPATIBILITY_TOOLS.keys() - DEVELOPER_CHAT_TOOLS
 
+PACK_TOOLS = {
+    "maker": frozenset({"maker", "bambu_printer_bridge", "bambu_print_studio", "slicer_inspector", "vectorize",
+                        "stl_cad_generator", "mesh_repair", "filament_tracker", "print_bed_packer", "nozzle_advisor",
+                        "bench_mode"}),
+    "voice": frozenset(),
+    "media": frozenset({"comfy_ace_studio", "comfy_workflow_manager", "audio_mastering", "revise_media",
+                        "video", "music"}),
+    "desktop": frozenset({"google_home_bridge", "bluetooth_audio_switcher", "clipboard_history"}),
+}
+TOOL_PACK = {tool: pack for pack, names in PACK_TOOLS.items() for tool in names}
+TOOL_PACK["caption"] = "voice"
+
+def blocked_pack_tools(enabled):
+    return frozenset(tool for tool, pack in TOOL_PACK.items() if pack not in enabled)
+
+
 for domain, actions in DOMAIN_SUB_ACTIONS.items():
     spec = TOOLS[domain]
     spec["parameters"]["properties"]["sub_action"] = {
@@ -553,10 +574,10 @@ def missing_inputs(name, arguments, *, attached=False, additional=None):
 
 
 @lru_cache(maxsize=1)
-def build_capability_manifest():
+def build_capability_manifest(blocked=frozenset()):
     """Stable across users, configuration changes and requests for KV prefix reuse."""
     rows = ["Relay capability catalog. Parameters are optional unless marked required."]
-    for name in sorted(DISCOVERABLE_TOOLS):
+    for name in sorted(DISCOVERABLE_TOOLS - blocked):
         tool = TOOLS[name]
         parameters = ", ".join(tool["parameters"]["properties"])
         required = ", ".join("/".join(group) for group in _INPUTS.get(name, ()))
@@ -571,23 +592,25 @@ def build_capability_manifest():
         outputs = f" Output: {tool['output']} Scope: {tool['scope']}"
         sub_actions = DOMAIN_SUB_ACTIONS.get(name,{})
         for action, operation in sub_actions.items():
+            if operation in blocked:
+                continue
             contract = TOOLS[operation]
             groups = _INPUTS.get(operation,())
             fields = ", ".join(contract["parameters"]["properties"]) or "none"
             mandatory = ", ".join("/".join(group) for group in groups) or "none"
             outputs += (f" {action} inputs: {fields}. Required: {mandatory}. "
                         f"Output: {contract['output']} Scope: {contract['scope']}")
-        downstream = tuple(dict.fromkeys(COMPATIBILITY_TOOLS.get(key,key) for key in tool["downstream"]))
+        downstream = tuple(dict.fromkeys(COMPATIBILITY_TOOLS.get(key,key) for key in tool["downstream"] if key not in blocked))
         links = f" Related next steps: {', '.join(downstream)}." if downstream else ""
         rows.append(f"{name}: {tool['purpose']}{details}{outputs}{links}")
     return "\n".join(rows)
 
 
-@lru_cache(maxsize=1)
-def compact_capability_manifest():
+@lru_cache(maxsize=16)
+def compact_capability_manifest(blocked=frozenset()):
     """Keep descriptions and argument names in a stable first-pass prefix."""
     rows = []
-    for name in sorted(DISCOVERABLE_TOOLS):
+    for name in sorted(DISCOVERABLE_TOOLS - blocked):
         entry = TOOLS[name]
         purpose = entry["purpose"]
         actions = DOMAIN_SUB_ACTIONS.get(name)
@@ -595,7 +618,7 @@ def compact_capability_manifest():
             first = next(iter(actions))
             purpose = purpose.split(f" {first}:",1)[0] + " Sub-actions: " + "; ".join(
                 f"{action}={TOOLS[operation]['purpose'].split('. ',1)[0]}"
-                for action,operation in actions.items())
+                for action,operation in actions.items() if operation not in blocked)
         rows.append(f"{name}: {purpose} | {','.join(entry['parameters']['properties'])}")
     return "\n".join(rows)
 

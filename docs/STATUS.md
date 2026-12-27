@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Modular feature packs and first launch
+
+The core setup launcher selects a core-only environment for a fresh Windows install. Personal Settings offers 3D Printing & Maker, Voice & Document OCR, Media Studio, and Desktop Vision & Smart-Home. The first-launch wizard can check four local service APIs and leave packs for later. Feature pack switches affect new requests. Existing profiles default to all four enabled. External model weights and optional service runtimes are managed separately.
+
+Verified in a fresh Windows core environment and isolated Edge session. The wizard installed Maker dependencies, disabled the pack and completed setup. The existing Whisper file matched the pinned checksum.
+
 ### Shadow routing replay
 
 Improve Relay can replay fixed routing cases against the active model and report ordered chains and p95 Pass 1 time. Optional idle replays follow model changes. A diff based on measured route differences goes through manual source review.

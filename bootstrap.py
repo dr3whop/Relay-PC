@@ -130,6 +130,10 @@ def ensure_local_tool(package_name, import_name=None, post_install_cmd=None):
         raise ValueError("Optional tool provisioning is disabled for this Relay process.")
     if os.environ.get("RELAY_OFFLINE") == "1" or (ROOT / ".venv-offline") in Path(sys.prefix).parents:
         raise ValueError("Optional tool provisioning is unavailable in offline mode.")
+    if package_name in {"faster-whisper", "playwright"}:
+        from tool_provisioner import provisioned_python
+        if packed := provisioned_python("voice"):
+            return packed
     if not python.is_file() or venv.resolve() != venv:
         raise ValueError("Start Relay to set up its local Python environment first.")
     env = {key: value for key, value in os.environ.items()
@@ -205,13 +209,15 @@ def online_python():
         print("Creating Relay's isolated Python environment...", flush=True)
         subprocess.run([sys.executable, "-m", "venv", str(env)], check=True)
     marker = env / "relay-dependencies.txt"
-    digest = hashlib.sha256((ROOT / "requirements.txt").read_bytes()).hexdigest()
+    lean = (env / "relay-core-only").is_file()
+    requirements = "tools/installer/requirements-core.txt" if lean else "requirements.txt"
+    digest = hashlib.sha256((ROOT / requirements).read_bytes()).hexdigest()
     if not marker.exists() or marker.read_text() != digest:
         print("First start: downloading packages from PyPI. Leave this window open.", flush=True)
         subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-                        "--only-binary=:all:", "-r", "requirements.txt"], check=True)
+                        "--only-binary=:all:", "-r", requirements], check=True)
         marker.write_text(digest)
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not lean:
         _repair_windows_whisper(python)
     return python
 

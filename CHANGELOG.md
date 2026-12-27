@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 26, 2026 · Modular feature packs
+
+Added a Windows core setup launcher and a first-launch wizard. Personal Settings can enable or disable optional packs, provision isolated dependencies, verify the lightweight Whisper model and check local service compatibility. Existing installations keep their current features by default.
+
 ## December 26, 2026 · Shadow routing replay
 
 Run fixed routing cases on the active model, report accuracy, chain completeness and p95 latency, and route proposed fixes through manual source review.

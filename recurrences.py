@@ -576,6 +576,7 @@ def watch_prints(core):
     from orchestrator import bridge_settings
     from event_reflexes import settings as reflex_settings
     from episodic_memory import record_printer
+    from tool_provisioner import enabled
 
     previous = None
     active_print = None
@@ -583,7 +584,7 @@ def watch_prints(core):
         with core.lock:
             if core.stopping.is_set():
                 return
-            settings = bridge_settings(core, "bambu_printer_bridge")
+            settings = bridge_settings(core, "bambu_printer_bridge") if "maker" in enabled(core) else {}
         if settings != previous:
             core.print_watchdog.reset()
             with core.lock:
@@ -603,7 +604,7 @@ def watch_prints(core):
                 with core.lock:
                     if core.stopping.is_set():
                         return
-                    if bridge_settings(core, "bambu_printer_bridge") == settings:
+                    if "maker" in enabled(core) and bridge_settings(core, "bambu_printer_bridge") == settings:
                         core.print_watchdog.observe(snapshot)
                         core.reflexes.observe_print(reflex_settings(core), snapshot, core.print_watchdog.view()["alerts"])
                         state = snapshot.get("print_state")
