@@ -11,7 +11,7 @@ from tools import offline_workload as child
 
 class OfflineTrialTests(TestCase):
     def setUp(self):
-        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
         self.box=mock.Mock(root=self.root,job=13)
         self.enterContext(mock.patch.object(check,"isolated")).return_value.__enter__.return_value=self.box
         self.enterContext(mock.patch.object(check,"_interpreter",return_value=self.root/"python"))

@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Hosted Windows checks
+
+Run the full Relay check on Windows pull requests. Resolve temporary test fixtures to their canonical paths so the suite also works when a runner uses a path alias.
+
 ## December 27, 2026 · Read aloud feedback
 
 Read aloud displays elapsed preparation time until playback begins.

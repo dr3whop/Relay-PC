@@ -25,7 +25,7 @@ def example_binary(path, subsystem=2):
 
 class AppTests(TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve(strict=True)
         self.folder = self.root / "Program Files"
         self.exe = example_binary(self.folder / "Editor" / "Editor.exe")
         self.editor = apps.App("Editor", str(self.exe))

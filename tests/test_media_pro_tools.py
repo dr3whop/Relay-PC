@@ -101,7 +101,7 @@ class AudioTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve(strict=True)
         self.wav = self.root / "input track.wav"
 
     def write_wav(self, payload, width=2, channels=1, rate=8000):
