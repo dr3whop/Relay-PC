@@ -9,6 +9,12 @@ import re
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+_PRIMARY_CITIES = {
+    "la": "Los Angeles, CA",
+    "nyc": "New York, NY",
+    "sf": "San Francisco, CA",
+    "chicago": "Chicago, IL",
+}
 _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 _FORECAST = "https://api.open-meteo.com/v1/forecast"
 _NWS = "https://api.weather.gov"
@@ -134,6 +140,7 @@ def location_reply(text):
 
 
 def _geocode(query, cancelled):
+    query = _PRIMARY_CITIES.get(query.casefold(), query)
     if match := _ZIP.search(query):
         zipcode = match[1]
         try:
@@ -341,4 +348,5 @@ def format_forecast(forecast, request):
                                           if saturday <= day.day <= saturday + timedelta(days=1)))
     outlook("3-day outlook", forecast.days[:3])
     lines.extend(("", f"Source: [{forecast.source}]({forecast.source_url})"))
+    lines.extend(("", "For a different location, ask for the weather in another city or ZIP code."))
     return "\n".join(lines)
