@@ -2478,6 +2478,57 @@ class Jobs(TestCase):
         self.assertEqual(body.count("https://www.esa.int/mars/dust"),1)
         self.pages.assert_called_once()
 
+    def test_print_log_followup_exports_verified_chart_from_scoped_revision(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        source = (Path(__file__).resolve().parents[1] / "docs/samples/print-log.xlsx").read_bytes()
+        self.core.desk.store("print-log.xlsx", source, upload=True)
+        self.core.dispatch("workbook_access", {"enabled": True}, "desktop", self.owner)
+        question = "Which part used the most extra filament? Show the cells and the math."
+        prompt = "Verify all three differences and save a downloadable Excel copy with a chart."
+        first = self.submit(question, files=["print-log.xlsx"])
+        self.assertTrue(self.core.process_one())
+        self.assertIn("66", self.core.job(first["id"])["answer"])
+        with self.assertRaisesRegex(ValueError, "Attach one CSV or XLSX"):
+            self.submit(prompt)
+        task = self.submit(prompt, topic=first["topic"])
+        self.assertTrue(self.core.process_one())
+        row = self.core.job(task["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        book = load_workbook(BytesIO(self.core.desk.read(row["output"])))
+        sheet = book["Report"]
+        self.assertEqual([cell.value for cell in sheet["D"][1:]], [12, 66, 12, 90])
+        series = sheet._charts[0].series[0]
+        self.assertEqual(series.cat.strRef.f, "'Report'!$A$2:$A$4")
+        self.assertEqual(series.val.numRef.f, "'Report'!$D$2:$D$4")
+        self.assertEqual(self.core.desk.read("print-log.xlsx"), source)
+        self.assertEqual(self.studio.requests, [])
+
+    def test_slide_followup_completes_public_sources_and_preserves_presenter_notes(self):
+        from io import BytesIO
+        from pptx import Presentation
+
+        self.mars_pages()
+        first, second = [dict(row, kind="page", independent=True, accessed="2026-12-27")
+                         for row in self.web.return_value]
+        with mock.patch("web_research.gather", side_effect=[[first], [second]]) as gather:
+            search = self.submit("Research Mars. Give me a short summary with sources.")
+            self.finish(search, "Mars is red [1].")
+            task = self.submit("Make five slides from that research with presenter notes.", topic=search["topic"])
+            draft = "\n---\n".join(f"Mars topic {n}\n- Iron oxides color Martian dust [1][2]."
+                                    "\nNotes: Explain the evidence for the audience." for n in range(1,6))
+            row = self.finish(task,draft)
+        self.assertEqual(gather.call_count, 2)
+        self.assertEqual(gather.call_args.args[0], gather.call_args_list[0].args[0])
+        self.assertEqual(gather.call_args.kwargs["previous"], {first["url"]})
+        deck = Presentation(BytesIO(self.core.desk.read(row["output"])))
+        self.assertEqual(len(deck.slides), 5)
+        self.assertIn("Explain the evidence", deck.slides[0].notes_slide.notes_text_frame.text)
+        links = {run.hyperlink.address for slide in deck.slides if slide.has_notes_slide
+                 for p in slide.notes_slide.notes_text_frame.paragraphs for run in p.runs}
+        self.assertTrue({first["url"], second["url"]} <= links, links)
+
     def test_analysis_rechecks_dollar_sums_before_any_save(self):
         import review
         for text in ("$100 + $690 + $45 = $835", "$20 + $30 = $40 + $10", "$0.10 + $0.20 = $0.30"):

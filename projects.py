@@ -153,12 +153,19 @@ class ProjectDesk:
 _COPY = re.compile(
     r"(?:please )?(?:(?:read|check|analyze) (?:the |my |this )?(?:attached |sample )?"
     r"(?:print[ -]log|workbook|spreadsheet|file)(?:,? (?:and |then )?))?"
-    r"(?:add|calculate|compute) (?:the )?(?:difference(?:s)?|extra grams|extra_g)"
+    r"(?:add|calculate|compute|verify) (?:all (?:three |3 )?)?(?:the )?"
+    r"(?:(?:material|filament) )?(?:difference(?:s)?|extra grams|extra_g)"
     r"(?: (?:for|on) (?:each|every) (?:part|row)| per (?:part|row))?"
     r"(?:,? (?:and |then )?)(?:save|make|create|export) (?:it as )?(?:a |the )?"
-    r"(?:(?:separate|new|verified|excel|xlsx) )*(?:workbook|copy|spreadsheet|file)"
+    r"(?:(?:separate|new|verified|downloadable|excel|xlsx) )*(?:workbook|copy|spreadsheet|file)"
+    r"(?P<chart> with (?:a |an )?(?:bar |column )?chart)?"
     r"(?P<open>,? (?:and |then )?open (?:it|the (?:verified |new )?(?:copy|workbook|file|result)))?[.!]?",
     re.I)
+
+
+def workbook_chart_requested(prompt):
+    match = _COPY.fullmatch(" ".join(prompt.split()))
+    return bool(match and match["chart"])
 
 
 def workbook_request(data, prompt, files):

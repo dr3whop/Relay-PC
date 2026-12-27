@@ -20,6 +20,7 @@ from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from desk import check, slide_sections
+from web_pages import allowed as public_link
 
 
 def supplied_series(prompt):
@@ -157,6 +158,7 @@ class Slide:
     points: list = field(default_factory=list)
     notes: list = field(default_factory=list)
     references: list = field(default_factory=list)
+    reference_links: dict = field(default_factory=dict)
     footer: str = ""
     picture: int = 0
     alt: str = ""
@@ -251,7 +253,11 @@ def parse(part, pictures=(), sources=()):
     refs = set(re.findall(r"\[(\d{1,2})\]", part))
     for n, source in enumerate(sources, 1):
         if str(n) in refs:
-            page.references.append(f"[{n}] {source['title']} — {source['url']}")
+            url = source["url"]
+            line = f"[{n}] {source['title']} — {url}"
+            page.references.append(line)
+            if public_link(url):
+                page.reference_links[line] = url
     # When a writer returned prose, keep the first complete sentence visible.
     # Preserve its supporting detail and citations in Presenter View.
     if len(page.points) == 1 and len(page.points[0]) > 160:
@@ -385,10 +391,13 @@ def _notes(page):
 
 
 def _write_notes(slide, page):
-    for i, (line, item) in enumerate(_notes(page)):
+    rows = _notes(page)
+    for i, (line, item) in enumerate(rows):
         frame = slide.notes_slide.notes_text_frame
         p = frame.add_paragraph() if i else frame.paragraphs[0]
         p.text = line
+        if i >= len(rows) - len(page.references) and line in page.reference_links:
+            p.runs[0].hyperlink.address = page.reference_links[line]
         _font(p, 12, INK, not item)
         if item:
             _bullet(p, 15)
@@ -647,11 +656,14 @@ def verify(deck, body, pictures=(), sources=()):
                 lines.append(shape)
             else:
                 raise ValueError(error)
-        notes = slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else ""
+        frame = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+        notes = frame.text if frame else ""
+        links = [r.hyperlink.address for p in frame.paragraphs for r in p.runs if r.hyperlink.address] if frame else []
         check(text == expected and tables == ([page.table] if page.table else [])
               and charts == ([page.chart] if page.chart else [])
               and images == ([(pictures[page.picture-1].data, page.alt)] if page.picture else [])
-              and notes == "\n".join(s for s,_ in _notes(page)), error)
+              and notes == "\n".join(s for s,_ in _notes(page))
+              and links == list(page.reference_links.values()), error)
         if page.takeaways:
             check(any(shape.name == "Executive takeaways" for shape in slide.shapes), error)
         if page.diagram:

@@ -42,6 +42,10 @@ The numbers refer to the [20 evaluation cases](EVALUATION.md). Each row describe
 | 17–19 | Synthetic speech and a local decoder test voice amounts. A CPU ComfyUI sample and delayed response simulations cover a single render. A closed-app schedule and two restarts test one workbook. |
 | 20 | [Disconnected trial](DISCONNECTED.md) tests staged Windows processes, a new environment, local inference, document and image work, dictation with the optional fixture and a cold process restart. Its network trace excludes the browser and other desktop applications. |
 
+## Verified Office exports after the v1.0.0 soak
+
+The Excel regression reopens the verified print-log copy with a native chart tied to the three differences. The PowerPoint regression reopens the requested five slides and checks the presenter notes and source hyperlinks. Repeat both workflows on the synced Windows installation with native Office and live public retrieval.
+
 ## Before a stable release
 
 - Repeat a keyboard-only session at 200% zoom, in the narrow layout and with a screen reader on Windows. Check focus in the sidebar, settings, steering and Stop. Automated contrast and markup tests do not establish end-to-end accessibility.

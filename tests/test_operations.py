@@ -106,7 +106,7 @@ class OperationTests(TestCase):
         self.launch.assert_called_once()
 
     def test_stop_or_revocation_before_publication(self):
-        def stop_after_stage(raw, report):
+        def stop_after_stage(raw, report, *, chart=False):
             self.guard.side_effect = Stopped()
             return True
 
@@ -217,9 +217,9 @@ class OperationTests(TestCase):
         self.source.write_bytes(DATA)
         verify = workbook.verify_copy
 
-        def change(raw, report):
+        def change(raw, report, *, chart=False):
             self.source.write_bytes(DATA + b"Changed,2,4")
-            return verify(raw, report)
+            return verify(raw, report, chart=chart)
 
         with mock.patch.object(workbook, "verify_copy", change), self.assertRaisesRegex(ValueError, "source changed"):
             self.execute()

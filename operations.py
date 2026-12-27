@@ -196,10 +196,10 @@ def _publish(temp, dest):
         temp.unlink()
 
 
-def _stage(core, op, guard, folder, report):
+def _stage(core, op, guard, folder, report, *, chart=False):
     jid = op["job_id"]
     dest = folder / op["output"]
-    data = workbook.write_copy(report)
+    data = workbook.write_copy(report, chart=chart)
     digest = sha256(data).hexdigest()
     with core.lock:
         _source(core, op, guard)
@@ -213,7 +213,7 @@ def _stage(core, op, guard, folder, report):
             files._write(stream, data)
         staged = files._read(temp, SIZES, full=True)[0]
         check(staged == data, "The staged workbook changed during saving.")
-        workbook.verify_copy(staged, report)
+        workbook.verify_copy(staged, report, chart=chart)
         with core.lock:
             _source(core, op, guard)
             check(files._read(temp, SIZES, full=True)[0] == data, "The staged workbook changed.")
@@ -298,6 +298,7 @@ def execute(core, job, guard, log, stage, launch=None):
     """guard() checks cancellation, live PC identity and project rights or raises."""
     jid = job["id"]
     spec = job["context"]["workbook"]
+    chart = spec.get("chart", False)
     stage("Checking the print log")
     with core.lock:
         guard()
@@ -319,7 +320,7 @@ def execute(core, job, guard, log, stage, launch=None):
                     guard()
                     current = _receipt(core, jid)
                 if current["state"] == "prepared":
-                    published_here = _stage(core, current, guard, folder, report)
+                    published_here = _stage(core, current, guard, folder, report, chart=chart)
                     return _receipt(core, jid)
                 return current
             except OSError:
@@ -334,7 +335,7 @@ def execute(core, job, guard, log, stage, launch=None):
                 with core.lock:
                     guard()
                     saved = _output(folder, current)
-                workbook.verify_copy(saved, report)
+                workbook.verify_copy(saved, report, chart=chart)
                 if not published_here:
                     # Restore the artifact and job linkage when resuming a receipt.
                     with core.lock:
