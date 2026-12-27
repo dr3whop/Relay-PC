@@ -1833,6 +1833,27 @@ class Jobs(TestCase):
         select.assert_not_called()
         self.assertFalse(self.studio.requests)
 
+    def test_paired_abstention_rechecks_public_weather_semantically(self):
+        from model import Studio
+        from orchestrator import UtilityRouting
+
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        self.core.studio = Studio()
+        for prompt, city in (("weather in NY", "NY"), ("weather 45013", "45013")):
+            with (self.subTest(prompt=prompt),
+                  mock.patch("orchestrator._route_utility", return_value=UtilityRouting(())),
+                  mock.patch.object(self.core.studio, "classify_tool_intent", return_value=json.dumps(
+                      {"weather": True, "location": city, "continued": False})) as classify,
+                  mock.patch("weather_lookup.lookup") as lookup,
+                  mock.patch("weather_lookup.format_forecast", return_value="Public forecast")):
+                ticket = self.core.dispatch("submit", {"prompt": prompt}, scope, phone)
+                self.assertTrue(self.core.process_one())
+                self.assertEqual(self.core.job(ticket["id"])["answer"], "Public forecast")
+                lookup.assert_called_once_with(city, cancelled=mock.ANY)
+                self.assertEqual(classify.call_args.args[3]["request"], prompt)
+
     def test_paired_chat_uses_its_own_attachments_and_safe_targets(self):
         scope = "https://relay.example.ts.net"
         self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)

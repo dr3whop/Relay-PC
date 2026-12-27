@@ -1443,6 +1443,29 @@ def _library_route(core, actor, prompt, query, pass_number, stopped):
     return Decision("utility", prompt, utility=_route_message(answer))
 
 
+def _paired_weather_intent(studio, prompt, pending, cancelled):
+    """Resolve a paired Chat abstention using only the public weather contract."""
+    fields = {"weather": {"type": "boolean"}, "location": {"type": "string"}, "continued": {"type": "boolean"}}
+    schema = {"type": "json_schema", "json_schema": {"name": "relay_paired_weather", "schema": {
+        "type": "object", "additionalProperties": False, "required": list(fields), "properties": fields,
+    }}}
+    rules = (TOOLS["weather"]["purpose"] + " The paired session has this read-only public capability. "
+             "Decide if the message asks Relay to retrieve actual weather or supplies a location for the "
+             "pending forecast. Ordinary conversation, fictional weather and conceptual explanations do not "
+             "request a lookup. For a lookup, use only the location written by the user, or an empty "
+             "location when none was supplied. Mark continued only for answers to the pending forecast.")
+    raw = studio.classify_tool_intent(
+        studio.primary_model, (), rules, dict(request=prompt, pending=pending or ""), schema, cancelled,
+        time.monotonic() + 6, max_tokens=64,
+    )
+    result = json.loads(raw)
+    if (type(result) is dict and result.keys() == fields.keys() and result["weather"] is True
+            and type(result["location"]) is str and type(result["continued"]) is bool):
+        return UtilityRouting((dict(tool="weather", arguments={"location": result["location"]}),),
+                              continued=result["continued"])
+    return None
+
+
 def run_paired_utility(studio, desk, job, cancelled, stage):
     """Dispatch within the paired Chat worker's existing model reservation."""
     from model import Studio, Stopped
@@ -1477,6 +1500,11 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled,
                                 **({"pending": continuation} if continuation else {}),
                                 **({"blocked": blocked} if blocked else {}))
+        if weather_allowed and not routed.steps:
+            try:
+                routed = _paired_weather_intent(studio, prompt, pending, cancelled) or routed
+            except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                pass
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     if cancelled():
