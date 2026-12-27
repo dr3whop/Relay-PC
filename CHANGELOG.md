@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Windows quick start
+
+Updated the GitHub landing page and both setup guides for Start Relay.cmd, Chat, Workspace and Settings. Added a GPU memory and Feature Pack guide and kept the bundled help headings and capability tables.
+
 ## December 26, 2026 · Modular feature packs
 
 Added a Windows core setup launcher and a first-launch wizard. Personal Settings can enable or disable optional packs, provision isolated dependencies, verify the lightweight Whisper model and check local service compatibility. Existing installations keep their current features by default.
