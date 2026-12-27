@@ -821,6 +821,10 @@ Personal Auto routes attached print files to `orchestrator.py` and `_print_studi
 
 Run the two-attachment regression in `tests/test_orchestrator.py`, then run `Check.cmd --no-pause`. In Personal Auto, attach two sliced 3MF fixtures and request preflight for each. Open the ZIP and match each JSON filename and summary to its source. This requires no printer connection. Revert the naming change to restore the previous generic report labels.
 
+## Attached mesh preflight and plate packing
+
+In `orchestrator._photo_mesh_decision`, an explicit request to check a new extrusion for a Bambu Lab P1S runs the existing verified mesh preflight after vectorization. `_explicit_file_inspection` accepts build plate as a name for the print surface when the user attaches an STL and requests packing. Run the orchestration regressions and `Check.cmd --no-pause`. Extrude a high-contrast image, check the P1S fit, scale the output and attach the scaled copy to a build-plate request. Both checks return local geometry results. Revert the parser changes to restore the previous accepted wording.
+
 ## Live weather in Personal Chat
 
 State-first city requests are resolved by the weather provider adapter after routing. It tries the qualified US city before the plain name and retries a missing US St abbreviation with a period. Run `python -m unittest tests.test_weather_lookup` and repeat fl Tampa, Florida Tampa, fl St Petersburg and oh Columbus in PC Auto and paired Chat. Revert this adapter change to restore the previous city parsing.
