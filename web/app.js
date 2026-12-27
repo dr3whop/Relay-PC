@@ -4112,7 +4112,7 @@ async function featurePacks(){
 }
 function settings(selected='models'){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject(), simple=selected==='simple';
@@ -4198,7 +4198,7 @@ function settings(selected='models'){
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();if(!simple)loadModels()
 }
 function phones(origin=data.origin){
-  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}</p>${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div>`).join('');
+  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}<br>Saved Personal facts ${x.savedMemory?'shared':'private'}</p><div class="row wrap">${btn('pairMemory',x.savedMemory?'Stop sharing facts':'Share saved facts','BookOpen','secondary mini',x.id)}${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div></div>`).join('');
   popup('Pair your phone',`<ol class="sub">
     <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on your PC and phone. Connect both using the same private account.</li>
     <li>Start private phone access below and approve Serve and HTTPS if prompted. If you run <b>Phone.cmd</b> manually, keep its window open and paste the confirmed address here.</li>
@@ -4213,7 +4213,7 @@ function phones(origin=data.origin){
   ${btn('pair','Create pairing code','Smartphone','primary')}
   <div id="qr"></div>
   <p class="hint">Only pair a phone you trust. Each pairing has its own chats and files. It can review its own actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
-  <h3>Paired browsers</h3>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
+  <h3>Paired browsers</h3><p class="small">Share saved Personal facts only with a browser you trust. It can recall those facts in Chat while Personal memory is on. Its files and chat history stay separate.</p>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
 }
 async function startPhone(button){
   const field=$('origin'),status=$('phoneSetupStatus'),approval=$('phoneSetupApproval');
@@ -4998,6 +4998,12 @@ async function handleActionClick(ev){
     if(a==='phone'&&!data.offline)phones();
     if(a==='startPhone')await startPhone(el);
     if(a==='pair')await makeQR();
+    if(a==='pairMemory'){
+      const device=data.devices.find(item=>item.id===id);
+      if(!device)return;
+      await api('pair',{op:'memory',id,enabled:!device.savedMemory});
+      await refresh();phones()
+    }
     if(a==='endPair'||a==='revoke'||a==='refreshPhone'){
       if(a!=='refreshPhone')await api(a==='endPair'?'end_pair':'revoke',{id});
       await refresh();phones()

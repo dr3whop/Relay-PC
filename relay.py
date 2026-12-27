@@ -95,8 +95,9 @@ import learning
 import approved_code
 import projects
 import profile_preflight
-from access import (ChatAccess, Work, pairing_device_label, prepare_pairing_audit,
-                    recent_pairing_events, revoke_paired_session, save_paired_session)
+from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label,
+                    prepare_pairing_audit, recent_pairing_events, revoke_paired_session,
+                    save_paired_session, set_paired_memory)
 from security import LocalAPIKey, PairingCooldown
 import local_api_gateway
 import mesh_nodes
@@ -619,7 +620,10 @@ class Relay:
                     reviewDepth=self.pref("review_depth") or "standard",
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
-                    devices=self.many("SELECT id,created,expires FROM sessions WHERE scope!='desktop' AND expires>?",time.time()) if personal else [],
+                    savedMemory=bool(not is_pc and session and paired_memory_shared(self, session["id"])),
+                    devices=self.many("""SELECT s.id,s.created,s.expires,(m.session_id IS NOT NULL) AS savedMemory
+                        FROM sessions s LEFT JOIN paired_memory m ON m.session_id=s.id
+                        WHERE s.scope!='desktop' AND s.expires>?""",time.time()) if personal else [],
                     pairingAudit=pairing_audit,quickPending=quick_pending,reflexNotices=reflex_notices,
                     printWatchdog=self.print_watchdog.view(paired=True)
                     if session and not self.offline and (not is_pc or (personal and workspace)) else None)
@@ -721,7 +725,7 @@ class Relay:
                 and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
                 and not learning.memory_message(prompt) and orchestrator.relay_help_request(prompt)):
             setting=capabilities=True
-        memory_chat=(origin=="desktop" and mode=="chat" and not retrying and not files and not utility
+        memory_chat=(origin in ("desktop","paired") and mode=="chat" and not retrying and not files and not utility
                      and not (clipboard or setting or search or research_from or image_edit)
                      and not any(d.get(k) for k in ("due","option","targets","links","branch"))
                      and learning.memory_message(prompt))
@@ -826,7 +830,7 @@ class Relay:
             for linked in links:
                 check(self.topic_allowed(linked,project) and self.one("SELECT 1 FROM jobs WHERE topic=? AND state='done'",linked),
                       "A linked chat has no completed messages. Unlink it and try again.")
-            private=memory_command or any(self.pc_only(t) for t in [topic,*links])
+            private=(origin=="desktop" and memory_command) or any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if isinstance(session,local_api_gateway.GatewayActor):
@@ -2242,6 +2246,11 @@ class Relay:
                 result["comparisons"]=model_results.recent(ROOT/"local-reports",result["models"])
             return result
         if name=="pair":
+            if d.get("op")=="memory":
+                with self.lock:
+                    project_spaces.require_current(self, session, projects.OWNER, session.get("_version", 0))
+                    set_paired_memory(self, text(d.get("id"),64), d.get("enabled"))
+                return {}
             origin=text(d.get("origin"),250).rstrip("/").lower()
             check(HOSTS.fullmatch(origin),"Paste the https://…ts.net address printed by Tailscale Serve, without a path.")
             code=str(secrets.randbelow(10**10)).zfill(10)

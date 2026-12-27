@@ -15,6 +15,7 @@ import time
 from zipfile import BadZipFile
 
 from desk import check
+from access import forget_paired_fact, paired_facts, paired_memory_shared, save_paired_fact
 import approved_code
 import desktop_learning
 import evidence
@@ -128,14 +129,25 @@ def _facts_available(core, project):
     return bool(row and row["memory"] and not row["paused"])
 
 
-def _fact_chat(core, job):
+def _memory_text_chat(core, job):
     meta = job["context"]
-    return (job.get("mode") == "chat" and job.get("origin") == "desktop"
-            and isinstance(job.get("actor"), str) and core.desktop_session(job["actor"])
-            and job.get("files") == []
+    return (job.get("mode") == "chat" and job.get("files") == []
             and bool(meta.get("offline")) == bool(core.offline)
             and not any(meta.get(key) for key in ("temporary", "memoryOff", "links", "targets", "spaceFiles",
                                                    "revision", "document", "workbook", "recurrence", "webQuery")))
+
+
+def _fact_chat(core, job):
+    return (_memory_text_chat(core, job) and job.get("origin") == "desktop"
+            and isinstance(job.get("actor"), str) and core.desktop_session(job["actor"]))
+
+
+def _paired_memory_chat(core, job):
+    actor = job.get("actor")
+    return (_memory_text_chat(core, job) and job.get("origin") == "paired"
+            and isinstance(actor, str) and job.get("project") == projects.workspace(False, {"id": actor})
+            and core.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+                         actor, time.time()))
 
 
 def memory_command(prompt):
@@ -168,35 +180,53 @@ def remember_chat(core, job):
     fact = None if forget else _extract_fact(remember[1] if remember else prompt, bool(remember))
     if not command and not fact:
         return None
-    if not _fact_chat(core, job):
-        return "Memory commands are available in signed-in PC text chats." if command else None
+    paired = _paired_memory_chat(core, job)
+    if not paired and not _fact_chat(core, job):
+        return "Use memory commands in a signed-in text chat." if command else None
     project = job["project"]
-    if not forget and not _facts_available(core, project):
+    actor = job["actor"]
+    if not paired and not forget and not _facts_available(core, project):
         return "Project memory is turned off or paused." if command else None
     if forget:
         target = _fact_text(forget[1])
         slot = _fact_slot(target)
-        rows = preferences.remembered_facts(core, project)
+        rows = paired_facts(core, actor) if paired else preferences.remembered_facts(core, project)
         matches = [row for row in rows if row["fact"].casefold() == target.casefold()]
         if not matches and not _SELF_FACT.fullmatch(target):
             words = _keywords(target)
             matches = [row for row in rows if row["slot"] == slot or (words and words <= _keywords(row["fact"]))]
         if len(matches) == 1:
-            preferences.forget_fact(core, project, matches[0]["slot"])
+            if paired:
+                forget_paired_fact(core, actor, matches[0]["slot"])
+            else:
+                preferences.forget_fact(core, project, matches[0]["slot"])
             return "I forgot that saved fact."
         if matches:
             return "Several saved facts match, so please name one more specifically."
         return "I couldn't find a matching saved fact."
     if not fact:
         return "Give me one short fact without sensitive information to remember."
-    preferences.remember_fact(core, project, *fact)
+    if paired:
+        save_paired_fact(core, actor, *fact)
+    else:
+        preferences.remember_fact(core, project, *fact)
     return "I saved that fact for future chats." if remember else None
 
 
 def relevant_facts(core, job):
     """Return up to four related facts, ordered by category and keyword overlap."""
-    if not _fact_chat(core, job):
-        return []
+    with core.lock:
+        if _fact_chat(core, job) and _facts_available(core, job["project"]):
+            rows = preferences.remembered_facts(core, job["project"])
+        elif _paired_memory_chat(core, job):
+            actor = job["actor"]
+            rows = paired_facts(core, actor)
+            if paired_memory_shared(core, actor) and _facts_available(core, projects.OWNER):
+                slots = {row["slot"] for row in rows}
+                rows.extend(row for row in preferences.remembered_facts(core, projects.OWNER)
+                            if row["slot"] not in slots)
+        else:
+            return []
     prompt = job["prompt"]
     words = _keywords(prompt)
     categories = {slot for slot, pattern in _SLOTS.items() if pattern.search(prompt)}
@@ -204,10 +234,6 @@ def relevant_facts(core, job):
         categories.add("reply")
     if "hardware" in categories:
         categories.update(("gpu", "cpu", "ram", "vram"))
-    with core.lock:
-        if not _facts_available(core, job["project"]):
-            return []
-        rows = preferences.remembered_facts(core, job["project"])
     scored = []
     for row in rows:
         category = row["slot"].split(":", 1)[0]
@@ -218,6 +244,40 @@ def relevant_facts(core, job):
         if score:
             scored.append((score, row["fact"]))
     return [fact for _, fact in sorted(scored, key=lambda item: item[0], reverse=True)[:4]]
+
+
+def recent_chat_context(core, job):
+    """Select at most two matching user excerpts from other chats in this workspace."""
+    if not re.search(r"\b(?:he|she|they|him|her|them|there)\b", job["prompt"], re.I):
+        return []
+    project = job["project"]
+    with core.lock:
+        if _fact_chat(core, job):
+            if not _facts_available(core, project):
+                return []
+        elif not _paired_memory_chat(core, job):
+            return []
+        rows = core.many("""SELECT substr(prompt,1,280) AS question,topic FROM jobs
+            WHERE project=? AND origin=? AND topic<>? AND created<? AND state='done'
+            AND mode='chat' AND files='[]' AND NOT EXISTS (SELECT 1 FROM pc_topics p WHERE p.topic=jobs.topic)
+            AND json_extract(context,'$.memoryOff') IS NOT 1
+            AND json_extract(context,'$.webQuery') IS NULL AND json_extract(context,'$.links')='[]'
+            ORDER BY created DESC,rowid DESC LIMIT 16""",
+            project, job["origin"], job["topic"], job["created"])
+    filler = {"him", "her", "them", "there", "that"}
+    words = _keywords(job["prompt"]) - filler
+    excerpts = []
+    seen = set()
+    for row in rows:
+        text = row["question"]
+        if row["topic"] in seen or _SENSITIVE.search(text):
+            continue
+        if len(words & _keywords(text)) >= 2:
+            excerpts.append({"question": text})
+            seen.add(row["topic"])
+            if len(excerpts) == 2:
+                break
+    return excerpts
 
 
 def migrate(db):

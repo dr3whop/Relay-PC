@@ -40,6 +40,65 @@ class ConversationTests(TestCase):
                 params.setdefault("id",job["id"])
         return chats.dispatch(self.core,dict(op=op,**params),scope)
 
+    def test_memory_context_keeps_recent_chats_scoped_and_requires_phone_grant(self):
+        from access import save_paired_session
+        from time import time
+
+        self.core.persist("model", "synthetic")
+        pc = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
+        saved = "I'm helping my brother move to Florida"
+        question = "What should I do in Florida when I'm helping him move?"
+        early = self.core.submit({"prompt": "Remember that " + saved + "."}, pc)
+        self.assertEqual(self.core.job(early["id"])["state"], "done")
+        desktop = self.core.submit({"prompt": question}, pc)
+        separate = self.add("I'm helping my uncle move to Florida", "Other project",
+                            project="space-other", context={"links": []})
+        self.core.sql("UPDATE jobs SET origin='desktop',created=0 WHERE id=?", separate["id"])
+        recalled = chats.branch_context(self.core, self.core.job(desktop["id"]))
+        self.assertEqual(recalled[0]["facts"], [saved])
+        self.assertNotIn("uncle", str(recalled))
+
+        phone_id = key()
+        phone_scope = "https://memory-regression.example.ts.net"
+        now = time()
+        save_paired_session(self.core.db, session_id=phone_id, token_hash="fixture",
+                            scope=phone_scope, created=now, expires=now+600,
+                            device_label="iPhone", connection_type="Tailscale")
+        phone = {"id": phone_id}
+        asking = self.core.submit({"prompt": question}, paired=phone)
+        paired_job = self.core.job(asking["id"])
+        self.assertEqual(chats.branch_context(self.core, paired_job), [])
+        phone_fact = "I'm helping my friend move to Florida"
+        result = self.core.submit({"prompt": "Remember that " + phone_fact + "."}, paired=phone)
+        self.assertEqual(self.core.job(result["id"])["state"], "done")
+        self.assertEqual(chats.branch_context(self.core, paired_job)[0]["facts"], [phone_fact])
+        self.assertEqual(chats.branch_context(self.core, self.core.job(desktop["id"]))[0]["facts"], [saved])
+        change = {"op": "memory", "id": phone_id, "enabled": True}
+        with self.assertRaisesRegex(ValueError, "require the PC"):
+            self.core.dispatch("pair", change, phone_scope, phone)
+        self.core.dispatch("pair", change, "desktop", pc)
+        self.assertEqual(chats.branch_context(self.core, paired_job), [
+            {"title": "Saved user facts", "facts": [phone_fact, saved]},
+        ])
+        self.core.dispatch("revoke", {"id": phone_id}, "desktop", pc)
+        self.assertEqual(chats.branch_context(self.core, paired_job), [])
+        self.assertFalse(self.core.many("SELECT session_id FROM paired_memory"))
+        self.assertFalse(self.core.many("SELECT session_id FROM paired_facts"))
+
+    def test_pronoun_followup_matches_recent_user_excerpt_in_same_workspace(self):
+        self.core.persist("model", "synthetic")
+        pc = self.core.auth("desktop", self.core.login("desktop", self.core.pin)["token"])
+        earlier = "I'm helping my brother move to Florida this spring."
+        source = self.core.submit({"prompt": earlier}, pc)
+        self.core.update(source["id"], state="done", answer="Let's make a list.")
+        followup = self.core.submit({"prompt": "How should I help him move in Florida?"}, pc)
+        job = self.core.job(followup["id"])
+        self.assertEqual(chats.branch_context(self.core, job), [
+            {"title": "Related earlier chats", "turns": [{"question": earlier}]},
+        ])
+        job["context"]["memoryOff"] = True
+        self.assertEqual(chats.branch_context(self.core, job), [])
+
     def test_repeatable_transactional_migration_and_delete_cleanup(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

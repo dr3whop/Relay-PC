@@ -258,6 +258,10 @@ def branch_context(core, job):
     facts = learning.relevant_facts(core, job)
     references = [dict(title="Saved user facts", facts=facts)] if facts else []
     meta = job["context"]
+    if not meta.get("branch") and job.get("created") is not None and job.get("topic"):
+        recent = learning.recent_chat_context(core, job)
+        if recent:
+            references.append(dict(title="Related earlier chats", turns=recent))
     spec = meta.get("branch")
     if not spec:
         return references
