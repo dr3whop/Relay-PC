@@ -867,6 +867,8 @@ Keep the matching result, limits and links in the README reference used by `rela
 3. `capability_registry.blocked_pack_tools`, `checked_planning.select_tools` and `orchestrator.execute_utility` enforce pack selection at routing and execution. Validate direct API admissions as well. Disable and re-enable a pack and confirm the same configuration reproduces the same first-pass catalog. Change a setting back to roll back. Existing installed files stay in place.
 4. Run `Check.cmd --no-pause` and test the wizard in a fresh checkout and disposable profile. In the installed copy, check an existing workflow, inspect the four services and run a Personal Auto chain with pack status and PC health. Use disposable data when testing package installation or media service failures.
 
+**Toast position.** [The web shell](../web/index.html) places the status toast in its own row above the composer and Talk docks. The row is hidden between notifications. Run `python -m unittest tests.test_release_accessibility`. In narrow and wide Chat, expand Capabilities & limits and trigger an attachment toast. Check that the status, toolbar and guidance stay readable. Revert the shell and style changes to restore the previous position.
+
 ## Dependency order
 
 **Retry an oversized Chat follow-up.** [Relay's retry dispatch](../relay.py) uses the existing conversation branch for a PC text-only follow-up that exceeded context. It starts a new scoped conversation anchored to the most recent completed result and gives generation excerpts through the normal branch validation. Run `python -m unittest tests.test_conversations`. Reproduce with a failed follow-up and verify Retry in new chat still answers about its preceding result. Revert the patch to restore the previous retry behavior.
