@@ -1098,6 +1098,52 @@ def _classify_media_revision(client, model, prompt, source, stopped):
     return None, ""
 
 
+def _read_only_pair(client, model, prompt, names, stopped):
+    """Resolve two coordinated clauses with a small, closed semantic schema."""
+    if not {"weather", "pc_health"} <= set(names) or len(prompt) > 600:
+        return None
+    # Split an explicit coordination boundary without guessing the clause intents.
+    clauses = re.split(r"(?:,\s*|\s+)and\s+(?:also|then)\s+", prompt, flags=re.I)
+    if len(clauses) != 2 or not all(clause.strip() for clause in clauses):
+        return None
+    choices = {"type": "string", "enum": ["weather", "pc_health", "other"]}
+    fields = {"first": choices, "second": choices}
+    schema = {"type": "json_schema", "json_schema": {"name": "relay_read_only_pair", "strict": True,
+              "schema": {"type": "object", "properties": fields, "required": list(fields),
+                         "additionalProperties": False}}}
+    rules = (
+        "Classify each clause independently by the actual action requested. "
+        "Use weather for retrieving actual public conditions or forecasts. "
+        "Use pc_health for a read-only report on the current PC's system health or hardware usage. "
+        "Use other for any different, additional, fictional, negated or unclear action. "
+        "Return only the first and second labels as JSON."
+    )
+    started = time.perf_counter()
+    try:
+        raw = client.classify_tool_intent(model, (), rules, dict(zip(fields, clauses)), schema, stopped,
+                                          time.monotonic() + 6, max_tokens=24)
+        result = json.loads(raw)
+        if (not isinstance(result, dict) or result.keys() != fields.keys()
+                or not all(isinstance(value, str) for value in result.values())
+                or set(result.values()) != {"weather", "pc_health"}):
+            return None
+    except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return None
+    steps = []
+    for key, clause in zip(fields, clauses):
+        kind = result[key]
+        args = {}
+        if kind == "weather":
+            location = _weather_location(clause, "")
+            if not location:
+                return None
+            args = dict(location=location, request=clause)
+        steps.append(dict(tool=kind, arguments=args))
+    attempt = Attempt(1, "matched", round(1000 * (time.perf_counter() - started)),
+                      getattr(client, "last_route_prompt_tokens", None))
+    return UtilityRouting(tuple(steps), attempts=(attempt,))
+
+
 def _route_utility(client, model, prompt, context, names, stopped, *, pending=None,
                    previous_dimensions=False, additional=None, blocked=frozenset()):
     names = tuple(name for name in names if name not in blocked)
@@ -1130,6 +1176,8 @@ def _route_utility(client, model, prompt, context, names, stopped, *, pending=No
             return UtilityRouting(answer="Ora could not finish checking the requested follow-up. Retry in this chat.")
         pending = None
         names = tuple(name for name in names if name != "revise_media")
+    if not pending and (pair := _read_only_pair(client, model, prompt, names, stopped)):
+        return pair
     explicit_music = _explicit_music_step(prompt) if "music" in names else None
     evidence = ()
     received = False
@@ -1373,7 +1421,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                           "bluetooth_audio_switcher": {"device"}}.get(name, ())
         step["arguments"] = args = {key: value for key, value in args.items()
                                     if key not in literal_fields or value.casefold() in literal}
-        if name == "weather":
+        if name == "weather" and not args.get("request"):
             args["location"] = _weather_location(original, args.get("location", ""), reply=prompt)
         if name == "video":
             try:
@@ -1409,7 +1457,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 return Decision("web", "Look up " + term, prior=prior, route_pass=selected.pass_number)
         if name == "library":
             return _library_route(core, actor, original, args["query"], selected.pass_number, stop)
-    if not plan or any(step["tool"] not in (*_eligible_utilities(), *additional) for step in steps):
+    if not plan or any(step["tool"] not in (*_eligible_utilities(), *additional, "weather") for step in steps):
         return None
     steps = tuple(dict(step, _route_pass=selected.pass_number) for step in steps)
     plan = steps[0] if len(steps) == 1 else steps
@@ -1516,15 +1564,20 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         raise Stopped()
     if routed.answer:
         return routed.answer
-    steps = routed.steps
-    if len(steps) == 1 and steps[0]["tool"] == "weather" and weather_allowed:
-        question = pending if routed.continued and pending else prompt
-        location = _weather_location(question, steps[0]["arguments"].get("location", ""), reply=prompt)
-        if not location:
-            desk.core.update(job["id"], context=json.dumps(dict(meta, weatherPending=question)))
-            return "I can look up the weather. What city, state or US ZIP code should I use?"
-        steps = (dict(tool="weather", arguments=dict(location=location, request=question)),)
-    if not (plan := _utility_plan(steps)):
+    steps = []
+    for step in routed.steps:
+        if step["tool"] == "weather":
+            if not weather_allowed:
+                return None
+            args = step["arguments"]
+            question = args.get("request") or (pending if routed.continued and pending else prompt)
+            location = _weather_location(question, args.get("location", ""), reply=prompt)
+            if not location:
+                desk.core.update(job["id"], context=json.dumps(dict(meta, weatherPending=question)))
+                return "I can look up the weather. What city, state or US ZIP code should I use?"
+            step = dict(tool="weather", arguments=dict(location=location, request=question))
+        steps.append(step)
+    if not _utility_plan(steps):
         return None
     if clarification := _clarify_utility(steps, attached=bool(files), prompt=prompt):
         return clarification["arguments"]["answer"]
@@ -2632,6 +2685,9 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             raise ValueError("Relay could not read that local folder.") from error
         return heading, ("Relay-folder-report.json", json.dumps(result, indent=2).encode("utf-8"))
     if kind == "pc_health":
+        if paired:
+            return ("This paired browser is connected to Relay. Open PC status on your PC for "
+                    "hardware readings and process details."), None
         from system_watchdog import collect_system_health_snapshot
         return tool_result_markdown(collect_system_health_snapshot(), prompt, title="PC health snapshot"), None
     if kind == "service_probe":

@@ -8,7 +8,7 @@ At 390 × 844 in WebKit, the empty composer measured 58 pixels. The transcript h
 
 The Windows weather trial passed twelve state-first requests across PC Auto and paired Chat. The saved-fact and recent-context trials used disposable PC and paired chats. Personal facts require a specific PC-granted read permission for the paired browser. Separate paired facts stay in that device's session.
 
-The warm replay on `57ff405` matched 28/28 route selections and 8/8 ordered chains with resident Ora. Pass-1 p95 was 3,310 ms and two-tool p95 was 2,943 ms. The combined colloquial weather and PC-health request remains open.
+The warm replay on `57ff405` matched 28/28 route selections and 8/8 ordered chains with resident Ora. Pass-1 p95 was 3,310 ms and two-tool p95 was 2,943 ms. The Windows compound-request retest returned Tampa weekend weather with PC hardware readings in Personal Auto and connection status in paired Chat. Paired desktop controls stayed blocked.
 
 ### Routing latency trial after PR 292
 
