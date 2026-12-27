@@ -112,6 +112,13 @@ class ReleaseAccessibility(unittest.TestCase):
         cls.app, cls.css = web("app.js"), web("style.css")
         cls.base = rule(cls.css, ":root")
 
+    def test_toast_has_its_own_row_before_the_composer_dock(self):
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        css = (ROOT / "web/style.css").read_text(encoding="utf-8")
+        self.assertRegex(html, r'id="snack" role="status" hidden></div>\s*<div id="dock"')
+        self.assertIn("flex:none", css.split("#snack{", 1)[1].split("}", 1)[0])
+        self.assertNotIn("position:fixed", css.split("#snack{", 1)[1].split("}", 1)[0])
+
     def test_static_pages_keep_zoom_names_and_natural_tab_order(self):
         for page in (self.main, self.practice):
             self.assertTrue(any(tag == "html" and a.get("lang") for tag, a in page.tags))
