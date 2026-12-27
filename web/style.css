@@ -1,4 +1,4 @@
-:root{--bg:#fdfcf8;--side:#f4f4ed;--ink:#1a332e;--muted:#62716c;--line:#e0e4da;--green:#155747;--soft:#e1eee4;--warm:#a44b21;--red:#a23929;--pad:clamp(20px,4.5vw,74px);--size:860px;color-scheme:light}
+:root{--bg:#fdfcf8;--side:#f4f4ed;--panel:#fff;--ink:#1a332e;--muted:#62716c;--line:#e0e4da;--green:#155747;--soft:#e1eee4;--warm:#a44b21;--red:#a23929;--pad:clamp(20px,4.5vw,74px);--size:860px;color-scheme:light}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 body{overflow:hidden}
@@ -29,7 +29,7 @@ h1{font-size:31px}h2{font-size:23px}h3{font-size:18px}
 .brand img{width:35px;height:35px}
 .primary{background:var(--green);color:white;padding:12px 17px;font-weight:575;white-space:nowrap}
 .primary:hover{background:#0e4136}
-.secondary{background:var(--panel,white);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);font-size:14px}
+.secondary{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);font-size:14px}
 .secondary:hover{background:var(--side)}
 .light{background:#f7f7f3}
 .danger{color:var(--red)}
@@ -39,7 +39,7 @@ button.danger:hover{background:#fce9e4}
 .icon svg{width:18px;height:18px}
 #gate{min-height:100%;height:100%;overflow:auto;display:grid;place-items:center;padding:22px;background:var(--side)}
 #gate{place-items:safe center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-.gatebox{background:white;border-radius:24px;max-width:438px;width:100%;overflow:hidden;box-shadow:0 12px 50px #1938330b,0 2px 6px #1938330a;border:1px solid var(--line)}
+.gatebox{background:var(--panel);border-radius:24px;max-width:438px;width:100%;overflow:hidden;box-shadow:0 12px 50px #1938330b,0 2px 6px #1938330a;border:1px solid var(--line)}
 .scene{height:157px;background:url('/ridge.svg') right center/cover}
 .gatebody{padding:28px 32px 30px;display:grid;gap:13px}
 .gatebody h1{font-size:25px;margin-top:10px}
@@ -78,7 +78,7 @@ footer{border-top:1px solid var(--line);padding:14px 0 calc(16px + env(safe-area
 main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
 .top{display:flex;align-items:center;padding:0 30px;height:72px;flex:none;gap:10px}
 #title{font-weight:615;letter-spacing:-.2px;white-space:nowrap;max-width:52%;overflow:hidden;text-overflow:ellipsis}
-.model{border:1px solid var(--line);background:#fff;padding:8px 13px;max-width:45%;font-size:13px;gap:8px;border-radius:25px;color:#455c54;font-weight:540}
+.model{border:1px solid var(--line);background:var(--panel);padding:8px 13px;max-width:45%;font-size:13px;gap:8px;border-radius:25px;color:var(--ink);font-weight:540}
 .telemetry{min-width:0;max-width:380px;gap:8px;padding:7px 11px;border:1px solid var(--line);border-radius:25px;background:var(--bg);color:var(--ink);font-size:12px;white-space:nowrap}
 .telemetry:hover{background:var(--soft)}
 .telemetry-icon{display:none}
@@ -110,7 +110,7 @@ html[data-relay-theme=midnight] .welcome{--studio-surface:#192924e8;--studio-hai
 #page .welcome .hero p{margin-top:13px;color:#b9d0c7;font-size:16px;line-height:1.45}
 #compose{position:relative;z-index:1}
 .welcome #compose{margin:0 22px}
-#box{background:white;border:1px solid #d7ded4;box-shadow:0 7px 22px #2945370c,0 1px 3px #2945370b;border-radius:21px;overflow:hidden}
+#box{background:var(--panel);border:1px solid #d7ded4;box-shadow:0 7px 22px #2945370c,0 1px 3px #2945370b;border-radius:21px;overflow:hidden}
 #box:focus-within{border-color:var(--green);box-shadow:0 0 0 3px #3c6a5211,0 8px 24px #2945370d}
 #page .welcome #box:not(.file-drop){background:var(--studio-surface);border-color:var(--studio-hairline);box-shadow:0 10px 30px var(--studio-shadow);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transition:border-color .18s,box-shadow .18s}
 #page .welcome #box:focus-within{border-color:var(--green);box-shadow:0 0 0 3px #51967834,0 10px 30px var(--studio-shadow)}
@@ -130,7 +130,7 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 .artifact-card{max-width:100%;margin:12px 0;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--side)}
 .artifact-title{font-weight:650}
 .artifact-preview{margin:9px 0;overflow:auto;max-height:420px;border-radius:7px}
-.artifact-preview img{display:block;max-width:100%;min-width:min(240px,100%);width:auto;height:auto;margin:auto;background:#fff}
+.artifact-preview img{display:block;max-width:100%;min-width:min(240px,100%);width:auto;height:auto;margin:auto;background:var(--panel)}
 .artifact-preview .artifact-diagram{max-width:none;min-width:100%}
 .artifact-card footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .artifact-filename{display:block;margin:3px 0 8px;font-size:13px;overflow-wrap:anywhere;color:var(--muted)}
@@ -143,7 +143,7 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 .voice-picker select{min-width:0;width:128px;padding:7px 5px 7px 8px;border:0;border-left:1px solid #c3dccc;background:transparent;color:var(--green);font-size:13px;font-weight:600;border-radius:0 10px 10px 0;text-overflow:ellipsis;cursor:pointer}
 .voice-picker select:hover{background:#cfe6d9}
 .voice-picker select:focus-visible{outline:2px solid var(--green)}
-.voice-picker select option{background:white;color:var(--ink)}
+.voice-picker select option{background:var(--panel);color:var(--ink)}
 #promptTools .voice-picker{flex:0 1 auto}
 #voice{font-size:14px;min-height:61px;flex-wrap:wrap}
 #voiceRaw{color:var(--green);font-size:13px;white-space:nowrap}
@@ -230,7 +230,7 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 .tabs{display:flex;gap:5px;flex-wrap:wrap;margin:16px 0 18px}
 .tabs button{font-size:14px;padding:8px 14px;color:var(--muted)}
 .tabs button.active,.activebtn{background:var(--soft);color:var(--green)}
-.card,.list{border-radius:17px;border:1px solid var(--line);background:white;min-width:0}
+.card,.list{border-radius:17px;border:1px solid var(--line);background:var(--panel);min-width:0}
 .card{padding:20px}
 .list{overflow:hidden}
 .list>div+div,.list>button+button{border-top:1px solid var(--line)}
@@ -266,7 +266,7 @@ pre{padding:13px;margin:0;max-height:285px;overflow-y:auto}code{padding:2px 5px}
 .events div{display:flex;align-items:center;gap:8px;margin-top:4px}
 .events svg{width:14px}
 .approval{background:#fffaf0;border-color:#ead9b8;margin-top:14px}
-.approval pre{background:#fff;border:1px solid #ece4d4}
+.approval pre{background:var(--panel);border:1px solid #ece4d4}
 .approval h3{overflow-wrap:anywhere;font-size:17px}
 .approval .row{flex-wrap:wrap}
 .mini{font-size:13px;padding:7px 10px}
@@ -325,12 +325,6 @@ pre{padding:13px;margin:0;max-height:285px;overflow-y:auto}code{padding:2px 5px}
   #dialog #voice button{flex:1}
 }
 @media(max-width:525px){
-  #box #promptTools{display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto;gap:5px}
-  #promptTools > .icon{grid-row:1}
-  #promptTools .voice-picker{grid-area:2/1/3/5;justify-self:start;max-width:100%}
-  #promptTools .grow{display:none}
-  #promptTools #mode{grid-area:1/4/2/6;justify-self:end}
-  #promptTools :is(#send,#startLive){grid-area:2/5;justify-self:end}
   #steerTools .voice-picker{flex-basis:100%;max-width:100%}
   #steerTools .voice-picker select{flex:1}
   #steerTools .grow{display:none}
@@ -375,7 +369,7 @@ dialog:has(#modelList){width:606px;max-width:calc(100% - 24px)}
 }
 .spin{animation:rotate 2s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
-dialog{border:none;background:white;color:inherit;max-width:min(510px,calc(100% - 26px));padding:0;width:510px;border-radius:22px;max-height:88vh;max-height:88dvh;overflow-y:auto;box-shadow:0 18px 70px #13292229}
+dialog{border:none;background:var(--panel);color:inherit;max-width:min(510px,calc(100% - 26px));padding:0;width:510px;border-radius:22px;max-height:88vh;max-height:88dvh;overflow-y:auto;box-shadow:0 18px 70px #13292229}
 dialog::backdrop{background:#0b201d52;backdrop-filter:blur(3px)}
 #dialogbody{padding:23px}
 dialog:has(#settingsTabs){width:860px;max-width:calc(100% - 24px);overflow:hidden}
@@ -424,7 +418,7 @@ dialog:has(#settingsTabs) #msg:empty{display:none}
   #page .recurrences-page #recList{grid-template-columns:minmax(0,1fr)}
 }
 .dhead{margin-bottom:16px}
-input,select,textarea{padding:10px 13px;border:1px solid #d5ddd4;font:inherit;width:100%;border-radius:11px;min-width:0;background:white;display:block;outline:none}
+input,select,textarea{padding:10px 13px;border:1px solid #d5ddd4;font:inherit;width:100%;border-radius:11px;min-width:0;background:var(--panel);display:block;outline:none}
 input[type=checkbox]{width:auto;accent-color:var(--green)}
 label,.label{font-size:13px;font-weight:610;color:#405750;display:block}
 input[type=datetime-local]{min-height:47px}
@@ -566,17 +560,7 @@ html #dock #box:not(.file-drop){
   #telemetry>.telemetry-icon svg{width:18px;height:18px}
   #telemetry>:is(#telemetryVram,#telemetryModel,#telemetryWorker){display:none}
 }
-@media(min-width:380px) and (max-width:525px){
-  #dock #box #promptTools:has(#send:not([hidden])){display:flex;flex-wrap:nowrap;gap:3px}
-  #dock #box #promptTools .voice-picker select{width:52px;text-overflow:ellipsis}
-  #dock #box #promptTools #mode{max-width:65px;overflow:hidden;white-space:nowrap;padding-inline:4px}
-  #dock #box #promptTools .grow{display:none}
-}
 @media(max-width:525px){
-  #dock #box #promptTools:not(:has(.voice-picker:not([hidden]))){display:flex;flex-wrap:wrap}
-  #dock #promptTools #mode{margin-inline-start:auto}
-  #dock #promptTools .voice-picker select{width:clamp(74px,22vw,110px);padding-inline:5px}
-  #dock #promptTools .grow{min-width:0}
   #dock .tool-drawer{padding-top:4px}
   #dock .tool-drawer summary{padding-block:3px}
   #dock .access-footer{margin-block:2px}
@@ -766,3 +750,40 @@ html #shell #mainView #box #promptTools :is(#send,#startLive){margin-inline-star
 .preparing-speech::before{content:"";display:inline-block;width:.72em;height:.72em;margin-inline-end:.4em;border:1px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:speech-preparing .85s linear infinite}
 @keyframes speech-preparing{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.preparing-speech::before{animation:none}}
+
+/* Compact composer at narrow widths, using the same controls as desktop. */
+#composerOptions{display:contents}
+.composer-mobile{display:none!important}
+@media(max-width:640px){
+  #dock:not(:empty){padding:6px 12px max(8px,env(safe-area-inset-bottom))}
+  #composerGrid{
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;
+    align-items:end;gap:4px;padding:4px
+  }
+  html #shell #mainView #box #promptTools{display:contents}
+  html #shell #mainView #box #promptTools [hidden]{display:none!important}
+  #composerGrid .composer-mobile{display:inline-flex!important;align-items:center;justify-content:center}
+  #composerGrid #composerToolsToggle,#composerGrid #prompt,
+  #composerGrid :is(#mic,#send,#startLive,#composerMinimize){grid-row:2}
+  #composerToolsToggle{grid-column:1}
+  #composerGrid textarea#prompt{
+    grid-column:2;align-self:center;min-height:44px;height:44px;max-height:106px;
+    padding:11px 5px;line-height:22px;field-sizing:fixed
+  }
+  #composerGrid #mic{grid-column:3}
+  #composerGrid :is(#send,#startLive){grid-column:4}
+  #composerGrid #composerMinimize{grid-column:5}
+  html #shell #mainView #box #composerGrid :is(button,select){min-height:44px;min-width:44px;margin:0}
+  #composerGrid #startLive{padding-inline:7px;white-space:nowrap}
+  #composerOptions{
+    display:none;grid-column:1/-1;grid-row:1;flex-wrap:wrap;gap:4px;align-items:center;
+    padding:4px;border-bottom:1px solid var(--line);
+  }
+  #box:not(.composer-tools-open) :is(#toolDrawer,#micFallback),
+  #compose:not(:has(.composer-tools-open)) #composeMeta{display:none}
+  #box.composer-tools-open #composerOptions{display:flex}
+  html #shell #mainView #box #composerOptions #voiceChoice{max-width:none;min-width:124px}
+  #box.composer-minimized > :not(#composerGrid),#box.composer-minimized #composerGrid >
+    :not(#promptTools),#box.composer-minimized #promptTools > :not(#composerMinimize){display:none!important}
+  #box.composer-minimized #composerMinimize svg{transform:rotate(180deg)}
+}

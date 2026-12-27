@@ -40,6 +40,10 @@ Updated the GitHub landing page and both setup guides for Start Relay.cmd, Chat,
 
 Added a Windows core setup launcher and a first-launch wizard. Personal Settings can enable or disable optional packs, provision isolated dependencies, verify the lightweight Whisper model and check local service compatibility. Existing installations keep their current features by default.
 
+## December 27, 2026 · Mobile composer
+
+Keep the prompt, dictation and Send in a compact mobile row, reveal secondary tools on demand, and use theme surfaces for status and dialog cards.
+
 ## December 27, 2026 · Warm routing
 
 Keep the first-pass system prefix stable across permission scopes, carry ordered tools and typed arguments in compact JSON, and include the runtime's reported token counts in the fixed routing replay.

@@ -27,7 +27,7 @@
 .work-sheets label{display:flex;flex:1;flex-direction:column;color:var(--ink);min-width:0}
 .work-sheets textarea{
   flex:1;min-height:10rem;resize:none;padding:16px;font-size:var(--chat-size,16px);line-height:1.55;
-  border-color:var(--line);background:var(--panel,#fff);white-space:pre-wrap;overflow-wrap:anywhere;
+  border-color:var(--line);background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere;
   tab-size:4;unicode-bidi:plaintext
 }
 #workOriginal{background:var(--bg)}
@@ -58,7 +58,7 @@
 #workCanvasActions:not([hidden]),#workCanvasControls:not([hidden]){display:grid;gap:8px}
 #workCanvasActions input{flex:1 1 11rem;min-width:0;font-size:16px}
 #workPreview{min-width:0;max-height:24rem;overflow:auto;overscroll-behavior:contain;
-  border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel,#fff)}
+  border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel)}
 #workPreview pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 #workPreview img{display:block;max-width:100%;height:auto;margin:auto}
 @media (min-width:769px) and (max-width:1060px){
