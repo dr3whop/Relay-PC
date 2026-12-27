@@ -26,6 +26,25 @@ _SOUND_AND_LYRICS = re.compile(r"Sound:[ \t]*(.+?)\r?\nLyrics:[ \t]*(.+)", re.I 
 _LYRIC_SECTION = re.compile(r"\[(?:verse|chorus|bridge|intro|outro|hook)(?:[ -]+\d+)?\][ \t]*(?:\r?\n)", re.I)
 
 
+_STYLE_TAG = re.compile(r"[\w][\w &'\u2019-]{0,79}")
+_TEMPO_TAG = re.compile(r"(?:[2-9]\d|[12]\d\d|300)\s*bpm", re.I)
+_STYLE_DIRECTIVE = re.compile(
+    r"^(?:please|can|could|would|will|i|how|what|why|make|create|generate|compose|"
+    r"produce|render|write|draft|refine|rewrite|edit|use|turn|add|change|remove|"
+    r"show|give|check|explain|list|compare|recommend|find|play|run|set|tell|describe|"
+    r"analy[sz]e|need|want|looking|help|do|don't|never)\b", re.I)
+
+
+def style_tags_only(text):
+    """Recognize a pasted tempo-tag list before selecting any recording action."""
+    if not 1 <= len(text) <= 500 or "\n" in text or "\r" in text:
+        return False
+    tags = [value.strip() for value in text.rstrip(".\u2026").split(",")]
+    return (3 <= len(tags) <= 16 and not _TEMPO_TAG.fullmatch(tags[0])
+            and sum(bool(_TEMPO_TAG.fullmatch(value)) for value in tags) == 1
+            and all(_STYLE_TAG.fullmatch(value) and not _STYLE_DIRECTIVE.match(value) for value in tags))
+
+
 def structured_song(core, actor, data):
     """Read an explicit song form or a lyrics-only continuation of the preceding song."""
     prompt = data.get("prompt")

@@ -3370,6 +3370,14 @@ const toolFollowups={
 };
 function followUpOptions(job){
   if(job?.state!=='done'||job.removedMedia||!job.answer?.trim())return [];
+  if(job.toolResult==='music_style'&&job.prompt?.trim()){
+    const brief=job.prompt.trim();
+    return [
+      ['Generate an audio track with ACE Music','Generate an original audio track with ACE Music using this style: '+brief],
+      ['Write lyrics','Write lyrics only for an original song using this style: '+brief],
+      ['Refine this prompt','Refine this prompt: '+brief]
+    ];
+  }
   const group=job.toolResult==='utility'&&job.output?'file':job.toolResult;
   return toolFollowups[group]||[];
 }

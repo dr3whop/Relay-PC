@@ -3270,6 +3270,14 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if not research and not data.get("assistantProfile"):
         if step := explicit_prompt_rewrite(data):
             return Decision("utility", prompt, utility=step)
+        if kind == "chat" and not (files or data.get("links") or data.get("targets")):
+            from music_jobs import style_tags_only
+
+            if style_tags_only(prompt.strip()):
+                step = _route_message("Would you like me to generate an audio track with ACE Music, "
+                                      "write lyrics, or refine this prompt?")
+                step["arguments"]["clarification"] = "music_style"
+                return Decision("utility", prompt, utility=step)
         if (len(files) == 1 and isinstance(files[0], str) and Path(files[0]).suffix.lower() == ".xlsx"
                 and _WORKBOOK_COPY.search(text) and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
             return Decision("xlsx", prompt)
