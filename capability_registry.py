@@ -228,13 +228,15 @@ TOOLS = {
         downstream=()),
     "mesh_repair": _tool("Inspect an uploaded STL or 3MF's actual mesh, including holes, non-manifold edges, "
                          "face winding, watertightness, volume and dimensions. Repair a bounded geometry defect "
-                         "on request, exporting 3MF by default. Includes P1S geometry and filament preflight.",
-                         file=_FILE, action=("string", "inspect or repair; defaults to inspect."),
+                         "on request, exporting 3MF by default, or uniformly scale an STL. Includes P1S geometry and filament preflight.",
+                         file=_FILE, action=("string", "inspect, repair or uniformly scale an STL; defaults to inspect."),
+                         scale_factor=("number", "For scaling, a multiplier explicitly supplied by the user or derived from their percentage."),
+                         width_mm=("number", "For scaling, the requested X-axis width in millimeters instead of a multiplier."),
                          format=("string", "Repaired geometry format. Defaults to 3mf. Use stl for an explicitly requested STL export."),
                          material=("string", "User-specified filament for P1S preflight."),
                          feed_route=("string", "Explicit P1S feed route: ams or external."),
-        output="Mesh and P1S preflight findings plus a verified 3MF or STL copy on repair.",
-        scope="Reads attached STL or 3MF. Repairs only on request, preserves the input and requires slicing before printing.",
+        output="Mesh and P1S preflight findings plus a verified copy for a repair or STL scale.",
+        scope="Reads an attached mesh or consumes an STL just created by image tracing. Geometry edits preserve the input.",
         downstream=('bambu_print_studio',)),
     "filament_tracker": _tool("Check whether a particular spool has enough filament left to finish a sliced print job. "
                               "List inventory or compare available grams by spool ID, color or AMS slot with G-code or 3MF consumption.",

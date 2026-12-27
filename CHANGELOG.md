@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · v1.0.0 soak follow-ups
+
+Preserve named-project recall within its chat scope. Save and reopen verified print-log charts and cited slide decks. Pass extruded images to the STL geometry check and preserve the saved mesh for scaling follow-ups.
+
 ## December 27, 2026 · Desktop macro targets
 
 Verify the registered app inside a hosted Windows frame and stop a macro if an unexpected window takes focus.

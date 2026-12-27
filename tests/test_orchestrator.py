@@ -754,8 +754,7 @@ class Jobs(TestCase):
 
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
-        self.select_utility(("vectorize", {"format": "svg"}), ("vectorize", {"format": "stl"}),
-                            "validate_config", "refine_prompt", "pc_health")
+        self.select_utility(("vectorize", {"format": "svg"}), "validate_config", "refine_prompt", "pc_health")
         from PIL import Image, ImageDraw
 
         image = Image.new("RGB", (32, 32), "white")
@@ -1043,6 +1042,40 @@ class Jobs(TestCase):
         self.assertIn("256 × 256", plan["answer"])
         self.assertIn(box["output"], plan["answer"])
         selector.assert_called_once()
+
+    def test_photo_to_stl_handoff_scales_exact_output_and_rechecks_p1s(self):
+        from mesh_repair import inspect_mesh
+
+        sample = (Path(__file__).resolve().parents[1] / "docs/samples/clear.png").read_bytes()
+        image = self.core.upload("clear.png", sample, projects.OWNER)
+        with mock.patch("bambu_print_studio.BambuPrintStudio") as printer:
+            task = self.submit(
+                "Turn this image into an extruded 3D-printable STL, scale it and run a Bambu P1S preflight.",
+                files=[image])
+            plan = self.core.job(task["id"])["context"]["chatUtility"]
+            self.assertEqual([step["tool"] for step in plan], ["vectorize", "mesh_repair"])
+            self.assertTrue(self.core.process_one())
+            first = self.core.job(task["id"])
+            self.assertEqual(first["state"], "done", first["error"])
+            self.assertTrue(first["output"].endswith(".stl"))
+            source = projects.read(self.core, first["output"], projects.OWNER)
+            self.assertTrue(inspect_mesh(source, ".stl")["volumes"])
+            self.assertIn("P1S", first["answer"])
+            followup = "Make it 20% larger and re-check the P1S bed fit."
+            second = self.utility_result(self.submit(followup, topic=task["topic"]), "mesh_repair")
+            self.assertEqual(second["files"], [first["output"]])
+            self.assertNotEqual(second["output"], first["output"])
+            self.assertTrue(second["output"].endswith(".stl"))
+            scaled = projects.read(self.core, second["output"], projects.OWNER)
+            self.assertAlmostEqual(inspect_mesh(scaled, ".stl")["dimensions"][0], 96.0, places=3)
+            self.assertIn("P1S", second["answer"])
+            third = self.utility_result(self.submit("Check the P1S bed fit again.", topic=task["topic"]), "mesh_repair")
+            self.assertEqual(third["files"], [second["output"]])
+            self.assertFalse(third["output"])
+        printer.assert_not_called()
+        self.assertEqual(projects.read(self.core, first["output"], projects.OWNER), source)
+        self.assertEqual(projects.read(self.core, image, projects.OWNER), sample)
+        self.assertEqual(self.studio.requests, [])
 
     def test_studio_preview_ignores_an_unrequested_unknown_model_preset(self):
         self.select_utility(("comfy_ace_studio", {
