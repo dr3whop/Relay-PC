@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 27, 2026 · Research-to-paper citations
+
+Apply the existing independent-publisher requirement when a follow-up turns broad research into a Word paper or essay.
+
 ## December 27, 2026 · Personal memory wording
 
 Accept casual remember commands and use a matching saved preference when the user asks what they normally use.
