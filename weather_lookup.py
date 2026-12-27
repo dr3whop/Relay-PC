@@ -48,6 +48,10 @@ _STATE_SUFFIX = re.compile(
     r"^(.+?)[, ]+(" + "|".join((*_STATES, *_STATES.values())) + r")$", re.I
 )
 _STATE_CODES = {name.casefold(): code for code, name in _STATES.items()}
+_STATE_PREFIX = re.compile(
+    r"^(" + "|".join(sorted((*_STATES.values(), *_STATES), key=len, reverse=True))
+    + r")[, ]+([\w][\w .’'-]*)$", re.I
+)
 _CAPITALS = dict(zip(_STATES, (
     "Montgomery|Juneau|Phoenix|Little Rock|Sacramento|Denver|Hartford|Dover|Washington|Tallahassee|Atlanta|"
     "Honolulu|Boise|Springfield|Indianapolis|Des Moines|Topeka|Frankfort|Baton Rouge|Augusta|Annapolis|"
@@ -262,21 +266,25 @@ def _geocode(query, cancelled):
             query = match[1]
             country = match[2].upper()
             params["countryCode"] = "GB" if country == "UK" else country
-        params["name"] = query
-    results = _json(f"{_GEOCODE}?{urlencode(params)}", cancelled).get("results", [])
-    for place in results:
-        country = place.get("country_code", "")
-        if params.get("countryCode") and country != params["countryCode"]:
-            continue
-        if state and place.get("admin1", "").casefold() != state:
-            continue
-        if query.isdecimal() and query not in place.get("postcodes", []):
-            continue
-        if not query.isdecimal() and place["name"].casefold() != query.casefold():
-            continue
-        name = ", ".join(dict.fromkeys(filter(None, (place["name"], place.get("admin1"),
-                                                   place.get("country")))))
-        return _location(name, place["latitude"], place["longitude"], country)
+    names = (query,)
+    if params.get("countryCode") == "US" and query.casefold().startswith("st "):
+        names = (query, "St." + query[2:])
+    for name in names:
+        params["name"] = name
+        results = _json(f"{_GEOCODE}?{urlencode(params)}", cancelled).get("results", [])
+        for place in results:
+            country = place.get("country_code", "")
+            if params.get("countryCode") and country != params["countryCode"]:
+                continue
+            if state and place.get("admin1", "").casefold() != state:
+                continue
+            if name.isdecimal() and name not in place.get("postcodes", []):
+                continue
+            if not name.isdecimal() and place["name"].casefold() != name.casefold():
+                continue
+            name = ", ".join(dict.fromkeys(filter(None, (place["name"], place.get("admin1"),
+                                                       place.get("country")))))
+            return _location(name, place["latitude"], place["longitude"], country)
     raise _LocationNotFound("I couldn't find that location. Try a city and state or a US ZIP code.")
 
 
@@ -454,12 +462,23 @@ def _public_place(location, cancelled):
             from model import Stopped
             raise Stopped()
         return place
+    def resolve():
+        prefix = _STATE_PREFIX.fullmatch(query)
+        if prefix and not (_STATE_SUFFIX.fullmatch(query) or _ZIP.search(query)):
+            state, city = prefix.groups()
+            try:
+                return _geocode(f"{city}, {state}", cancelled)
+            except _LocationNotFound:
+                # A state name can also be the start of an ordinary city name.
+                pass
+        return _geocode(query, cancelled)
+
     try:
-        place = _geocode(query, cancelled)
+        place = resolve()
     except (OSError, HTTPException) as error:
         if isinstance(error, HTTPError) and error.code < 500:
             raise
-        place = _geocode(query, cancelled)
+        place = resolve()
     _LOCATIONS.set("weather", key, place)
     return place
 

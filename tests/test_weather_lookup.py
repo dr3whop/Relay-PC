@@ -141,6 +141,35 @@ class WeatherLookupTests(TestCase):
     def urls(self):
         return [call.args[0].full_url for call in self.open.call_args_list]
 
+    def test_state_first_city_checks_state_and_preserves_ordinary_city_names(self):
+        for location, canonical in (
+            ("fl Tampa", "Tampa, fl"), ("FL, Tampa", "Tampa, FL"),
+            ("Florida Tampa", "Tampa, Florida"), ("fl St Petersburg", "St Petersburg, fl"),
+            ("oh Columbus", "Columbus, oh"), ("Columbus OH", "Columbus OH"),
+        ):
+            with self.subTest(location=location), mock.patch("weather_lookup._geocode") as geocode:
+                cancelled = lambda: False
+                weather_lookup._public_place(location, cancelled)
+                geocode.assert_called_once_with(canonical, cancelled)
+                weather_lookup._LOCATIONS.clear()
+        cancelled = lambda: False
+        with mock.patch("weather_lookup._geocode",
+                        side_effect=[weather_lookup._LocationNotFound(), "ordinary city"]) as geocode:
+            self.assertEqual(weather_lookup._public_place("Washington Court House", cancelled), "ordinary city")
+            self.assertEqual(geocode.call_args_list, [
+                mock.call("Court House, Washington", cancelled), mock.call("Washington Court House", cancelled),
+            ])
+
+    def test_state_first_saint_abbreviation_keeps_exact_city_and_state(self):
+        def response(url, cancelled):
+            name = parse_qs(urlsplit(url).query)["name"][0]
+            place = {"name": name if "." in name else name + " Airport",
+                     "country_code": "US", "admin1": "Florida", "latitude": 27.8, "longitude": -82.6}
+            return {"results": [place]}
+        with mock.patch("weather_lookup._json", side_effect=response):
+            place = weather_lookup._public_place("fl St Petersburg", lambda: False)
+            self.assertEqual(place.name, "St. Petersburg, Florida")
+
     def test_geocoder_retries_a_transient_failure_and_caches_only_the_location(self):
         latest = dict(OPEN_METEO, current=dict(OPEN_METEO["current"], temperature_2m=35))
         self.respond(URLError("temporary timeout"), GEOCODES, OPEN_METEO, latest)
