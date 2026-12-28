@@ -1,0 +1,79 @@
+/* Shared theme colors for secondary controls and dialog content. */
+#shell .starter-footer .secondary,
+#shell :is(#workspaceStatus,.follow-up-pill),
+dialog .card{
+  background:var(--panel);color:var(--ink);border-color:var(--line)
+}
+html[data-relay-theme=midnight] dialog :is(.card,.card b,.card p){color:var(--ink)}
+html[data-relay-theme=midnight] :is(.state.review,.approval){background:#3a2f22;color:var(--warm)}
+html #shell .mobile-camera{display:none!important}
+
+@media (max-width:640px), (pointer:coarse) and (max-width:950px){
+  :root{
+    --edge-top:env(safe-area-inset-top,0px);
+    --edge-right:env(safe-area-inset-right,0px);
+    --edge-bottom:env(safe-area-inset-bottom,0px);
+    --edge-left:env(safe-area-inset-left,0px);
+    --touch-size:40px;
+    --touch-gap:8px;
+  }
+  html,body{overflow-x:hidden;overscroll-behavior:none}
+  #shell,#gate{
+    position:fixed;inset-inline:0;inset-block-start:var(--relay-visible-top,0px);
+    height:100%;height:var(--relay-visible-height,100dvh);min-height:0;
+  }
+  #shell{padding:var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left)}
+  #gate{padding:max(16px,var(--edge-top)) max(16px,var(--edge-right)) max(16px,var(--edge-bottom)) max(16px,var(--edge-left))}
+  #mainView,#page,#sidebar{min-height:0}
+  #sidebar footer,#snack,#talkDock{padding-bottom:8px}
+  #dock:not(:empty){
+    max-height:60dvh;max-height:calc(var(--relay-visible-height,100dvh) * .6);
+    padding:6px 10px 8px
+  }
+  dialog{
+    inset:calc(var(--relay-visible-top,0px) + var(--edge-top) + 8px)
+      max(8px,var(--edge-right)) auto max(8px,var(--edge-left));
+    margin:auto;max-width:calc(100% - max(8px,var(--edge-left)) - max(8px,var(--edge-right)));
+    max-height:calc(var(--relay-visible-height,100dvh) - var(--edge-top) - var(--edge-bottom) - 16px);
+    overscroll-behavior:contain
+  }
+  html :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range]){
+    font-size:max(16px,var(--mobile-field-size,1rem))!important;
+    min-width:0;max-width:100%
+  }
+  html :is(button,a,input,select,textarea,summary){
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent
+  }
+  html :is(button,summary,[role=button],a.download){
+    min-block-size:var(--touch-size);min-inline-size:var(--touch-size);max-inline-size:100%
+  }
+  :is(button,summary,label,.listrow,.card,.command-result){overflow-wrap:anywhere}
+  #primaryViews,#sidebar :is(.nav-group,#recent),#chips,.workspace-filters,.row.wrap{
+    gap:var(--touch-gap)
+  }
+  #sidebar #recent{display:grid;align-content:start}
+  #mainView>.top{padding:4px 8px;gap:var(--touch-gap)}
+  #mainView>.top>.grow{flex:1 1 0}
+  #primaryViews button{padding-inline:7px}
+  #chatAccess,#workspaceStatus{white-space:normal}
+  #mainView>.top #telemetry{max-width:100%}
+  #dialogbody :is(.row,.split){flex-wrap:wrap}
+  #page :is(.section-head,.listrow) > :not(svg,button){min-inline-size:0}
+  #page .first-home{padding-top:clamp(12px,4dvh,30px)}
+}
+@media(max-width:640px){
+  #composerGrid{gap:var(--touch-gap);padding:4px}
+  html #shell #mainView #box #composerGrid :is(button,select){
+    min-height:var(--touch-size);min-width:var(--touch-size)
+  }
+  #composerGrid textarea#prompt{
+    --mobile-field-size:var(--chat-size,16px);
+    height:44px;min-height:44px;max-height:104px;line-height:20px;
+    padding:12px 4px;overflow-x:hidden;resize:none;
+  }
+  #composerGrid textarea#prompt:placeholder-shown{white-space:nowrap;text-overflow:ellipsis}
+  #composerGrid textarea#prompt::placeholder{color:var(--muted);opacity:1}
+  #composerGrid #composerOptions{gap:var(--touch-gap)}
+  html #shell .composer-tools-open .mobile-camera{display:inline-flex!important}
+  #composerGrid #composerMinimize{justify-self:end}
+}

@@ -1,0 +1,430 @@
+"""Run the iPhone layout matrix against an isolated Relay or a running PC copy."""
+import argparse
+from contextlib import contextmanager
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+import json
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import wave
+from zipfile import ZipFile
+import time
+from urllib import error, request
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+SIZES = [(375, 812), (390, 844), (402, 874), (440, 956)]
+IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+          "AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1")
+OPENER = request.build_opener(request.ProxyHandler({}))
+AUDIT = """() => {
+  const seen=new WeakMap(), violations=new Set();
+  const canvas=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+  const colors=new Map();
+  function rgba(color){
+    if(colors.has(color))return colors.get(color);
+    canvas.clearRect(0,0,1,1); canvas.fillStyle=color;
+    canvas.fillRect(0,0,1,1);
+    const [r,g,b,a]=canvas.getImageData(0,0,1,1).data;
+    const result=[r,g,b,a/255];
+    colors.set(color,result);
+    return result;
+  }
+  function mix(front,back){
+    return front.slice(0,3).map((c,i)=>c*front[3]+back[i]*(1-front[3])).concat(1);
+  }
+  function background(el){
+    if(!el)return [255,255,255,1];
+    if(!seen.has(el)){
+      const color=rgba(getComputedStyle(el).backgroundColor);
+      seen.set(el,color[3]===1?color:mix(color,background(el.parentElement)));
+    }
+    return seen.get(el);
+  }
+  const luminance=rgb=>rgb.slice(0,3).map(c=>c/255).map(c=>c<=.04045?c/12.92:
+    ((c+.055)/1.055)**2.4).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+  const dialog=document.querySelector('dialog[open]');
+  const root=dialog||document.body;
+  const width=document.documentElement.clientWidth;
+  let checked=0, minimum=Infinity;
+  const viewport={right:width,bottom:window.visualViewport.height};
+  for(const el of root.querySelectorAll('*')){
+    if(el instanceof SVGElement||el.closest('.sr-only,[aria-hidden=true]'))continue;
+    const style=getComputedStyle(el),rect=el.getBoundingClientRect();
+    if(!rect.width||!rect.height||style.visibility==='hidden'||style.opacity==='0')continue;
+    if(el.matches('input,textarea,select')&&parseFloat(style.fontSize)<16)
+      violations.add(el.id+' input '+style.fontSize);
+    if(el.matches('#shell,#mainView,#page,#box,#composerGrid,dialog,.listrow,.card,.stack,fieldset')&&
+       el.clientWidth>0&&el.scrollWidth-el.clientWidth>2)
+      violations.add((el.id||el.className)+' overflow '+(el.scrollWidth-el.clientWidth));
+    if(el.closest('button:disabled,[aria-disabled=true]')||
+       !Array.from(el.childNodes).some(n=>n.nodeType===Node.TEXT_NODE&&n.data.trim())&&
+       !el.matches('input:not([type=checkbox],[type=radio]),textarea,select'))continue;
+    if(rect.right<=0||rect.left>=viewport.right||rect.top>=viewport.bottom||rect.bottom<=0)continue;
+    const bg=background(el);
+    const ink=el.matches('input:placeholder-shown,textarea:placeholder-shown')?
+      getComputedStyle(el,'::placeholder').color:style.color;
+    const a=luminance(mix(rgba(ink),bg)),b=luminance(bg);
+    const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    minimum=Math.min(minimum,ratio);checked++;
+    if(ratio<4.5)violations.add((el.id||el.className||el.tagName)+' '+el.textContent.trim().slice(0,33)+' '+ratio.toFixed(2));
+  }
+  if(document.documentElement.scrollWidth>width)violations.add('document width');
+  return {checked,minimum:Number.isFinite(minimum)?minimum:null,violations:[...violations]};
+}"""
+
+
+def api(base, headers, route, data=None):
+    req = request.Request(base+"/api/"+route, data=json.dumps(data or {}).encode(), headers=headers)
+    try:
+        with OPENER.open(req, timeout=15) as result:
+            return json.load(result)
+    except error.HTTPError as exc:
+        raise RuntimeError(f"{route}: {exc.code} {json.load(exc).get('error')}") from None
+
+
+@contextmanager
+def target(options):
+    if options.pin_file:
+        import re
+        pin = re.search(r"PC unlock code: (\d{10})", options.pin_file.read_text(
+            encoding="utf-8", errors="replace"))[1]
+        yield options.url.rstrip("/"), pin, None
+        return
+    import relay
+    import uvicorn
+    from model import ORA
+
+
+    with tempfile.TemporaryDirectory(prefix="relay-webkit-") as folder, socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        relay.PORT = listener.getsockname()[1]
+        relay.LOCAL = f"http://127.0.0.1:{relay.PORT}"
+        core = relay.Relay(folder)
+        core.persist("model", ORA)
+        server = uvicorn.Server(uvicorn.Config(relay.make_app(core), access_log=False, log_level="warning"))
+        worker = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        worker.start()
+        try:
+            deadline = time.monotonic()+12
+            while not server.started and worker.is_alive() and time.monotonic()<deadline:
+                time.sleep(.03)
+            assert server.started, "The isolated Relay HTTP listener failed to start."
+            yield relay.LOCAL, core.pin, core
+        finally:
+            server.should_exit = True
+            worker.join(15)
+            core.close()
+
+
+@contextmanager
+def paired_proxy(base, paired):
+    """Simulate Serve at the HTTP boundary, including streaming response bodies."""
+    upstream = urlsplit(base)
+    forwarded = {key:paired[key] for key in ("Origin","Tailscale-User-Login","X-Forwarded-For")}
+
+    class Serve(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def forward(self):
+            headers = {key:value for key,value in self.headers.items()
+                       if key.lower() not in ("host","connection","origin")}
+            headers.update(forwarded)
+            length = int(self.headers.get("Content-Length",0))
+            body = self.rfile.read(length) if length else None
+            connection = HTTPConnection(upstream.hostname,upstream.port,timeout=12)
+            try:
+                connection.request(self.command,self.path,body,headers)
+                with connection.getresponse() as response:
+                    self.send_response(response.status)
+                    for key,value in response.getheaders():
+                        if key.lower() not in ("transfer-encoding","connection"):
+                            self.send_header(key,value)
+                    self.end_headers()
+                    while chunk := response.read1(32768):
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+            except (ConnectionError, TimeoutError):
+                pass
+            finally:
+                connection.close()
+
+        do_GET = do_POST = forward
+
+    with ThreadingHTTPServer(("127.0.0.1",0),Serve) as server:
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            yield f"http://localhost:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join(5)
+
+
+def click(page, selector):
+    page.locator(selector).filter(visible=True).first.click()
+
+
+def wait_js(page, expression):
+    end = time.monotonic()+4
+    while time.monotonic()<end:
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(25)
+    raise AssertionError(expression)
+
+
+def layout(page, width, height, owner, scheme):
+    measurements = []
+    def sample(name):
+        report = page.evaluate(AUDIT)
+        assert report["checked"], name
+        measurements.append((name, report))
+    page.locator("#shell").wait_for()
+    assert page.evaluate("document.documentElement.dataset.relayTheme") == ("paper" if scheme=="light" else "midnight")
+    assert page.evaluate("innerWidth") == width
+    sample("Chat")
+    if page.locator("#quickDeck").is_visible():
+        click(page, "#quickDeck summary")
+        sample("Quick actions")
+        click(page, "#quickDeck summary")
+    click(page, "#composerToolsToggle")
+    assert page.locator('[data-do="takePhoto"]').is_visible()
+    assert page.locator("#cameraPick").get_attribute("capture") == "environment"
+    sample("Composer tray")
+    page.locator("#prompt").fill("Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6")
+    prompt = page.locator("#prompt")
+    assert 86 <= prompt.bounding_box()["height"] <= 104
+    prompt.fill("")
+    assert prompt.get_attribute("placeholder") == "Ask Relay..."
+    click(page, "#composerToolsToggle")
+    dock = page.locator("#box").bounding_box()
+    assert 40 <= dock["height"] <= 76, dock
+    controls = [page.locator("#"+key) for key in
+                ("composerToolsToggle","mic","send","composerMinimize")]
+    control_boxes = [item.bounding_box() for item in controls if item.is_visible()]
+    assert all(min(rect["width"],rect["height"])>=40 for rect in control_boxes), control_boxes
+    assert all(a["x"]+a["width"]+7.5<=b["x"] for a,b in zip(control_boxes,control_boxes[1:]))
+    assert page.locator("#page").bounding_box()["height"]/height>=.65
+    click(page, "#composerMinimize")
+    assert not prompt.is_visible()
+    click(page, "#composerMinimize")
+    # Desktop WebKit doesn't expose device-level Safari insets. Inject
+    # representative CSS geometry and a visualViewport resize independently.
+    page.evaluate("""() => {
+      const style=document.documentElement.style;
+      for(const [side,size] of [['top',47],['right',8],['bottom',34],['left',8]])
+        style.setProperty('--edge-'+side,size+'px');
+      Object.defineProperty(window.visualViewport,'height',{configurable:true,value:500});
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    wait_js(page, "document.documentElement.style.getPropertyValue('--relay-visible-height')==='500px'")
+    shell = page.locator("#shell").bounding_box()
+    assert shell["height"] == 500 and prompt.bounding_box()["y"] >= 47
+    page.evaluate("""() => {
+      for(const side of ['top','right','bottom','left'])
+        document.documentElement.style.removeProperty('--edge-'+side);
+      delete window.visualViewport.height;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    wait_js(page, "document.documentElement.style.getPropertyValue('--relay-visible-height')!=='500px'")
+    click(page, "#workspaceStatus")
+    sample("Activity")
+    click(page, '#dialog [data-do="memory"]')
+    sample("Memory")
+    click(page, '[data-shell-view="files"]')
+    sample("Workspace")
+    if owner:
+        for action,label in (("library","Library"),("recurrences","Schedules")):
+            page.evaluate("commandPalette()")
+            click(page, '#dialog [data-id="'+action+'"]')
+            sample(label)
+    click(page, '[data-shell-view="settings"]')
+    sample("Settings")
+    if page.locator("#dialog").is_visible():
+        click(page, '#dialog [data-do="close"]')
+    page.evaluate("commandPalette()")
+    page.locator("#commandSearch").wait_for()
+    sample("Command palette")
+    if not owner:
+        assert page.locator('#dialog [data-id="seeScreen"],#dialog [data-id="library"],#dialog [data-id="recurrences"]').count()==0
+    click(page, '#dialog [data-do="close"]')
+    page.evaluate("document.querySelector('#foot [data-do=diagnose]').click()")
+    page.get_by_text("Logical CPUs" if owner else "This paired browser is connected to Relay.", exact=True).wait_for()
+    sample("PC status" if owner else "Connection status")
+    click(page, '#dialog [data-do="close"]')
+    page.evaluate("notify('Mobile audit toast')")
+    sample("Toast")
+    return measurements,dock["height"]
+
+
+def audio_fixture():
+    data = BytesIO()
+    with wave.open(data,"wb") as wav:
+        wav.setparams((1,2,16000,0,"NONE",""))
+        wav.writeframes(bytes(160000))
+    return data.getvalue()
+
+
+def exercise_phone(page, base, paired, core):
+    from PIL import Image
+
+    click(page, '[data-shell-view="chat"]')
+    click(page, "#composerToolsToggle")
+    jpg = BytesIO()
+    Image.new("RGB",(24,24),"#243f32").save(jpg,"JPEG")
+    with page.expect_file_chooser() as chooser:
+        click(page, '[data-do="takePhoto"]')
+    with page.expect_response(lambda res: "/api/upload?" in res.url and res.ok):
+        chooser.value.set_files({"name":"audit-photo.jpg","mimeType":"image/jpeg","buffer":jpg.getvalue()})
+    wait_js(page,"!isUploading")
+    click(page, '[data-shell-view="files"]')
+    sheet = Path(__file__).resolve().parents[1]/"docs/samples/print-log.xlsx"
+    mesh = BytesIO()
+    with ZipFile(mesh,"w") as archive:
+        archive.writestr("3D/3dmodel.model",'<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"/>')
+    expected = {
+        "audit-part.stl": b"solid audit\nendsolid audit\n",
+        "audit-plate.3mf": mesh.getvalue(),
+        "audit-book.xlsx": sheet.read_bytes(),
+        "audit-paper.pdf": b"%PDF-1.4\n%%EOF\n",
+    }
+    page.locator("#pick").set_input_files([
+        {"name":name,"mimeType":"application/octet-stream","buffer":contents}
+        for name,contents in expected.items()
+    ])
+    for name,contents in expected.items():
+        target = '#page button[data-do="download"][data-id="'+name+'"]'
+        button = page.locator(target)
+        button.wait_for()
+        box = button.bounding_box()
+        assert min(box["width"],box["height"])>=40
+        request_data = json.dumps({"name":name}).encode()
+        req = request.Request(base+"/api/download",data=request_data,headers=paired)
+        with OPENER.open(req,timeout=12) as download:
+            assert download.read()==contents
+    assert page.locator('#page [data-do="deleteMedia"]').count()==0
+
+    # The Windows runner cannot exercise device playback. Force the
+    # blocked Web Audio path and verify the real response and explicit control.
+    if core:
+        from unittest.mock import patch
+        job = api(base,paired,"submit",{"prompt":"Mobile saved-answer audio fixture"})
+        core.update(job["id"],state="done",answer="A brief sample reply for mobile playback.")
+        page.evaluate("(topic)=>navigate('chat',topic)",job["topic"])
+        page.evaluate("""() => {
+          window.AudioContext = class {
+            state = 'suspended';
+            resume() {return Promise.reject(new DOMException('Playback blocked', 'NotAllowedError'));}
+            close() {return Promise.resolve();}
+          };
+        }""")
+        with patch("local_speech.synthesize",return_value=audio_fixture()):
+            with page.expect_response(lambda res: res.url.endswith("/api/speak")) as response:
+                page.get_by_role("button",name="Read aloud",exact=True).tap()
+            assert response.value.status==200
+            assert response.value.headers["content-type"]=="audio/wav"
+            wav_bytes=response.value.body()
+            assert wav_bytes[:4]==b"RIFF" and wav_bytes[8:12]==b"WAVE"
+            with wave.open(BytesIO(wav_bytes),"rb") as wav:
+                assert wav.getnframes()>0 and wav.getframerate()==16000 and wav.getnchannels()==1
+                assert len(wav.readframes(wav.getnframes()))==wav.getnframes()*wav.getsampwidth()
+            page.get_by_role("button",name="Tap to play audio",exact=True).wait_for()
+        print("Paired Read aloud returned a valid WAV and offered Tap to play audio",flush=True)
+        queued = api(base,paired,"submit",{"prompt":"Keep this accepted job across reconnects."})
+        page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+        row = api(base,paired,"progress",{"id":queued["id"]})
+        assert row["state"]=="queued"
+    print("Paired camera chooser and four file upload/download round trips passed",flush=True)
+
+
+def run(options, base, pin, core):
+    headers = {"Content-Type":"application/json","X-Relay":"1","Origin":base}
+    headers["Authorization"] = "Bearer "+api(base, headers, "login", {"code":pin})["token"]
+    home = api(base, headers, "home")
+    origin = home["origin"] if not core else "https://relay-iphone.audit-example.ts.net"
+    assert origin, "Configure a private Tailscale Serve origin before the installed audit."
+    existing = {row["id"] for row in home["devices"]}
+    paired = {**headers,"Origin":origin,"Tailscale-User-Login":"webkit-audit@example.test",
+              "X-Forwarded-For":"100.64.0.42","User-Agent":IPHONE}
+    code = api(base, headers, "pair", {"origin":origin})["code"]
+    paired["Authorization"] = "Bearer "+api(base, paired, "login", {"code":code})["token"]
+    created = {row["id"] for row in api(base, headers, "home")["devices"]}-existing
+    assert len(created)==1
+    problems = []
+    checks = 0
+    minimum = 21
+    docks = []
+    recovery = []
+    try:
+        with (sync_playwright() as playwright, playwright.webkit.launch() as browser,
+              paired_proxy(base,paired) as phone_url):
+            for owner,auth in ((True,headers),(False,paired)):
+                for scheme in ("light","dark"):
+                    for width,height in SIZES:
+                        if options.width and options.width!=width:
+                            continue
+                        with browser.new_context(viewport={"width":width,"height":height},
+                                is_mobile=True,has_touch=True,device_scale_factor=3,
+                                user_agent=IPHONE,color_scheme=scheme) as context:
+                            page=context.new_page()
+                            page.set_default_timeout(5000)
+                            page.on("pageerror",lambda exc: problems.append(f"JavaScript: {exc}"))
+                            token = auth["Authorization"].removeprefix("Bearer ")
+                            page.add_init_script(f"localStorage.setItem('relay.device',{json.dumps(token)});")
+                            page.goto(base if owner else phone_url)
+                            page.locator("#shell").wait_for()
+                            if owner and scheme=="light":
+                                page.evaluate("""() => {
+                                  localStorage.setItem('relay.appearance.v1.'+data.draftScope,
+                                    JSON.stringify({theme:'paper'}));
+                                }""")
+                                page.reload()
+                            measurements,dock=layout(page,width,height,owner,scheme)
+                            docks.append(dock)
+                            for surface,entry in measurements:
+                                checks+=entry["checked"]
+                                minimum=min(minimum,entry["minimum"] or 21)
+                                problems.extend(f"{width} {scheme} {'PC' if owner else 'paired'} {surface}: {issue}"
+                                                for issue in entry["violations"])
+                            with (page.expect_response(lambda r:r.url.endswith("/api/events") and r.ok) as event,
+                                  page.expect_response(lambda r:r.url.endswith("/api/status") and r.ok)):
+                                # Dispatch after registering the watcher.
+                                page.evaluate("""() => {
+                                  window.auditStarted=performance.now();
+                                  dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+                                }""")
+                            event.value
+                            ms=page.evaluate("performance.now()-window.auditStarted")
+                            recovery.append(ms)
+                            assert ms<1000, f"SSE reconnect took {ms:.0f} ms"
+                            print(f"{width}x{height} {scheme} {'PC' if owner else 'paired'} "
+                                  f"{len(measurements)} surfaces, dock {dock:.0f}px, reconnect {ms:.0f}ms",flush=True)
+                            if not owner and scheme=="dark" and width==(options.width or 402):
+                                exercise_phone(page,base,paired,core)
+    finally:
+        api(base, headers, "revoke", {"id":next(iter(created))})
+        api(base, headers, "end_pair")
+        api(base, headers, "logout")
+    print(f"{checks} text checks, minimum {minimum:.2f}:1, dock {min(docks):.0f}–{max(docks):.0f}px, "
+          f"SSE reconnect max {max(recovery):.0f} ms")
+    assert not problems, "\n"+"\n".join(dict.fromkeys(problems))
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--url",default="http://127.0.0.1:8765")
+    parser.add_argument("--pin-file",type=Path,help="Private Relay startup log for installed verification")
+    parser.add_argument("--width",type=int,choices=[width for width,_ in SIZES])
+    args=parser.parse_args()
+    with target(args) as (url,pin,core):
+        run(args,url,pin,core)

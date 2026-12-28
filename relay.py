@@ -1,4 +1,5 @@
 """Relay, a small single-user Windows assistant with an optional paired phone."""
+import asyncio
 import base64
 import hashlib
 import json
@@ -24,7 +25,7 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
 from starlette.requests import Request
-from starlette.responses import Response, JSONResponse
+from starlette.responses import Response, JSONResponse, StreamingResponse
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from desk import APPS, Desk, SIZES, check
@@ -2182,6 +2183,8 @@ class Relay:
             query+=" AND (t.project=? OR (?='owner' AND t.project='legacy'))"
             return {"topics":self.many(query+" GROUP BY t.topic ORDER BY ts DESC LIMIT 100",d.get("topic",""),search,search,project,project)}
         if name=="pc_status":
+            if not pc:
+                return {"Connection": "This paired browser is connected to Relay."}
             return snapshot(self.desk.root)
         if name=="home":
             return self.home(pc,session)
@@ -2463,6 +2466,7 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
@@ -2901,6 +2905,18 @@ def make_app(core, request_restart=None):
                 return JSONResponse(core.login(scope,d.get("code"),r.headers.get("user-agent","")))
             if expired():
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if name=="status":
+                return JSONResponse({"connected": True})
+            if name=="events":
+                async def connection_events():
+                    # No job content travels on this stream. Snapshots retain their
+                    # own actor, project and version checks.
+                    while not core.stopping.is_set() and not await run_in_threadpool(expired):
+                        yield b"event: ready\ndata: {}\n\n"
+                        await asyncio.sleep(5)
+
+                return StreamingResponse(connection_events(), media_type="text/event-stream",
+                                         headers={"X-Accel-Buffering": "no"})
             if name=="system/phone-setup":
                 if core.offline:
                     return JSONResponse({"error": OFFLINE_LIMIT}, 403)
@@ -2939,9 +2955,10 @@ def make_app(core, request_restart=None):
                 tool_provisioner.require(core,"voice")
                 return JSONResponse(await core.voice.format(r,d,core.studio,core.pref("model"),core.stopping))
             if name=="speak":
-                check(scope=="desktop","Listen to replies on the PC.")
                 tool_provisioner.require(core,"voice")
-                return Response(await speech_service.respond(core,session,r,d),media_type="audio/wav")
+                verify_device = None if scope=="desktop" else lambda: not expired()
+                return Response(await speech_service.respond(core,session,r,d,authorize_paired=verify_device),
+                                media_type="audio/wav")
             if name=="voice_preview":
                 tool_provisioner.require(core,"voice")
                 check(scope=="desktop","Preview voices on this PC.")
@@ -2988,8 +3005,6 @@ def make_app(core, request_restart=None):
         response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
               "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
               "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()"})
-        if local_media:
-            response.headers["Content-Security-Policy"]+="; media-src blob:"
         paired_mic=False
         if not core.offline and r.method=="GET" and r.url.path=="/" and response.status_code==200:
             try:
@@ -2997,6 +3012,7 @@ def make_app(core, request_restart=None):
             except ValueError:
                 pass
         if local_media or paired_mic:
+            response.headers["Content-Security-Policy"]+="; media-src blob:"
             response.headers["Permissions-Policy"]="camera=(), microphone=(self), geolocation=()"
         return response
     return Starlette(routes=[Route("/api/mcp",safe_response,methods=["GET","POST","DELETE"]),

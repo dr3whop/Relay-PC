@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+The [iPhone compatibility matrix](MOBILE_COMPATIBILITY.md) covers four portrait widths, both themes and paired sessions. The mobile shell adapts to the visible viewport and verifies the device session on foregrounding before refreshing jobs. The physical iPhone checks use the private Serve link.
+
 The post-weather routing replay matched 28/28 selections and 8/8 ordered chains with the full typed plan. Warm Pass-1 p95 fell from 3,695 to 3,267 ms and two-tool p95 fell from 3,381 to 2,698 ms. A 519–529-token diagnostic with 6–10 completion tokens still measured 1,545 and 1,645 ms. The 1,500 ms gate remains open. [Before and after routing evidence](RELEASE_CANDIDATE.md#routing-latency-trial-after-pr-292)
 
 Weather is available in online Personal Chat and authenticated paired Chat. The provider supports named state samples, hourly forecasts and source links for available alerts and air quality. State-first city requests such as “weather in FL Tampa” work in PC Auto and paired Chat. On a 390 × 844 WebKit viewport, the compact composer measures 58 pixels and leaves the full dictation label in the tools tray. Repeat the [weather examples](../README.md#from-research-to-a-finished-file) on the PC and a paired browser.

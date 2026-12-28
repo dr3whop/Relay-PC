@@ -22,6 +22,8 @@ Keep headings, setup facts and the complete capability rows readable by `relay_c
 
 ## Mobile composer and dark surfaces
 
+See the [iPhone compatibility architecture and verification](MOBILE_COMPATIBILITY.md) for safe areas, foreground recovery, paired scopes and the WebKit test commands.
+
 The existing composer controls stay in `web/index.html`. At 640 pixels and below, `web/style.css` places the input and primary actions in a compact row and reveals the other controls through a disclosure. `web/app.js` preserves the draft on minimize, closes the tray after a confirmed send and sizes the textarea while typing. Dialog cards and controls use the same panel and text tokens as the workspace. Run `python -m unittest tests.test_release_accessibility` and `Check.cmd --no-pause`. In WebKit at 390 × 844, open the tray, select Smart prompt, verify the input grows, minimize and restore the draft, and send a message. Repeat the contrast checks at 1440 × 900. Revert the composer markup, styles and handlers together to restore the previous layout.
 
 ## Routing and staged media

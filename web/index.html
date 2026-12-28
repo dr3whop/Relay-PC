@@ -58,6 +58,9 @@
 <link rel="stylesheet" href="/video-frame.css">
 <script src="/appearance.js" defer></script>
 <script src="/reply-style.js" defer></script>
+<link rel="stylesheet" href="/mobile.css">
+<script src="/mobile-viewport.js" defer></script>
+<script src="/connection.js" defer></script>
 <script src="/links.js" defer></script><script src="/access.js" defer></script><script src="/app.js" defer></script>
 </head>
 <body>
@@ -178,10 +181,11 @@
   </div>
   <div id="composerGrid">
    <button id="composerToolsToggle" type="button" class="icon light composer-mobile" aria-expanded="false" aria-controls="composerOptions toolDrawer" aria-label="Composer tools" data-icon="Plus"></button>
-  <textarea rows="2" placeholder="Ask a question or describe a task…" aria-label="Your message" maxlength="12000" id="prompt"></textarea>
+  <textarea rows="2" placeholder="Ask Relay..." aria-label="Your message" maxlength="12000" id="prompt"></textarea>
   <div class="tools" id="promptTools">
    <div id="composerOptions">
    <button class="icon light" type="button" data-do="attach" data-icon="Paperclip" aria-label="Attach files or images" title="Attach files or paste a screenshot (Ctrl+V)"></button>
+   <button class="icon light mobile-camera" type="button" data-do="takePhoto" aria-label="Take a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
    <button id="linkChats" type="button" class="icon light" data-icon="Link" aria-label="Link chats" title="Link chats"></button>
    <button id="captureScreen" type="button" class="icon light" data-do="captureScreen" data-icon="ScanLine" aria-label="Attach a screenshot" title="Attach a screenshot"></button>
    <button id="clock" type="button" class="icon light" data-do="schedule" data-icon="CalendarClock" aria-label="Schedule task" title="Schedule a task"></button>
@@ -214,4 +218,5 @@
  <p role="status"><span data-icon="LoaderCircle" aria-hidden="true"></span>Restarting Relay…</p>
 </div>
 <input type="file" id="pick" hidden multiple accept=".3mf,.gcode,.stl,.scad,.wav,audio/wav,.mp3,audio/mpeg,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/png,image/jpeg,image/webp,image/gif,image/bmp,.pdf,.md,.txt,.csv,.log,.json,.yaml,.yml,.tsv,.xlsx,.docx,.pptx,.html">
+<input type="file" id="cameraPick" hidden accept="image/png,image/jpeg,image/webp" capture="environment">
 </body></html>

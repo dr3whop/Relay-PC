@@ -1,4 +1,4 @@
-"""One explicit, transient reading of a stored PC answer. No client text or playback."""
+"""One explicit, transient reading of a stored answer. No client text or playback."""
 import asyncio
 import re
 from threading import Event
@@ -23,11 +23,12 @@ _TIMEOUT = "Speech timed out. Try a shorter answer."
 def eligible(core, row, meta, session, project):
     """UI hint only. Recheck authorization and the stored source on every request."""
     text = row.get("answer")
+    paired = bool(session and session.get("id") and project == projects.workspace(False, session))
     return bool(
         session and session.get("id") and session["id"] == row.get("actor")
         and session.get("_space", project) == project
-        and row.get("origin") == "desktop" and row.get("project") == project
-        and (project == projects.OWNER or space_files.is_named(project))
+        and row.get("origin") == ("paired" if paired else "desktop") and row.get("project") == project
+        and (paired or project == projects.OWNER or space_files.is_named(project))
         and type(meta) is dict and meta.get("offline", False) is core.offline
         and row.get("mode") in ("chat", "agent") and row.get("state") == "done"
         and row.get("plan") is None and not row.get("error")
@@ -36,9 +37,12 @@ def eligible(core, row, meta, session, project):
         and all(c.isprintable() or c in "\n\r\t" for c in text))
 
 
-def _source(core, session, project, version, jid):
+def _source(core, session, project, version, jid, authorize_paired):
     with core.lock:
-        project_spaces.require_current(core, session, project, version)
+        if authorize_paired:
+            check(authorize_paired() and project == projects.workspace(False, session), _MISSING)
+        else:
+            project_spaces.require_current(core, session, project, version)
         # The worker never needs a prompt, attachment, tool event, file path,
         # linked history or the private parts of a job's context.
         row = core.one("""SELECT actor,project,origin,mode,state,topic,created,modified,answer,
@@ -46,22 +50,24 @@ def _source(core, session, project, version, jid):
                             CASE WHEN json_type(context)='object'
                             THEN coalesce(json_type(context,'$.offline'),'false') END
                           END AS profile
-                          FROM jobs WHERE id=? AND actor=? AND project=? AND origin='desktop'
+                          FROM jobs WHERE id=? AND actor=? AND project=? AND origin=?
                           AND state='done' AND mode IN ('chat','agent') AND plan IS NULL
                           AND coalesce(error,'')='' AND length(answer) BETWEEN 1 AND ?""",
-                       jid, session["id"], project, SPEAK_LIMIT)
+                       jid, session["id"], project, "paired" if authorize_paired else "desktop", SPEAK_LIMIT)
         check(row and row["profile"] in ("true", "false")
               and eligible(core, row, {"offline": row["profile"] == "true"}, session, project), _MISSING)
         return row
 
 
-async def respond(core, session, request, data):
-    """Call after PC authentication, project binding and consuming the JSON body."""
+async def respond(core, session, request, data, *, authorize_paired=None):
+    """Call after authentication and consuming the JSON body."""
     check(type(data) is dict and data.keys() == {"id"} and type(data["id"]) is str
           and re.fullmatch("[a-f0-9]{24}", data["id"]), _MISSING)
     check(isinstance(session, dict) and session.get("id"), "Unlock Relay on this PC.")
     jid = data["id"]
     project, version = session.get("_space", projects.OWNER), session.get("_version", 0)
+    if authorize_paired:
+        project = projects.workspace(False, session)
     actor = {"id": session["id"]}
     deadline = monotonic() + TIMEOUT
     aborted = Event()
@@ -71,7 +77,7 @@ async def respond(core, session, request, data):
 
     def run():
         check(not cancelled(), _STOP)
-        source = _source(core, actor, project, version, jid)
+        source = _source(core, actor, project, version, jid, authorize_paired)
         check(not cancelled(), _STOP)
         try:
             if not core.offline and project==projects.OWNER:
@@ -85,7 +91,7 @@ async def respond(core, session, request, data):
         check(not cancelled(), _STOP)
         check(type(audio) is bytes and 0 < len(audio) <= local_speech.MAX_PCM + 44,
               "Windows did not return usable speech audio.")
-        check(_source(core, actor, project, version, jid) == source, _CHANGED)
+        check(_source(core, actor, project, version, jid, authorize_paired) == source, _CHANGED)
         return audio
 
     async def watch():

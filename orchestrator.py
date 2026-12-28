@@ -1519,6 +1519,33 @@ def _paired_weather_intent(studio, prompt, pending, cancelled):
     return None
 
 
+def _paired_research(core, job, cancelled, stage):
+    """Search a literal public topic, without sending attachments or memory."""
+    from model import Stopped
+
+    def stopped():
+        return cancelled() or not core.one(
+            "SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+            job["actor"], time.time())
+
+    query = research_topic(job["prompt"])
+    if not query or not public_google_query(query):
+        return "Name the public topic you want me to research."
+    if stopped():
+        raise Stopped()
+    with web_lookup.diagnostics(stage) as trace:
+        sources = web_research.gather(query, stopped, stage)
+    with core.lock:
+        if stopped():
+            raise Stopped()
+        if not sources:
+            return trace.message()
+        core.update(job["id"], context=json.dumps(dict(job["context"], webEvidence=sources)))
+    passages = [f"[{number}] {source['title']}\n{source['snippet']}"
+                for number, source in enumerate(sources, 1)]
+    return "Public research\n\n" + "\n\n".join(passages)
+
+
 def run_paired_utility(studio, desk, job, cancelled, stage):
     """Dispatch within the paired Chat worker's existing model reservation."""
     from model import Studio, Stopped
@@ -1537,6 +1564,9 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         return None
     names = _eligible_utilities(paired=True)
     weather_allowed = _public_weather(prompt, files)
+    research_allowed = not files and public_google_query(prompt)
+    if research_allowed:
+        names += ("web",)
     pending = None
     if weather_allowed:
         names += ("weather",)
@@ -1564,6 +1594,10 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         raise Stopped()
     if routed.answer:
         return routed.answer
+    if any(step["tool"] == "web" for step in routed.steps):
+        if not research_allowed or len(routed.steps) != 1:
+            return None
+        return _paired_research(desk.core, job, cancelled, stage)
     steps = []
     for step in routed.steps:
         if step["tool"] == "weather":

@@ -2135,7 +2135,7 @@ test('Personal starts in Auto and remembers an explicit tool only inside the sel
 
 test('Chat auto-routing supports existing Relay Files and draft receipts without choosing a tool',async()=>{
   const {el,click,sent}=await browser(new Map(),[],false,true,{home:{...projectHome('owner'),...autoHome}});
-  assert.match(el('prompt').placeholder,/search the web.*image or video/);
+  assert.equal(el('prompt').placeholder,'Ask Relay...');
   assert.match(el('below').textContent,/Bing or Wikipedia.*Relay Files.*drafts.*ComfyUI.*GB/);
   assert.match(el('below').textContent,/Auto can send public queries to Bing or Wikipedia and read public HTTPS pages.*Europe PMC.*PubMed Central.*Deep research on/);
   await click('use','still.JPEG');

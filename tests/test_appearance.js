@@ -117,7 +117,7 @@ test('phone, lock and invalid scopes cannot load or retain PC choices or reactiv
   for(const data of [null,{...home,pc:false},{...home,pc:'true'},{pc:true},{...home,draftScope:'../invalid/scope'}]){
     open(data);
     focus.onclick();media.change();stale.onchange();reset.onclick();
-    assert.deepEqual(root,{});
+    assert.deepEqual(root,data?.pc===false?{relayTheme:'paper'}:{});
     assert.equal(focus.hidden,true);
     assert.equal(panel.markup,'');
   }

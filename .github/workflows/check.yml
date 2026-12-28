@@ -43,3 +43,11 @@ jobs:
           for test, _ in result.errors + result.failures + result.skipped:
               print(test.id())
           '@ | .\.venv\Scripts\python.exe -E -s -B -
+      - name: Audit iPhone layouts in WebKit
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check "playwright>=1.58,<2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -m playwright install webkit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -X utf8 tests/mobile_webkit_audit.py
