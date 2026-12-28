@@ -164,6 +164,7 @@ class Slide:
     references: list = field(default_factory=list)
     reference_links: dict = field(default_factory=dict)
     footer: str = ""
+    footer_links: dict = field(default_factory=dict)
     picture: int = 0
     alt: str = ""
     table: list = field(default_factory=list)
@@ -407,6 +408,53 @@ def _box(slide, role, rect, strings, size, color, *, bold=False, bullets=False, 
     return shape
 
 
+_LINKED_SOURCES_VERSION = "Relay-linked-sources-1"
+_CITATION_MARKER = re.compile(r"\[\d{1,2}\]")
+
+
+def _citation_footers(pages, sources):
+    # Index unused verified sources on the final slide without assigning
+    # a source to a claim the writer did not cite.
+    cited = {line.partition(" ")[0] for page in pages for line in page.reference_links}
+    last = pages[-1]
+    for number, source in enumerate(sources, 1):
+        marker = f"[{number}]"
+        if marker not in cited and public_link(source["url"]):
+            line = f"{marker} {source['title']} — {source['url']}"
+            last.references.append(line)
+            last.reference_links[line] = source["url"]
+    for page in pages:
+        page.footer_links = {line.partition(" ")[0]: url for line, url in page.reference_links.items()}
+        if page.footer_links:
+            displayed = set(_CITATION_MARKER.findall(page.footer))
+            missing = [marker for marker in page.footer_links if marker not in displayed]
+            if missing:
+                page.footer = " · ".join([page.footer or "Sources", *missing])
+
+
+def _link_footer(shape, text, links):
+    if not links:
+        return
+    paragraph = shape.text_frame.paragraphs[0]
+    # Replace only the runs. Keep the layout and the paragraph font.
+    for run in paragraph.runs:
+        paragraph._p.remove(run._r)
+    start = 0
+    for match in _CITATION_MARKER.finditer(text):
+        url = links.get(match.group())
+        if not url:
+            continue
+        if start < match.start():
+            paragraph.add_run().text = text[start:match.start()]
+        run = paragraph.add_run()
+        run.text = match.group()
+        run.hyperlink.address = url
+        run.font.color.rgb = paragraph.font.color.rgb
+        start = match.end()
+    if start < len(text):
+        paragraph.add_run().text = text[start:]
+
+
 def _notes(page):
     rows = []
     if page.notes:
@@ -599,8 +647,9 @@ def _add(slide, page, n, total, pictures):
             body.text_frame.margin_left = body.text_frame.margin_right = Inches(inset)
             body.text_frame.margin_top = body.text_frame.margin_bottom = Inches(inset)
     if page.footer:
-        _box(slide, "Sources", (.72,6.8,10.1,.56), [page.footer],
-             _fits([page.footer],10.1,.56,13,10), LIGHT if hero else TEAL)
+        footer = _box(slide, "Sources", (.72,6.8,10.1,.56), [page.footer],
+                      _fits([page.footer],10.1,.56,13,10), LIGHT if hero else TEAL)
+        _link_footer(footer, page.footer, page.footer_links)
     _write_notes(slide, page)
 
 
@@ -643,8 +692,10 @@ def write_pptx(stream, body, pictures=(), sources=()):
     check(1 <= len(parts) <= 30, "Decks need 1–30 slides.")
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
-    for i, part in enumerate(parts, 1):
-        page = parse(part, pictures, sources)
+    pages = [parse(part, pictures, sources) for part in parts]
+    _citation_footers(pages, sources)
+    deck.core_properties.version = _LINKED_SOURCES_VERSION
+    for i, page in enumerate(pages, 1):
         if i == 1:
             deck.core_properties.title = page.title[:240]
         _add(deck.slides.add_slide(deck.slide_layouts[6]), page, i, len(parts), pictures)
@@ -660,9 +711,11 @@ def _read_chart(chart):
 def verify(deck, body, pictures=(), sources=()):
     parts = slide_sections(body)
     check(len(deck.slides) == len(parts) > 0, "The slide count changed.")
-    for n, (slide, part) in enumerate(zip(deck.slides, parts), 1):
+    pages = [parse(part, pictures, sources) for part in parts]
+    if deck.core_properties.version == _LINKED_SOURCES_VERSION:
+        _citation_footers(pages, sources)
+    for n, (slide, page) in enumerate(zip(deck.slides, pages), 1):
         error = f"Slide {n} failed verification."
-        page = parse(part, pictures, sources)
         cover = _cover(page, n, len(parts))
         expected = ["" if cover else f"{n:02d} / {len(parts):02d}", page.title]
         if page.diagram:
@@ -689,6 +742,11 @@ def verify(deck, body, pictures=(), sources=()):
         frame = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
         notes = frame.text if frame else ""
         links = [r.hyperlink.address for p in frame.paragraphs for r in p.runs if r.hyperlink.address] if frame else []
+        footer_links = [r.hyperlink.address for shape in slide.shapes if shape.name == "Sources"
+                        for p in shape.text_frame.paragraphs for r in p.runs if r.hyperlink.address]
+        expected_links = [page.footer_links[marker] for marker in _CITATION_MARKER.findall(page.footer)
+                          if marker in page.footer_links]
+        check(footer_links == expected_links, error)
         check(text == expected and tables == ([page.table] if page.table else [])
               and charts == ([page.chart] if page.chart else [])
               and images == ([(pictures[page.picture-1].data, page.alt)] if page.picture else [])

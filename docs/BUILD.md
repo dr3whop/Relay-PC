@@ -10,6 +10,12 @@ Keep the first-run steps in README.md, START_HERE.html and FIRST_SESSION.html al
 
 Keep headings, setup facts and the complete capability rows readable by `relay_commands._guide_sections` and `help_sections`. Compare the guide anchors, reference rows, local links and the spreadsheet answer with the previous revision. Run `Check.cmd --no-pause` in a clean Windows worktree. Actual model download and cold-start times depend on the PC. Revert the documentation commit to restore the previous guides. No runtime or profile migration is needed.
 
+## Cited slide handoffs
+
+`orchestrator._saved_document_research` resolves explicit references to sources read earlier in the active Personal chat. It crosses a completed diagram or cited document while preserving the original actor and project checks. `presentation_export.write_pptx` links the verified numeric references in slide footers and presenter notes. Verified sources omitted by the writer appear in the final slide's source index. Its links come from the verified evidence supplied to the exporter. Versioned verification also preserves previous save receipts.
+
+Run `tests.test_orchestrator.Jobs.test_slides_inherit_verified_sources_after_canvas_and_word` and `tests.test_presentation_export`. Reopen a five-slide deck from a research thread and inspect both visible slide links and notes links. Revert the router and exporter together to restore the previous handoff.
+
 ## Domain actions and test layout
 
 `capability_registry.DOMAIN_SUB_ACTIONS` describes grouped Chat operations. The selector exposes Bambu Print Studio, ComfyUI and ACE Studio, and PC health with typed sub-actions. `domain_step` validates the operation before the existing handler authorizes its file or device scope. Domain handlers live in `bambu_print_studio.py`, `comfy_ace_studio.py` and `system_watchdog.py`. Older module names re-export the same implementations, so saved jobs and direct imports still resolve. The internal dataset, prompt comparison and demo helpers live in `tools/`.
