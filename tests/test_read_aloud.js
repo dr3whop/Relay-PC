@@ -42,6 +42,10 @@ test('read aloud sends one stored ID only and frees the WAV on completion',async
   assert.equal(panel.button(jobs[0]),'Preparing audio\u2026 2.4s');
   calls[0].resolve(wav);
   await pending;
+  assert.equal(el.textContent,'Tap to play audio');
+  assert.equal(played.length,0);
+  await panel.toggle('id-a');
+  assert.equal(calls.length,1);
   assert.equal(el.textContent,'Stop reading');
   assert.equal(el.preparing,false);
   assert.equal(timers.size,0);
@@ -67,18 +71,21 @@ test('new playback interrupts the old answer, and page hide releases the second 
     const pending=x.panel.toggle(j.id);
     x.calls[i].resolve(wav);
     await pending;
+    await x.panel.toggle(j.id);
   }
   assert.ok(x.played[0].stopped);
   x.events.pagehide();
   assert.ok(x.played[1].stopped);
   assert.equal(x.revoked.length,2);
 });
-test('paired client, dialog and malformed response cannot play an answer',async()=>{
+test('an ineligible reply, dialog and malformed response cannot play an answer',async()=>{
   const x=fixture();
   x.ctx.data.pc=false;
+  x.jobs[0].canSpeak=false;
   assert.equal(x.panel.button(x.jobs[0]),'');
   await x.panel.toggle('id-a');
-  x.ctx.data.pc=true;x.ctx.liveDialog='settings';
+  x.jobs[0].canSpeak=true;
+  x.ctx.liveDialog='settings';
   await x.panel.toggle('id-a');
   assert.equal(x.calls.length,0);
   x.ctx.liveDialog='';

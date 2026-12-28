@@ -1,6 +1,6 @@
 "use strict";
 
-// Appearance belongs to this PC workspace. Focus is a temporary layout, even
+// PC preferences belong to this workspace. A paired browser follows its system theme. Focus is a temporary layout, even
 // when the same conversation is reopened. Neither changes the composer.
 function setupAppearance({defaultTheme='system'}={}){
   const root=document.documentElement.dataset,focus=document.getElementById('focusView');
@@ -13,15 +13,16 @@ function setupAppearance({defaultTheme='system'}={}){
   };
   const defaults=()=>({...Object.fromEntries(Object.entries(options).map(([key,values])=>[key,values[0]])),theme:defaultTheme});
   const unavailable='Changes apply here, but this browser could not save them. Earlier choices may return on reload.';
-  let key='',prefs=defaults(),status='';
+  let key='',paired=false,prefs=defaults(),status='';
 
   function theme(){
-    if(key)root.relayTheme=prefs.theme==='system'?(dark?.matches?'midnight':'paper'):prefs.theme;
+    if(key||paired)root.relayTheme=paired||prefs.theme==='system'?(dark?.matches?'midnight':'paper'):prefs.theme;
   }
   dark?.addEventListener('change',theme);
   function apply(){
     if(!key){
       for(const name of ['Theme','Accent','Size','Density','Scenery','Motion'])delete root['relay'+name];
+      theme();
       return;
     }
     theme();
@@ -50,7 +51,9 @@ function setupAppearance({defaultTheme='system'}={}){
   function sync(home){
     const scope=home?.pc===true&&typeof home.draftScope==='string'&&/^[\w-]{16,128}$/.test(home.draftScope)
       ?'relay.appearance.v1.'+home.draftScope:'';
-    if(scope===key)return;
+    const phone=home?.pc===false;
+    if(scope===key&&phone===paired)return;
+    paired=phone;
     key=scope;
     prefs=defaults();
     status='';

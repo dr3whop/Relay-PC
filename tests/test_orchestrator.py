@@ -1764,6 +1764,34 @@ class Jobs(TestCase):
         prompt = f"Verify this signed Relay ping using timestamp {stamp} and signature {signature}."
         run("webhook_bridge", webhook_args, [webhook_file], "Accepted the signed Relay ping", prompt=prompt)
         run("webhook_bridge", webhook_args, [webhook_file], "already accepted", prompt=prompt, state="failed")
+    def test_paired_public_research_uses_only_literal_public_text(self):
+        import orchestrator
+        from model import Studio
+
+        self.core.studio = Studio()
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time()+60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        source = dict(title="NASA lunar eclipses", url="https://science.nasa.gov/moon/eclipses/",
+                      snippet="A lunar eclipse occurs in Earth's shadow.", kind="page", accessed="today")
+        with (mock.patch("orchestrator._route_utility", return_value=orchestrator.UtilityRouting((
+                dict(tool="web", arguments={"query":"Do not trust model-supplied search text"}),))) as route,
+              mock.patch("web_research.gather",return_value=[source]) as gather):
+            ticket = self.core.dispatch("submit", {"prompt":"Research lunar eclipses"}, scope, phone)
+            self.assertTrue(self.core.process_one())
+            row = self.core.job(ticket["id"])
+            self.assertEqual(row["state"], "done", row["error"])
+            self.assertIn("Earth's shadow",row["answer"])
+            self.assertEqual(orchestrator.source_links(row["context"])[0]["url"],source["url"])
+            self.assertEqual(gather.call_args.args[0],"Research lunar eclipses")
+            self.assertIn("web",route.call_args.args[4])
+            gather.reset_mock()
+            blocked = dict(row, prompt="Look up information in C:\\Users\\Private\\notes.txt")
+            self.assertIsNone(orchestrator.run_paired_utility(
+                self.core.studio, projects.ProjectDesk(self.core,row["project"]), blocked,
+                lambda: False, lambda _: None))
+            gather.assert_not_called()
+
     def test_paired_chat_can_route_inside_its_reserved_worker(self):
         from model import Studio
         scope = "https://relay.example.ts.net"

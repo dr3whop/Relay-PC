@@ -38,22 +38,41 @@ class MediaTests(TestCase):
         self.client.runner.run(self.client.app(scope,receive,send))
         return messages[0]["status"], dict(messages[0]["headers"]), messages[1]["body"]
 
-    def test_media_is_limited_to_local_pc_app(self):
+    def test_media_policy_is_limited_to_the_relay_shell(self):
         for path, pc in [("/",True),("/",False),("/local-form",True),("/app.js",True)]:
             status, headers, _ = self.call(path,pc)
             self.assertEqual(status,200)
-            permitted = pc and path=="/"
+            permitted = path=="/"
             self.assertEqual(b"media-src blob:" in headers[b"content-security-policy"], permitted)
             self.assertEqual(b"microphone=(self)" in headers[b"permissions-policy"], path=="/")
             self.assertIn(b"camera=()",headers[b"permissions-policy"])
             self.assertEqual(headers[b"cache-control"],b"no-store")
         self.assertEqual(self.call("/local-form",False)[0],400)
 
-    def test_paired_client_retains_dictation_but_not_read_aloud(self):
-        status, _, body = self.call("/api/speak",False,{})
-        self.assertEqual(status,400)
-        self.assertIn(b"on the PC",body)
-        self.assertNotIn(b"media-src blob:",self.call("/",False)[1][b"content-security-policy"])
+    @mock.patch("local_speech.synthesize",return_value=b"RIFF"+bytes(64))
+    def test_paired_read_aloud_is_limited_to_owned_saved_replies(self, worker):
+        c = self.client
+        phone = c.api("first","submit",data={"prompt":"Sample paired question"})
+        owner = c.api("pc","submit",data={"prompt":"Sample private question"})
+        for row in (phone, owner):
+            c.r.update(row["id"],state="done",answer="Sample saved reply")
+        self.assertEqual(self.call("/api/speak",False,{"id":owner["id"]})[0],400)
+        self.assertEqual(self.call("/api/speak",False,{"id":phone["id"],"text":"override"})[0],400)
+        worker.assert_not_called()
+        row, = c.api("first","thread",data={"topic":phone["topic"]})["messages"]
+        self.assertTrue(row["canSpeak"])
+        self.assertEqual(self.call("/api/speak",False,{"id":phone["id"]})[2],worker.return_value)
+        worker.assert_called_once()
+        c.r.sql("UPDATE sessions SET expires=0 WHERE scope!='desktop'")
+        self.assertEqual(self.call("/api/speak",False,{"id":phone["id"]})[0],401)
+
+    def test_paired_status_exposes_connection_only(self):
+        self.assertEqual(json.loads(self.call("/api/status", False, {})[2]), {"connected":True})
+        self.assertEqual(json.loads(self.call("/api/pc_status", False, {})[2]),
+                         {"Connection":"This paired browser is connected to Relay."})
+        self.client.r.sql("UPDATE sessions SET expires=0 WHERE scope!='desktop'")
+        for route in ("status", "events"):
+            self.assertEqual(self.call("/api/"+route, False, {})[0],401)
 
     @mock.patch("local_speech.synthesize",return_value=b"RIFF"+bytes(64))
     def test_speak_serves_own_finished_reply(self, worker):

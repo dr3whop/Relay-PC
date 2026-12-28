@@ -4,7 +4,7 @@ Relay is a Windows assistant that uses AI models running on your PC through LM S
 
 **Already set up?** Double-click **Start Relay.cmd**, enter the code shown in the Relay window, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start with Qwen.cmd** can load it for you.
 
-[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [Change history](CHANGELOG.md)
+[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [iPhone compatibility](docs/MOBILE_COMPATIBILITY.md) · [Change history](CHANGELOG.md)
 
 ## What Relay can do
 

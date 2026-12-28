@@ -261,6 +261,11 @@
 !/tests/test_crop.js
 !/web/appearance.js
 !/web/appearance.css
+!/web/mobile.css
+!/web/mobile-viewport.js
+!/web/connection.js
+!/tests/mobile_webkit_audit.py
+!/docs/MOBILE_COMPATIBILITY.md
 !/tests/test_appearance.js
 !/web/formatted.js
 !/web/formatted.css

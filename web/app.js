@@ -304,6 +304,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  relayLifecycle?.suspend();
   stopScreenCapture();
   releaseTalk();
   voiceVersion++;
@@ -375,7 +376,7 @@ async function api(route,body={},file=null,signal){
   const ending=route==='talk_end';
   if((changingProject&&!ending)||signal?.aborted)throw Error('Request stopped.');
   const w=data?.pc&&data.workspace,session=ticket,req=new AbortController(),stop=()=>req.abort();
-  const isConnectionCheck=!localRelay&&['login','home','progress'].includes(route);
+  const isConnectionCheck=route==='status'||!localRelay&&['login','home','progress'].includes(route);
   const timeout=isConnectionCheck?setTimeout(stop,10000):null;
   const headers={'X-Relay':'1',Authorization:'Bearer '+session,'Content-Type':file?'application/octet-stream':'application/json'};
   if(w){
@@ -449,6 +450,7 @@ async function unlock(code,fromLauncher=false){
         }
       }catch(error){notify(error.message)}
     }
+    relayLifecycle?.resume();
     refreshTelemetry();
     if(data?.pc&&!data.offline&&!namedProject()&&tailnetHost.test(phoneHost||'')){
       phones('https://'+phoneHost);phoneHost=null;
@@ -774,7 +776,7 @@ function renderSidebar(){
   ].join('');
   if(tools)$('nav').insertAdjacentHTML('beforeend',`<details class="nav-group legacy-navigation" ${openNav[1]?'open':''}><summary>PC tools</summary>${tools}</details>`);
   $('recent').innerHTML=data.topics.map(t=>`<button data-do="chat" class="${current===t.topic?'active':''}" data-id="${esc(t.topic)}" title="${esc(t.title)}">${t.pinned?'Pinned · ':''}${esc(t.title)}</button>`).join('')||'<p>Your conversations will appear here.</p>';
-  $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose','PC status','Cpu',''))+btn('settingsSimple',data.pc?'Settings':'This device','Settings','');
+  $('foot').innerHTML='<p class="nav-label">System</p>'+(namedProject()?'':(data.pc&&!data.offline?btn('phone','Pair phone','Smartphone',''):'')+btn('diagnose',data.pc?'PC status':'Connection status','Cpu',''))+btn('settingsSimple',data.pc?'Settings':'This device','Settings','');
   $('model').innerHTML=`<span class="dot ${(data.model||desktopMode())&&online!==false?'ok':''}"></span><span class="cut">${esc(online===false?'LM Studio offline':shortModel())}</span>${I('ChevronDown')}`;
   $('model').title=shortModel();
   syncSidebarSelection();
@@ -2177,7 +2179,7 @@ function renderComposer(){
   $('clock').classList.toggle('activebtn',!!due);
   if(named)$('below').textContent='Chat can read files you attach here. Choose Personal for PC tools.';
   if(branchDraft)$('below').textContent='New text-only Chat. Includes up to four earlier replies. No access carries over.';
-  $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask a question or describe a task…':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
+  $('prompt').placeholder=mode==='agent'?'Describe a task for your PC…':mode==='chat'?'Ask Relay...':mode==='comfy'?'Describe the scene to render…':'Describe what to create…';
   if(automaticRender()){
     $('clock').disabled=true;
     $('linkChats').disabled=!chatLinks.ids().length;
@@ -2202,7 +2204,7 @@ function renderComposer(){
   }
   if((mode==='music'||movieRender()&&aceScore(movieScore))&&data.aceMusic!==true)$('send').disabled=true;
   if(canRoute()){
-    $('prompt').placeholder=autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
+    $('prompt').placeholder=matchMedia('(max-width:640px)').matches?'Ask Relay...':autoComfy()?'Ask a question, search the web, create a document, image or video…':'Ask a question, search the web or create a document…';
     $('below').textContent=[$('below').textContent,toolNotes()].filter(Boolean).join(' ');
   }else if(mode==='chat'&&autoRoute()&&pcFiles.request().targets.length){
     $('below').textContent=[$('below').textContent,'Chat will use the selected PC files. Detach them to enable automatic tools.'].filter(Boolean).join(' ');
@@ -4338,7 +4340,7 @@ function sizeMobilePrompt(){
   if(!prompt.style)return;
   prompt.style.height='';
   if(matchMedia('(max-width:640px)').matches&&prompt.value){
-    prompt.style.height=Math.min(prompt.scrollHeight,106)+'px';
+    prompt.style.height=Math.min(prompt.scrollHeight,104)+'px';
   }
 }
 
@@ -4679,6 +4681,11 @@ $('pick').addEventListener('change',()=>{
   const batch=Array.from($('pick').files);$('pick').value='';
   return uploadFiles(batch);
 });
+$('cameraPick')?.addEventListener('change',event=>{
+  const input=event.target,batch=Array.from(input.files);
+  input.value='';
+  return uploadFiles(batch);
+});
 function composing(){
   return data&&!voice.active&&!$('compose').hidden&&!document.querySelector?.('dialog.voice-editor[open]')&&(!$('dialog').open||liveDialog==='attach');
 }
@@ -4988,9 +4995,10 @@ async function handleActionClick(ev){
     }
     if(a==='voiceModes')voice.choices.manage();
     if(a==='diagnose'){
-      popup('PC status','<p class="small">Checking memory and storage…</p>','diagnose');
+      const title=data.pc?'PC status':'Connection status';
+      popup(title,'<p class="small">Checking memory and storage…</p>','diagnose');
       const pc=await api('pc_status');
-      if(liveDialog==='diagnose')popup('PC status',freeVramControl()+Object.entries(pc).map(([k,v])=>
+      if(liveDialog==='diagnose')popup(title,freeVramControl()+Object.entries(pc).map(([k,v])=>
         '<div class="card"><b>'+esc(k)+'</b><p class="prose">'+esc(v)+'</p></div>').join('')+
         btn('diagnose','Refresh','RefreshCw'),'diagnose');
     }
@@ -5153,6 +5161,7 @@ async function handleActionClick(ev){
       await chooseMode(id)
     }
     if(a==='analyze'&&mode==='music')chooseMode('chat');
+    if(a==='takePhoto'&&composing()&&mode!=='music')$('cameraPick').click();
     if((a==='attach'||a==='analyze')&&mode!=='music')attach();
     if(a==='detach'){
       const [name]=files.splice(Number(id),1);
@@ -5182,9 +5191,22 @@ async function handleActionClick(ev){
   }catch(err){notify(err.message)}
   finally{delete el.dataset.busy;if(el.isConnected&&a!=='send')el.disabled=false}
 }
+const relayLifecycle=typeof setupRelayConnection==='function'?setupRelayConnection({
+  active:()=>Boolean(ticket&&data&&!changingProject&&$('restartStatus').hidden),
+  status:signal=>api('status',{},null,signal),
+  events:signal=>fetch('/api/events',{
+    method:'POST',credentials:'omit',cache:'no-store',signal,
+    headers:{'X-Relay':'1',Authorization:'Bearer '+ticket,'Content-Type':'application/json',Accept:'text/event-stream'},
+    body:'{}'
+  }),
+  recovered:()=>{relayConnection(true);tick(0)},
+  disconnected:()=>{if(data&&!localRelay)relayConnection(false)}
+}):null;
 if(location.hash)history.replaceState(null,'',location.pathname);
 unlock(joinParams.get('join'),true);
 tick();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick(0)});
-globalThis.addEventListener('online',()=>tick(0));
-globalThis.addEventListener('offline',()=>{if(data&&!localRelay)relayConnection(false)});
+if(!relayLifecycle){
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick(0)});
+  globalThis.addEventListener('online',()=>tick(0));
+  globalThis.addEventListener('offline',()=>{if(data&&!localRelay)relayConnection(false)});
+}
