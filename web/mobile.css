@@ -62,18 +62,27 @@ html #shell .mobile-camera{display:none!important}
   #page .first-home{padding-top:clamp(12px,4dvh,30px)}
 }
 @media(max-width:640px){
-  #composerGrid{gap:var(--touch-gap);padding:4px}
+  #composerGrid{
+    grid-template-columns:auto auto minmax(0,1fr) auto auto;
+    align-items:center;gap:0 var(--touch-gap);padding:4px;
+  }
+  #composerGrid :is(#composerToolsToggle,#mic,#send,#startLive,#composerMinimize){grid-row:3}
+  #composerGrid #composerMinimize{grid-column:2}
+  #composerGrid #mic{grid-column:4}
+  #composerGrid :is(#send,#startLive){grid-column:5}
   html #shell #mainView #box #composerGrid :is(button,select){
     min-height:var(--touch-size);min-width:var(--touch-size)
   }
   #composerGrid textarea#prompt{
     --mobile-field-size:var(--chat-size,16px);
-    height:44px;min-height:44px;max-height:104px;line-height:20px;
-    padding:12px 4px;overflow-x:hidden;resize:none;
+    grid-column:1/-1;grid-row:2;width:100%;
+    height:calc(1.25em + 20px);min-height:calc(1.25em + 20px);
+    max-height:calc(6.25em + 20px);line-height:1.25;
+    padding:10px 14px;overflow-x:hidden;overflow-y:auto;resize:none;
   }
   #composerGrid textarea#prompt:placeholder-shown{white-space:nowrap;text-overflow:ellipsis}
   #composerGrid textarea#prompt::placeholder{color:var(--muted);opacity:1}
   #composerGrid #composerOptions{gap:var(--touch-gap)}
   html #shell .composer-tools-open .mobile-camera{display:inline-flex!important}
-  #composerGrid #composerMinimize{justify-self:end}
+  #box.composer-minimized #composerGrid #composerMinimize{grid-column:1;justify-self:start}
 }

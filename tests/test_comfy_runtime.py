@@ -105,6 +105,13 @@ class ComfyStartupTests(TestCase):
             path = Path(args[args.index("--"+name+"-directory")+1])
             self.assertTrue(path.is_dir() and path.is_relative_to(self.base))
 
+    def test_unconfigured_comfyui_returns_actionable_offline_status(self):
+        self.http.side_effect = ConnectionRefusedError
+        with mock.patch.object(runtime,"root",side_effect=ValueError("Set the ComfyUI installation folder.")):
+            with self.assertRaisesRegex(ValueError,"ComfyUI is offline on your PC"):
+                self.ready()
+        self.launch.assert_not_called()
+
     def test_slow_worker_rechecked_and_reused_without_start(self):
         self.http.side_effect = [TimeoutError(),_STATS]
         self.ready()

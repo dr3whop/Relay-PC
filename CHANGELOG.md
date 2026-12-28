@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 28, 2026 · Paired iPhone media and composer
+
+Add paired still-image generation and credited public photos. Keep ordinary feedback in Chat, hide PC-only screen starters on phones, and give the mobile textarea a full-width row.
+
 ## December 27, 2026 · Weather and phone layout
 
 Enable public forecast lookup in paired Chat, add state and country resolution, and show provider-attributed hourly data, air quality and US alerts. Use theme-aware action surfaces and preserve the dictation label in the narrow composer.

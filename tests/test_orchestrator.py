@@ -1764,6 +1764,72 @@ class Jobs(TestCase):
         prompt = f"Verify this signed Relay ping using timestamp {stamp} and signature {signature}."
         run("webhook_bridge", webhook_args, [webhook_file], "Accepted the signed Relay ping", prompt=prompt)
         run("webhook_bridge", webhook_args, [webhook_file], "already accepted", prompt=prompt, state="failed")
+    def test_paired_still_image_hands_off_to_the_existing_render_worker(self):
+        import comfy_jobs
+        from model import Studio
+
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time()+60)
+        phone = self.core.auth(scope, self.core.login(scope,"1234567890")["token"])
+        self.core.studio = Studio()
+        job = self.core.dispatch("submit", {"prompt":"Can you make me a photo of a dog"}, scope, phone)
+        project = projects.workspace(False, phone)
+
+        def render(core, row, cancelled, log, stage):
+            comfy_jobs._authorize(core,row,phone["id"])
+            self.assertEqual(row["project"],project)
+            self.assertTrue(comfy_jobs.paired_image(row))
+            self.assertFalse(cancelled())
+            return "Local image saved.", "Relay-render-test.png"
+
+        with (mock.patch.object(Studio,"classify_tool_intent",return_value='{"t":"generate_image"}') as route,
+              mock.patch.object(comfy_jobs,"execute",side_effect=render) as execute):
+            self.assertTrue(self.core.process_one())
+        self.assertEqual(self.core.job(job["id"])["output"],"Relay-render-test.png")
+        route.assert_called_once()
+        execute.assert_called_once()
+        self.assertIn("generate_image",route.call_args.args[3]["available"])
+        with self.assertRaisesRegex(ValueError,"PC"):
+            self.core.dispatch("submit",{"prompt":"Run a workflow","mode":"comfy","option":"auto-image"},scope,phone)
+        self.core.sql("UPDATE sessions SET expires=0 WHERE id=?",phone["id"])
+        with self.assertRaises(ValueError):
+            comfy_jobs._authorize(self.core,self.core.job(job["id"]),phone["id"])
+
+    def test_paired_public_photo_routes_on_pass_one_and_chat_does_not_recheck_weather(self):
+        from io import BytesIO
+        from PIL import Image
+        from model import Studio
+        from public_pictures import Photo
+
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time()+60)
+        phone = self.core.auth(scope, self.core.login(scope,"1234567890")["token"])
+        self.core.studio = Studio()
+        output = BytesIO()
+        Image.new("RGB",(24,24)).save(output,"PNG")
+        photo = Photo(output.getvalue(),24,24,"Dog","Photographer",
+                      "https://commons.wikimedia.org/wiki/Special:Redirect/page/42","CC BY 4.0",
+                      "https://creativecommons.org/licenses/by/4.0/")
+        with (mock.patch.object(Studio,"classify_tool_intent",return_value='{"t":"public_photo","a":{"subject":"dog"}}') as route,
+              mock.patch("public_pictures.acquire_edit",return_value=(photo,)) as search):
+            ticket = self.core.dispatch("submit",{"prompt":"Look for a dog photo and show me"},scope,phone)
+            self.assertTrue(self.core.process_one())
+        route.assert_called_once()
+        search.assert_called_once_with("dog",mock.ANY)
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"],"done",row["error"])
+        self.assertEqual(projects.read(self.core,row["output"],row["project"]),photo.data)
+        self.assertFalse(projects.can_read(self.core,row["output"],projects.OWNER))
+
+        with (mock.patch.object(Studio,"classify_tool_intent",return_value='{"t":"chat"}') as route,
+              mock.patch.object(Studio,"generate",return_value=({"role":"assistant","content":"I can help."},"stop")),
+              mock.patch("weather_lookup.lookup") as lookup):
+            ticket = self.core.dispatch("submit",{"prompt":"This is hard to see"},scope,phone)
+            self.assertTrue(self.core.process_one())
+        self.assertEqual(self.core.job(ticket["id"])["answer"],"I can help.")
+        route.assert_called_once()
+        lookup.assert_not_called()
+
     def test_paired_public_research_uses_only_literal_public_text(self):
         import orchestrator
         from model import Studio
@@ -1919,7 +1985,7 @@ class Jobs(TestCase):
 
     def test_paired_abstention_rechecks_public_weather_semantically(self):
         from model import Studio
-        from orchestrator import UtilityRouting
+        from orchestrator import Attempt, UtilityRouting
 
         scope = "https://relay.example.ts.net"
         self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
@@ -1927,7 +1993,8 @@ class Jobs(TestCase):
         self.core.studio = Studio()
         for prompt, city in (("weather in NY", "NY"), ("weather 45013", "45013")):
             with (self.subTest(prompt=prompt),
-                  mock.patch("orchestrator._route_utility", return_value=UtilityRouting(())),
+                  mock.patch("orchestrator._route_utility", return_value=UtilityRouting(
+                      attempts=(Attempt(1,"no_match",100),))),
                   mock.patch.object(self.core.studio, "classify_tool_intent", return_value=json.dumps(
                       {"weather": True, "location": city, "continued": False})) as classify,
                   mock.patch("weather_lookup.lookup") as lookup,

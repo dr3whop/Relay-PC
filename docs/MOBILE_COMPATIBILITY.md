@@ -9,7 +9,7 @@
 | 402 × 874 | iPhone 17 Pro 6.3-inch viewport |
 | 440 × 956 | Pro Max viewport |
 
-The shell opts into edge-to-edge layout with `viewport-fit=cover`. `web/mobile.css` contains the shared safe-area variables, mobile focus targets and field sizing. The shell and drawers fit the dynamic viewport. `web/mobile-viewport.js` augments `100dvh` with the visible height and top offset when the keyboard resizes or pans the page, and yields to browser zoom. Text inputs use at least 16px on mobile. The composer stays at one line until text wraps, grows to four lines, and keeps its draft when collapsed. [WebKit safe areas](https://webkit.org/blog/7929/designing-websites-for-iphone-x/) · [WebKit dynamic viewport units](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/)
+The shell opts into edge-to-edge layout with `viewport-fit=cover`. `web/mobile.css` contains the shared safe-area variables, mobile focus targets and field sizing. The shell and drawers fit the dynamic viewport. `web/mobile-viewport.js` augments `100dvh` with the visible height and top offset when the keyboard resizes or pans the page, and yields to browser zoom. Text inputs use at least 16px on mobile. The composer gives the textarea a full-width row. It grows from one line to five, with the tools and microphone in a separate action row. Collapsing keeps the draft. [WebKit safe areas](https://webkit.org/blog/7929/designing-websites-for-iphone-x/) · [WebKit dynamic viewport units](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/)
 
 The paired browser follows the device's system theme. Secondary controls, disclosures and status cards share the same panel and text colors. The composer tools include an explicit camera picker and the ordinary file picker. Read aloud unlocks an audio context during the tap and then plays the synthesized reply through that context. If browser policy blocks automatic playback, tap **Tap to play audio** to play the prepared reply. The server accepts only an eligible saved answer owned by the current session.
 
@@ -20,6 +20,7 @@ The paired browser follows the device's system theme. Secondary controls, disclo
 | Chat, weather and public web research | A separate chat workspace. Research uses the current public query and reports source links. |
 | Memory | Device-owned facts. A PC owner can separately grant read access to saved Personal facts. |
 | Files and audio | Upload, view and download the device's files. Play eligible replies from that device. |
+| Still images | Generate a new image with configured local ComfyUI and the Media pack, or find a credited public Wikimedia photo. Both results stay in the paired Workspace. |
 | PC status | The paired connection receipt. Detailed hardware telemetry, Live Desktop, Library and Schedules are available on the PC. |
 
 ## Verify and roll back

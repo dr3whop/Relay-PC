@@ -739,6 +739,12 @@ async function openStarter(kind){
   chooseMode('chat');
   if(kind==='write'){
     field.value='Write a short, practical guide to starting a neighborhood pollinator garden. Include a checklist.';
+  }else if(kind==='weather'){
+    field.value='What is the weather this weekend in ';
+  }else if(kind==='health'){
+    field.value='Check my PC health.';
+  }else if(kind==='photo'){
+    field.value='Create a photo of ';
   }else if(kind==='sample'){
     const session=ticket, generation=pageGeneration;
     const response=await fetch('/samples/print-log.csv',{cache:'no-store'});
@@ -2242,10 +2248,15 @@ function greetingText(){
 function hero(){
   $('title').textContent='New chat';
   const starters=[['write','FileText','Research & write','Start a practical guide.'],
-    ['screen','Monitor','See my screen & guide me','Choose a window for Relay to see.'],
-    ['media','Image','Make an image, video, or song','Choose what you want to make.'],
+    ...(data.pc?[
+      ...(liveAvailable()?[['screen','Monitor','See my screen & guide me','Choose a window for Relay to see.']]:[]),
+      ['media','Image','Make an image, video, or song','Choose what you want to make.']]:[
+      ['weather','Sun','Check the weather','Get a forecast for a city or ZIP code.'],
+      ['photo','Image','Create a photo','Describe a new image to make on the PC.'],
+      ['health','Cpu','Check PC health','Check that this device is connected to Relay.']]),
     ['sample','FileSpreadsheet','Check a sample file or 3D print','Try a bundled print log.']];
-  const shortcuts=namedProject()?
+  const shortcuts=!data.pc?
+    [['create','FileText','Create a document'],['analyze','FileChartColumn','Analyze a file']]:namedProject()?
     [['analyze','FileChartColumn','Analyze a file'],['memory','NotebookText','Review notes']]:
     [['create','FileText','Create a document'],['analyze','FileChartColumn','Analyze a file'],['pc','Monitor','Run a PC task'],
      ...(modeChoices().includes('comfy')?[['comfy','Layers3','Use ComfyUI']]:[]),
@@ -3284,7 +3295,7 @@ function outputButton(job){
   if(media&&/\.mp4$/i.test(job.output))return (personalPC()&&/^Relay-render-[a-f0-9]{24}\.mp4$/.test(job.output)
     ?btn('playRender','Play video','Play','secondary',job.output):'')+
     btn('download','Download video · '+job.output,'Download','secondary cut',job.output);
-  if(media&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
+  if((media||job.toolResult==='public_photo')&&frameImage(job.output))return `<button type="button" class="chip image-chip" data-do="download" data-id="${esc(job.output)}">
     ${imagePreview(job.output)}<span class="cut">Download image · ${esc(job.output)}</span>${I('Download')}</button>`;
   return btn('download',job.toolResult?'Download file':job.output,'Download','secondary cut',job.output);
 }
@@ -4340,7 +4351,7 @@ function sizeMobilePrompt(){
   if(!prompt.style)return;
   prompt.style.height='';
   if(matchMedia('(max-width:640px)').matches&&prompt.value){
-    prompt.style.height=Math.min(prompt.scrollHeight,104)+'px';
+    prompt.style.height=prompt.scrollHeight+'px';
   }
 }
 

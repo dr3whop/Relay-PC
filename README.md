@@ -8,6 +8,8 @@ Relay is a Windows assistant that uses AI models running on your PC through LM S
 
 ## What Relay can do
 
+In paired Chat, ask “Create a photo of a dog” to render a new image with the PC’s configured ComfyUI and Media pack, or “Find an existing public photo of a dog” for a credited Wikimedia result. Images saved from paired Chat stay in that device’s Workspace.
+
 Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Relay can choose a tool or run several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.
 
 - Ask Relay to check a spreadsheet or look up public information and show you the sources. Hand off the research to Relay’s local writer for a Word paper with citations, or turn it into a PowerPoint presentation.
