@@ -263,6 +263,51 @@ class ReleaseAccessibility(unittest.TestCase):
 
 
 class SubmitBoundary(unittest.IsolatedAsyncioTestCase):
+    async def test_bambu_status_reports_setup_offline_and_live_as_http_200(self):
+        from bambu_printer_bridge import BambuPrinterError
+        from relay import LOCAL, make_app
+
+        core = mock.Mock(offline=False, improvements=None)
+        core.auth.return_value = {"id": "desktop-session"}
+        app = make_app(core)
+        headers = [(b"host", LOCAL.removeprefix("http://").encode()), (b"origin", LOCAL.encode()),
+                   (b"x-relay", b"1"), (b"content-type", b"application/json"),
+                   (b"authorization", b"Bearer test")]
+        scope = {"type":"http", "method":"POST", "scheme":"http", "client":("127.0.0.1",12345),
+                 "path":"/api/bridges/bambu_printer_bridge/status", "headers":headers}
+        settings = {"ip":"192.168.1.5", "access_code":"12345678", "serial":"SYNTHETIC"}
+        for status, config, result in (
+            ("not_configured", settings | {"ip":""}, None),
+            ("offline", settings, BambuPrinterError("private protocol details")),
+            ("connected", settings, {"print_state":"IDLE"}),
+        ):
+            with self.subTest(status=status):
+                with (mock.patch("relay.project_spaces.begin_request", return_value=None),
+                      mock.patch("relay.project_spaces.require_current"),
+                      mock.patch("tool_provisioner.require"),
+                      mock.patch("orchestrator.bridge_settings", return_value=config),
+                      mock.patch("orchestrator._bambu_telemetry") as read):
+                    core.lock = mock.MagicMock()
+                    if isinstance(result, Exception):
+                        read.side_effect = result
+                    else:
+                        read.return_value = result
+                    receive = mock.AsyncMock(return_value={"type":"http.request","body":b"{}"})
+                    send = mock.AsyncMock()
+                    await app(scope, receive, send)
+                    self.assertEqual(send.await_args_list[0].args[0]["status"],200)
+                    raw = send.await_args_list[1].args[0]["body"]
+                    body = json.loads(raw)
+                    self.assertEqual(body["status"],status)
+                    self.assertEqual(body["configured"],status!="not_configured")
+                    self.assertNotIn(b"private protocol details",raw)
+                    self.assertNotIn(b"12345678",raw)
+                    if status=="connected":
+                        self.assertEqual(body["telemetry"],result)
+                    else:
+                        self.assertIn("Settings",body["hint"])
+                    self.assertEqual(read.call_count,int(status!="not_configured"))
+
     async def test_bridge_config_requires_authenticated_direct_loopback(self):
         from relay import LOCAL, make_app
 
