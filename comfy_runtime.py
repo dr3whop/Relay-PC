@@ -368,7 +368,11 @@ def ready(guard,stage):
         except ConnectionRefusedError:
             child = _CHILDREN.get(number)
             if child is None or child.poll() is not None:
-                child = _CHILDREN[number] = _launch(guard,stage)
+                try:
+                    child = _CHILDREN[number] = _launch(guard,stage)
+                except ValueError as error:
+                    raise ValueError("ComfyUI is offline on your PC. Start it or check Settings → Connections. "
+                                     + str(error)) from None
         except (OSError,HTTPException):
             # A timeout or reset can mean a busy listener. Retry only the
             # read-only probe, never start another server on an ambiguous port.
@@ -432,7 +436,8 @@ def prepare(core,job,guard,stage,cancelled):
         check(ext in IMAGE_TYPES,"Choose an image as the starting frame.")
         guard()
         source = _source(raw,ext)
-    return _compile(kind,job["prompt"],source,seconds,guard,stage,cancelled,job["context"].get("movieQuality"))
+    return _compile(kind,job["prompt"],source,seconds,guard,stage,cancelled,job["context"].get("movieQuality"),
+                    **({"install_missing":False} if job.get("origin")=="paired" else {}))
 
 
 def prepare_still(core,prompt,guard,stage,stopped,*,quality=None):
@@ -475,7 +480,7 @@ def require_ltx(info):
           "Install the LTX-2.3 distilled FP8 checkpoint and Gemma encoder in ComfyUI. See the movie setup guide.")
 
 
-def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None,*,compact=False):
+def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None,*,compact=False,install_missing=True):
     seed = secrets.randbits(53)
     for attempt in range(2):
         guard()
@@ -491,6 +496,8 @@ def _compile(kind,prompt,source,seconds,guard,stage,cancelled,quality=None,*,com
             guard()
             return graph,seed
         except comfy_auto.MissingModels as exc:
+            if not install_missing:
+                raise ValueError("Install the required ComfyUI image models on your PC, then try again.") from None
             if attempt:
                 raise
             guard()

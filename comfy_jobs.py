@@ -79,12 +79,28 @@ def info(core, jid):
                     canRecheck=stopped and _recoverable(op))
 
 
+def paired_image(job):
+    """Only the server's paired still-image route can grant this worker access."""
+    return (job["origin"] == "paired" and job["mode"] == "comfy" and job["option"] == "auto-image"
+            and not job["files"] and job["context"].get("pairedImage") is True
+            and job["project"] == projects.workspace(False, {"id": job["actor"]}))
+
+
+def _authorized_actor(core, job, actor):
+    from access import active_paired_session
+
+    if not isinstance(actor, str) or job["actor"] != actor:
+        return False
+    if paired_image(job):
+        return active_paired_session(core, actor)
+    return (job["project"] == projects.OWNER and job["origin"] == "desktop"
+            and job["mode"] in ("comfy", "agent") and core.desktop_session(actor))
+
+
 def _authorize(core, job, actor):
     check(not core.offline and not core.desk.offline and os.getenv("RELAY_OFFLINE") != "1"
           and not job["context"].get("offline"), _OFFLINE)
-    check(job["project"] == projects.OWNER and job["origin"] == "desktop"
-          and job["mode"] in ("comfy", "agent") and isinstance(actor, str)
-          and job["actor"] == actor and core.desktop_session(actor), _OWNER)
+    check(_authorized_actor(core, job, actor), _OWNER)
     check(re.fullmatch("[a-f0-9]{24}", job["id"]), "Invalid render ID.")
 
 
@@ -405,10 +421,11 @@ def _execute(core, job, cancelled, log, stage, *, timeout):
 
     def stopped():
         return (cancelled() or core.stopping.is_set() or core.offline or core.desk.offline
-                or os.getenv("RELAY_OFFLINE") == "1" or not core.desktop_session(actor)
+                or os.getenv("RELAY_OFFLINE") == "1" or not _authorized_actor(core, job, actor)
                 or not core.one("""SELECT 1 FROM jobs WHERE id=? AND state='running' AND actor=?
-                                   AND project='owner' AND origin='desktop' AND mode IN ('agent','comfy')
-                                   AND coalesce(json_extract(context,'$.offline'),0)=0""", jid, actor))
+                                   AND project=? AND origin=? AND mode=?
+                                   AND coalesce(json_extract(context,'$.offline'),0)=0""",
+                                jid, actor, job["project"], job["origin"], job["mode"]))
 
     def guard():
         check(not stopped(), "Relay stopped checking the render. Check ComfyUI before submitting again.")

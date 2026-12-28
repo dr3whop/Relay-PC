@@ -193,6 +193,9 @@ def layout(page, width, height, owner, scheme):
     assert page.evaluate("document.documentElement.dataset.relayTheme") == ("paper" if scheme=="light" else "midnight")
     assert page.evaluate("innerWidth") == width
     sample("Chat")
+    if not owner:
+        assert not page.get_by_text("See my screen & guide me",exact=True).is_visible()
+        assert page.get_by_role("button",name="Check the weather").is_visible()
     if page.locator("#quickDeck").is_visible():
         click(page, "#quickDeck summary")
         sample("Quick actions")
@@ -201,20 +204,27 @@ def layout(page, width, height, owner, scheme):
     assert page.locator('[data-do="takePhoto"]').is_visible()
     assert page.locator("#cameraPick").get_attribute("capture") == "environment"
     sample("Composer tray")
-    page.locator("#prompt").fill("Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6")
     prompt = page.locator("#prompt")
-    assert 86 <= prompt.bounding_box()["height"] <= 104
+    prompt.fill("This is hard to see")
+    assert prompt.evaluate("""el => el.scrollHeight === el.clientHeight &&
+        Math.abs(el.clientHeight - parseFloat(getComputedStyle(el).lineHeight) - 20)<1""")
+    field_width = prompt.bounding_box()["width"]
+    assert field_width>=page.locator("#box").bounding_box()["width"]-12 and field_width>=.82*width, field_width
+    prompt.fill("Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6")
+    assert 118 <= prompt.bounding_box()["height"] <= 121
+    assert prompt.evaluate("el => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY==='auto'")
     prompt.fill("")
     assert prompt.get_attribute("placeholder") == "Ask Relay..."
     click(page, "#composerToolsToggle")
     dock = page.locator("#box").bounding_box()
-    assert 40 <= dock["height"] <= 76, dock
+    assert 80 <= dock["height"] <= 98, dock
     controls = [page.locator("#"+key) for key in
-                ("composerToolsToggle","mic","send","composerMinimize")]
+                ("composerToolsToggle","composerMinimize","mic","send")]
     control_boxes = [item.bounding_box() for item in controls if item.is_visible()]
     assert all(min(rect["width"],rect["height"])>=40 for rect in control_boxes), control_boxes
     assert all(a["x"]+a["width"]+7.5<=b["x"] for a,b in zip(control_boxes,control_boxes[1:]))
-    assert page.locator("#page").bounding_box()["height"]/height>=.65
+    assert all(rect["y"]>=prompt.bounding_box()["y"]+prompt.bounding_box()["height"] for rect in control_boxes)
+    assert page.locator("#page").bounding_box()["height"]/height>=.68
     click(page, "#composerMinimize")
     assert not prompt.is_visible()
     click(page, "#composerMinimize")

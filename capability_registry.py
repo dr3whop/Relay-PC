@@ -325,9 +325,16 @@ TOOLS = {
                    scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds."),
         output="A generated short video artifact.", scope="Requires a configured local video service and an allowed duration.",
         downstream=('revise_media',)),
-    "weather": _tool("Get current public weather and dated forecasts for a city or regional overview. "
-                     "Use for temperature, precipitation, wind, humidity, UV, hourly or weekend outlooks, "
-                     "official severe alerts or air quality. Ask for a location if missing.",
+    "generate_image": _tool("Synthesize a new still image from a visual description.", scene=_TEXT,
+        output="A newly generated downloadable image.", scope="Authenticated paired Chat with local ComfyUI and the Media pack.",
+        downstream=()),
+    "public_photo": _tool("Find and show an existing public photograph of a stated subject. "
+                          "Return a literal subject from the current request.", subject=_TEXT,
+        output="A verified photograph with attribution and a source link.", scope="Read-only public Wikimedia lookup in paired Chat.",
+        downstream=()),
+    "weather": _tool("Retrieve actual current conditions, forecasts or weather advisories for a real location. "
+                     "Select only when the user asks for weather information or supplies a location for a pending forecast. "
+                     "Ordinary remarks and interface feedback stay in chat.",
                      location=("string", "Location as stated by the user. A city with optional state or country, a US state name or abbreviation, or a US ZIP code."),
         output="Live conditions, dated forecasts and available provider advisories with source links.",
         scope="Read-only public lookup in online Personal or authenticated paired Chat. Requires a public location.",
@@ -356,7 +363,8 @@ DOMAIN_SUB_ACTIONS = {
 }
 DEVELOPER_CHAT_TOOLS = frozenset({"dataset_curator", "prompt_ab_tester"})
 COMPATIBILITY_TOOLS = {tool:domain for domain, actions in DOMAIN_SUB_ACTIONS.items() for tool in actions.values()}
-DISCOVERABLE_TOOLS = frozenset(TOOLS) - COMPATIBILITY_TOOLS.keys() - DEVELOPER_CHAT_TOOLS
+PAIRED_CHAT_TOOLS = frozenset({"generate_image", "public_photo"})
+DISCOVERABLE_TOOLS = frozenset(TOOLS) - COMPATIBILITY_TOOLS.keys() - DEVELOPER_CHAT_TOOLS - PAIRED_CHAT_TOOLS
 
 PACK_TOOLS = {
     "maker": frozenset({"maker", "bambu_printer_bridge", "bambu_print_studio", "slicer_inspector", "vectorize",

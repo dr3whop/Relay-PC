@@ -34,6 +34,11 @@ def prepare_pairing_audit(db):
         PRIMARY KEY(session_id,slot))""")
 
 
+def active_paired_session(core, actor):
+    return bool(core.one("SELECT 1 FROM sessions WHERE id=? AND scope!='desktop' AND expires>?",
+                         actor, time.time()))
+
+
 def paired_memory_shared(core, actor):
     """Use the live session grant, never a request-provided workspace."""
     return bool(actor and core.one(

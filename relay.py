@@ -1394,6 +1394,15 @@ class Relay:
                 context["toolResult"] = kind if kind in {"pc_health", "service_probe"} else "utility"
             self.update(job["id"], state="done", answer=answer, output=output, plan=None, context=json.dumps(context))
 
+    def _render_job(self, job, cancelled, log, stage):
+        movie = job["option"] == "auto-movie"
+        with self.gpu.reserve(job["id"], "movie" if movie else "render", cancelled=cancelled, stage=stage) as lease:
+            render = movie_jobs if movie else comfy_jobs
+            answer, filename = render.execute(self, job, lease.cancelled, log, stage)
+            with self.lock:
+                if not cancelled():
+                    self.update(job["id"], state="done", answer=answer, output=filename, plan=None)
+
     def process_one(self):
         self.expire_desktop()
         if not self.offline and not self.stopping.is_set():
@@ -1492,13 +1501,7 @@ class Relay:
                     duration=job["context"].get("videoSeconds",1)
                     label=f"{duration} seconds" if duration>1 else "Short preview"
                     log(label+(" · Starting image: "+job["files"][0] if job["files"] else " · From prompt"))
-                movie = job["option"] == "auto-movie"
-                with self.gpu.reserve(jid,"movie" if movie else "render",cancelled=cancelled,stage=live.status) as lease:
-                    render=movie_jobs if movie else comfy_jobs
-                    answer,filename=render.execute(self,job,lease.cancelled,log,live.status)
-                    with self.lock:
-                        if not cancelled():
-                            self.update(jid,state="done",answer=answer,output=filename,plan=None)
+                self._render_job(job, cancelled, log, live.status)
                 return True
             if job["mode"]=="comfy" and job["context"].get("labelVersion"):
                 plan=self.desk.proposal("comfy",dict(workflow=job["option"],prompt=job["prompt"]))
@@ -1807,6 +1810,19 @@ class Relay:
             else:
                 try:
                     result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
+                except orchestrator.PairedImageRender:
+                    from access import active_paired_session
+
+                    reservation.close()
+                    with self.lock:
+                        if cancelled():
+                            raise Stopped()
+                        check(active_paired_session(self, job["actor"]), "The paired connection expired.")
+                        job["context"]["pairedImage"] = True
+                        job.update(mode="comfy", option="auto-image")
+                        self.update(jid, mode="comfy", option="auto-image", context=json.dumps(job["context"]))
+                    self._render_job(job, cancelled, log, live.status)
+                    return True
                 except orchestrator.ResearchUpdate:
                     reservation.close()
                     orchestrator.redirect_research(self,job,live,cancelled)

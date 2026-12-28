@@ -1546,6 +1546,39 @@ def _paired_research(core, job, cancelled, stage):
     return "Public research\n\n" + "\n\n".join(passages)
 
 
+class PairedImageRender(Exception):
+    """Hand the authenticated job from the chat lease to the render worker."""
+
+
+def _paired_photo(core, job, arguments, cancelled, stage):
+    from access import active_paired_session
+    from model import Stopped
+    from public_pictures import acquire_edit
+
+    def stopped():
+        return cancelled() or not active_paired_session(core, job["actor"])
+
+    subject = arguments.get("subject", "").strip()
+    if not subject or not re.search(r"(?<!\w)" + re.escape(subject) + r"(?!\w)", job["prompt"], re.I):
+        return "What public subject should I look for?"
+    if stopped():
+        raise Stopped()
+    stage("Looking for a reusable public photograph")
+    photos = acquire_edit(subject, stopped)
+    with core.lock:
+        if stopped():
+            raise Stopped()
+        if not photos:
+            return "I couldn't verify a reusable public photo for that subject. Try a more specific subject."
+        photo = photos[0]
+        ext = ".png" if photo.data.startswith(b"\x89PNG\r\n\x1a\n") else ".jpg"
+        output = core.upload("Relay-public-photo" + ext, photo.data, job["project"])
+        evidence = [{"title": photo.alt, "url": photo.url}]
+        meta = dict(job["context"], webEvidence=evidence, toolResult="public_photo")
+        core.update(job["id"], output=output, context=json.dumps(meta))
+        return f"Public photo by {photo.credit}. License: {photo.license}."
+
+
 def run_paired_utility(studio, desk, job, cancelled, stage):
     """Dispatch within the paired Chat worker's existing model reservation."""
     from model import Studio, Stopped
@@ -1563,6 +1596,8 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     if not isinstance(studio, Studio) or any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
     names = _eligible_utilities(paired=True)
+    if not files:
+        names += ("generate_image", "public_photo")
     weather_allowed = _public_weather(prompt, files)
     research_allowed = not files and public_google_query(prompt)
     if research_allowed:
@@ -1583,7 +1618,9 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled,
                                 **({"pending": continuation} if continuation else {}),
                                 **({"blocked": blocked} if blocked else {}))
-        if weather_allowed and not routed.steps:
+        abstained = (not routed.steps and bool(routed.attempts)
+                     and routed.attempts[-1].outcome == "no_match")
+        if weather_allowed and abstained:
             try:
                 routed = _paired_weather_intent(studio, prompt, pending, cancelled) or routed
             except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
@@ -1592,8 +1629,18 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         return None
     if cancelled():
         raise Stopped()
+    desk.core.routing_audit.record(job["actor"], routed.attempts,
+                                  (step["tool"] for step in routed.steps), routed.fallback)
     if routed.answer:
-        return routed.answer
+        return "I couldn't choose a tool for that request. Try specifying the result you want."
+    if len(routed.steps) == 1 and not files:
+        step, = routed.steps
+        if step["tool"] == "public_photo":
+            return _paired_photo(desk.core, job, step["arguments"], cancelled, stage)
+        if step["tool"] == "generate_image":
+            if "media" not in tool_provisioner.enabled(desk.core):
+                return "Local image generation needs the Media feature pack. Enable it in Relay Settings on your PC."
+            raise PairedImageRender()
     if any(step["tool"] == "web" for step in routed.steps):
         if not research_allowed or len(routed.steps) != 1:
             return None
