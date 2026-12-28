@@ -2482,6 +2482,8 @@ class Relay:
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
 STATIC["/connections.js"]="connections.js"
+STATIC["/device-connections.js"]="device-connections.js"
+STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
@@ -2947,6 +2949,8 @@ def make_app(core, request_restart=None):
                 return await run_in_threadpool(system_restart,core,force,request_restart)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name.startswith("connections/"):
+                return JSONResponse(await run_in_threadpool(connections.devices,core,session,scope,name,d))
             if bridge:
                 return JSONResponse(await run_in_threadpool(bridge_request,core,session,*bridge.groups(),d))
             if name=="free_vram":

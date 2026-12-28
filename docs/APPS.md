@@ -6,6 +6,23 @@
 
 ## Available in Settings → Connections
 
+### Device setup
+
+Open **Settings → Connections**, choose a category, and select **Connect**. Pick a detected device or enter its address, fill in the on-device settings, then test and save. Relay retests on save. **Test** refreshes the saved status. **Edit** asks for credentials again. A paired browser sees the last check and can ask Chat for device connection status. Use the signed-in PC in Personal to manage credentials. The original local file and snapshot tools are under **Files, code and snapshots**.
+
+- **Bambu Lab P1S, X1 and A1.** On the P1S, open **Settings → WLAN → LAN Only Mode**. Copy the LAN access code and the serial number from Device Info. Menu locations vary on the X1 and A1. Relay checks TCP candidates from the Windows ARP cache on ports 8883 and 990 and verifies the selected printer using MQTT telemetry. A printer may need manual entry if it is missing from the cache. [Bambu Lab LAN Mode guide](https://wiki.bambulab.com/en/knowledge-sharing/enable-lan-mode)
+- **Google Home via Home Assistant.** Copy the local Home Assistant address and create a token in **Profile → Security → Long-Lived Access Tokens**. Relay checks the standard local addresses and verifies access by counting readable entities. [Home Assistant REST API](https://contributors.home-assistant.io/core/internals/rest-api/)
+- **OctoPrint, Moonraker, ComfyUI and local HTTP.** These manifests verify read-only endpoints. A custom webhook setup can check its separate health URL. The wizard issues a GET. [OctoPrint API authentication](https://docs.octoprint.org/en/main/api/general.html)
+
+The Windows user’s [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) protection seals the saved configuration. Paired browsers see status labels and timestamps. Neither browser receives saved credentials. Disconnect removes the hub configuration and disables the corresponding bridge until it is configured again. Imported snapshots, environment configuration and machine backups remain separate.
+
+### Add a provider
+
+Add a `provider(...)` entry to `DEVICE_PROVIDERS` in [connections.py](../connections.py). Supply a stable ID, category, display name, summary, the field descriptors, discovery and test callbacks, and the supported read operations. The UI reads these descriptors from `/api/connections/providers`. Discovery returns a list of display labels and non-secret field values. A test receives validated settings and returns a short summary with no response bodies, identifiers or credentials. Prefer the existing loopback and private network HTTP boundary, avoid redirects, and keep setup checks read-only.
+
+Test successful verification, provider failure, credential omission and paired authorization in `tests.test_connections`. Run `Check.cmd --no-pause` and the WebKit matrix. To roll back the UI and dispatch, revert the provider hub commit. The hub stores its settings under separate preference keys.
+
+
 Use the signed-in PC to inspect the current chat’s folders, check document copy settings and see the available workflow files. Manage access opens the existing folder controls. A folder grant ends at revocation, sign-out or restart. Document copy settings persist. Offline mode disables ComfyUI.
 
 **Git.** Grant an ordinary repository folder in File access, then choose **Inspect Git**. Relay reads HEAD, local branches and packed refs directly. It skips configuration, hooks and remotes. The [coding tool](#code-with-relay) compares a proposed edit to the selected working file. Branch pointers do not establish whether your files match the last commit. Whole-drive grants and linked worktrees are unsupported.

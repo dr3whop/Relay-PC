@@ -302,3 +302,51 @@ class ConnectionTests(TestCase):
         self.assertEqual(self.items(), [])
         self.core.sql("DROP TRIGGER fail_import")
         self.assertEqual(self.upload()["count"], 1)
+class DeviceProviderTests(TestCase):
+    setUp = ConnectionTests.setUp
+    def device(self, route, data=None, scope="desktop"):
+        return connections.devices(self.core,self.pc,scope,"connections/"+route,data or {})
+
+    def test_device_wizard_keeps_secret_out_of_cards_and_preserves_bridge_reader(self):
+        from orchestrator import bridge_settings
+        data = {"ip":"192.168.2.31","access_code":"12409265","serial":"SYNTHETIC"}
+        manifest = connections.DEVICE_PROVIDERS["bambu"]
+        with mock.patch.dict(manifest, test_connection=mock.Mock(return_value={"Printer":"IDLE"})):
+            self.assertTrue(self.device("bambu/test",data)["ok"])
+            self.assertFalse(self.core.pref("device_provider.bambu"))
+            self.assertTrue(self.device("bambu/save",data)["ok"])
+            self.assertTrue(self.device("bambu/test",{"saved":True})["ok"])
+        saved = self.core.pref("device_provider.bambu")
+        self.assertNotIn(data["access_code"],saved)
+        self.assertEqual(bridge_settings(self.core,"bambu_printer_bridge")["access_code"],data["access_code"])
+        for scope in ("desktop","paired"):
+            cards = self.device("providers",scope=scope)
+            self.assertNotIn(data["access_code"],json.dumps(cards))
+            printer = next(card for card in cards["providers"] if card["id"]=="bambu")
+            self.assertEqual(printer["status"],"connected")
+            self.assertEqual("fields" in printer,scope=="desktop")
+        self.assertTrue(self.device("bambu/disconnect")["saved"])
+        self.assertFalse(bridge_settings(self.core,"bambu_printer_bridge")["access_code"])
+
+    def test_paired_cannot_probe_or_change_device_settings(self):
+        for action in ("discover","test","save","disconnect"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError,"Manage credentials on PC"):
+                self.device("bambu/"+action,scope="paired")
+
+    def test_bad_remote_credential_response_is_never_rendered_or_saved(self):
+        from google_home_bridge import GoogleHomeError
+        secret = "synthetic-token-never-return"
+        manifest = connections.DEVICE_PROVIDERS["home-assistant"]
+        with mock.patch.dict(manifest,test_connection=mock.Mock(side_effect=GoogleHomeError(secret))):
+            result = self.device("home-assistant/save",{"home_assistant_url":"http://127.0.0.1:8123",
+                                                        "home_assistant_token":secret})
+        self.assertFalse(result["ok"])
+        self.assertNotIn(secret,json.dumps(result))
+        self.assertFalse(self.core.pref("device_provider.home-assistant"))
+
+    def test_registry_can_add_a_read_only_provider_without_frontend_changes(self):
+        new = connections.provider("fixture","Fixture","developer","A known fake device",[],
+                                   lambda settings:{"Verified":1},["Read status"])
+        with mock.patch.dict(connections.DEVICE_PROVIDERS,fixture=new):
+            self.assertIn("fixture",{card["id"] for card in self.device("providers")["providers"]})
+            self.assertTrue(self.device("fixture/test")["ok"])

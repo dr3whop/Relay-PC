@@ -628,16 +628,16 @@ html #dialog{
 .response-details > div{display:flex;flex-wrap:wrap;gap:4px 14px;padding:6px 9px}
 .response-details bdi{color:var(--ink);overflow-wrap:anywhere}
 
-.quick-deck{flex:none;align-self:stretch;border-bottom:1px solid var(--border);background:var(--surface)}
+.quick-deck{flex:none;align-self:stretch;border-bottom:1px solid var(--line);background:var(--glass)}
 .quick-deck summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 18px;cursor:pointer;font-weight:650}
 .quick-deck summary::-webkit-details-marker{display:none}
 .quick-deck summary::after{content:"";width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin-inline-start:auto}
 .quick-deck[open] summary::after{transform:rotate(225deg)}
-.quick-deck[open] summary{border-bottom:1px solid var(--border)}
+.quick-deck[open] summary{border-bottom:1px solid var(--line)}
 #quickDeckCount{border-radius:100px;background:var(--soft);padding:2px 8px;font-size:.8em}
 .quick-deck-body{max-height:40dvh;overflow:auto;overscroll-behavior:contain;padding:10px 18px 12px}
 .quick-deck-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-#shell .quick-deck-tiles button{min-height:55px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--border);border-radius:12px;color:var(--text);background:var(--panel,var(--side));text-align:center}
+#shell .quick-deck-tiles button{min-height:55px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);border-radius:12px;color:var(--ink);background:var(--panel,var(--side));text-align:center}
 #shell .quick-deck-tiles button:hover,#shell .quick-deck-tiles button:focus-visible{background:var(--soft);border-color:var(--green)}
 .quick-deck-tiles svg,.quick-deck summary svg{width:18px;height:18px;flex:none}
 #quickDeckStatus{margin:9px 0 5px;overflow-wrap:anywhere}
@@ -645,7 +645,7 @@ html #dialog{
 #quickDeckForm label{grid-column:1/-1}
 #quickDeckForm input{width:100%;min-width:0}
 #quickDeckReviews{list-style:none;margin:10px 0 0;padding:0}
-#quickDeckReviews li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding:8px 0}
+#quickDeckReviews li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line);padding:8px 0}
 #quickDeckReviews li span{flex:1 1 210px;overflow-wrap:anywhere}
 #quickDeckReviews button,#quickDeckForm button,#quickDeckFollow{min-height:44px}
 @media(max-width:768px){

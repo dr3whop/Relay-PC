@@ -4125,7 +4125,7 @@ async function featurePacks(){
 }
 function settings(selected='models'){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('deviceConnections','Connections','Link','secondary')}${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject(), simple=selected==='simple';
@@ -4145,7 +4145,7 @@ function settings(selected='models'){
     <div class="split"><div><strong>Voice</strong><p class="small">Choose how Relay listens and speaks.</p></div>${btn('settingsVoice','Voice settings','Mic','secondary')}</div>
     <div id="appearancePanel"></div>
     ${!named&&!data.offline?btn('featurePacks','Feature Packs','Layers3','secondary'):''}
-    ${connections&&!named?btn('connections','Connections','Link','secondary'):''}
+    ${connections&&!named?btn('deviceConnections','Connections','Link','secondary'):''}
     ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
     <p id="settingsPrinterStatus" class="small" role="status" hidden></p>
     <div class="split"><div><strong>Phone</strong><p class="small">${data.offline?'Pairing is off in Offline mode.':data.devices?.length?'A phone is paired.':'Chat from your phone on a private connection.'}</p></div>${data.offline?'':btn('phone','Pair phone','Smartphone','secondary')}</div>`}
@@ -4171,7 +4171,7 @@ function settings(selected='models'){
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
   </details>
   ${githubIssues&&data.pc&&!data.offline&&data.github&&!namedProject()?btn('github','GitHub issues','Link','secondary'):''}
-  ${connections?btn('connections','Connections','Link','secondary'):''}
+  ${connections?btn('deviceConnections','Connections','Link','secondary'):''}
   ${data.offline?'':btn('episodicSettings','Episodic memory','NotebookText','secondary')}
   <details><summary>Word, PDF and Slides copies</summary>
     <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Use Edit draft to export a PDF of your text. Copies can use attached Relay files.</p>
@@ -4983,7 +4983,8 @@ async function handleActionClick(ev){
     if(a==='discardDraft'&&liveDialog==='drafts'){drafts.discard(data,id);showDrafts()}
     if(a==='settings')settings();
     if(a==='ignoreStyle'){ignoreStyle=!ignoreStyle;renderComposer();focusPrompt()}
-    if(a==='connections'&&data?.pc)await connections?.open(id==='code');
+    if(a==='deviceConnections'&&typeof openDeviceConnections==='function')await openDeviceConnections();
+    if((a==='connections'||a==='legacyConnections')&&data?.pc)await connections?.open(id==='code');
     if(a==='saveDocument'&&offerDocument())await submit({saveCopy:true});
     if(a==='documentAccess'){
       const result=await api('document_access',{enabled:!data.documentCopies});

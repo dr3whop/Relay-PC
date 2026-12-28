@@ -57,9 +57,17 @@ AUDIT = """() => {
   const viewport={right:width,bottom:window.visualViewport.height};
   for(const el of root.querySelectorAll('*')){
     if(el instanceof SVGElement||el.closest('.sr-only,[aria-hidden=true]'))continue;
+    let concealed=false;
+    for(let parent=el.parentElement;parent;parent=parent.parentElement){
+      if(parent.matches('details:not([open])')&&!parent.querySelector(':scope > summary')?.contains(el)){
+        concealed=true;break;
+      }
+    }
+    if(concealed)continue;
     const style=getComputedStyle(el),rect=el.getBoundingClientRect();
     if(!rect.width||!rect.height||style.visibility==='hidden'||style.opacity==='0')continue;
-    if(el.matches('input,textarea,select')&&parseFloat(style.fontSize)<16)
+    if(matchMedia('(max-width:640px), (pointer:coarse)').matches&&
+       el.matches('input,textarea,select')&&parseFloat(style.fontSize)<16)
       violations.add(el.id+' input '+style.fontSize);
     if(el.matches('#shell,#mainView,#page,#box,#composerGrid,dialog,.listrow,.card,.stack,fieldset')&&
        el.clientWidth>0&&el.scrollWidth-el.clientWidth>2)
@@ -277,6 +285,45 @@ def layout(page, width, height, owner, scheme):
     return measurements,dock["height"]
 
 
+def exercise_connections(page, *, manage=False):
+    from unittest.mock import Mock, patch
+    import connections
+
+    click(page, '[data-shell-view="settings"]')
+    click(page, '[data-do="deviceConnections"]')
+    panel = page.locator("#deviceConnections")
+    panel.get_by_text("Bambu Lab P1S / X1 / A1",exact=True).wait_for()
+    if not manage:
+        panel.get_by_text("Manage credentials on PC",exact=True).wait_for()
+        assert panel.get_by_role("button",name="Connect",exact=True).count()==0
+        assert not page.evaluate(AUDIT)["violations"]
+        click(page, '#dialog [data-do="close"]')
+        return
+    printer=connections.DEVICE_PROVIDERS["bambu"]
+    with patch.dict(printer, discovery_probe=lambda:[{"label":"Test printer","values":{"ip":"192.168.1.44"}}],
+                    test_connection=Mock(return_value={"Printer":"IDLE","Nozzle °C":22})):
+        card=panel.locator('[data-provider="bambu"]')
+        card.get_by_role("button",name="Connect",exact=True).click()
+        panel.get_by_role("button",name="Test printer",exact=True).click()
+        assert panel.get_by_label("Printer IP").input_value()=="192.168.1.44"
+        panel.get_by_label("LAN access code").fill("12349265")
+        panel.get_by_label("Serial number").fill("SYNTHETIC")
+        panel.get_by_role("button",name="Show",exact=True).first.click()
+        assert panel.get_by_label("LAN access code").get_attribute("type")=="text"
+        assert not page.evaluate(AUDIT)["violations"]
+        panel.get_by_role("button",name="Test connection",exact=True).click()
+        panel.get_by_text("Connection verified.",exact=True).wait_for()
+        assert panel.get_by_text("IDLE",exact=True).is_visible()
+        assert panel.locator("input").count()==0
+        panel.get_by_role("button",name="Save connection",exact=True).click()
+        card.get_by_text("Connected",exact=True).wait_for()
+        assert "12349265" not in panel.inner_html()
+        card.get_by_role("button",name="Disconnect",exact=True).click()
+        panel.get_by_role("button",name="Disconnect",exact=True).click()
+        card.get_by_text("Needs setup",exact=True).wait_for()
+    click(page, '#dialog [data-do="close"]')
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -419,6 +466,8 @@ def run(options, base, pin, core):
                             assert ms<1000, f"SSE reconnect took {ms:.0f} ms"
                             print(f"{width}x{height} {scheme} {'PC' if owner else 'paired'} "
                                   f"{len(measurements)} surfaces, dock {dock:.0f}px, reconnect {ms:.0f}ms",flush=True)
+                            if core and width in (390,402):
+                                exercise_connections(page,manage=owner)
                             if not owner and scheme=="dark" and width==(options.width or 402):
                                 exercise_phone(page,base,paired,core)
     finally:

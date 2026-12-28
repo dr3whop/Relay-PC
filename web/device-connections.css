@@ -1,0 +1,10 @@
+.device-card{display:grid;gap:8px;min-width:0}
+.device-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.device-buttons input{flex:1 1 12rem;min-width:0}
+.device-state{font-weight:650;color:var(--muted)}
+.device-state[data-state=connected]{color:var(--green)}
+.device-state[data-state=offline]{color:var(--red)}
+.device-notice{color:var(--ink);padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.device-field{display:grid;gap:6px;min-width:0}
+#deviceConnections input,#deviceConnections select{max-width:100%}
+#deviceConnections dd{margin-inline-start:0}

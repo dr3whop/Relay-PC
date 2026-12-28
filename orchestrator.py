@@ -933,6 +933,7 @@ def help_context(prompt):
 
 
 _BASE_UTILITIES = (
+    "device_connection_status",
     "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
     "video_transcript", "pdf_markdown", "validate_config", "service_probe",
 )
@@ -2282,6 +2283,11 @@ def _webhook_utility(core, job, arguments):
 
 
 def bridge_settings(core, name):
+    from connections import device_bridge_config
+
+    device = device_bridge_config(core,name)
+    if device is not None:
+        return {field:device.get(field,"") for field in BRIDGE_SETTINGS[name]}
     saved = json.loads(core.pref("bridge." + name) or "{}")
     return {field: saved.get(field, os.getenv(env, "") if env else "")
             for field, env in BRIDGE_SETTINGS[name].items()}
@@ -2701,6 +2707,12 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         return core.mcp.call(kind, arguments, cancelled), None
     if kind == "route_message":
         return arguments["answer"], None
+    if kind == "device_connection_status":
+        from connections import device_cards
+
+        labels = {"connected":"last test passed", "offline":"last test failed", "needs_setup":"needs setup"}
+        return ("Device connections\n\n" + "\n".join(
+            f"- {item['name']} · {labels[item['status']]}" for item in device_cards(core))), None
     if kind == "weather":
         from weather_lookup import WeatherError, forecast_details, format_forecast, lookup
         location = arguments["location"]
