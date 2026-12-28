@@ -16,6 +16,8 @@ Open **Settings → Connections**, choose a category, and select **Connect**. Pi
 
 The Windows user’s [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) protection seals the saved configuration. Paired browsers see status labels and timestamps. Neither browser receives saved credentials. Disconnect removes the hub configuration and disables the corresponding bridge until it is configured again. Imported snapshots, environment configuration and machine backups remain separate.
 
+A Bambu status request returns HTTP 200 with `configured` and a `status` of `not_configured`, `offline`, or `connected`. The setup and offline states link the operator back to Settings → Connections. A connected result includes telemetry. Check these states with `tests.test_release_accessibility.SubmitBoundary`. Revert the status handler independently of the device credentials.
+
 ### Add a provider
 
 Add a `provider(...)` entry to `DEVICE_PROVIDERS` in [connections.py](../connections.py). Supply a stable ID, category, display name, summary, the field descriptors, discovery and test callbacks, and the supported read operations. The UI reads these descriptors from `/api/connections/providers`. Discovery returns a list of display labels and non-secret field values. A test receives validated settings and returns a short summary with no response bodies, identifiers or credentials. Prefer the existing loopback and private network HTTP boundary, avoid redirects, and keep setup checks read-only.

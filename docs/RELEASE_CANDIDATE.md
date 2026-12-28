@@ -2,6 +2,15 @@
 
 ## v1.0.0 stabilization evidence
 
+### Windows release verification after PR 304
+
+`Check.cmd --no-pause` passed 2,645 Python tests, 521 Node tests, and dependency validation. The Bambu API regression verifies HTTP 200 for missing setup, unreachable LAN, and a connected printer. The connected fixture includes telemetry. The other two responses include a Settings → Connections hint and omit the underlying connection error.
+
+All 19 requested standalone smoke checks returned a result through the Windows worker or read-only bridge. This included a local-network probe limited to the PC's own address, Windows playback status, an isolated backup archive, fixture-based slicer and mesh tools, and a synthetic signed webhook receipt. The test made no live printer or smart-home changes.
+
+A live research thread retrieved two public web pages and one full-text academic result and opened its generated Mermaid diagram in Canvas. A five-slide cited deck and charted workbook were previously reopened on this PC. A verified end-to-end Office handoff that carries academic evidence into every applicable artifact remains open.
+
+
 ### Mobile and cross-chat trial
 
 At 390 × 844 in WebKit, the empty composer measured 58 pixels. The transcript had 72.9% of the viewport in PC Chat and 84.2% in the paired browser. The narrow composer grows with text, closes the tool tray after a successful send, and lets the reader minimize it without losing a draft. The named dark surfaces at 390 × 844 and 1440 × 900 had a minimum measured text contrast of 7.99:1. Fourteen Workspace fixtures showed downloads and red delete confirmation controls.

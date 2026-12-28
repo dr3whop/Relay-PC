@@ -19,6 +19,9 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+Bambu status now identifies missing setup and unreachable LAN without exposing device connection errors. The Windows suite passed 2,645 Python and 521 Node tests. Nineteen standalone worker and read-only bridge smoke checks passed. The academic thread reached editable Mermaid in Canvas. See the [release verification evidence](RELEASE_CANDIDATE.md#windows-release-verification-after-pr-304) for Office handoff coverage.
+
+
 The [Connections hub](APPS.md#device-setup) provides discover, enter and verify steps from provider manifests. Paired browsers see the last verified status and manage credentials on the PC.
 
 The physical iPhone follow-up separates the full-width prompt from the mobile action row and hides PC screen starters in paired sessions. Paired Chat can request a still image from locally configured ComfyUI or a credited public photograph. Ordinary conversation respects a Chat routing decision without retrying weather.

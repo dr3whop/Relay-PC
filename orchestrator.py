@@ -2397,11 +2397,17 @@ def bridge_action(core, name, arguments, *, confirmed=False):
 
             return print_watch_diagnosis(core.print_watchdog.view(), arguments.get("material", ""))
         settings = bridge_settings(core, name)
+        if action == "status":
+            setup = "Open Settings → Connections and test the Bambu LAN connection."
+            if not all(settings[field].strip() for field in ("ip", "access_code", "serial")):
+                return {"configured": False, "status": "not_configured", "hint": setup}
+            try:
+                telemetry = _bambu_telemetry(core)
+            except (BambuPrinterError, OSError):
+                return {"configured": True, "status": "offline",
+                        "hint": "Check that the printer is on and reachable on LAN. " + setup}
+            return {"configured": True, "status": "connected", "telemetry": telemetry}
         try:
-            if action == "status":
-                if not all(settings[field] for field in ("ip", "access_code", "serial")):
-                    return {"configured": False}
-                return {"configured": True, "telemetry": _bambu_telemetry(core)}
             if confirmed:
                 return BambuPrinterBridge(**settings).send_command(action, confirm=True)
         except (BambuPrinterError, OSError):
