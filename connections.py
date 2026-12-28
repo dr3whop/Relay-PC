@@ -1,8 +1,4 @@
-"""PC-only registry of local capabilities and read-only mail and calendar previews.
-
-No source path, credential, attachment, or raw file is persisted. A connection
-is immutable. A changed export needs a disconnect and a fresh import.
-"""
+"""Local capabilities, read-only snapshots and device provider manifests."""
 from contextlib import contextmanager, suppress
 from http.client import HTTPException
 from importlib.util import find_spec
@@ -211,3 +207,228 @@ def disconnect(core, session, connection_id, revision=None):
                            connection_id, row["revision"])
         check(deleted.rowcount == 1, _CHANGED)
         return {"id": connection_id, "disconnected": True}
+
+# Device providers are independent of the older file and snapshot connections.
+# Only the public descriptor crosses the API boundary.
+def field(key, label, kind, placeholder, help_hint, required=True):
+    return dict(key=key, label=label, type=kind, placeholder=placeholder,
+                required=required, help_hint=help_hint)
+
+
+def _bambu_discovery():
+    import network_scanner
+    neighbors = network_scanner.read_arp_neighbors()[:16]
+    return [{"label": str(host.host), "values": {"ip": str(host.host)}}
+            for host in network_scanner.scan_hosts(neighbors, ports=(8883, 990))
+            if 8883 in host.open_ports]
+
+
+def _ha_discovery():
+    from api_workbench import probe_local_endpoint
+    urls = ("http://homeassistant.local:8123", "http://127.0.0.1:8123")
+    return [{"label": url, "values": {"home_assistant_url": url}}
+            for url in urls if probe_local_endpoint(url+"/api/", timeout_s=1)["status"] in (200, 401)]
+
+
+def _bambu(config):
+    from bambu_printer_bridge import BambuPrinterBridge
+    check(re.fullmatch(r"[0-9]{8}", config.get("access_code", "")), "Enter the eight-digit LAN access code.")
+    snapshot = BambuPrinterBridge(**config, timeout=5).get_status()
+    state = str(snapshot.get("print_state") or "").upper()
+    details = {"Printer": state if state in {"IDLE", "RUNNING", "PAUSE", "FINISH", "FAILED", "PREPARE"} else "Responded"}
+    for name, key in (("Nozzle °C", "nozzle_temp_c"), ("Bed °C", "bed_temp_c"), ("Progress %", "progress_percent")):
+        value = snapshot.get(key)
+        if type(value) in (int, float):
+            details[name] = value
+    return details
+
+
+def _home_assistant(config):
+    from google_home_bridge import GoogleHomeBridge
+    rows = GoogleHomeBridge(**config, timeout=5).list_entities()
+    return {"Readable entities": len(rows)}
+
+
+def _http(config):
+    from api_workbench import probe_local_endpoint
+    _connection_url(config["url"])
+    result = probe_local_endpoint(config["url"])
+    check(result["ok"], "The service did not return a successful response. Check its URL and network.")
+    return {"HTTP status": result["status"]}
+
+
+def _connection_url(url):
+    from google_home_bridge import _check_url
+    return _check_url(url)
+
+
+def _octoprint(config):
+    from google_home_bridge import _local_addresses, _local_opener
+    from urllib.request import Request
+    parts = _connection_url(config["url"])
+    url = config["url"].rstrip("/")+"/api/version"
+    with _local_opener(_local_addresses(parts)).open(
+            Request(url, headers={"X-Api-Key":config["api_key"]}), timeout=5) as response:
+        data = json.loads(response.read(8193))
+        check(isinstance(data,dict) and isinstance(data.get("api"),str), "Unexpected OctoPrint response.")
+    return {"API": "OctoPrint version endpoint verified"}
+
+
+def _moonraker(config):
+    return _http({"url":config["url"].rstrip("/")+"/server/info"})
+
+
+def _manual():
+    return []
+
+
+def provider(id, name, category, summary, fields, test_connection, capabilities, *, discovery_probe=_manual, bridge=None):
+    return dict(id=id, name=name, category=category, summary=summary, fields=fields,
+                test_connection=test_connection, capabilities=capabilities,
+                discovery_probe=discovery_probe, bridge=bridge)
+
+
+DEVICE_PROVIDERS = {item["id"]:item for item in (
+    provider("bambu", "Bambu Lab P1S / X1 / A1", "3d_printers", "Read LAN printer telemetry.",
+             [field("ip","Printer IP","text","192.168.1.40","On the printer, open Settings → WLAN and note its IP address."),
+              field("access_code","LAN access code","password","","On the P1S, open Settings → WLAN → LAN Only Mode and copy the eight-digit code. On other models, find LAN Only Mode in Settings."),
+              field("serial","Serial number","text","","On the printer, open Settings → Device Info and copy the serial number."),
+              field("cert_sha256","Certificate fingerprint","text","","Optional SHA-256 pin for the printer’s LAN certificate.",False)],
+             _bambu, ["Read printer telemetry"], discovery_probe=_bambu_discovery, bridge="bambu_printer_bridge"),
+    provider("home-assistant","Google Home via Home Assistant","smart_home","Verify access to Home Assistant entities.",
+             [field("home_assistant_url","Home Assistant URL","url","http://homeassistant.local:8123","Open Home Assistant on your LAN and copy its base address."),
+              field("home_assistant_token","Long-lived access token","password","","Open Profile → Security → Long-Lived Access Tokens and create a token for Relay.")],
+             _home_assistant, ["Count readable entities"], discovery_probe=_ha_discovery, bridge="google_home_bridge"),
+    provider("octoprint","OctoPrint","3d_printers","Verify the OctoPrint API.",
+             [field("url","OctoPrint URL","url","http://octopi.local","Copy the base URL from your OctoPrint dashboard."),
+              field("api_key","Application key","password","","Open Settings → Application Keys and grant Relay a key.")],
+             _octoprint, ["Verify API version"]),
+    provider("moonraker","Klipper / Moonraker","3d_printers","Check the Moonraker server info endpoint.",
+             [field("url","Moonraker URL","url","http://printer.local:7125","Use the local Moonraker address from your Klipper installation.")],
+             _moonraker, ["Check server health"]),
+    provider("local-http","Custom webhook / local HTTP service","developer","Verify a read-only local health endpoint.",
+             [field("url","Health URL","url","http://127.0.0.1:8080/health","Choose a GET endpoint that does not trigger an action.")],
+             _http, ["Check HTTP health"]),
+    provider("comfyui","ComfyUI","ai_media","Check the local ComfyUI server.",
+             [field("url","Health URL","url","http://127.0.0.1:8188/system_stats","Use the local ComfyUI port and its /system_stats endpoint.")],
+             _http, ["Check HTTP health"]),
+)}
+_DEVICE_API = re.compile(r"connections/([a-z0-9-]+)/(discover|test|save|disconnect)")
+
+
+def _device_pref(id):
+    return "device_provider." + id
+
+
+def device_bridge_config(core, bridge):
+    """None means use the existing configuration. Empty means disconnected."""
+    import base64
+    from access import protect_device_settings
+    item = next((p for p in DEVICE_PROVIDERS.values() if p["bridge"] == bridge), None)
+    if not item or not (raw := core.pref(_device_pref(item["id"]))):
+        return None
+    encrypted = json.loads(raw).get("config")
+    return json.loads(protect_device_settings(base64.b64decode(encrypted), decrypt=True)) if encrypted else {}
+
+
+def device_cards(core, *, pc=False):
+    with core.lock:
+        cards = []
+        for item in DEVICE_PROVIDERS.values():
+            record = json.loads(core.pref(_device_pref(item["id"])) or "{}")
+            info = {key:item[key] for key in ("id","name","category","summary","capabilities")}
+            info.update(status=record.get("status","needs_setup"), checked=record.get("checked"))
+            if pc:
+                info.update(fields=item["fields"], details=record.get("details",{}))
+            cards.append(info)
+        return cards
+
+
+def _device_config(item, raw):
+    check(type(raw) is dict and raw.keys() <= {f["key"] for f in item["fields"]}, "Check the setup fields.")
+    output = {}
+    for spec in item["fields"]:
+        key = spec["key"]
+        value = raw.get(key, "")
+        check(type(value) is str and len(value)<=4096 and not any(ord(c)<32 for c in value),
+              "Use a single line of text for each setup field.")
+        value = value.strip()
+        check(value or not spec["required"], "Complete the required setup fields.")
+        if value:
+            if spec["type"] == "url":
+                _connection_url(value)
+            output[key] = value
+    return output
+
+
+def devices(core, session, scope, name, data):
+    import base64
+    import project_spaces
+    from access import protect_device_settings
+    from google_home_bridge import GoogleHomeError
+    from bambu_printer_bridge import BambuPrinterError
+    from subprocess import SubprocessError
+
+    pc = scope == "desktop"
+    if name == "connections/providers":
+        check(not data, "Connection status takes no settings.")
+        return {"providers":device_cards(core, pc=pc and session.get("_space","owner")=="owner"),
+                "manage":pc and session.get("_space","owner")=="owner" and not core.offline}
+    route = _DEVICE_API.fullmatch(name)
+    check(route is not None and route[1] in DEVICE_PROVIDERS,"Unknown device connection.")
+    check(pc and not core.offline,"Manage credentials on PC.")
+    item, op = DEVICE_PROVIDERS[route[1]], route[2]
+    key = _device_pref(item["id"])
+
+    def authorize():
+        project_spaces.require_current(core, session, "owner", session.get("_version",0))
+        check(not core.stopping.is_set(),"Relay is restarting.")
+
+    with core.lock:
+        authorize()
+        before = core.pref(key)
+        record = json.loads(before or "{}")
+        if op == "disconnect":
+            check(not data,"Disconnect takes no settings.")
+            core.persist(key, "{}")
+            if item["bridge"] == "bambu_printer_bridge":
+                core.print_watchdog.reset()
+            return {"saved":True}
+    if op == "discover":
+        check(not data,"Discovery takes no settings.")
+        try:
+            candidates = item["discovery_probe"]()
+        except (OSError, ValueError, SubprocessError):
+            candidates = []
+        with core.lock:
+            authorize()
+        return {"candidates":candidates}
+    saved_test = op=="test" and data=={"saved":True}
+    if saved_test:
+        check(record.get("config"),"Save a connection before testing its stored settings.")
+        config = json.loads(protect_device_settings(base64.b64decode(record["config"]),decrypt=True))
+    else:
+        try:
+            config = _device_config(item,data)
+        except GoogleHomeError:
+            raise ValueError("Use a valid local URL without embedded credentials.") from None
+    try:
+        details = item["test_connection"](config)
+    except (ValueError, OSError, HTTPException, GoogleHomeError, BambuPrinterError):
+        details = None
+    with core.lock:
+        authorize()
+        check(core.pref(key)==before,"This connection changed. Refresh and try again.")
+        if details is None:
+            if saved_test:
+                core.persist(key, json.dumps(record | {"status":"offline","checked":time.time(),"details":{}}))
+            return {"ok":False,"message":"Could not verify the device. Check its network, settings, and credentials."}
+        result = {"status":"connected","checked":time.time(),"details":details}
+        if op=="save":
+            sealed = protect_device_settings(json.dumps(config).encode())
+            core.persist(key,json.dumps(result | {"config":base64.b64encode(sealed).decode("ascii")}))
+            if item["bridge"]=="bambu_printer_bridge":
+                core.print_watchdog.reset()
+        if saved_test:
+            core.persist(key,json.dumps(record | result))
+    return {"ok":True,"details":details}

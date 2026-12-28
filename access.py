@@ -356,3 +356,33 @@ class Work:
             if saved and plan["kind"]=="pc_write":
                 self.seen.pop((plan["root"],plan["path"]),None)
             return saved
+
+def protect_device_settings(raw, *, decrypt=False):
+    """Apply Windows current-user DPAPI without allowing a prompt."""
+    import ctypes
+    from ctypes import wintypes
+
+    check(sys.platform == "win32", "Save device credentials on Windows.")
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    buffer = ctypes.create_string_buffer(raw)
+    source = Blob(len(raw), ctypes.addressof(buffer))
+    output = Blob()
+    crypt = ctypes.windll.crypt32
+    apply = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    apply.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p,
+                      ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+    apply.restype = wintypes.BOOL
+    check(apply(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(output)),
+          "Windows could not access the saved device settings.")
+    free = ctypes.windll.kernel32.LocalFree
+    free.argtypes = [ctypes.c_void_p]
+    free.restype = ctypes.c_void_p
+    try:
+        return ctypes.string_at(output.data, output.size)
+    finally:
+        if decrypt:
+            ctypes.memset(output.data, 0, output.size)
+        free(output.data)

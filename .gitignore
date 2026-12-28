@@ -251,6 +251,8 @@
 !/tests/test_snapshots.py
 !/tests/test_git_connection.py
 !/web/connections.js
+!/web/device-connections.js
+!/web/device-connections.css
 !/tests/test_connections.js
 !/tests/fake_delivery.py
 !/tests/test_delivery.py
@@ -573,3 +575,4 @@
 !/tools/installer/Setup Relay.cmd
 !/tools/installer/requirements-core.txt
 !/tests/test_tool_provisioner.py
+!/tests/device_campaign.py

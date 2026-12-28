@@ -8,6 +8,8 @@ Relay is a Windows assistant that uses AI models running on your PC through LM S
 
 ## What Relay can do
 
+Use Settings → Connections to set up Bambu LAN telemetry or Google Home through Home Assistant. Paired phones can check connection status. [Device setup](docs/APPS.md#device-setup)
+
 In paired Chat, ask “Create a photo of a dog” to render a new image with the PC’s configured ComfyUI and Media pack, or “Find an existing public photo of a dog” for a credited Wikimedia result. Images saved from paired Chat stay in that device’s Workspace.
 
 Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Relay can choose a tool or run several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.
@@ -319,6 +321,7 @@ Use these tools with an attachment, a topic or a media request.
 | `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
 | `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |
 | `video` | A generated short video artifact. Requires a configured local video service and an allowed duration. | revise_media |
+| `device_connection_status` | Connection state without addresses, credentials or device activity. Read-only Personal or paired Chat status. | — |
 | `weather` | Live conditions, dated forecasts and available provider advisories with source links. Read-only public lookup in online Personal or authenticated paired Chat. Requires a public location. | — |
 | `web` | Public research findings with source references. Requires online access and uses public sources. | — |
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |

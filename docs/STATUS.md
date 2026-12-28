@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+The [Connections hub](APPS.md#device-setup) provides discover, enter and verify steps from provider manifests. Paired browsers see the last verified status and manage credentials on the PC.
+
 The physical iPhone follow-up separates the full-width prompt from the mobile action row and hides PC screen starters in paired sessions. Paired Chat can request a still image from locally configured ComfyUI or a credited public photograph. Ordinary conversation respects a Chat routing decision without retrying weather.
 
 The [iPhone compatibility matrix](MOBILE_COMPATIBILITY.md) covers four portrait widths, both themes and paired sessions. The mobile shell adapts to the visible viewport and verifies the device session on foregrounding before refreshing jobs. The physical iPhone checks use the private Serve link.

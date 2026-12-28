@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 28, 2026 · Guided device connections
+
+Add manifest-driven connection setup, local verification and paired status cards for device providers. Protect credentials with Windows current-user encryption.
+
 ## December 28, 2026 · Paired iPhone media and composer
 
 Add paired still-image generation and credited public photos. Keep ordinary feedback in Chat, hide PC-only screen starters on phones, and give the mobile textarea a full-width row.

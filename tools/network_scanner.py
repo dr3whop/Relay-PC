@@ -93,11 +93,11 @@ def read_arp_neighbors() -> tuple[str, ...]:
     return parse_arp_neighbors(result.stdout)
 
 
-def _check_host(address: IPv4Address) -> HostHealth:
+def _check_host(address: IPv4Address, ports=None) -> HostHealth:
     target = str(address)
     latency = None
     open_ports = []
-    for port, _ in _SERVICE_PORTS:
+    for port in ports or tuple(port for port, _ in _SERVICE_PORTS):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
                 connection.settimeout(_CONNECT_TIMEOUT_SECONDS)
@@ -115,7 +115,7 @@ def _check_host(address: IPv4Address) -> HostHealth:
     return HostHealth(address, latency, tuple(open_ports))
 
 
-def scan_hosts(targets: str | list[str] | tuple[str, ...]) -> tuple[HostHealth, ...]:
+def scan_hosts(targets: str | list[str] | tuple[str, ...], *, ports=None) -> tuple[HostHealth, ...]:
     """Check up to 64 explicit targets using at most eight concurrent hosts.
 
     All targets are validated before probing. A TCP acceptance or refusal counts
@@ -129,7 +129,11 @@ def scan_hosts(targets: str | list[str] | tuple[str, ...]) -> tuple[HostHealth, 
     if not addresses:
         return ()
     with ThreadPoolExecutor(max_workers=min(8, len(addresses))) as executor:
-        return tuple(executor.map(_check_host, addresses))
+        if ports is None:
+            return tuple(executor.map(_check_host, addresses))
+        if not ports or not set(ports) <= dict(_SERVICE_PORTS).keys():
+            raise ValueError('Select known device discovery ports.')
+        return tuple(executor.map(lambda address: _check_host(address, ports), addresses))
 
 
 def format_status_table(results: tuple[HostHealth, ...]) -> str:
