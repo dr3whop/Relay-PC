@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+PowerPoint follow-ups can carry verified research through a Canvas diagram and a cited Word brief. Reopened decks now expose clickable citations in slide footers and presenter notes. [Build and verification](BUILD.md#cited-slide-handoffs)
+
 Bambu status now identifies missing setup and unreachable LAN without exposing device connection errors. The Windows suite passed 2,645 Python and 521 Node tests. Nineteen standalone worker and read-only bridge smoke checks passed. The academic thread reached editable Mermaid in Canvas. See the [release verification evidence](RELEASE_CANDIDATE.md#windows-release-verification-after-pr-304) for Office handoff coverage.
 
 

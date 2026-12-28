@@ -2755,6 +2755,35 @@ class Jobs(TestCase):
         self.assertEqual(self.core.desk.read("print-log.xlsx"), source)
         self.assertEqual(self.studio.requests, [])
 
+    def test_slides_inherit_verified_sources_after_canvas_and_word(self):
+        from pptx import Presentation
+
+        self.mars_pages()
+        sources = [dict(row, kind="page", independent=True, accessed="2026-12-27")
+                   for row in self.web.return_value]
+        with mock.patch("web_research.gather", return_value=sources) as gather:
+            research = self.submit("Research Mars. Give a short summary with sources.")
+            self.finish(research, "Mars is red [1][2].")
+            topic=research["topic"]
+            diagram=self.submit("Make a flowchart of Rover -> Dust -> Report.",topic=topic)
+            self.assertTrue(self.core.process_one())
+            self.assertEqual(self.core.job(diagram["id"])["state"],"done")
+            brief=self.submit("Write a Word document from that research with citations.",topic=topic)
+            word=self.finish(brief,"# Mars overview\n\nMars is red [1][2].")
+            self.assertTrue(word["output"].endswith(".docx"))
+            slides=self.submit("Make exactly five PowerPoint slides from the Mars sources we read. Include presenter notes.",topic=topic)
+            self.assertEqual(self.core.job(slides["id"])["context"]["researchFrom"],brief["id"])
+            draft="\n---\n".join(f"Mars {i}\n- Dust on Mars [1].\nNotes: Review the second source [2]."
+                                       for i in range(5))
+            result=self.finish(slides,draft)
+        self.assertEqual(gather.call_count,1)
+        deck=Presentation(io.BytesIO(self.core.desk.read(result["output"])))
+        self.assertEqual(len(deck.slides),5)
+        for slide in deck.slides:
+            footer=next(shape for shape in slide.shapes if shape.name=="Sources")
+            self.assertEqual({r.hyperlink.address for p in footer.text_frame.paragraphs for r in p.runs
+                              if r.hyperlink.address},{source["url"] for source in sources})
+
     def test_slide_followup_completes_public_sources_and_preserves_presenter_notes(self):
         from io import BytesIO
         from pptx import Presentation

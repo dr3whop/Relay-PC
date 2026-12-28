@@ -49,6 +49,28 @@ class PowerPointTests(TestCase):
         with self.assertRaisesRegex(ValueError, "no exhibit"):
             check_draft(draft + "\nChart: Measure | A=1 | B=2", 0)
 
+    def test_deck_without_numbered_citations_keeps_a_clickable_source_index(self):
+        sources = [{"title":"Verified study", "url":"https://example.org/study"},
+                   {"title":"Verified report", "url":"https://example.org/report"}]
+        draft = "Opening slide\n- Summary\n---\nLast slide\n- Takeaway [99]"
+        raw = make_file("Research.pptx",draft,sources=sources)
+        _verify(raw,"pptx",draft,sources=sources)
+        slide = Presentation(BytesIO(raw)).slides[-1]
+        footer = next(shape for shape in slide.shapes if shape.name=="Sources")
+        runs = [run for paragraph in footer.text_frame.paragraphs for run in paragraph.runs
+                if run.hyperlink.address]
+        self.assertEqual([(r.text,r.hyperlink.address) for r in runs],
+                         [("[1]",sources[0]["url"]),("[2]",sources[1]["url"])])
+        self.assertNotIn("[99]",footer.text)
+
+        cited = draft.replace("Summary", "Summary [1]")
+        raw = make_file("Research.pptx",cited,sources=sources)
+        _verify(raw,"pptx",cited,sources=sources)
+        deck = Presentation(BytesIO(raw))
+        footers = [next(shape for shape in slide.shapes if shape.name=="Sources") for slide in deck.slides]
+        self.assertEqual([[r.hyperlink.address for p in box.text_frame.paragraphs for r in p.runs
+                           if r.hyperlink.address] for box in footers],[[s["url"]] for s in sources])
+
     def test_concept_diagram_keeps_editable_peers_notes_and_sources(self):
         from pptx.enum.shapes import MSO_SHAPE_TYPE
         from presentation_export import check_draft,parse
@@ -319,12 +341,15 @@ Notes: A separate measure.
         self.assertEqual(cover.shapes[2]._element.nvPicPr.cNvPr.get("descr"),"Two rows of seedlings")
         self.assertNotIn("Ask which","".join(s.text for s in cover.shapes if s.has_text_frame))
         self.assertIn("Ask which",cover.notes_slide.notes_text_frame.text)
-        self.assertEqual(len(points.shapes[-1]._element.xpath(".//a:buChar")),2)
+        self.assertEqual(len(next(shape for shape in points.shapes if shape.name=="Body")._element.xpath(".//a:buChar")),2)
+        footer = next(shape for shape in points.shapes if shape.name=="Sources")
+        self.assertEqual([r.hyperlink.address for p in footer.text_frame.paragraphs for r in p.runs
+                          if r.hyperlink.address], [links[0]["url"]])
         self.assertIn(links[0]["url"],points.notes_slide.notes_text_frame.text)
         self.assertNotIn("Sources",comparison.notes_slide.notes_text_frame.text)
         self.assertEqual(comparison.shapes[-1].table.cell(2,1).text,"Plastic")
-        self.assertEqual(bars.shapes[-1].chart.series[0].values,(13.0,10.5))
-        self.assertEqual(line.shapes[-1].chart.series[0].values,(4.0,13.0))
+        self.assertEqual(next(shape.chart for shape in bars.shapes if shape.has_chart).series[0].values,(13.0,10.5))
+        self.assertEqual(next(shape.chart for shape in line.shapes if shape.has_chart).series[0].values,(4.0,13.0))
         for text in ("Plastic","10.5","June","Point out the difference"):
             self.assertIn(text,extract(raw,".pptx"))
         for before,after in (("May=4","May=3"),("Plastic","Metal"),("Ask which","Ask whether"),
