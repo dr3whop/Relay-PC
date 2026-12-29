@@ -1389,6 +1389,8 @@ class Relay:
             if isinstance(last, dict):
                 kind, _ = orchestrator.domain_step(last["tool"], last["arguments"])
             context = self.job(job["id"])["context"]
+            if kind=="watch_draft" and isinstance(plan,dict):
+                context["chatUtility"]=plan
             if isinstance(last, dict) and last.get("_photo_mesh"):
                 if artifact:
                     context["photoMesh"] = dict(name=output,sha256=hashlib.sha256(content).hexdigest())
@@ -1398,7 +1400,7 @@ class Relay:
                 if isinstance(last, dict) and last["arguments"].get("clarification") == "music_style":
                     context["toolResult"] = "music_style"
             else:
-                context["toolResult"] = kind if kind in {"pc_health", "service_probe"} else "utility"
+                context["toolResult"] = kind if kind in {"pc_health", "service_probe", "watch_draft"} else "utility"
             self.update(job["id"], state="done", answer=answer, output=output, plan=None, context=json.dumps(context))
 
     def _render_job(self, job, cancelled, log, stage):
@@ -2004,6 +2006,10 @@ class Relay:
             return media_files.gallery(self, session, project)
         if name=="episodic_memory":
             return episodic_memory.dispatch(self,session,pc,project,d)
+        if name=="watch-plan":
+            import assistant_watch_plan
+
+            return assistant_watch_plan.dispatch(self,session,pc,project,d)
         if name=="event_reflexes":
             return event_reflexes.dispatch(self,session,pc,project,d)
         if name=="quick_actions":

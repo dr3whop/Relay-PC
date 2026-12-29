@@ -23,6 +23,7 @@ class PrintWatchdog:
 
     def _clear(self):
         self._job = None
+        self._job_id = None
         self._targets = {}
         self._at_target = set()
         self._dips = {}
@@ -85,7 +86,12 @@ class PrintWatchdog:
                 for key, message in findings.items()
             }
             self._state = state
+            self._job_id = snapshot.get("job_id")
             self._checked = at
+
+    def identity(self):
+        with self._lock:
+            return self._job_id, self._state, self._checked
 
     def view(self, *, paired=False):
         with self._lock:

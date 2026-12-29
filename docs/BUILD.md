@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Reviewed watches
+
+The semantic `watch_draft` capability returns a read-only draft. `/api/watch-plan` checks the same job, actor and project again at review and enable time. A paired browser can preview its own draft. Only a signed-in Personal PC can enable a schedule. File checks stay within the authorized Workspace. Public HTTPS checks reuse the pinned public connection reader. Printer checks require the same identified print, a fresh cached reading, and unchanged printer configuration.
+
+The existing recurrence ledger owns the schedule ID, expiration, observations and notices. Watch defaults stop after the first notice. Repeating watches deduplicate unchanged observations. Quiet hours defer notices until the approved local hours. Today and Schedules display recorded notices when Relay is open.
+
+Run `python -m unittest tests.test_assistant_watch_plan tests.test_recurrences tests.test_reflex_engine`, the Edge/WebKit audits, and `Check.cmd --no-pause`. To roll back, cancel the new watch rows through Schedules before reverting the draft endpoint and worker extension.
+
 ## Today dashboard
 
 The authenticated `/api/assistant-center` endpoint shares the same workspace and private-topic filters as `Relay.home`. It reads bounded job and schedule summaries and existing watcher snapshots. It never starts work or polls a provider. Personal on the PC can show upcoming checks when the Windows schedule clock is available. Printer readings older than 30 seconds show a stale status. The browser reuses its last local GPU status instead of fetching telemetry for the dashboard.

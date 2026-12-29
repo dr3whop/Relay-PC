@@ -8,13 +8,13 @@ function setupRecurrences(cache){
   const states={done:'Completed',queued:'Queued',running:'Running',review:'Awaiting review',applying:'Saving',
     failed:'Failed',cancelled:'Stopped',no_issues:'No recurring issues',interrupted:'Interrupted',
     missed:'Skipped outside the scheduled minute',busy:'Skipped while busy',deleted:'Chat removed',
-    baseline:'Watching for changes',unchanged:'No change',changed:'Change detected',check_failed:'Check failed'};
-  const conditions={always:'Every scheduled time',file_changed:'File or folder changes',url_changed:'URL changes'};
+    baseline:'Watching for changes',print_finished:'Print finished',unchanged:'No change',changed:'Change detected',check_failed:'Check failed'};
+  const conditions={always:'Every scheduled time',file_changed:'File or folder changes',url_changed:'URL changes',print_finished:'Current print finishes'};
   const validId=v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v);
   const validTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
   const eligible=()=>view==='recurrences'&&ticket&&data?.pc===true&&data.workspace?.project==='owner';
   const live=row=>['running','queued'].includes(row.last?.state);
-  const cadence=row=>row.cadence==='weekly'?'Every '+days[row.weekday]:row.cadence==='weekdays'?'Weekdays':'Daily';
+  const cadence=row=>row.watch?'Conditional watch':row.cadence==='weekly'?'Every '+days[row.weekday]:row.cadence==='weekdays'?'Weekdays':'Daily';
   const choice=row=>row.kind==='chat'?row.prompt:row.kind==='workbook'?row.source:
     row.kind==='overnight'?'Prepares one sandbox-tested patch for Memory → Improve Relay.':row.condition.target;
   const short=text=>text.length>130?text.slice(0,129)+'…':text;
@@ -155,10 +155,11 @@ function setupRecurrences(cache){
       (last?'<p class="small">Last run · '+runDetails(last)+'</p>':'')+
       (row.history.length>1?'<details class="small"><summary>Recent runs</summary><ul>'+
         row.history.slice(1).map(run=>'<li>'+runDetails(run)+'</li>').join('')+'</ul></details>':'')+
+      (row.watch?'<p class="small">'+(row.watch.repeat?'Repeats until expiration':'Stops after the first notice')+' · Expires '+esc(new Date(row.watch.expires*1000).toLocaleString())+'</p>':'')+
       (row.reason?'<p class="rec-warning">'+esc(row.reason)+'</p>':'')+
       (row.timezone!==s.zone?'<p class="rec-warning">The Windows time zone changed. Check it before resuming.</p>':'')+
       '<div class="rec-actions">'+(last?.id?btn('chat','Open last run','ChevronRight','secondary mini',last.id):'')+
-      (paused?control('resume','Resume'):control('pause','Pause'))+control('cancel','Cancel schedule','danger')+
+      (paused?(['Watch finished.','Watch expired.'].includes(row.reason)?'':control('resume','Resume')):control('pause','Pause'))+control('cancel','Cancel schedule','danger')+
       '</div></article>';
   }
   function render(s){

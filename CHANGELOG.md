@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Reviewed watches.** Draft a local file, public page, or current print watch in Chat, then review its expiration and quiet hours on the PC.
+
 - **Today.** See scoped tasks, upcoming Personal checks, and existing printer and PC status in one view.
 
 ## v1.1.0

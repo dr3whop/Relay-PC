@@ -175,6 +175,12 @@ TOOLS = {
         output="Recent event summaries and pending PC approval notices.",
         scope="Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards.",
         downstream=("scheduled_briefing", "bambu_printer_bridge", "service_probe")),
+    "watch_draft": _tool("Draft a read-only future event notification. Set event to print_finished for current print completion, file_changed for a Workspace filename, or url_changed for a literal HTTPS link. Leave target empty for print_finished.",
+        event=("string", "One of file_changed, url_changed, or print_finished."),
+        target=("string", "Exact Workspace filename or literal public HTTPS URL; omit for the current print."),
+        repeat=("boolean", "Continue watching after the first observed change. Defaults to false."),
+        output="Reviewable event and target. Creating or enabling a watch always requires PC approval.",
+        scope="Chat can draft a watch. Enable it from signed-in Personal on the PC.", downstream=()),
     "quick_action_deck": _tool("Read the number of pending Quick actions PC reviews for Desktop macros, "
                                 "workspace layouts, audio switches or announcements.",
         output="Pending quick-action review count and the location of the drawer.",
