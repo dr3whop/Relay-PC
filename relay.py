@@ -236,6 +236,7 @@ class Relay:
         self.talk_session=None
         self.local_forms={}
         self.schedule_issue=False
+        self.briefing_attempt=(None, 0)
         self.desktop_epoch=key()
         self.lock=threading.RLock()
         self.project_requests={}
@@ -2551,11 +2552,22 @@ def tick_bridge_briefing(core, now=None):
             settings = orchestrator.bridge_settings(core, name)
             if not settings[period] or clock < settings[period] or core.pref(claim) == day:
                 return
-            core.persist(claim, day)
+            attempt = (claim, day, settings)
+            previous, retry_at = core.briefing_attempt
+            started = time.monotonic()
+            if previous == attempt and started < retry_at:
+                return
+            # A transient failure may retry without tying up the job loop.
+            core.briefing_attempt = (attempt, started + 60)
         result = {"period": period, "date": day} | orchestrator.briefing_snapshot(
             core, period, as_of=now, entity_id=settings["smart_home_entity"])
         with core.lock:
-            core.persist("bridge.briefing.latest", json.dumps(result))
+            if (core.stopping.is_set() or core.pref(claim) == day
+                    or orchestrator.bridge_settings(core, name) != settings):
+                return
+            # Persist the completed snapshot and its daily claim together.
+            core.sql("INSERT OR REPLACE INTO prefs VALUES (?,?), (?,?)",
+                     core.pref_key("bridge.briefing.latest"), json.dumps(result), core.pref_key(claim), day)
     except (sqlite3.Error, OSError, ValueError):
         # A briefing cannot stop the normal job worker. Explicit runs remain available.
         return
