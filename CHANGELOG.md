@@ -1,5 +1,9 @@
 # Relay change history
 
+## v1.1.0 development
+
+- **Event reflexes.** Watch Bambu print transitions and Home Assistant state changes. Review an optional scene after a print cools or a home entity changes. Paired phones can read the notices in Activity.
+
 ## v1.0.0
 
 The Windows installer prepares Relay in a per-user folder and adds Relay, Start Relay with Qwen and Pair Phone shortcuts. The release includes semantic tool routing with Qwen4 35B Ora, Library search and Windows OCR, cited Office exports, Live Desktop, guided device connections and iPhone Quick-Remote over Tailscale. ComfyUI and ACE Music are optional local integrations.

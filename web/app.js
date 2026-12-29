@@ -685,9 +685,13 @@ function workspaceLinks(){
 }
 function activityMenu(){
   const running=data.items.filter(j=>active(j.state)).length;
+  const manage=data.pc&&!data.offline&&!namedProject();
   popup('Activity',`<p>${running?running+' active '+(running===1?'task':'tasks')+'.':'No active tasks.'}</p>
     <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
-    ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}</div>`,'workspaceStatus');
+    ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
+    ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}</div>
+    <ul id="activityReflexes" class="stack" aria-label="Event notifications" hidden></ul>`,'workspaceStatus');
+  renderReflexNotices(data,null);
 }
 function commandPalette(){
   if(!data||$('dialog').open||voice.active)return false;
@@ -3719,29 +3723,30 @@ function syncQuickDeck(info,previous){
   if(deck.open&&previous?.quickPending!==info.quickPending)quickDeckList().catch(error=>quickDeckResult(error.message));
 }
 function renderReflexNotices(info,previous){
-  const list=$('reflexNotices');
-  if(!list||previous&&JSON.stringify(info.reflexNotices)===JSON.stringify(previous.reflexNotices))return;
+  if(previous&&JSON.stringify(info.reflexNotices)===JSON.stringify(previous.reflexNotices))return;
   const rows=info.reflexNotices||[];
-  list.replaceChildren();
-  for(const item of rows){
-    const card=document.createElement('li');
-    card.className='card stack';
-    const title=document.createElement('strong'),message=document.createElement('p');
-    title.textContent=item.label;
-    message.textContent=item.message;
-    card.append(title,message);
-    if(info.pc){
-      if(item.action){
-        const proposal=document.createElement('p');
-        proposal.textContent=item.action;
-        card.append(proposal);
-        card.insertAdjacentHTML('beforeend',btn('reflexApprove','Approve','Check','secondary mini',item.id));
+  for(const list of [$('reflexNotices'),$('activityReflexes')].filter(Boolean)){
+    list.replaceChildren();
+    for(const item of rows){
+      const card=document.createElement('li');
+      card.className='card stack';
+      const title=document.createElement('strong'),message=document.createElement('p');
+      title.textContent=item.label;
+      message.textContent=item.message;
+      card.append(title,message);
+      if(info.pc){
+        if(item.action){
+          const proposal=document.createElement('p');
+          proposal.textContent=item.action;
+          card.append(proposal);
+          card.insertAdjacentHTML('beforeend',btn('reflexApprove','Approve','Check','secondary mini',item.id));
+        }
+        card.insertAdjacentHTML('beforeend',btn('reflexDismiss','Dismiss','X','secondary mini',item.id));
       }
-      card.insertAdjacentHTML('beforeend',btn('reflexDismiss','Dismiss','X','secondary mini',item.id));
+      list.append(card);
     }
-    list.append(card);
+    list.hidden=!rows.length;
   }
-  list.hidden=!rows.length;
   if(previous){
     const known=new Set((previous.reflexNotices||[]).map(item=>item.id));
     const latest=rows.find(item=>!known.has(item.id));
@@ -3749,7 +3754,7 @@ function renderReflexNotices(info,previous){
   }
 }
 async function reflexSettings(){
-  const session=ticket,revision=data?.workspace?.version;
+  const session=ticket,revision=data?.workspace?.version,backToSystem=liveDialog==='settings';
   const config=await api('event_reflexes',{op:'settings'});
   if(ticket!==session||data?.workspace?.version!==revision||namedProject())return;
   popup('Event reflexes',`<form class="stack" id="reflexForm">
@@ -3761,8 +3766,11 @@ async function reflexSettings(){
     <label><input id="reflexAnnounce" type="checkbox" ${config.announce?'checked':''}> Offer a Google Home announcement if the service goes down</label>
     <label><input id="reflexPrinter" type="checkbox" ${config.printer?'checked':''}> Watch the configured Bambu P1S</label>
     <label><input id="reflexPause" type="checkbox" ${config.pause?'checked':''}> Offer to pause an identified running print if it reports an alert</label>
-    <p class="small">Clear the folder or turn off a watch to disable it. Approve proposed changes from Quick actions.</p>
-    <div class="split">${btn('settingsSystem','Back to system settings','ArrowLeft','secondary mini')}
+    <label>Scene after print cooldown<input id="reflexPrintScene" maxlength="128" value="${esc(config.finish_scene)}" placeholder="scene.workshop_idle"></label>
+    <label>Home Assistant entity<input id="reflexHome" maxlength="128" value="${esc(config.home_entity)}" placeholder="binary_sensor.workshop_door"></label>
+    <label>Scene after a home state change<input id="reflexHomeScene" maxlength="128" value="${esc(config.home_scene)}" placeholder="Optional scene ID"></label>
+    <p class="small">Choose a connection in Settings first. A scene runs only after you approve its event in Activity on the PC. An empty scene field leaves the watch read-only.</p>
+    <div class="split">${backToSystem?btn('settingsSystem','Back to system settings','ArrowLeft','secondary mini'):btn('close','Cancel','X','secondary mini')}
       <button type="submit" class="primary">Save watches</button></div>
   </form>`,'reflexSettings');
   const form=$('reflexForm');
@@ -3775,8 +3783,10 @@ async function reflexSettings(){
       await api('event_reflexes',{op:'save',settings:{
         folder:$('reflexFolder').value.trim(),organize:$('reflexOrganize').checked,
         service:$('reflexService').value,announce:$('reflexAnnounce').checked,
-        printer:$('reflexPrinter').checked,pause:$('reflexPause').checked}});
-      if(form.isConnected){settings('system');notify('Event watches saved.')}
+        printer:$('reflexPrinter').checked,pause:$('reflexPause').checked,
+        finish_scene:$('reflexPrintScene').value.trim(),home_entity:$('reflexHome').value.trim(),
+        home_scene:$('reflexHomeScene').value.trim()}});
+      if(form.isConnected){if(backToSystem)settings('system');else closePop();notify('Event watches saved.')}
     }catch(error){notify(error.message)}
     finally{submit.disabled=false}
   };

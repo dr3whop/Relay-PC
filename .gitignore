@@ -428,6 +428,8 @@
 !/web/assistant-profiles.css
 !/recurrences.py
 !/event_reflexes.py
+!/reflex_engine.py
+!/tests/test_reflex_engine.py
 !/episodic_memory.py
 !/mesh_nodes.py
 !/tools/mesh_satellite.py

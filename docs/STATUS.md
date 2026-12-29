@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### v1.1.0 development
+
+Personal watches Bambu print transitions and Home Assistant state changes, and paired Activity shows generic event notices. Optional scene actions require a fresh PC approval. [Build and verification](BUILD.md#event-reflexes)
+
 ### v1.0.0 release
 
 [Relay v1.0.0](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) · Windows Setup
