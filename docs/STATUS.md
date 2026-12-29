@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Evidence-based learning
+
+What improved separates verified print-log results from graded first drafts and shows baseline and guided citation results for the current model and project. Repeated citation misses can enable a reversible prompt change after local changed-input checks pass. [Build and verification](BUILD.md#evidence-based-learning)
+
 ### Verified print-log reports
 
 Start a report in Today from a print-log CSV or XLSX in the current Workspace. The PC and each paired browser see reports from their own session. Relay rechecks the source before publishing verified totals and recovers one interrupted read or calculation. [Build and verification](BUILD.md#verified-print-log-reports)

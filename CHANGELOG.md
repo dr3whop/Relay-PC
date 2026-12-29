@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Evidence-based learning.** Compare scored drafts with verified print-log results and see when tested citation guidance is active. Pause or undo guidance in What improved.
+
 - **Verified print-log reports.** Today starts a scoped report from a Workspace CSV or XLSX, shows verified progress and reconnects to the same report.
 
 - **Reviewed watches.** Draft a local file, public page, or current print watch in Chat, then review its expiration and quiet hours on the PC.

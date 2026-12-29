@@ -434,6 +434,8 @@
 !/spotlight_bar.py
 !/assistant_center.py
 !/goal_ledger.py
+!/evidence_learning.py
+!/tests/test_evidence_learning.py
 !/tests/test_goal_ledger.py
 !/assistant_watch_plan.py
 !/tests/test_assistant_watch_plan.py

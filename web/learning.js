@@ -246,6 +246,7 @@ function setupLearning(watchCount){
       &&/^(owner|space-[a-f0-9]{24})$/.test(w.project)&&count(w.version)
       &&typeof w.memory==='boolean'&&count(w.memoryRevision);
   }
+  const target=evidenceOnly=>$(evidenceOnly?'evidenceLearningPanel':'learningPanel');
   function cleanup(){
     const s=mounted;
     if(!s)return;
@@ -254,11 +255,12 @@ function setupLearning(watchCount){
     s.controller?.abort();
     s.root.onclick=null;
     s.root.replaceChildren();
+    if(s.evidenceOnly)s.root.hidden=true;
   }
   function current(s){
     if(mounted!==s)return false;
     const w=data?.workspace;
-    if(valid()&&s.view===view&&s.session===ticket&&s.scope===data.draftScope&&s.root===$('learningPanel')
+    if(valid()&&s.view===view&&s.session===ticket&&s.scope===data.draftScope&&s.root===target(s.evidenceOnly)
        &&s.improvements===(data.sourceImprovements===true)
        &&s.offline===data.offline&&s.model===data.model&&s.project===w.project&&s.version===w.version
        &&s.memory===w.memory&&s.revision===w.memoryRevision)return true;
@@ -307,12 +309,26 @@ function setupLearning(watchCount){
     }
     return true;
   }
+  const guidanceStates=['active','paused','failed','undone','expired'];
+  function validEvidenceCards(cards){
+    if(cards===undefined)return true;
+    if(!Array.isArray(cards)||cards.length>2||new Set(cards.map(row=>row?.kind)).size!==cards.length)return false;
+    return cards.every(row=>{
+      if(!['citations','print_log'].includes(row?.kind)||!['before','beforeTotal','after','afterTotal',
+          'corrected','verified','unknown','unresolved','regressed'].every(key=>count(row[key])&&row[key]<=64)||
+          row.before>row.beforeTotal||row.after>row.afterTotal)return false;
+      const g=row.guidance;
+      return g===undefined||(row.kind==='citations'&&guidanceStates.includes(g?.state)&&count(g.checked)&&
+        count(g.total)&&g.checked<=g.total&&g.total>0&&g.total<=32&&Number.isFinite(g.since)&&
+        g.since>=0&&g.since<=8.64e12);
+    });
+  }
   function validate(s,v){
     const r=v?.rule;
     if(!v||v.memory!==s.memory||v.profile!==(s.offline?'offline':'online')||
        typeof v.paused!=='boolean'||typeof v.blocked!=='boolean'||v.method!==1||
        !(v.config===null||count(v.config)&&v.config>0)||
-       !validProgress(v)||!validCode(v)||
+       !validProgress(v)||!validCode(v)||!validEvidenceCards(v.evidenceCards)||
        (v.reviewSkills!==undefined&&(!Array.isArray(v.reviewSkills)||v.reviewSkills.length>checkNames.size||
         (v.reviewSkills.length&&(!v.memory||!v.config))||new Set(v.reviewSkills).size!==v.reviewSkills.length||
         !v.reviewSkills.every(code=>checkNames.has(code))))||
@@ -333,6 +349,7 @@ function setupLearning(watchCount){
   const canToggle=v=>v.memory&&(v.paused||v.enabled!==false);
   const canUndo=v=>enabled(v)&&v.rule?.state==='active';
   const confirmations={
+    undo_evidence:['Undo citation guidance','Future research uses the original instructions. Existing answers and scores stay available.'],
     undo:['Undo this rule','Return to the original calculator for future questions. Completed answers stay unchanged.'],
     forget:['Forget this case','Remove this practice result and its rule. Your original chat and attachment stay in Relay.'],
     reset:['Reset learned changes','Restore built-in code and remove approvals, arithmetic and format reminders, review results and suggestions, desktop methods, practice cases and rules for this project across model settings and profiles. Keep your files, chats and preferences.']
@@ -352,6 +369,7 @@ function setupLearning(watchCount){
     if(canToggle(v))actions.push(v.paused?'resume':'pause');
     if(v.rule)actions.push('forget');
     if(canUndo(v))actions.push('undo');
+    if(v.evidenceCards?.some(row=>row.guidance?.state==='active'))actions.push('undo_evidence');
     for(const c of v.codeChanges||[]){
       const action=codeAction(v,c);
       if(action)actions.push(action);
@@ -431,8 +449,43 @@ function setupLearning(watchCount){
     }
     return html+'</div>';
   }
+  function evidenceCards(v,confirming=false){
+    if(!v.evidenceCards?.length)return '';
+    const statuses={active:'Active',paused:'Paused',undone:'Undone',expired:'Evidence expired',failed:'Holdout failed'};
+    const reading=(passed,total)=>total?passed+' of '+total:'No graded answers yet';
+    return '<div class="learning-progress"><h3>Evidence checks</h3>'+v.evidenceCards.map(row=>{
+      const citation=row.kind==='citations',g=row.guidance;
+      const note=citation?'Checks whether inline citations refer to retrieved passages from separate publishers.':
+        'Checks the requested arithmetic against current print-log cells.';
+      const scores='<p class="small">'+(citation?'Before guidance · ':'First drafts · ')+reading(row.before,row.beforeTotal)+
+        (citation?' · With guidance · '+reading(row.after,row.afterTotal):'')+'</p><p class="small">'+row.verified+
+        ' verified · '+row.corrected+' corrected · '+row.unresolved+' unresolved · '+row.unknown+' first drafts ungraded'+
+        (row.regressed?' · '+row.regressed+' lost verification during revision':'')+'</p>';
+      const holdout=g?'<p><strong>Citation guidance · '+statuses[g.state]+'</strong></p>'+
+        '<p>Two recent drafts missed independent citations. This rule points the writer to retrieved passages from separate publishers when they are available.</p>'+
+        '<p class="small">'+g.checked+' of '+g.total+' changed-input checks passed · Current project and model settings · '+
+        esc(new Date(g.since*1000).toLocaleDateString())+'</p>'+
+        (g.state==='active'&&!confirming?button('undo_evidence','Undo citation guidance'):''):'';
+      return '<section class="learning-score"><h4>'+(citation?'Independent citations':'Print-log numbers')+
+        '</h4><p>'+note+'</p>'+scores+holdout+'</section>';
+    }).join('')+'</div>';
+  }
   function render(s,note='',error=false){
     const v=s.value,r=v?.rule;
+    if(s.evidenceOnly){
+      s.root.hidden=!v?.evidenceCards?.length;
+      if(s.root.hidden)return;
+      const toggle=canToggle(v)?button(v.paused?'resume':'pause',v.paused?'Resume learning':'Pause learning'):'';
+      const confirm=s.confirm==='undo_evidence'
+        ? '<div class="learning-confirm" role="group"><p>'+confirmations.undo_evidence[1]+
+          '</p><div class="learning-actions">'+button('cancel','Cancel')+button('confirm','Undo citation guidance')+'</div></div>'
+        : '';
+      s.root.innerHTML='<div class="card evidence-learning-card"><div class="split"><h2>What improved</h2>'+
+        button('status','Refresh')+'</div>'+evidenceCards(v,Boolean(confirm))+'<div class="learning-actions">'+toggle+
+        '</div>'+confirm+'<p class="learning-feedback '+(error?'danger':'small')+'" role="'+
+        (error?'alert':'status')+'">'+esc(note)+'</p></div>';
+      return;
+    }
     const change=selectedCode(v,s.confirm);
     let body='';
     if(change)body=codeReview(v,change);
@@ -446,7 +499,7 @@ function setupLearning(watchCount){
           '<p>After correcting earlier drafts, Relay saved reminders about '+new Intl.ListFormat('en').format(reminders)+
           '. They apply only to matching requests in this project.</p>';
       }
-      body+=codeHistory(v);
+      body+=codeHistory(v)+evidenceCards(v);
       if(v.reviewProgress?.length)body+=reviewProgress(v);
       else if(v.reviewProgress&&v.memory&&!v.paused&&!v.unavailable&&v.enabled!==false)
         body+='<p>Relay checks arithmetic and answer formats in new Chat and Agent conversations. '+
@@ -487,7 +540,7 @@ function setupLearning(watchCount){
   }
   function snapshot(v){
     return JSON.stringify([v.config,v.profile,v.method,v.paused,v.memory,v.blocked,v.enabled,
-      v.revision,v.epoch,v.unavailable,v.reviewSkills,v.reviewProgress,v.codeChanges,
+      v.revision,v.epoch,v.unavailable,v.reviewSkills,v.reviewProgress,v.codeChanges,v.evidenceCards,
       v.rule?.revision,v.rule?.id,v.rule?.state,v.rule?.passed,v.rule?.total]);
   }
   async function run(s,op,background=false){
@@ -516,7 +569,7 @@ function setupLearning(watchCount){
           focus(s,'status');
           return;
         }
-        if(!change&&op!=='reset')body.id=s.value.rule.id;
+        if(!change&&!['reset','undo_evidence'].includes(op))body.id=s.value.rule.id;
       }
       writing=op!=='status';
       const result=await request(body);
@@ -546,15 +599,15 @@ function setupLearning(watchCount){
       }
     }
   }
-  function mount(){
+  function mount({evidenceOnly=false}={}){
     cleanup();
-    const root=$('learningPanel');
+    const root=target(evidenceOnly);
     if(!root||!valid())return;
     const w=data.workspace;
     const s=mounted={root,view,session:ticket,scope:data.draftScope,offline:data.offline,model:data.model,
-      improvements:data.sourceImprovements===true,
+      evidenceOnly,improvements:data.sourceImprovements===true,
       project:w.project,version:w.version,memory:w.memory,revision:w.memoryRevision,initial:true,value:null};
-    if(s.improvements&&s.offline===false&&s.project==='owner')
+    if(!evidenceOnly&&s.improvements&&s.offline===false&&s.project==='owner')
       s.source=mountSourceImprovements(root,()=>current(s),watchCount);
     if(view==='analysis'){root.hidden=true;return;}
     root.onclick=event=>{

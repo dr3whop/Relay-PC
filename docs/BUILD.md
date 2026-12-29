@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Evidence-based learning
+
+`evidence_learning` keeps bounded outcome counts and fingerprints of changed inputs for the current project, profile and model settings. For print-log questions, use the independent cell verifier and the existing learning probe. A visible percentage is graded only when its answer has an unambiguous numeric format and the current source gives a verified comparison value. For eligible deep research, use the retrieved passages and `web_research.publisher_groups`. Citation checks establish whether the answer cites retrieved material from separate publishers. Factual support for an individual claim still needs review.
+
+After misses on two distinct examples among five graded drafts, the idle worker runs a fixed set of changed-input checks. A passing result enables a limited instruction to consider verified passages from separate publishers. View the date and counts in **Memory → What improved**. Pause or undo there to stop using guidance. Deleting a supporting chat invalidates the rule. Reset clears project evidence and rules while retaining chats and files. Model and project changes use their own scope.
+
+Run `python -m unittest tests.test_evidence_learning tests.test_learning_jobs tests.test_review_learning` and `node --test tests/test_learning.js`. Verify **What improved** and Undo in Edge and the paired view boundary in WebKit. Roll back by pausing or undoing citation guidance, then revert the UI and worker hooks after stopping Relay if needed.
+
 ## Verified print-log reports
 
 Today sends the selected Workspace CSV or XLSX and a request identifier to `/api/goal-report`. In `goal_ledger.start`, bind the report to the authenticated session, selected Workspace revision and source digest. Insert the job and three durable step records in one SQLite transaction inside the existing Relay queue. Each step has an operation ID and a verification receipt. The UI receives step counts and the job link.
