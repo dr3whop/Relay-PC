@@ -8,7 +8,7 @@
 
 All 19 requested standalone smoke checks returned a result through the Windows worker or read-only bridge. This included a local-network probe limited to the PC's own address, Windows playback status, an isolated backup archive, fixture-based slicer and mesh tools, and a synthetic signed webhook receipt. The test made no live printer or smart-home changes.
 
-A live research thread retrieved two public web pages and one full-text academic result and opened its generated Mermaid diagram in Canvas. A five-slide cited deck and charted workbook were previously reopened on this PC. A verified end-to-end Office handoff that carries academic evidence into every applicable artifact remains open.
+A live research thread retrieved two public web pages and one full-text academic result and opened its generated Mermaid diagram in Canvas. A five-slide cited deck and charted workbook were previously reopened on this PC. PR 306 subsequently verified the single-thread research, editable Canvas, and Office handoff. The reopened Word brief and five-slide PowerPoint included the same three verified URLs, including the academic paper. The Excel check used the bundled print-log fixture and verified its chart ranges and values.
 
 
 ### Mobile and cross-chat trial
