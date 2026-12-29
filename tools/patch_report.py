@@ -6,6 +6,7 @@ from hashlib import sha256
 from importlib import metadata
 import io
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -79,6 +80,15 @@ def run_python(required):
     if loader.errors or not result.wasSuccessful() or len(names) != result.testsRun:
         summary["ok"] = False
     return summary
+
+
+def python_failure_ids(result):
+    """Report static unittest identifiers without leaking tracebacks or parameter values."""
+    failed = set(result["incomplete"]) | set(result["duplicates"]) | set(result["missing"])
+    outcomes = result["results"]
+    failed.update(name for name, status in outcomes.items() if status != "PASS")
+    return [(name, outcomes.get(name, "MISSING")) for name in sorted(failed)
+            if re.fullmatch(r"tests(?:\.[A-Za-z_][A-Za-z_0-9]*){2,}", name)]
 
 
 def run_command(args):
@@ -245,6 +255,9 @@ def main():
                       f"{len(group['missing'])} required IDs missing")
                 if group.get("note"):
                     print(group["note"])
+                if suite == "Python" and not group["ok"] and os.getenv("GITHUB_ACTIONS") == "true":
+                    for name, outcome in python_failure_ids(group):
+                        print(f"Python {outcome} | {name}")
             print("Dependencies", "PASS" if deps_ok else "REVIEW")
             environment = dict(date=date.isoformat(timespec="seconds"), revision=fingerprint, commit=commit,
                                seconds=perf_counter()-start, packages=packages, deps_ok=deps_ok)
