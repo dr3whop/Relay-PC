@@ -531,7 +531,9 @@ class Desk:
             directory(d)
 
     def tray_hotkey(self):
-        return os.getenv("RELAY_TRAY_HOTKEY", "Ctrl+/")
+        from spotlight_bar import hotkey
+
+        return hotkey()
 
     def mcp_config(self):
         """The active profile owns the bridge configuration and approved server list."""

@@ -2,6 +2,8 @@
 
 ## v1.1.0 development
 
+- **Windows Spotlight.** Open a reviewable Relay draft with Alt+Space. Add a verified window capture, clipboard text, or a Bambu or Google Home status request.
+
 - **3D Print Studio in Canvas.** Preview STL and 3MF models, check P1S bounds and estimate overhang, and review first-generation AMS routes before slicing.
 
 - **Quick Share and service wake.** Send files and links from paired browsers to PC-approved destinations. Wake local LM Studio or ComfyUI, and send a Wake-on-LAN packet to a node registered on the PC.

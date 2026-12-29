@@ -439,6 +439,21 @@ def exercise_3d_preview(page, base, auth):
     click(page, '#dialog [data-do="close"]')
 
 
+def exercise_spotlight_handoff(page, core, base):
+    from noca_win.tray import Drafts
+    from tests.test_spotlight_bar import jpeg
+
+    core.tray_drafts = Drafts()
+    key = core.tray_drafts.add("Review the captured fixture", jpeg())
+    page.goto("about:blank")
+    page.goto(base+"/#trayDraft="+key)
+    page.locator("#shell").wait_for()
+    wait_js(page, "() => document.getElementById('prompt').value === 'Review the captured fixture'&&files.includes('Spotlight-window.jpg')")
+    assert "trayDraft" not in page.url
+    assert not core.one("SELECT 1 FROM jobs WHERE prompt=?", "Review the captured fixture")
+    core.tray_drafts = None
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -550,6 +565,7 @@ def run(options, base, pin, core):
                     exercise_reflexes(page,core,owner=True)
                     share_project = exercise_quick_share(page,core,next(iter(created)))
                     exercise_3d_preview(page,base,headers)
+                    exercise_spotlight_handoff(page,core,base)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:

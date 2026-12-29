@@ -549,7 +549,7 @@ CANVAS_REWRITE["parameters"]["required"] = ["source", "selection", "instruction"
 TRAY_DRAFT = _tool(
     "Carry one Windows command bar draft into Personal Chat for user review.",
     key=("string", "Opaque, one-use draft ID supplied by the Windows command bar."),
-    output="The draft text and its optional, explicitly captured window context.",
+    output="Draft text, optional selected text, and the saved filename of an explicitly captured window image.",
     scope="Current, signed-in Personal workspace on the Windows PC. No automatic send.",
     downstream=("file", "library", "refine_prompt"),
 )

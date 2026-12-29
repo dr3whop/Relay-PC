@@ -1821,9 +1821,17 @@ def tray_draft(core, actor, data):
     project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
     key = data["key"]
     check(isinstance(key,str) and re.fullmatch(r"[A-Za-z0-9_-]{32}",key), "This command bar draft expired.")
-    draft = core.tray_drafts.take(key)
+    draft, capture = core.tray_drafts.take_entry(key)
     check(draft, "This command bar draft expired. Open a new draft from the tray.")
-    return {"draft": draft}
+    result = {"draft": draft}
+    if capture:
+        from vision_images import validate_image
+
+        validate_image(capture, ".jpg")
+        with core.lock:
+            project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
+            result["attachment"] = core.upload("Spotlight-window.jpg", capture, projects.OWNER)
+    return result
 
 
 def _utility_plan(steps):

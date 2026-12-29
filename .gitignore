@@ -431,6 +431,8 @@
 !/reflex_engine.py
 !/mesh_coordinator.py
 !/visual_3d_studio.py
+!/spotlight_bar.py
+!/tests/test_spotlight_bar.py
 !/tests/test_visual_3d_studio.py
 !/web/visual-3d-studio.js
 !/tests/test_mesh_quick_share.py
