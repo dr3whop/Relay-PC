@@ -6,6 +6,8 @@ const todayStateLabels={
   idle:'Idle',pause:'Paused',prepare:'Preparing',finish:'Finished',
   stale:'Status needs a fresh reading',unavailable:'Status unavailable'
 };
+const goalStateLabels={blocked:'Workspace access changed',review:'Check interrupted publication',
+  interrupted:'Interrupted before verification'};
 const todayScheduleLabels={chat:'Scheduled chat',workbook:'Workbook check',briefing:'Briefing',overnight:'Overnight check'};
 
 function renderAssistantCenter(container,snapshot,health,readStatus=''){
@@ -54,10 +56,30 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
     panel('Printer',[todayStateLabels[data.printer_status]||'Status unavailable'],unset),
     panel('PC status',[health||'Status unavailable'],unset)
   );
-  const restore=container.contains(container.ownerDocument.activeElement)&&
-    container.ownerDocument.activeElement.dataset.do==='new';
+  const focused=container.ownerDocument.activeElement;
+  const restore=container.contains(focused)?focused.dataset:{};
+  let focusTarget=restore?.do==='new'?start:null;
+  if(Array.isArray(data.goals)){
+    const goals=panel('Verified reports',[],data.goals.length?'':'No print-log reports in this session.');
+    if(data.goals.length)goals.replaceChildren(element('h2','Verified reports'));
+    const list=element('ul','','today-list today-goals');
+    for(const goal of data.goals){
+      const row=element('li');
+      const link=element('button','Print-log report','secondary');
+      link.type='button';link.dataset.do='goalThread';link.dataset.id=goal.id;
+      row.append(link,element('small',goal.verified+' of '+goal.total+' steps verified · '+
+        (goalStateLabels[goal.state]||todayStateLabels[goal.state]||'Status unavailable')));
+      list.append(row);
+      if(restore?.do==='goalThread'&&restore.id===goal.id)focusTarget=link;
+    }
+    if(data.goals.length)goals.append(list);
+    const create=element('button','Start print-log report','secondary');
+    create.type='button';create.dataset.do='goalReport';goals.append(create);
+    if(restore?.do==='goalReport')focusTarget=create;
+    grid.append(goals);
+  }
   container.replaceChildren(header,status,grid);
-  if(restore)start.focus({preventScroll:true});
+  focusTarget?.focus({preventScroll:true});
 }
 
 function setupAssistantCenter({api,target,health,now=Date.now}){

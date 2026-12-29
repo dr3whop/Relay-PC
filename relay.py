@@ -95,6 +95,7 @@ import image_edits
 import learning
 import approved_code
 import projects
+import goal_ledger
 import profile_preflight
 from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label,
                     prepare_pairing_audit, recent_pairing_events, revoke_paired_session,
@@ -304,7 +305,9 @@ class Relay:
         self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
                     WHERE mode='code' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the working file and Backups before reconnecting the repository.",time.time())
-        self.sql("UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')",
+        goal_ledger.recover(self)
+        self.sql("""UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')
+                    AND json_extract(context,'$.printLogGoal') IS NULL""",
                  "Relay was interrupted. Check any output before trying again.",time.time())
         self.sql("DELETE FROM sessions WHERE expires<=?", time.time())
         for row in self.many("""SELECT d.owner,d.topic FROM remembered_desktops d
@@ -1467,6 +1470,9 @@ class Relay:
         try:
             check(not self.offline or offline_job_allowed(job),OFFLINE_LIMIT)
             recurrences.validate(self,job,starting=True)
+            if "printLogGoal" in job["context"]:
+                goal_ledger.execute(self,job,cancelled,live.status)
+                return True
             if "chatUtility" in job["context"]:
                 self._run_chat_utility(job, cancelled, live.status)
                 return True
@@ -1895,6 +1901,8 @@ class Relay:
                             task.choice.target=None
                         else:
                             self.desktop.revoke(task.choice.owner,job["topic"])
+                    if isinstance(e,goal_ledger.Blocked):
+                        self.sql("UPDATE report_goals SET resolution='blocked' WHERE id=?",jid)
                     self.update(jid,state="failed",error=readable(e))
                     learning.command_failed(job)
         finally:
@@ -1970,6 +1978,8 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="goal-report":
+            return goal_ledger.start(self,session,project,pc,d)
         if name=="assistant-center":
             import assistant_center
 

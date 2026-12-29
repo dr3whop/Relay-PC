@@ -33,6 +33,8 @@ From **Quick actions → Quick Share**, a paired phone can send a link, photo, S
 
 Open **Today** to see active tasks, recent outcomes and provider notices. Use **New chat** to start a request.
 
+Choose **Start print-log report** in Today to check planned and used grams from a CSV or XLSX already in this Workspace. Today shows verified steps on the PC or the paired browser that started the report.
+
 In Personal Chat, ask Relay to watch a Workspace file or tell you when the current print finishes. Choose **Review watch** and set its expiration and quiet hours. Find its notices in Today and manage it in Schedules.
 
 Use **Schedules → Event reflexes** to watch Bambu print transitions and Home Assistant state changes. Review optional scenes from Activity on the PC. A paired phone can read the event notices.

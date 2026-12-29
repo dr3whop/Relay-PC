@@ -28,6 +28,17 @@ test('Today renders provider labels as text and distinguishes unavailable data',
   assert.ok(!texts().includes('No active notices.'));
 });
 
+test('Today links verified report progress and distinguishes interrupted publication',()=>{
+  const {root,texts}=dom();
+  renderAssistantCenter(root,{goals:[{id:'report',state:'review',total:3,verified:2}]},'');
+  assert.ok(texts().includes('2 of 3 steps verified · Check interrupted publication'));
+  assert.ok(texts().includes('Start print-log report'));
+  const reportCard=root.nodes[2].nodes.at(-1);
+  const link=reportCard.nodes[1].nodes[0].nodes[0];
+  assert.equal(link.dataset.do,'goalThread');
+  assert.equal(link.dataset.id,'report');
+});
+
 test('Today clears old project data on navigation and labels a failed refresh',async()=>{
   const {root,texts}=dom();
   let now=10_000,reply={active:[{title:'First workspace',state:'running'}]},fail=false;

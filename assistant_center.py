@@ -120,6 +120,7 @@ def snapshot(core, session, *, pc):
     """Read an authorized dashboard without calling home, a model or hardware."""
     from access import active_paired_session
     from desk import check
+    import goal_ledger
     import project_spaces
     import projects
     import recurrences
@@ -140,5 +141,7 @@ def snapshot(core, session, *, pc):
             receipts=recurrences.today_watch_notices(core,session,time())
             events += [{"label":"Watched print finished" if row["outcome"]=="print_finished"
                                  else "Watch change observed"} for row in receipts]
-        return build_today(dict(pc=pc,offline=core.offline,items=items,reflexNotices=events,
+        view = build_today(dict(pc=pc,offline=core.offline,items=items,reflexNotices=events,
                                 printWatchdog=printer), schedules=schedules, paired=not pc)
+        view["goals"] = goal_ledger.cards(core, actor, project)
+        return view

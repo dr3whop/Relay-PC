@@ -3868,6 +3868,38 @@ function wakeServices(){
     <p id="wakeServiceStatus" role="status"></p>
   </div>`,'wakeServices');
 }
+function openGoalReport(){
+  const files=(data?.files||[]).filter(file=>/\.(xlsx|csv)$/i.test(file.name));
+  if(!files.length)return popup('Verified print-log report','<p>Add a print log as a CSV or XLSX in Workspace, then return to Today.</p>','goalReport');
+  const session=ticket,revision=data?.workspace?.version;
+  popup('Verified print-log report',`<form id="goalReportForm" class="stack">
+    <label>Workspace print log<select name="source" required>
+    <option value="">Choose a print log</option>${files.map(file=>`<option value="${esc(file.name)}">${esc(file.name)}</option>`).join('')}
+    </select></label>
+    <p>Relay checks planned and used grams. Follow the three verified steps in Today.</p>
+    <button type="submit" class="primary">Start report</button><p id="goalReportStatus" role="status"></p></form>`,'goalReport');
+  const form=$('goalReportForm'),button=form.querySelector('button'),status=$('goalReportStatus');
+  let previous='',requestId='';
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(button.disabled||ticket!==session||data?.workspace?.version!==revision)return;
+    const name=form.elements.source.value;
+    if(!name)return;
+    if(name!==previous){
+      previous=name;
+      requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+    }
+    button.disabled=true;status.textContent='Starting the report…';
+    try{
+      const result=await api('goal-report',{name,requestId});
+      if(form.isConnected&&ticket===session&&data?.workspace?.version===revision){
+        await navigate('chat',result.topic);
+      }
+    }catch(error){status.textContent=error.message}
+    finally{button.disabled=false}
+  };
+}
+
 async function openWatchDraft(id){
   const draft=await api('watch-plan',{op:'preview',id});
   const change=draft.repeat?'Keep checking until expiration.':'Stop after the first notice.';
@@ -5053,6 +5085,8 @@ async function handleActionClick(ev){
       return;
     }
     if(a==='watchDraft')return await openWatchDraft(id);
+    if(a==='goalReport')return openGoalReport();
+    if(a==='goalThread')return await navigate('chat',id);
     if(a==='reflexSettings')return await reflexSettings();
     if(a==='episodicOpen')return episodicWorkspace();
     if(a==='episodicPrint')return episodicPrintForm();

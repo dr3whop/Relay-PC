@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Verified print-log reports
+
+Start a report in Today from a print-log CSV or XLSX in the current Workspace. The PC and each paired browser see reports from their own session. Relay rechecks the source before publishing verified totals and recovers one interrupted read or calculation. [Build and verification](BUILD.md#verified-print-log-reports)
+
 ### Reviewed watches
 
 Chat drafts watches for an authorized Workspace file, public HTTPS page or the current identified print. Enable the draft in Personal on the PC. Today and Schedules show recorded observations and the watch can stop after a change or expire. [Build and verification](BUILD.md#reviewed-watches)
