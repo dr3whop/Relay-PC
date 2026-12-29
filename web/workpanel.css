@@ -67,3 +67,13 @@
   #shell.work-open.work-canvas:not(.work-wide) #workDivider{display:grid}
   #shell.work-open.work-canvas:not(.work-wide) #workPanel{flex-basis:var(--work-width,42%);border-left:1px solid var(--line)}
 }
+
+.mesh-preview{min-width:0}
+.mesh-title{overflow-wrap:anywhere}
+#meshCanvas{display:block;width:100%;max-width:100%;height:clamp(180px,35dvh,360px);border:1px solid var(--line);border-radius:12px;background:var(--side);touch-action:none}
+.mesh-controls{min-width:0;gap:8px}
+.mesh-mapping{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px}
+.mesh-material{min-width:0;overflow-wrap:anywhere;gap:6px}
+.mesh-mapping select,.mesh-controls select{width:100%;min-height:40px}
+#meshWarnings:empty{display:none}
+.mesh-color{vertical-align:middle;border:1px solid var(--ink);border-radius:3px}

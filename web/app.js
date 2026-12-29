@@ -2342,6 +2342,7 @@ function deletableFile(row){
 function fileRows(picking=false,rows=data.files){
   return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
     ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}
+    ${!picking&&meshArtifact(f.name)?mini('inspectMesh','Layers3','Inspect 3D',f.name):''}
     ${!picking?mini('download','Download','Download',f.name):''}
     ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name,'danger'):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
@@ -3220,7 +3221,14 @@ function diagramSvg(html){
     '<rect width="100%" height="100%" fill="white"/><g fill="none" stroke="#4b7063" stroke-width="1.5">'+wires.join('')+
     '</g>'+boxes.join('')+'</svg>';
 }
+function meshArtifact(name){return typeof name==='string'&&/\.(stl|3mf)$/i.test(name)}
 function artifactCard(job){
+  if(job.state==='done'&&meshArtifact(job.output)){
+    return `<section class="artifact-card" aria-label="3D model"><div class="artifact-title">3D model</div>
+      <bdi class="artifact-filename">${esc(job.output)}</bdi><footer>
+      ${btn('inspectMesh','Inspect in Canvas','Layers3','secondary mini',job.output)}
+      ${btn('download','Download model','Download','secondary mini',job.output)}</footer></section>`;
+  }
   const kind=job.state==='done'&&artifactKind(job.output);
   if(!kind){
     const office=job.state==='done'&&officeArtifact(job.output);
@@ -5090,6 +5098,7 @@ async function handleActionClick(ev){
     if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();
     if(a==='workPanel')workPanel?.open(topicData.find(j=>j.id===id));
+    if(a==='inspectMesh')return await openMeshPreview(id);
     if(a==='canvas')return await workPanel?.openCanvas(topicData.find(j=>j.id===id));
     if(a==='evidenceCells')await openEvidence(id);
     if(a==='detachBranch'){branchDraft=null;saveDraft();renderComposer();focusPrompt()}

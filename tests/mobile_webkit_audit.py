@@ -410,6 +410,35 @@ def exercise_paired_share(page, core, project):
     click(page, "#quickDeck summary")
 
 
+def exercise_3d_preview(page, base, auth):
+    page.set_default_timeout(5000)
+    from tests.test_visual_3d_studio import sample_3mf
+
+    headers = auth | {"Content-Type": "application/octet-stream"}
+    req = request.Request(base+"/api/upload?name=Preview%20plate.3mf", data=sample_3mf(), headers=headers)
+    with OPENER.open(req, timeout=12) as response:
+        assert response.status == 200
+        filename = json.load(response)["name"]
+    page.evaluate("refresh(true)")
+    page.evaluate("navigate('files')")
+    fixture = page.locator("#page .listrow").filter(has_text=filename)
+    fixture.get_by_role("button",name="Inspect 3D").click()
+    canvas = page.locator("#meshCanvas")
+    canvas.wait_for()
+    page.get_by_text("Fits the 256 mm P1S build volume.").wait_for()
+    page.get_by_text("use the external spool for 95A TPU.", exact=False).wait_for()
+    assert canvas.bounding_box()["width"] <= page.viewport_size["width"]
+    canvas.evaluate("(c) => new Promise(resolve => requestAnimationFrame(() => resolve()))")
+    rendered = canvas.evaluate("(c) => c.toDataURL()")
+    canvas.press("ArrowRight")
+    page.wait_for_function("(initial) => document.querySelector('#meshCanvas').toDataURL() !== initial", arg=rendered)
+    page.get_by_label("View",exact=True).select_option("wire")
+    page.locator("#meshSlot0").select_option("external")
+    assert "use the external spool" not in page.locator("#meshWarnings").text_content()
+    assert not page.evaluate(AUDIT)["violations"]
+    click(page, '#dialog [data-do="close"]')
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -520,6 +549,7 @@ def run(options, base, pin, core):
                     page.locator("#shell").wait_for()
                     exercise_reflexes(page,core,owner=True)
                     share_project = exercise_quick_share(page,core,next(iter(created)))
+                    exercise_3d_preview(page,base,headers)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -566,6 +596,8 @@ def run(options, base, pin, core):
                             if core and width==402 and not owner and scheme=="dark":
                                 exercise_reflexes(page,core,owner=False)
                                 exercise_paired_share(page,core,share_project)
+                            if core and not owner and scheme=="dark" and width in (390,402):
+                                exercise_3d_preview(page,base,auth)
                             if not owner and scheme=="dark" and width==(options.width or 402):
                                 exercise_phone(page,base,paired,core)
     finally:

@@ -867,6 +867,32 @@ def preflight_mesh(raw, extension, *, material="", feed_route=""):
             "can_slice": not issues, "can_start": False}
 
 
+def visual_preview(raw, extension):
+    """Combine printable-volume checks and filament profiles with Canvas geometry."""
+    from visual_3d_studio import preview
+
+    report = preview(raw, extension)
+    report.update(buildVolume=P1S_BUILD_MM, fits=preflight_dimensions(report["dimensions"]))
+    report["filaments"] = []
+    if extension == ".3mf":
+        from io import BytesIO
+
+        with zipfile.ZipFile(BytesIO(raw)) as archive:
+            members = _members(archive)
+            saved = _saved(_member(archive, members[_STUDIO], 65536)) if _STUDIO in members else {}
+        slicer_report = slicer.inspect_3mf_bytes(raw, ams_mapping=_mapping(saved.get("ams_mapping")))
+        for row in slicer_report["filaments"][:32]:
+            label = " ".join(row[key] or "" for key in ("material", "preset"))
+            color = row.get("color") or ""
+            report["filaments"].append({
+                "id": row["filament_id"], "label": label[:100],
+                "color": color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "",
+                "isTpu95a": bool(_is_tpu_95a(label)),
+                "slot": "external" if row["feed_route"] == "external" else row["ams_slot"],
+            })
+    return report
+
+
 def describe_mesh_preflight(result):
     fit = "fit the P1S bounds" if result["fits_build_volume"] else "fail the P1S bounds"
     findings = [issue["message"] for issue in result["issues"]]

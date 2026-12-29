@@ -159,7 +159,7 @@ def begin_request(core, session, headers, name):
                            "remove_topic","memory","edit_note","remove_note","upload","download","thumbnail",
                            "remove_file","evidence_cells","temporary_chat","canvas_rewrite","reply_style","format_dictation",
                            "transcribe","speak","models","configure","restore_model","gpu","library","learning",
-                           "assistant_profiles","services/wake"},
+                           "assistant_profiles","services/wake","mesh-preview"},
                   "Switch to Personal to use this feature.")
         session.update(_space=project, _version=int(revision))
         actor=session["id"]
