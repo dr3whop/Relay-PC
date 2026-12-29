@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.0.0 stabilization
 
+A daily briefing can recover after a failed build and a Relay restart. The worker records the date only when it saves a completed briefing. [Build and verification](BUILD.md#scheduled-briefing-recovery)
+
 The Connections shortcut preserves pending composer input on the PC and paired browsers. The seeded WebKit campaign also exercises Send, Stop, a network reconnect and project isolation before opening randomized views.
 
 PowerPoint follow-ups can carry verified research through a Canvas diagram and a cited Word brief. Reopened decks now expose clickable citations in slide footers and presenter notes. [Build and verification](BUILD.md#cited-slide-handoffs)

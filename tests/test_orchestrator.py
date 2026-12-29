@@ -1516,6 +1516,37 @@ class Jobs(TestCase):
         result = bridge_request(self.core, self.owner, name, "status", {})
         self.assertEqual(result["latest"], {"period": "morning", "date": "2026-12-25", "markdown": "Recap"})
 
+    def test_briefing_retries_after_a_failed_snapshot_and_cold_restart(self):
+        name = "scheduled_briefing"
+        now = datetime(2026, 12, 25, 8, 1, tzinfo=timezone.utc)
+
+        def owner(core):
+            return core.auth("desktop", core.login("desktop", core.pin)["token"])
+
+        with TemporaryDirectory() as folder:
+            core = Relay(folder, self.studio)
+            try:
+                bridge_request(core, owner(core), name, "config", {"morning": "08:00"})
+                with mock.patch("orchestrator.briefing_snapshot", side_effect=OSError("Temporary failure")) as build:
+                    tick_bridge_briefing(core, now)
+                    tick_bridge_briefing(core, now)
+                    build.assert_called_once()
+                self.assertEqual(core.pref("bridge.briefing.morning"), "")
+            finally:
+                core.close()
+
+            core = Relay(folder, self.studio)
+            try:
+                with mock.patch("orchestrator.briefing_snapshot", return_value={"markdown": "Recovered"}) as build:
+                    tick_bridge_briefing(core, now)
+                    tick_bridge_briefing(core, now)
+                    build.assert_called_once()
+                result = bridge_request(core, owner(core), name, "status", {})
+                self.assertEqual(result["latest"],
+                                 {"period": "morning", "date": "2026-12-25", "markdown": "Recovered"})
+            finally:
+                core.close()
+
     def test_studio_confirmation_queues_one_bundle_and_publishes_artifacts(self):
         name = "comfy_ace_studio"
         options = {"concept": "Ocean glass", "seed": 7, "requestId": "a" * 32, "confirm": True}
