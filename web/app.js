@@ -434,7 +434,7 @@ async function unlock(code,fromLauncher=false){
     mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
-    await navigate(trayDraftKey||phoneHost||data.featureSetup?'new':'today');if(data.pc){probe()}
+    await navigate(!today||trayDraftKey||phoneHost||data.featureSetup?'new':'today');if(data.pc){probe()}
     if(trayDraftKey&&data.pc&&!data.offline&&!namedProject()){
       const key=trayDraftKey;
       trayDraftKey=null;
