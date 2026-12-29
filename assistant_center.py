@@ -89,8 +89,9 @@ def build_today(home, *, schedules=None, paired=False, limit=8, now=None):
         upcoming.sort(key=lambda r: (r["due"], r["id"]))
     # Reflex messages on PC can contain filenames; don't use them on paired
     # views even though the provider currently returns scoped summaries.
+    events_available = home.get("offline") is not True and isinstance(home.get("reflexNotices"), list)
     events = []
-    for row in _rows(home.get("reflexNotices")):
+    for row in _rows(home.get("reflexNotices") if events_available else None):
         label = _text(row.get("label"), 60)
         if label:
             events.append({"label": label if label in _EVENTS else "Watched event",
@@ -110,7 +111,7 @@ def build_today(home, *, schedules=None, paired=False, limit=8, now=None):
             "counts": {"active": len(active), "recent": len(recent)},
             "upcoming": upcoming[:limit], "events": events[:limit],
             "printer_status": status, "printer_alerts": alerts[:limit],
-            "availability": {"schedules": available, "printer": printer_available}}
+            "availability": {"schedules": available, "printer": printer_available, "events": events_available}}
 
 
 
@@ -131,7 +132,7 @@ def snapshot(core, session, *, pc):
             check(active_paired_session(core,actor), "Please unlock Relay.")
         personal = pc and project == projects.OWNER
         items = core.workspace_jobs(pc, project, "id,state,mode,due,modified")
-        events = core.reflexes.view(paired=not pc) if not core.offline and (personal or not pc) else []
+        events = core.reflexes.view(paired=not pc) if not core.offline and (personal or not pc) else None
         printer = core.print_watchdog.view(paired=not pc) if not core.offline and (personal or not pc) else None
         schedules = recurrences.today_rows(core,session) if personal and not core.offline else None
         return build_today(dict(pc=pc,offline=core.offline,items=items,reflexNotices=events,

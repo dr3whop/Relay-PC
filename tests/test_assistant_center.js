@@ -23,6 +23,9 @@ test('Today renders provider labels as text and distinguishes unavailable data',
   assert.ok(texts().includes('<img src=x onerror=alert(1)>'));
   assert.ok(texts().includes('Schedules unavailable here.'));
   assert.ok(texts().includes('Status unavailable'));
+  renderAssistantCenter(root,{availability:{events:false}},'');
+  assert.ok(texts().includes('Event status unavailable here.'));
+  assert.ok(!texts().includes('No active notices.'));
 });
 
 test('Today clears old project data on navigation and labels a failed refresh',async()=>{

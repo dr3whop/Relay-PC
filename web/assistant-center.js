@@ -49,7 +49,7 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
     panel('In progress',tasks(data.active),snapshot?'No active work.':unset),
     panel('Upcoming',(data.upcoming||[]).map(row=>(todayScheduleLabels[row.kind]||'Scheduled check')+
       ' · '+timeLabel(row.due)),data.availability?.schedules?'No upcoming checks.':'Schedules unavailable here.'),
-    panel('Attention',attention,snapshot?'No active notices.':unset),
+    panel('Attention',attention,data.availability?.events?'No active notices.':'Event status unavailable here.'),
     panel('Recently completed',tasks(data.recent),snapshot?'No recent outcomes.':unset),
     panel('Printer',[todayStateLabels[data.printer_status]||'Status unavailable'],unset),
     panel('PC status',[health||'Status unavailable'],unset)
