@@ -15,22 +15,23 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 </style>
 </head>
 <body><main>
-<header><img src="web/logo.svg" alt=""><h1>Relay</h1><strong>Windows setup guide</strong></header>
+<header><img src="web/logo.svg" alt=""><h1>Relay v1.0.0</h1><strong>Windows setup guide</strong></header>
 <section>
 <h2>Quick start on this PC</h2>
+<p><a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0"><b>Download Windows Installer (Relay-Setup-v1.0.0.exe)</b></a> and its SHA-256 checksum.</p>
 <p><b>Already installed?</b> Double-click <b>Start Relay.cmd</b>, enter the code from the Relay window in your browser, and type a question in <b>Chat</b> with <b>Auto</b> on. Keep the Relay window open.</p>
 <p><b>First run or upgrade?</b> Follow <a href="FIRST_SESSION.html">the checklist</a>. Before upgrading, stop Relay and back up the app and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All versions use that same data folder. Start only one copy at a time.</p>
 <p>Once configured, double-click <b>Start with Qwen.cmd</b> or a desktop shortcut to that file. The launcher checks LM Studio and loads Qwen if needed, then opens <a href="http://127.0.0.1:8765/">Relay</a> in your browser. Keep the Relay window running. Restore it from the taskbar for the unlock code.</p>
-<p>Use <b>Qwen4 35B Ora</b> as the single utility model with the PR #172 baseline. Routine intents exit after Pass 1. Relay asks for missing information and escalates difficult decisions through bounded later passes on Ora. The reference RTX 5070 Ti 16 GB setup reports about 4.68 GiB of model VRAM and less than two seconds for KV-cached Pass 1.</p>
+<p>Use <b>Qwen4 35B Ora</b> as the single resident local model. Relay uses it to choose tools, ask for missing details and plan multi-step requests.</p>
 <p>Use <b>Start Relay.cmd</b> when you already manage your own model in LM Studio. To stop Relay, press <b>Ctrl+C</b> in its window. LM Studio stays open. Unload Qwen there to free memory and stop the server under <b>Developer</b> when finished.</p>
 <p><b>Offline kit.</b> Follow <a href="docs/OFFLINE.md">the offline guide</a> to stage and verify local assets. In PowerShell, run <code>.\Start.cmd --check-offline</code>. Load the verified model in LM Studio, then run <code>.\Start.cmd --offline</code>. Open Relay manually. Offline mode keeps separate model selections and disables phone access, app launches, Desktop, Talk with Relay, web search and ComfyUI.</p>
 </section>
 <section>
 <h2>1 &nbsp; Start on your PC</h2>
 <ol>
-<li>Right-click the ZIP in File Explorer and choose <b>Extract All</b>. Use a writable local folder in your Windows account. Open the extracted folder. Keep the files together.</li>
-<li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> if needed. Python 3.12 or 3.13 is a good starting point. If you use the Python Install Manager, install a Python runtime too. You can run <code>py install 3.13</code> with that manager.</li>
-<li>Double-click <b>Start Relay.cmd</b>. Windows may display the name as <b>Start Relay</b>. The first launch needs internet to install Python packages from PyPI in the app’s own <code>.venv</code> folder. Keep the terminal open. Use your regular user account.</li>
+<li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> 3.11 or newer. Python 3.12 is the tested release setup. If you use the Python Install Manager, install a runtime too.</li>
+<li>Download <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0">Relay-Setup-v1.0.0.exe</a> and run it as your regular Windows user. Use the default <code>%LOCALAPPDATA%\Programs\Relay-PC</code> or choose a separate installation folder. Setup needs internet for packages from PyPI.</li>
+<li>Open <b>Relay</b> from the Desktop or Start menu. The <b>Start Relay with Qwen</b> and <b>Pair Phone</b> shortcuts are also available. For source downloads, extract the ZIP and use <b>Start Relay.cmd</b>.</li>
 <li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC and enter the unlock code in the Relay window. Each PC launch gets a new code. Keep it private.</li>
 </ol>
 <p class="tip"><b>Try it without Qwen.</b> Select <b>Run a PC task → Calculator</b>. The task should stop at Review. Choose <b>Approve &amp; open</b> to launch Calculator on your PC, or decline to leave it closed.</p>
@@ -38,7 +39,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <section>
 <h2>2 &nbsp; Connect Qwen in LM Studio</h2>
 <ol>
-<li>Open the current <a href="https://lmstudio.ai/download?os=windows">LM Studio for Windows</a>. Use a local model you already have or get one through Discover. This ZIP contains the app and source code. Model weights are separate.</li>
+<li>Open the current <a href="https://lmstudio.ai/download?os=windows">LM Studio for Windows</a>. Use a local model you already have or get one through Discover. Relay Setup contains the app. Model weights are a separate download.</li>
 <li>Install the Qwen4 35B Ora model in LM Studio. The Qwen launcher can load it after starting the local server and release idle extra models.</li>
 <li>Load one model. Try 8,192 tokens and automatic GPU offload first. Start lower if memory runs short. Under <b>Developer</b>, switch on <b>Start server</b>. Use port <b>1234</b> and leave <b>Serve on Local Network</b> off.</li>
 <li>In Relay, open <b>Settings → Advanced → Models &amp; Reasoning</b>. To use a different model, pick it under <b>Loaded model</b> and select <b>Calibrate &amp; Verify Model</b>. If LM Studio requires authentication, use the <b>LM Studio API token</b> field. This token lives in memory and must be reentered after restarting Relay.</li>

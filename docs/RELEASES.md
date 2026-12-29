@@ -39,6 +39,14 @@ Include **ProjectFiles** and **Files** with the same stopped database. Project u
 3. For a downgrade, restore the matching stopped pre-upgrade profile in a fresh folder, including Files, ProjectFiles, the database and every SQLite sidecar. With the failed profile preserved separately, put that restored copy at the configured data path before starting the matching code. Never open a migrated profile with older code. Equal SQLite version numbers alone cannot establish compatibility. Review recent work and paired sessions before reconnecting.
 4. Start one copy only. Run the offline checks, confirm chat and decline a proposed launch. Recheck phone access only after local checks pass.
 
+## Build and verify the Windows installer
+
+From a committed checkout on Windows, use Python 3.12 and [Inno Setup](https://jrsoftware.org/inno-setup). Run `python scripts/build_windows_installer.py --iscc C:/path/to/ISCC.exe`. The builder reads regular, allowlisted files from the selected Git revision. Its payload manifest omits the two release evidence pages so their published checksum can describe the executable without changing its bytes.
+
+Run `python -m tests.test_windows_installer` and `python -m tests.test_windows_installer --smoke dist/Relay-Setup-v1.0.0.exe`. The smoke test installs in a disposable folder, checks the six Windows shortcuts, probes an isolated Relay listener, and uninstalls. Setup needs supported 64-bit Python and PyPI access. LM Studio, models, Tailscale and optional media services are separate. Standard uninstall removes app files and shortcuts. It preserves private data under `%LOCALAPPDATA%\RelayPC` and the generated app virtual environment.
+
+Build and smoke-test an asset before tagging. Upload its exact checksum alongside the installer on the [v1.0.0 release](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0). To roll back on a PC, stop Relay, restore the protected app and profile backup, and recheck the local listener.
+
 ## Test a source package
 
 Run from a clean Git checkout with the existing Windows virtual environment. Commit reviewed changes first. Open the [candidate notes](RELEASE_CANDIDATE.md) and keep the offline kit and original backup separate.

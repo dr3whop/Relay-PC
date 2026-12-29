@@ -17,6 +17,16 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### v1.0.0 release
+
+[Relay v1.0.0](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) · Windows Setup
+
+Check.cmd --no-pause passed 2,655 Python tests, 521 Node tests and dependency validation. The installer packs the application and prepares its Python environment. LM Studio, models and optional services are separate.
+
+**Installer:** Relay-Setup-v1.0.0.exe · 3,458,530 bytes
+
+**SHA-256:** 0bb148cb441d23ca9608f707008b06eada47d96fa652ba4d7abb009e8bc42254
+
 ### v1.0.0 stabilization
 
 A daily briefing can recover after a failed build and a Relay restart. The worker records the date only when it saves a completed briefing. [Build and verification](BUILD.md#scheduled-briefing-recovery)
