@@ -39,7 +39,6 @@ Name: "{code:DesktopFolder}\Pair Phone"; Filename: "{app}\Phone.cmd"; WorkingDir
 Filename: "{app}\Start Relay.cmd"; Description: "Launch Relay now"; WorkingDir: "{app}"; Flags: postinstall skipifsilent nowait shellexec unchecked
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\.venv"; Check: InstallerOwnsEnv
 #ifdef RelayBundledRuntime
 Type: filesandordirs; Name: "{app}\installer-runtime"
 Type: filesandordirs; Name: "{app}\installer-wheels"
@@ -50,9 +49,14 @@ Type: files; Name: "{app}\.relay-installed"
 var
   PythonCommand, PythonArgs: String;
 
-function InstallerOwnsEnv: Boolean;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  EnvDir: String;
 begin
-  Result := FileExists(ExpandConstant('{app}\.venv\relay-setup-owned'));
+  EnvDir := ExpandConstant('{app}\.venv');
+  if (CurUninstallStep = usUninstall) and FileExists(EnvDir + '\relay-setup-owned') then
+    if not DelTree(EnvDir, True, True, True) then
+      Log('Relay could not remove its generated Python environment.');
 end;
 
 function IsSmoke: Boolean;

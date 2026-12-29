@@ -252,7 +252,7 @@ def smoke(exe, *, offline=False):
         env.update(RELAY_NO_BROWSER="1", RELAY_NO_TRAY="1", PIP_NO_INPUT="1", PYTHONUTF8="1")
         env.pop("RELAY_OFFLINE", None)
         if offline:
-            systems = Path(env["SystemRoot"]) / "System32"
+            systems = Path(os.environ["SystemRoot"]) / "System32"
             env.update(PATH=str(systems), RELAY_SMOKE_BUNDLED_ONLY="1", PIP_NO_INDEX="1",
                        HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9",
                        NO_PROXY="127.0.0.1,localhost")
@@ -306,9 +306,12 @@ def smoke(exe, *, offline=False):
             if uninstaller.is_file():
                 subprocess.run([str(uninstaller), *flags], check=True, timeout=90,
                                creationflags=subprocess.CREATE_NO_WINDOW)
-        if (any((app / name).exists() for name in ("Start Relay.cmd", ".venv", "installer-runtime", "installer-wheels"))
-                or list((app / "InstallerSmoke").rglob("*.lnk"))):
-            raise RuntimeError("The uninstaller left a packaged launcher, runtime or shortcut behind.")
+        leftovers = [name for name in ("Start Relay.cmd", ".venv", "installer-runtime", "installer-wheels")
+                     if (app / name).exists()]
+        if list((app / "InstallerSmoke").rglob("*.lnk")):
+            leftovers.append("shortcuts")
+        if leftovers:
+            raise RuntimeError("The uninstaller left generated files behind: " + ", ".join(leftovers))
     label = "Offline" if offline else "Online fallback"
     print(f"{label} install, six shortcuts, runtime health, uninstall and temp cleanup passed "
           f"in {time.perf_counter()-start:.1f}s. Installer: {exe.stat().st_size:,} bytes. SHA-256 {expected}")
