@@ -45,6 +45,33 @@ class ClipboardHistoryTests(TestCase):
         self.actor = self.owner["id"]
         self.job = dict(origin="desktop", project="owner", actor=self.actor, context={}, files=[], prompt="")
 
+    def test_repeating_copy_uses_the_reply_even_after_an_older_copy_receipt(self):
+        self.set_up_relay()
+
+        def submit(prompt, **kwargs):
+            data = dict(prompt=prompt, mode="chat", autoRoute=True, **kwargs)
+            return self.core.dispatch("submit", data, "desktop", self.owner)
+
+        summary = "Pickup moved to 16:45. Use the south door."
+        self.core.studio.steps.append(summary)
+        with (mock.patch("operations.ensure_local_tool", return_value=None),
+              mock.patch("operations.read_clipboard", return_value="Pickup: 16:45, south door"),
+              mock.patch("operations.write_clipboard") as write):
+            reply = submit("Summarize my clipboard.")
+            self.assertTrue(self.core.process_one())
+            first = submit("Copy that to clipboard.", topic=reply["topic"], requestId="1"*32)
+            self.assertTrue(self.core.process_one())
+            second = submit("Copy that to clipboard.", topic=reply["topic"], requestId="2"*32)
+            self.assertTrue(self.core.process_one())
+            # An older receipt can still point to a previous confirmation.
+            legacy = self.core.job(second["id"])["context"]
+            legacy["clipboard"] = ("copy", first["id"])
+            self.core.update(second["id"], context=json.dumps(legacy))
+            third = submit("Copy that to clipboard.", topic=reply["topic"], requestId="3"*32)
+            self.assertTrue(self.core.process_one())
+        self.assertEqual(write.call_args_list, [mock.call(None, summary)]*3)
+        self.assertEqual(self.core.job(third["id"])["context"]["clipboard"], ["copy", reply["id"]])
+
     def test_history_chains_into_log_print_and_direct_web_reader(self):
         self.set_up_relay()
         trace = self.core.clipboard_history.record(self.actor, "clipboard", TRACE)

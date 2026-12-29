@@ -1,5 +1,9 @@
 # Relay change history
 
+## December 29, 2026 · Repeated clipboard copy
+
+Repeating a clipboard copy in the same PC chat keeps the original answer on the clipboard.
+
 ## December 28, 2026 · Guided device connections
 
 Add manifest-driven connection setup, local verification and paired status cards for device providers. Protect credentials with Windows current-user encryption.
