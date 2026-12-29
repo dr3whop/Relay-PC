@@ -372,6 +372,18 @@ def revoke(core, actor):
             _stop(core, row["id"], "cancelled")
 
 
+def today_rows(core, session):
+    """Read bounded Personal schedule times under the existing actor and zone rules."""
+    actor, _ = _identity(core, session)
+    try:
+        _WindowsZone()
+    except (OSError, ValueError):
+        return None
+    return {"schedules":core.many("""SELECT id,kind,state,next FROM recurrences
+                                    WHERE actor=? AND offline=? AND state='active'
+                                    ORDER BY next,id LIMIT 32""", actor, int(core.offline))}
+
+
 def _view(core, actor, zone):
     schedules = []
     for row in core.many("""SELECT * FROM recurrences WHERE actor=? AND offline=?

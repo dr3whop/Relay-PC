@@ -312,6 +312,7 @@ function clearWorkspace(){
   gameTalk?.stop();
   codeCheck?.cleanup();
   recurrences?.cleanup();
+  today?.stop();
   assistantProfiles?.cleanup();
   analysis?.cleanup();
   learning?.cleanup();
@@ -433,7 +434,7 @@ async function unlock(code,fromLauncher=false){
     mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
-    await navigate('new');if(data.pc){probe()}
+    await navigate(trayDraftKey||phoneHost||data.featureSetup?'new':'today');if(data.pc){probe()}
     if(trayDraftKey&&data.pc&&!data.offline&&!namedProject()){
       const key=trayDraftKey;
       trayDraftKey=null;
@@ -676,9 +677,20 @@ function shellTimeline(events){
 }
 
 function shellPrimaryView(view){
+  if(view==='today')return 'today';
   return ['files','library','analysis'].includes(view)?'files':view==='settings'?'settings':'chat';
 }
 
+const today=typeof setupAssistantCenter==='function'?setupAssistantCenter({api,
+  target:()=>{
+    $('title').textContent='Today';
+    const host=document.createElement('div');host.className='assistant-center';
+    $('page').replaceChildren(host);return host;
+  },
+  health:()=>data?.pc&&!namedProject()&&!data.offline&&telemetryMemory
+    ?(Date.now()-telemetryCheckedAt>24000?'Status needs a fresh reading':telemetryMemory.label)
+    :'Status unavailable'
+}):null;
 let workspaceFilter='all';
 const workspaceFilters=[['all','All'],['media','Media & Audio'],['cad','3D & CAD'],['docs','Docs & Library']];
 function workspaceLinks(){
@@ -699,7 +711,7 @@ function activityMenu(){
 }
 function commandPalette(){
   if(!data||$('dialog').open||voice.active)return false;
-  const actions=[['new','New chat','SquarePen'],['files','Workspace','FolderClosed'],['settingsSimple','Settings','Settings'],
+  const actions=[['today','Today','CalendarClock'],['new','New chat','SquarePen'],['files','Workspace','FolderClosed'],['settingsSimple','Settings','Settings'],
     ['tasks','Tasks','ListChecks'],['memory','Memory','NotebookText'],['conversationSearch','Search chats','Search'],
     ...(library&&data.pc?[['library','Library','BookOpen']]:[]),
     ...(recurrences&&data.pc&&!namedProject()?[['recurrences','Schedules','CalendarClock']]:[]),
@@ -3639,6 +3651,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   $('composeGuidance').open=false;
   syncSidebarSelection();
   if(v==='new')hero();
+  if(v==='today')void today?.mount();
   if(v==='tasks')tasks();
   if(v==='files')filePage();
   if(v==='memory')memory();
@@ -3651,7 +3664,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
       if(generation===pageGeneration)notify(error.message);
     });
   }
-  if(['tasks','files','memory','library','recurrences','analysis'].includes(v)&&Date.now()-lastHome>1000)tick(0);
+  if(['today','tasks','files','memory','library','recurrences','analysis'].includes(v)&&Date.now()-lastHome>1000)tick(0);
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
     if(visiblePendingTurn())$('compose').hidden=false;
@@ -3967,6 +3980,7 @@ async function refresh(force=false,skipThread=false){
   if(prev?.desktopEpoch===info.desktopEpoch&&(voiceSaving||voiceAtRequest!==voiceVersion))
     info.voiceSettings=prev?.voiceSettings;
   data=info;lastHome=lastGood=Date.now();relayConnection(true);
+  if(view==='today')void today?.sync();
   syncQuickDeck(info,prev);
   const knownPrintAlerts = new Set(prev?.printWatchdog?.alerts?.map(alert=>alert.id));
   const newPrintAlerts = info.printWatchdog?.alerts?.filter(alert=>!knownPrintAlerts.has(alert.id)) || [];
@@ -5086,7 +5100,7 @@ async function handleActionClick(ev){
       'connections','phone','startPhone','pair','revoke','endPair','refreshPhone','saveDocument','documentAccess',
       'workbookAccess','diagnose','saveGreeting','allowChat'].includes(a))return;
     if(a==='sidebar')toggleSidebar();
-    if(['tasks','new','memory','files','library','analysis','recurrences'].includes(a)){filter='All';await navigate(a)}
+    if(['today','tasks','new','memory','files','library','analysis','recurrences'].includes(a)){filter='All';await navigate(a)}
     if(a==='chat')await navigate('chat',id);
     if(a.startsWith('conversation')&&await conversations?.execute(a,id))return;
     if(a==='speak'){

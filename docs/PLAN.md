@@ -3,6 +3,9 @@
 **Roadmap update · December 23, 2026**
 [Current app](../README.md) · [Model downloads and engineering notes](LOCAL_STACK.md) · [Model upgrades](MODEL_UPGRADES.md) · [Learning](LEARNING.md) · [Interface design](WORKSPACE.md) · [App connections](APPS.md) · [Test pack](EVALUATION.md) · [Live issues](https://github.com/dr3whop/Relay-PC/issues)
 
+
+Today brings scoped task state, upcoming Personal checks, and provider notices into one read-only view. See the [implementation and rollback](BUILD.md#today-dashboard).
+
 ## From roadmap to working code
 
 [Current status](STATUS.md) · [Build notes for each issue](BUILD.md) · [First patches](FIRST_BUILD.md) · [Resource register](RESOURCES.md) · [Samples](samples/README.md)

@@ -1,0 +1,45 @@
+'use strict';
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const {renderAssistantCenter,setupAssistantCenter}=require('../web/assistant-center');
+
+function dom(){
+  const doc={activeElement:null,createElement:tag=>({
+    tag,ownerDocument:doc,dataset:{},nodes:[],textContent:'',
+    setAttribute(){},
+    append(...nodes){this.nodes.push(...nodes)},
+    replaceChildren(...nodes){this.nodes=nodes},
+    contains(node){return this.nodes.includes(node)},
+    focus(){doc.activeElement=this}
+  })};
+  const root=doc.createElement('div');
+  const texts=(n=root)=>[n.textContent,...n.nodes.flatMap(texts)];
+  return {root,texts};
+}
+
+test('Today renders provider labels as text and distinguishes unavailable data',()=>{
+  const {root,texts}=dom();
+  renderAssistantCenter(root,{events:[{label:'<img src=x onerror=alert(1)>'}]},'');
+  assert.ok(texts().includes('<img src=x onerror=alert(1)>'));
+  assert.ok(texts().includes('Schedules unavailable here.'));
+  assert.ok(texts().includes('Status unavailable'));
+});
+
+test('Today clears old project data on navigation and labels a failed refresh',async()=>{
+  const {root,texts}=dom();
+  let now=10_000,reply={active:[{title:'First workspace',state:'running'}]},fail=false;
+  const center=setupAssistantCenter({target:()=>root,now:()=>now,health:()=>'',api:async()=>{
+    if(fail)throw new Error('fixture');return reply;
+  }});
+  await center.mount();
+  assert.ok(texts().includes('First workspace · Running'));
+  now+=9000;fail=true;
+  await center.sync();
+  assert.ok(texts().includes('Showing the last dashboard snapshot.'));
+  await center.sync();
+  assert.ok(texts().includes('Showing the last dashboard snapshot.'));
+  center.stop();
+  await center.mount();
+  assert.ok(!texts().includes('First workspace · Running'));
+  assert.ok(texts().includes('Dashboard is temporarily unavailable.'));
+});

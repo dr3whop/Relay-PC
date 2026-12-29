@@ -560,6 +560,15 @@ class Relay:
         record=self.one("SELECT project FROM jobs WHERE topic=? ORDER BY created LIMIT 1",topic)
         return bool(record and projects.allowed(project,record["project"]))
 
+    def workspace_jobs(self, is_pc, project, columns):
+        # Both readers use exactly the same workspace and private-topic predicates.
+        visible = " WHERE (project=? OR (?='owner' AND project='legacy')) "
+        if not is_pc:
+            visible += " AND topic NOT IN (SELECT topic FROM pc_topics) "
+        return self.many(f"SELECT {columns} FROM jobs"+visible+
+                         " ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",
+                         project,project)
+
     def home(self,is_pc,session=None):
         workspace=project_spaces.view(self,session) if is_pc and session and self.desktop_session(session.get("id")) else None
         project=workspace["project"] if workspace else projects.workspace(is_pc,session or {"id":"anonymous"})
@@ -570,11 +579,7 @@ class Relay:
             quick_pending=quick_actions.pending(self) if personal and workspace and not self.offline else 0
             reflex_notices = self.reflexes.view(paired=not is_pc) if (
                 session and not self.offline and (not is_pc or (personal and workspace))) else []
-        visible=" WHERE (project=? OR (?='owner' AND project='legacy')) "
-        if not is_pc:
-            visible+=" AND topic NOT IN (SELECT topic FROM pc_topics) "
-        items=self.many("""SELECT id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified FROM jobs
-             """+visible+" ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",project,project)
+        items=self.workspace_jobs(is_pc,project,"id,topic,substr(prompt,1,120) AS prompt,state,mode,created,due,modified")
         threads=conversations.recent(self,project)
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         if personal and workspace and project==projects.OWNER:
@@ -1963,6 +1968,11 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="assistant-center":
+            import assistant_center
+
+            check(d=={}, "Open Today in Relay.")
+            return assistant_center.snapshot(self, session, pc=pc)
         if name=="drop_image":
             check(pc and session and project==projects.OWNER and not self.offline and d.keys()=={"url"},
                   "Drop public web images in Personal on this PC.")
@@ -2488,6 +2498,7 @@ class Relay:
 
 STATIC={"/":"index.html","/app.js":"app.js","/dictation.js":"dictation.js","/style.css":"style.css","/icons.js":"icons.js","/logo.svg":"logo.svg","/ridge.svg":"ridge.svg"}
 STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","access.css","voice-modes.js","voice-modes.css","desktop.css")})
+STATIC.update({"/"+name:name for name in ("assistant-center.js","assistant-center.css")})
 STATIC["/connections.js"]="connections.js"
 STATIC["/device-connections.js"]="device-connections.js"
 STATIC["/device-connections.css"]="device-connections.css"

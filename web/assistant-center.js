@@ -1,0 +1,101 @@
+'use strict';
+
+const todayStateLabels={
+  queued:'Queued',running:'Running',review:'Needs review',applying:'Applying',
+  done:'Done',failed:'Failed',cancelled:'Cancelled',
+  idle:'Idle',pause:'Paused',prepare:'Preparing',finish:'Finished',
+  stale:'Status needs a fresh reading',unavailable:'Status unavailable'
+};
+const todayScheduleLabels={chat:'Scheduled chat',workbook:'Workbook check',briefing:'Briefing',overnight:'Overnight check'};
+
+function renderAssistantCenter(container,snapshot,health,readStatus=''){
+  const element=(tag,text,className)=>{
+    const node=container.ownerDocument.createElement(tag);
+    if(text)node.textContent=text;
+    if(className)node.className=className;
+    return node;
+  };
+  const panel=(label,lines,fallback)=>{
+    const section=element('section','','today-card');
+    section.append(element('h2',label));
+    if(lines.length){
+      const list=element('ul','','today-list');
+      for(const line of lines)list.append(element('li',line));
+      section.append(list);
+    }else section.append(element('p',fallback,'today-note'));
+    return section;
+  };
+  const timeLabel=seconds=>{
+    const date=new Date(seconds*1000);
+    return Number.isFinite(seconds)&&Number.isFinite(date.valueOf())?date.toLocaleString(undefined,{
+      month:'short',day:'numeric',hour:'numeric',minute:'2-digit'
+    }):'Time unavailable';
+  };
+  const tasks=rows=>(rows||[]).map(row=>row.title+' · '+(todayStateLabels[row.state]||'Status unavailable'));
+  const data=snapshot||{};
+  const attention=[
+    ...(data.events||[]).map(event=>event.label),
+    ...(data.printer_alerts||[]).map(alert=>alert.summary)
+  ];
+  const header=element('div','','today-heading');
+  const start=element('button','New chat','primary');
+  start.type='button';start.dataset.do='new';
+  header.append(element('h1','Today'),start);
+  const status=element('p',readStatus,'today-note');
+  status.setAttribute('role','status');status.hidden=!readStatus;
+  const grid=element('div','','today-grid');
+  const unset=readStatus?'Waiting for this workspace.':'Status unavailable.';
+  grid.append(
+    panel('In progress',tasks(data.active),snapshot?'No active work.':unset),
+    panel('Upcoming',(data.upcoming||[]).map(row=>(todayScheduleLabels[row.kind]||'Scheduled check')+
+      ' · '+timeLabel(row.due)),data.availability?.schedules?'No upcoming checks.':'Schedules unavailable here.'),
+    panel('Attention',attention,snapshot?'No active notices.':unset),
+    panel('Recently completed',tasks(data.recent),snapshot?'No recent outcomes.':unset),
+    panel('Printer',[todayStateLabels[data.printer_status]||'Status unavailable'],unset),
+    panel('PC status',[health||'Status unavailable'],unset)
+  );
+  const restore=container.contains(container.ownerDocument.activeElement)&&
+    container.ownerDocument.activeElement.dataset.do==='new';
+  container.replaceChildren(header,status,grid);
+  if(restore)start.focus({preventScroll:true});
+}
+
+function setupAssistantCenter({api,target,health,now=Date.now}){
+  let root=null,snapshot=null,stamp=0,running=null,sequence=0,signature='',notice='';
+  function paint(status=notice){
+    notice=status;
+    if(!root)return;
+    const currentHealth=health();
+    const key=JSON.stringify([snapshot,currentHealth,status]);
+    if(signature===key)return;
+    signature=key;
+    renderAssistantCenter(root,snapshot,currentHealth,status);
+  }
+  async function sync(force=false){
+    if(!root||running)return;
+    if(!force&&now()-stamp<8000){paint();return}
+    const turn=++sequence;
+    running=new AbortController();
+    try{
+      const value=await api('assistant-center',{},null,running.signal);
+      if(turn!==sequence)return;
+      snapshot=value;stamp=now();paint('');
+    }catch{
+      if(turn===sequence){
+        stamp=now();
+        paint(snapshot?'Showing the last dashboard snapshot.':'Dashboard is temporarily unavailable.');
+      }
+    }finally{if(turn===sequence)running=null}
+  }
+  function stop(){
+    sequence++;running?.abort();running=null;root=null;snapshot=null;signature='';notice='';stamp=0;
+  }
+  async function mount(){
+    stop();
+    root=target();
+    paint('Loading Today…');
+    await sync(true);
+  }
+  return {mount,sync,stop};
+}
+if(typeof module==='object')module.exports={renderAssistantCenter,setupAssistantCenter};

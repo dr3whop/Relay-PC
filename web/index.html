@@ -54,6 +54,8 @@
 <script src="/read-aloud.js" defer></script>
 <script src="/voice-preview.js" defer></script>
 <script src="/assistant-profiles.js" defer></script>
+<script src="/assistant-center.js" defer></script>
+<link rel="stylesheet" href="/assistant-center.css">
 <script src="/recurrences.js" defer></script>
 <link rel="stylesheet" href="/assistant-profiles.css">
 <link rel="stylesheet" href="/recurrences.css">
@@ -95,6 +97,7 @@
   <header class="top">
    <button id="hamburger" aria-controls="sidebar" aria-expanded="false" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
    <nav id="primaryViews" aria-label="Relay views">
+    <button type="button" data-shell-view="today" data-do="today">Today</button>
     <button type="button" data-shell-view="chat" data-do="new" aria-current="page">Chat</button>
     <button type="button" data-shell-view="files" data-do="files">Workspace</button>
     <button type="button" data-shell-view="settings" data-do="settingsSimple">Settings</button>
