@@ -102,6 +102,7 @@ from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label
 from security import LocalAPIKey, PairingCooldown
 import local_api_gateway
 import mesh_nodes
+import mesh_coordinator
 import mcp_bridge
 from model import Studio, Stopped, run_job, visible
 from vision_images import IMAGE_TYPES, image_url
@@ -1796,6 +1797,11 @@ class Relay:
                 job["model"]=chosen
                 self.update(jid,model=chosen)
                 log("Vision model · "+chosen)
+            if (isinstance(self.studio, Studio) and self.studio.manage_ora and not self.offline
+                    and job["mode"]!="launch" and not any(job["context"].get(k) for k in ("printLogSha256","textRatio"))):
+                from qwen_runtime import ensure_resident, start_server
+                if start_server(self.studio,cancelled,live.status):
+                    ensure_resident(self.studio,cancelled,live.status)
             notes=[] if job["context"].get("memoryOff") else project_spaces.context_notes(self,project)
             job["_chatProjectName"] = project_spaces.chat_project_name(self, job)
             direct = None
@@ -2911,6 +2917,12 @@ def make_app(core, request_restart=None):
                     return JSONResponse({"error":"Please unlock Relay."},401)
                 bound=project_spaces.begin_request(core,session,r.headers,name)
                 return JSONResponse(await run_in_threadpool(connections.import_snapshot,core,session,filename,content))
+            if name=="quick-share" and r.headers.get("content-type")=="application/octet-stream":
+                content=await bounded(r,SIZES)
+                if expired():
+                    return JSONResponse({"error":"Please unlock Relay."},401)
+                return JSONResponse(await run_in_threadpool(mesh_coordinator.quick_share,core,session,scope,
+                    r.query_params.get("destination",""),r.query_params.get("name",""),content))
             if name=="upload":
                 filename=r.query_params.get("name","")
                 content=await bounded(r,SIZES)
@@ -2961,6 +2973,11 @@ def make_app(core, request_restart=None):
                 return await run_in_threadpool(system_restart,core,force,request_restart)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="quick-share":
+                check(not core.offline,OFFLINE_LIMIT)
+                return JSONResponse(await run_in_threadpool(mesh_coordinator.quick_settings,core,session,scope,d))
+            if name=="services/wake":
+                return JSONResponse(await run_in_threadpool(mesh_coordinator.service_wake,core,session,scope,d))
             if name.startswith("connections/"):
                 return JSONResponse(await run_in_threadpool(connections.devices,core,session,scope,name,d))
             if bridge:

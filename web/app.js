@@ -3715,6 +3715,7 @@ function syncQuickDeck(info,previous){
   if(!deck)return;
   deck.hidden=!ticket||!info||info.offline||(info.pc&&namedProject());
   if(deck.hidden){deck.open=false;return}
+  $('mobileQuickShare').hidden=Boolean(info.pc);
   renderReflexNotices(info,previous);
   const badge=$('quickDeckCount');
   const count=(info.quickPending||0)+(info.reflexNotices?.length||0);
@@ -3752,6 +3753,95 @@ function renderReflexNotices(info,previous){
     const latest=rows.find(item=>!known.has(item.id));
     if(latest)notify(latest.label+' · '+latest.message);
   }
+}
+async function quickShare(){
+  const result=await api('quick-share',{op:'list'});
+  if(!result.destinations.length){
+    return popup('Quick Share','<p>Allow a destination in Settings → Quick Share on your PC.</p>','quickShare');
+  }
+  popup('Quick Share',`<form id="shareForm" class="stack">
+    <label>Send to<select id="shareDestination">${result.destinations.map(d=>`<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('')}</select></label>
+    <label>Link<input id="shareLink" type="url" inputmode="url" maxlength="4096" placeholder="https://"></label>
+    <label id="shareFileLabel">Or attach a photo, STL, or 3MF<input id="shareFile" type="file" accept="image/*,.stl,.3mf"></label>
+    <button type="submit">Send to PC</button><p id="shareResult" class="hint" role="status" aria-live="polite"></p>
+  </form>`,'quickShare');
+  const form=$('shareForm'),destination=$('shareDestination'),file=$('shareFile'),link=$('shareLink'),status=$('shareResult');
+  function showFields(){
+    const clipboard=destination.value==='clipboard';
+    $('shareFileLabel').hidden=clipboard;
+    file.disabled=clipboard;
+    if(clipboard)file.value='';
+  }
+  showFields();destination.addEventListener('change',showFields);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const selected=file.files[0],url=link.value.trim(),send=form.querySelector('button[type="submit"]');
+    if(Boolean(selected)===Boolean(url)){status.textContent='Choose one file or enter one link.';return}
+    if(send.disabled)return;
+    send.disabled=true;status.textContent='Sending…';
+    try{
+      const query=new URLSearchParams({destination:destination.value,name:selected?.name||''});
+      const result=await api('quick-share?'+query,{},selected||new Blob([url]));
+      status.textContent=result.name?`Saved ${result.name}.`:'Copied the link to the Windows clipboard.';
+      file.value='';link.value='';
+    }catch(error){status.textContent=error.message}finally{send.disabled=false}
+  };
+}
+
+async function quickShareSettings(){
+  const result=await api('quick-share',{op:'list'});
+  const devices=result.devices;
+  popup('Quick Share permissions',`
+    <p>Each paired browser can send files to projects you allow, or copy links to the Windows clipboard.</p>
+    ${devices.length?`<form id="shareSettings" class="stack">
+      <label>Paired browser<select id="shareDevice">${devices.map(d=>`<option value="${esc(d.id)}">Paired ${esc(new Date(d.created*1000).toLocaleString())}</option>`).join('')}</select></label>
+      <label>Destination<select id="sharePermission">${result.destinations.map(d=>`<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('')}</select></label>
+      <button type="submit" id="sharePermissionButton"></button><p id="sharePermissionResult" class="hint" role="status"></p>
+    </form>`:'<p>Pair a phone to grant Quick Share access.</p>'}
+    ${btn('lanWake','LAN nodes','Power','secondary')}`,'quickShareSettings');
+  const form=$('shareSettings');if(!form)return;
+  const device=$('shareDevice'),destination=$('sharePermission'),button=$('sharePermissionButton'),status=$('sharePermissionResult');
+  const selected=()=>devices.find(d=>d.id===device.value);
+  const granted=()=>selected().destinations.some(d=>d.id===destination.value);
+  const show=()=>{button.textContent=granted()?'Revoke access':'Allow this destination'};
+  show();form.onchange=()=>{show();status.textContent=''};
+  form.onsubmit=async event=>{
+    event.preventDefault();if(button.disabled)return;button.disabled=true;
+    const row=selected(),op=granted()?'revoke':'grant';
+    try{
+      const reply=await api('quick-share',{op,device:row.id,destination:destination.value});
+      row.destinations=reply.destinations;show();
+      status.textContent=op==='grant'?'Destination allowed.':'Access revoked.';
+    }catch(error){status.textContent=error.message}finally{button.disabled=false}
+  };
+}
+
+async function lanWake(){
+  const result=await api('services/wake',{op:'nodes'});
+  popup('LAN nodes',`<p>Enable Wake-on-LAN on the device and register its Ethernet MAC and LAN broadcast address.</p>
+    <form id="nodeForm" class="stack">
+      <label>Node name<input id="nodeName" maxlength="48" required></label>
+      <label>LAN broadcast address<input id="nodeBroadcast" placeholder="192.168.1.255" maxlength="15" required></label>
+      <label>Ethernet MAC<input id="nodeMac" placeholder="00:00:00:00:00:00" maxlength="17" required></label>
+      <button type="submit">Register node</button><p id="nodeStatus" role="status"></p>
+    </form><div class="stack">${result.nodes.map(n=>`<div class="split"><span>${esc(n)}</span>${btn('wakeNode','Wake','Power','secondary',n)}${btn('removeNode','Remove','X','secondary',n)}</div>`).join('')}</div>`,'lanWake');
+  const form=$('nodeForm');
+  form.onsubmit=async event=>{
+    event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;
+    button.disabled=true;
+    try{
+      await api('services/wake',{op:'register',node:$('nodeName').value.trim(),broadcast:$('nodeBroadcast').value.trim(),mac:$('nodeMac').value.trim()});
+      $('nodeMac').value='';await lanWake();
+    }catch(error){$('nodeStatus').textContent=error.message}finally{button.disabled=false}
+  };
+}
+
+function wakeServices(){
+  popup('Wake a local service',`<div class="stack">
+    ${btn('wakeService','Start LM Studio','Power','secondary','lm_studio')}
+    ${btn('wakeService','Start ComfyUI','Power','secondary','comfyui')}
+    <p id="wakeServiceStatus" role="status"></p>
+  </div>`,'wakeServices');
 }
 async function reflexSettings(){
   const session=ticket,revision=data?.workspace?.version,backToSystem=liveDialog==='settings';
@@ -4135,7 +4225,7 @@ async function featurePacks(){
 }
 function settings(selected='models'){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('deviceConnections','Connections','Link','secondary')}${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('deviceConnections','Connections','Link','secondary')}${btn('quickShare','Quick Share','Share2','secondary')}${btn('wakeServices','Wake a local service','Power','secondary')}${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject(), simple=selected==='simple';
@@ -4175,7 +4265,7 @@ function settings(selected='models'){
     <div class="split"><strong>Dictation</strong>${btn('voiceModes','Manage modes','SlidersHorizontal','secondary mini')}</div>
     <p class="small">Hold Ctrl+Shift+Space to dictate. Release to transcribe.</p>`)}
   ${panel('system',named?'':(gpuPanel?.placeholder()||'')+
-    (data.offline?'':btn('reflexSettings','Event reflexes','ListChecks','secondary')+btn('featurePacks','Feature Packs','Layers3','secondary')))}
+    (data.offline?'':btn('reflexSettings','Event reflexes','ListChecks','secondary')+btn('quickShareSettings','Quick Share','Share2','secondary')+btn('wakeServices','Wake a local service','Power','secondary')+btn('featurePacks','Feature Packs','Layers3','secondary')))}
   ${panel('privacy',`${named?'':`<details><summary>Personal greeting</summary>
     <label>Name on this PC<input id="displayName" maxlength="40" value="${esc(data.displayName||'')}" placeholder="Leave blank to hide your name"></label>
     ${btn('saveGreeting','Save greeting','Check','secondary mini')}
@@ -4868,6 +4958,23 @@ async function handleActionClick(ev){
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
+    if(a==='quickShare')return await quickShare();
+    if(a==='quickShareSettings')return await quickShareSettings();
+    if(a==='lanWake')return await lanWake();
+    if(a==='wakeNode'||a==='removeNode'){
+      await api('services/wake',{op:a==='wakeNode'?'wol':'remove',node:id});
+      if(a==='removeNode')return await lanWake();
+      notify('Wake packet sent.');
+      return;
+    }
+    if(a==='wakeServices')return wakeServices();
+    if(a==='wakeService'){
+      const status=$('wakeServiceStatus');
+      status.textContent='Checking the local service…';
+      const result=await api('services/wake',{service:id});
+      status.textContent=result.state==='ready'?'Service ready.':'The GPU is busy. Try again once the current job finishes.';
+      return;
+    }
     if(a==='workspaceStatus')return activityMenu();
     if(a==='commandPalette')return commandPalette();
     if(a==='firstTour')return startTour();

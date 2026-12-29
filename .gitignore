@@ -429,6 +429,8 @@
 !/recurrences.py
 !/event_reflexes.py
 !/reflex_engine.py
+!/mesh_coordinator.py
+!/tests/test_mesh_quick_share.py
 !/tests/test_reflex_engine.py
 !/episodic_memory.py
 !/mesh_nodes.py

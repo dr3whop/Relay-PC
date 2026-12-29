@@ -27,6 +27,8 @@ Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio.
 
 Use Settings → Connections to set up Bambu LAN telemetry or Google Home through Home Assistant. Paired phones can check connection status. [Device setup](docs/APPS.md#device-setup)
 
+From **Quick actions → Quick Share**, a paired phone can send a link, photo, STL or 3MF to a Project Space allowed by the owner in PC Settings. Links can also go to the Windows clipboard with separate permission. Chat and media can wake locally configured services.
+
 Use **Schedules → Event reflexes** to watch Bambu print transitions and Home Assistant state changes. Review optional scenes from Activity on the PC. A paired phone can read the event notices.
 
 In paired Chat, ask “Create a photo of a dog” to render a new image with the PC’s configured ComfyUI and Media pack, or “Find an existing public photo of a dog” for a credited Wikimedia result. Images saved from paired Chat stay in that device’s Workspace.

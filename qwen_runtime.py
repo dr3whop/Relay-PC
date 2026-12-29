@@ -2,10 +2,56 @@
 import json
 import os
 from pathlib import Path
+import socket
+import subprocess
+from threading import Lock
+from time import monotonic, sleep
+
 from subprocess import SubprocessError
 
 ORA = "qwen4-35b-a3b-ora"
 NINE = "qwen3.5-9b"
+_STARTING = Lock()
+
+
+def _listening():
+    try:
+        with socket.create_connection(("127.0.0.1", 1234), timeout=.25):
+            return True
+    except ConnectionRefusedError:
+        return False
+    except OSError as exc:
+        raise ValueError("Could not connect to the local LM Studio server.") from exc
+
+
+def start_server(client, cancelled, stage):
+    """Wake only the installed Windows loopback server, and only on refusal."""
+    from model import Stopped
+
+    if client.offline or client.port != 1234 or os.name != "nt" or _listening():
+        return False
+    lms = Path.home()/".lmstudio"/"bin"/"lms.exe"
+    with _STARTING:
+        if cancelled():
+            raise Stopped()
+        if _listening():
+            return False
+        if not lms.is_file():
+            raise ValueError("LM Studio is offline. Start the installed server in Settings → Connections.")
+        stage("Starting the local LM Studio server")
+        try:
+            subprocess.run([str(lms), "server", "start", "--port", "1234", "--bind", "127.0.0.1"],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=45, check=True)
+        except (OSError, SubprocessError) as exc:
+            raise ValueError("Could not start LM Studio. Check Settings → Connections on your PC.") from exc
+        deadline = monotonic() + 8
+        while not _listening():
+            if cancelled():
+                raise Stopped()
+            if monotonic() >= deadline:
+                raise ValueError("LM Studio did not become ready on the PC.")
+            sleep(.2)
+        return True
 
 
 def resident(rows, *, tools=False, allow_unloaded=False):
