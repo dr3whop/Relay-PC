@@ -1,5 +1,11 @@
 # Relay change history
 
+## v1.0.0
+
+The Windows installer prepares Relay in a per-user folder and adds Relay, Start Relay with Qwen and Pair Phone shortcuts. The release includes semantic tool routing with Qwen4 35B Ora, Library search and Windows OCR, cited Office exports, Live Desktop, guided device connections and iPhone Quick-Remote over Tailscale. ComfyUI and ACE Music are optional local integrations.
+
+[Windows installer and checksum](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0)
+
 ## December 29, 2026 · Repeated clipboard copy
 
 Repeating a clipboard copy in the same PC chat keeps the original answer on the clipboard.

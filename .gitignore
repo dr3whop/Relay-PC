@@ -576,3 +576,15 @@
 !/tools/installer/requirements-core.txt
 !/tests/test_tool_provisioner.py
 !/tests/device_campaign.py
+
+# Windows installer build output
+/dist/
+/build/
+*.exe
+!/scripts/
+!/scripts/build_windows_installer.py
+!/scripts/prepare_windows_install.py
+!/scripts/relay_windows.iss
+!/scripts/windows-release-v1.json
+!/tests/test_windows_installer.py
+!/.github/workflows/windows-installer.yml

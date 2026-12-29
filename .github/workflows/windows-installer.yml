@@ -1,0 +1,118 @@
+name: Windows installer
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-installer.yml'
+      - 'scripts/**'
+      - 'tests/test_windows_installer.py'
+  push:
+    branches: [main]
+    paths: ['scripts/windows-release-v1.json']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the verified Inno Setup compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $folder = Join-Path $env:RUNNER_TEMP 'relay-iscc'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $download
+          if ((Get-FileHash -LiteralPath $download).Hash.ToLowerInvariant() -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup compiler checksum mismatch.'
+          }
+          $setup = Start-Process -FilePath $download -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/NOICONS',('/DIR="' + $folder + '"')) -Wait -PassThru -WindowStyle Hidden
+          $compiler = Join-Path $folder 'ISCC.exe'
+          if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler installation failed.' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "ISCC=$compiler"
+      - name: Build and verify the release bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -X utf8 -B scripts/build_windows_installer.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $release = Get-Content -LiteralPath scripts/windows-release-v1.json -Raw | ConvertFrom-Json
+          $installer = Get-Item -LiteralPath dist/Relay-Setup-v1.0.0.exe
+          if ((Get-FileHash -LiteralPath $installer.FullName).Hash.ToLowerInvariant() -ne $release.sha256 -or $installer.Length -ne $release.size) {
+            throw 'Installer bytes differ from the reviewed release record.'
+          }
+      - name: Test silent installation, startup and uninstall
+        run: python -X utf8 -B -m tests.test_windows_installer --smoke dist/Relay-Setup-v1.0.0.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-windows-installer
+          path: |
+            dist/Relay-Setup-v1.0.0.exe
+            dist/Relay-Setup-v1.0.0.exe.sha256
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'dr3whop/Relay-PC'
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-windows-installer
+          path: dist
+      - name: Verify and publish v1.0.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = 'v1.0.0'
+          $asset = 'Relay-Setup-v1.0.0.exe'
+          $record = Get-Content -LiteralPath scripts/windows-release-v1.json -Raw | ConvertFrom-Json
+          $current = (git ls-remote origin refs/heads/main).Split([char]9)[0]
+          if ($current -ne $env:GITHUB_SHA) { throw 'Main moved while preparing the release.' }
+          if ((Get-FileHash -LiteralPath "dist/$asset").Hash.ToLowerInvariant() -ne $record.sha256 -or
+              (Get-Item -LiteralPath "dist/$asset").Length -ne $record.size -or
+              (Get-Content -LiteralPath "dist/$asset.sha256" -Raw).Trim() -ne "$($record.sha256)  $asset") {
+            throw 'The packaged artifact does not match the reviewed release record.'
+          }
+          if (git tag --list $tag) {
+            if ((git cat-file -t "refs/tags/$tag") -ne 'tag' -or (git rev-parse "refs/tags/$tag^{}") -ne $env:GITHUB_SHA) {
+              throw 'The release tag already points to another revision.'
+            }
+          } else {
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a $tag -m 'Relay v1.0.0 — Local Windows AI Assistant & Mobile Quick-Remote' $env:GITHUB_SHA
+            git push origin "refs/tags/$tag"
+          }
+          $notes = Join-Path $env:RUNNER_TEMP 'relay-release-notes.md'
+          @'
+          Relay v1.0.0 is a local Windows AI assistant with an iPhone Quick-Remote over private Tailscale.
+
+          Download **Relay-Setup-v1.0.0.exe** and verify it using the accompanying SHA-256 file. Setup runs per user and creates the Relay, Start Relay with Qwen, and Pair Phone shortcuts. It needs 64-bit Python 3.11 or newer and access to PyPI. LM Studio, Qwen4 35B Ora, Tailscale and optional media services are separate. The installer has no Authenticode signature.
+
+          This release includes local Library search and Windows OCR, cited Word and PowerPoint exports, charted Excel workbooks, Live Desktop, Bambu LAN telemetry, Home Assistant setup, and optional ComfyUI and ACE Music workflows.
+
+          [Setup guide](https://github.com/dr3whop/Relay-PC/blob/v1.0.0/START_HERE.html) · [Changelog](https://github.com/dr3whop/Relay-PC/blob/v1.0.0/CHANGELOG.md)
+          '@ | Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $tag "dist/$asset" "dist/$asset.sha256" --verify-tag --draft --title 'Relay v1.0.0' --notes-file $notes
+          $verification = Join-Path $env:RUNNER_TEMP 'relay-release-verification'
+          gh release download $tag --dir $verification --pattern "$asset*"
+          if ((Get-FileHash -LiteralPath (Join-Path $verification $asset)).Hash.ToLowerInvariant() -ne $record.sha256 -or
+              (Get-Content -LiteralPath (Join-Path $verification "$asset.sha256") -Raw).Trim() -ne "$($record.sha256)  $asset") {
+            throw 'The draft release assets did not verify.'
+          }
+          gh release edit $tag --draft=false --latest

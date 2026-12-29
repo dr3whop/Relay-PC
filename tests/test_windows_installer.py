@@ -1,0 +1,205 @@
+"""Installer manifest checks and an opt-in real Windows install/uninstall smoke."""
+from hashlib import sha256
+from io import BytesIO
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+from unittest import TestCase, mock
+from urllib.request import ProxyHandler, build_opener
+from zipfile import ZipFile, ZipInfo
+
+from scripts import build_windows_installer as installer
+
+
+def archive(extra=(), *, omit=()):
+    raw = BytesIO()
+    with ZipFile(raw, "w") as zipfile:
+        for name in sorted((installer.REQUIRED | {installer.RECIPE}) - set(omit)):
+            zipfile.writestr(name, f"fixture {name}")
+        for name, data in extra:
+            zipfile.writestr(name, data)
+    return raw.getvalue()
+
+
+class WindowsInstallerTests(TestCase):
+    def test_runtime_manifest_keeps_required_launchers_and_excludes_unreviewed_output(self):
+        included = ("web/app.js", "docs/samples/print-log.xlsx", "noca_win/worker.cs")
+        excluded = (".git/config", ".venv/Scripts/python.exe", "win-build.exe", "dist/Relay-Setup.exe",
+                    "build/test.py", "local-reports/report.md", "private.db", "web/.env",
+                    "web/secrets/debug.js", "docs/STATUS.md", "docs/RELEASE_CANDIDATE.md",
+                    ".github/workflows/windows-installer.yml", "tests/test_windows_installer.py")
+        extension = [(name, b"fixture") for name in included + excluded]
+        with TemporaryDirectory() as stage:
+            folder = Path(stage)
+            manifest = installer.stage_archive(archive(extension), folder)
+            self.assertTrue(installer.REQUIRED <= manifest["files"].keys())
+            self.assertTrue(set(included) <= manifest["files"].keys())
+            self.assertTrue(set(excluded).isdisjoint(manifest["files"]))
+            self.assertTrue((folder / "payload" / "Phone.cmd").is_file())
+            self.assertTrue((folder / installer.RECIPE).is_file())
+            self.assertEqual(manifest["files"]["web/app.js"], sha256(b"fixture").hexdigest())
+
+    def test_runtime_path_rejects_traversal_absolute_paths_and_windows_reserved_characters(self):
+        for name in ("../app.py", "/relay.py", "web/../README.md", "web//app.js",
+                     "web/app.js:secrets", "C:/Windows/app.py", "web/payload\\escape.js",
+                     "web/{app}/setup.js", "web/a\nb.js"):
+            with self.subTest(name=name):
+                self.assertFalse(installer.runtime_path(name))
+
+    def test_archive_rejects_symlinks_and_case_insensitive_duplicates(self):
+        link = ZipInfo("web/decoy.js")
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        for items in ([(link, "/outside")], [("web/FILE.js", b"a"), ("web/file.js", b"b")]):
+            with self.subTest(items=items), self.assertRaisesRegex(ValueError, "Non-regular or duplicate"):
+                installer.stage_archive(archive(items))
+
+    def test_required_file_cannot_disappear_silently(self):
+        with self.assertRaisesRegex(ValueError, "Phone.cmd"):
+            installer.stage_archive(archive(omit=("Phone.cmd",)))
+
+    def test_builder_runs_inno_and_writes_checksum_and_payload_manifest(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            compiler = root / "ISCC.exe"
+            compiler.touch()
+            image = b"MZ" + b"\0" * 100_000
+
+            def compile_inno(command, *, cwd, check):
+                self.assertEqual(command[0], str(compiler))
+                self.assertTrue((cwd / "payload" / "Start Relay.cmd").is_file())
+                self.assertIn(f"/DRelayVersion={installer.VERSION}", command)
+                self.assertNotIn("dist", cwd.parts)
+                (cwd / installer.ASSET).write_bytes(image)
+
+            with (mock.patch.object(installer, "IS_WINDOWS", True),
+                  mock.patch.object(installer, "reviewed_archive", return_value=archive()),
+                  mock.patch.object(installer.subprocess, "run", side_effect=compile_inno)):
+                output = root / "dist"
+                result, digest = installer.build("HEAD", compiler, output, root=root)
+            self.assertEqual(result.read_bytes(), image)
+            self.assertEqual(digest, sha256(image).hexdigest())
+            self.assertEqual((output / f"{installer.ASSET}.sha256").read_text(),
+                             f"{digest}  {installer.ASSET}\n")
+            self.assertTrue((output / installer.MANIFEST).is_file())
+
+
+SMOKE_SERVER = """
+import os, socket, sys
+from pathlib import Path
+import relay, uvicorn
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    relay.PORT = port
+    relay.LOCAL = f"http://127.0.0.1:{port}"
+    core = relay.Relay(Path(sys.argv[1]) / "private-profile")
+    try:
+        (Path(sys.argv[1]) / "port.txt").write_text(str(port), encoding="ascii")
+        uvicorn.Server(uvicorn.Config(relay.make_app(core), access_log=False,
+                                      log_level="warning")).run(sockets=[listener])
+    finally:
+        core.close()
+"""
+SHORTCUTS = {
+    "Relay": "Start Relay.cmd",
+    "Start Relay with Qwen": "Start with Qwen.cmd",
+    "Pair Phone": "Phone.cmd",
+}
+
+
+def _check_shortcuts(app, env):
+    script = r"""
+$ErrorActionPreference='Stop'
+$links=New-Object -ComObject WScript.Shell
+$names=@{'Relay'='Start Relay.cmd';'Start Relay with Qwen'='Start with Qwen.cmd';'Pair Phone'='Phone.cmd'}
+foreach($where in @('Desktop','Start Menu')){
+  foreach($key in $names.Keys){
+    $path=Join-Path $env:RELAY_SMOKE_APP "InstallerSmoke\$where\$key.lnk"
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing shortcut: $key"}
+    $link=$links.CreateShortcut($path)
+    $expected=Join-Path $env:RELAY_SMOKE_APP $names[$key]
+    if ($link.TargetPath -ne $expected -or $link.WorkingDirectory -ne $env:RELAY_SMOKE_APP){
+      throw "Invalid shortcut: $key"
+    }
+  }
+}
+"""
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", script],
+                   env=env | {"RELAY_SMOKE_APP": str(app)}, check=True, timeout=30,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def smoke(exe):
+    if os.name != "nt":
+        raise SystemExit("Installer smoke needs Windows.")
+    expected = sha256(exe.read_bytes()).hexdigest()
+    if exe.with_name(exe.name + ".sha256").read_text().split() != [expected, exe.name]:
+        raise SystemExit("Installer checksum does not match.")
+    with TemporaryDirectory(prefix="relay-installer-smoke-") as folder:
+        temp = Path(folder)
+        app = temp / "Relay App"
+        env = os.environ.copy()
+        env.pop("RELAY_INSTALLER_PYTHON", None)
+        env.update(RELAY_NO_BROWSER="1", RELAY_NO_TRAY="1", PIP_NO_INPUT="1", PYTHONUTF8="1")
+        env.pop("RELAY_OFFLINE", None)
+        flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        uninstaller = app / "unins000.exe"
+        try:
+            subprocess.run([str(exe.resolve()), *flags, "/RELAYSMOKE", "/TASKS=desktop",
+                            f"/DIR={app}", f"/LOG={temp / 'setup.log'}"], env=env, check=True,
+                           timeout=600, creationflags=subprocess.CREATE_NO_WINDOW)
+            if not (app / ".relay-installed").is_file():
+                raise RuntimeError("Setup did not finish provisioning the Python environment.")
+            for name in (".git", "local-reports", "dist", "build", "RelayPC"):
+                if (app / name).exists():
+                    raise RuntimeError(f"Setup shipped an excluded entry: {name}")
+            _check_shortcuts(app, env)
+            python = app / ".venv" / "Scripts" / "python.exe"
+            with (temp / "relay.log").open("w+b") as log, subprocess.Popen(
+                    [str(python), "-E", "-s", "-B", "-c", SMOKE_SERVER, str(temp)],
+                    cwd=app, env=env, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                try:
+                    deadline = time.monotonic() + 30
+                    opener = build_opener(ProxyHandler({}))
+                    while child.poll() is None and time.monotonic() < deadline:
+                        try:
+                            port = int((temp / "port.txt").read_text("ascii"))
+                            with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=1) as reply:
+                                if reply.status == 200:
+                                    break
+                        except (OSError, ValueError):
+                            pass
+                        time.sleep(.25)
+                    else:
+                        log.seek(0)
+                        raise RuntimeError("Installed Relay health probe failed.\n" +
+                                           log.read().decode("utf-8", "replace")[-2500:])
+                finally:
+                    child.terminate()
+                    child.wait(timeout=15)
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            log = temp / "setup.log"
+            if log.is_file():
+                print(log.read_text(encoding="utf-8-sig", errors="replace")[-4000:], file=sys.stderr)
+            raise
+        finally:
+            if uninstaller.is_file():
+                subprocess.run([str(uninstaller), *flags], check=True, timeout=90,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        if (app / "Start Relay.cmd").exists() or list((app / "InstallerSmoke").rglob("*.lnk")):
+            raise RuntimeError("The uninstaller left a packaged launcher or shortcut behind.")
+    print("Silent Windows install, six shortcuts, runtime health, uninstall and temp cleanup passed.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "--smoke":
+        raise SystemExit("Use python -m tests.test_windows_installer --smoke <installer.exe>.")
+    smoke(Path(sys.argv[2]))
