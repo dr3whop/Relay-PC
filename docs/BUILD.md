@@ -70,6 +70,18 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Self-contained Windows Setup
+
+On x64 Windows, prepare the build cache and compile it with Inno Setup. Preparation fetches the [official CPython 3.13.17 Windows ZIP](https://www.python.org/ftp/python/3.13.17/windows-3.13.17.json), verifies the pinned checksum, and resolves Windows wheels for `requirements.txt`. Installations use the bundled interpreter and install from the local cache. LM Studio, models, Tailscale and optional integrations have separate setup steps.
+
+```powershell
+python scripts/build_windows_installer.py --prepare-offline-cache build/offline-cache
+python scripts/build_windows_installer.py --offline-cache build/offline-cache
+python -m tests.test_windows_installer --offline-smoke dist/Relay-Setup-v1.1.0.exe
+```
+
+Omit `--offline-cache` to build the online setup. Save that variant to a different output directory. Setup uses the current Windows user and preserves the Relay profile on uninstall. The self-contained smoke check makes installed Python unavailable to Setup, verifies its base runtime inside the install folder, checks all shortcuts and loopback startup, and uninstalls the disposable copy. The installer workflow provides the paired installer and SHA-256 files as artifacts. Rebuild v1.0.0 from its release tag.
+
 ## Windows Spotlight
 
 `noca_win.tray` runs the Windows notification icon and overlay in the existing child process. `spotlight_bar.py` validates the hotkey settings, snapshots only the original active client window and limits draft clipboard text and images. The tray passes the browser an opaque one-use ID. Redeem it in signed-in Personal within two minutes to attach the capture and review the draft. No model or device action runs until the draft is sent.

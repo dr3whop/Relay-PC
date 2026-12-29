@@ -1,4 +1,4 @@
-# Relay PC v1.0.0
+# Relay PC v1.1.0
 
 Relay is a Windows assistant that uses AI models running on your PC through LM Studio. Ask a question, check a spreadsheet or turn research into a Word document without leaving the conversation.
 
@@ -6,7 +6,7 @@ Relay is a Windows assistant that uses AI models running on your PC through LM S
 
 ## First run on Windows · Setup
 
-**[Download Windows Installer (Relay-Setup-v1.0.0.exe)](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0)**. The release also includes its SHA-256 checksum. On 64-bit Windows 10 or 11, install 64-bit Python 3.11 or newer first. Run Setup as your regular user, choose a folder, and leave Setup open while it prepares Relay’s Python packages. LM Studio and Qwen4 35B Ora are separate installs.
+Run **Relay-Setup-v1.1.0.exe** as your regular Windows user. The self-contained build includes 64-bit Python and the wheel cache, so a fresh installation needs no system Python or PyPI access. See the [build and verification steps](docs/BUILD.md#self-contained-windows-setup) for the current installer artifact and its checksum. The [published v1.0.0 installer](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) uses installed Python and PyPI. LM Studio and Qwen4 35B Ora are installed separately.
 
 For development, run `git clone https://github.com/dr3whop/Relay-PC.git` and follow the [source checkout guide](docs/RELEASES.md#start-from-the-repository).
 
@@ -16,7 +16,7 @@ For development, run `git clone https://github.com/dr3whop/Relay-PC.git` and fol
 
 Once the files and model are ready, open Relay, enter the code and start chatting. Initial package and model downloads take additional time.
 
-1. **Get Relay.** Use the [Windows installer](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
+1. **Get Relay.** Use the [Windows installer](docs/BUILD.md#self-contained-windows-setup). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
 2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
 3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep the launcher window open and enter its code in the browser. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
 4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.

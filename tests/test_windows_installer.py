@@ -13,6 +13,7 @@ from unittest import TestCase, mock
 from urllib.request import ProxyHandler, build_opener
 from zipfile import ZipFile, ZipInfo
 
+import bootstrap
 from scripts import build_windows_installer as installer
 
 
@@ -30,7 +31,7 @@ class WindowsInstallerTests(TestCase):
     def test_runtime_manifest_keeps_required_launchers_and_excludes_unreviewed_output(self):
         included = ("web/app.js", "docs/samples/print-log.xlsx", "noca_win/worker.cs")
         excluded = (".git/config", ".venv/Scripts/python.exe", "win-build.exe", "dist/Relay-Setup.exe",
-                    "build/test.py", "local-reports/report.md", "private.db", "web/.env",
+                    "build/test.py", "tools/check.whl", "tools/installer-runtime/local.py", "local-reports/report.md", "private.db", "web/.env",
                     "web/secrets/debug.js", "docs/STATUS.md", "docs/RELEASE_CANDIDATE.md",
                     ".github/workflows/windows-installer.yml", "tests/test_windows_installer.py")
         extension = [(name, b"fixture") for name in included + excluded]
@@ -105,6 +106,80 @@ class WindowsInstallerTests(TestCase):
             self.assertTrue((output / installer.MANIFEST).is_file())
 
 
+    def test_pinned_runtime_download_validates_ranges_and_the_final_checksum(self):
+        raw = b"AB" * (512 * 1024) + b"tail"
+
+        class Response(BytesIO):
+            status = 206
+
+        def urlopen(request, timeout):
+            start, end = map(int, request.headers["Range"].removeprefix("bytes=").split("-"))
+            response = Response(raw[start:end+1])
+            response.headers = {"Content-Range": f"bytes {start}-{end}/{len(raw)}"}
+            return response
+
+        with (mock.patch.object(installer, "PYTHON_BYTES", len(raw)),
+              mock.patch.object(installer, "PYTHON_SHA256", sha256(raw).hexdigest()),
+              mock.patch.object(installer, "urlopen", side_effect=urlopen)):
+            self.assertEqual(installer._download_python(), raw)
+
+    def test_offline_payload_rejects_traversal_and_missing_wheels(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            cache.mkdir()
+            archive_file = cache / installer.PYTHON_ZIP
+            with ZipFile(archive_file, "w") as archive:
+                archive.writestr("../escaped.exe", b"bad")
+            with mock.patch.object(installer, "PYTHON_SHA256", sha256(archive_file.read_bytes()).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "invalid entry"):
+                    installer.stage_offline(cache, root / "unsafe")
+            with ZipFile(archive_file, "w") as archive:
+                archive.writestr("python.exe", b"runtime")
+            with mock.patch.object(installer, "PYTHON_SHA256", sha256(archive_file.read_bytes()).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "wheel cache"):
+                    installer.stage_offline(cache, root / "missing")
+
+    def test_offline_payload_has_verified_runtime_and_only_wheels(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            wheels = cache / "wheels"
+            wheels.mkdir(parents=True)
+            archive_file = cache / installer.PYTHON_ZIP
+            with ZipFile(archive_file, "w") as archive:
+                archive.writestr("python.exe", b"MZ runtime fixture")
+            wheel = "fixture-1.0-py3-none-any.whl"
+            (wheels / wheel).write_bytes(b"wheel data")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                installer.stage_offline(cache, root / "wrong-hash")
+            with mock.patch.object(installer, "PYTHON_SHA256", sha256(archive_file.read_bytes()).hexdigest()):
+                metrics = installer.stage_offline(cache, root / "stage")
+                self.assertEqual(metrics["wheels"], {wheel: sha256(b"wheel data").hexdigest()})
+                self.assertTrue((root / "stage" / "payload" / "installer-runtime" / "python.exe").is_file())
+                (wheels / "secrets.txt").write_text("Excluded fixture", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "regular Python wheels"):
+                    installer.stage_offline(cache, root / "untrusted")
+
+    def test_offline_bootstrap_installs_only_from_verified_local_wheels(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            wheelhouse = root / "installer-wheels"
+            wheelhouse.mkdir()
+            (root / "requirements.txt").write_text("fixture>=1", encoding="utf-8")
+            python = bootstrap.interpreter(root / ".venv")
+            python.parent.mkdir(parents=True)
+            python.touch()
+            with (mock.patch.object(bootstrap, "ROOT", root), mock.patch.object(bootstrap.subprocess, "run") as run,
+                  mock.patch.object(bootstrap, "_repair_windows_whisper")):
+                self.assertEqual(bootstrap.online_python(wheelhouse=wheelhouse), python)
+            run.assert_called_once()
+            command = run.call_args.args[0]
+            self.assertIn("--no-index", command)
+            self.assertEqual(command[command.index("--find-links")+1], str(wheelhouse))
+            self.assertTrue((root / ".venv" / "relay-dependencies.txt").is_file())
+
+
 SMOKE_SERVER = """
 import os, socket, sys
 from pathlib import Path
@@ -162,9 +237,10 @@ ConvertTo-Json -Compress -InputObject @($rows)
             raise RuntimeError(f"Invalid shortcut: {row['name']}")
 
 
-def smoke(exe):
+def smoke(exe, *, offline=False):
     if os.name != "nt":
         raise SystemExit("Installer smoke needs Windows.")
+    start = time.perf_counter()
     expected = sha256(exe.read_bytes()).hexdigest()
     if exe.with_name(exe.name + ".sha256").read_text().split() != [expected, exe.name]:
         raise SystemExit("Installer checksum does not match.")
@@ -175,6 +251,11 @@ def smoke(exe):
         env.pop("RELAY_INSTALLER_PYTHON", None)
         env.update(RELAY_NO_BROWSER="1", RELAY_NO_TRAY="1", PIP_NO_INPUT="1", PYTHONUTF8="1")
         env.pop("RELAY_OFFLINE", None)
+        if offline:
+            systems = Path(env["SystemRoot"]) / "System32"
+            env.update(PATH=str(systems), RELAY_SMOKE_BUNDLED_ONLY="1", PIP_NO_INDEX="1",
+                       HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9",
+                       NO_PROXY="127.0.0.1,localhost")
         flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
         uninstaller = app / "unins000.exe"
         try:
@@ -188,6 +269,11 @@ def smoke(exe):
                     raise RuntimeError(f"Setup shipped an excluded entry: {name}")
             _check_shortcuts(app, env)
             python = app / ".venv" / "Scripts" / "python.exe"
+            if offline:
+                subprocess.run([str(python), "-I", "-B", "-c",
+                                "from pathlib import Path; import sys, tkinter; "
+                                "assert Path(sys.base_prefix).samefile(sys.argv[1]); assert tkinter.TkVersion",
+                                str(app / "installer-runtime")], env=env, timeout=30, check=True)
             with (temp / "relay.log").open("w+b") as log, subprocess.Popen(
                     [str(python), "-E", "-s", "-B", "-c", SMOKE_SERVER, str(temp)],
                     cwd=app, env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -220,12 +306,15 @@ def smoke(exe):
             if uninstaller.is_file():
                 subprocess.run([str(uninstaller), *flags], check=True, timeout=90,
                                creationflags=subprocess.CREATE_NO_WINDOW)
-        if (app / "Start Relay.cmd").exists() or list((app / "InstallerSmoke").rglob("*.lnk")):
-            raise RuntimeError("The uninstaller left a packaged launcher or shortcut behind.")
-    print("Silent Windows install, six shortcuts, runtime health, uninstall and temp cleanup passed.")
+        if (any((app / name).exists() for name in ("Start Relay.cmd", ".venv", "installer-runtime", "installer-wheels"))
+                or list((app / "InstallerSmoke").rglob("*.lnk"))):
+            raise RuntimeError("The uninstaller left a packaged launcher, runtime or shortcut behind.")
+    label = "Offline" if offline else "Online fallback"
+    print(f"{label} install, six shortcuts, runtime health, uninstall and temp cleanup passed "
+          f"in {time.perf_counter()-start:.1f}s. Installer: {exe.stat().st_size:,} bytes. SHA-256 {expected}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "--smoke":
-        raise SystemExit("Use python -m tests.test_windows_installer --smoke <installer.exe>.")
-    smoke(Path(sys.argv[2]))
+    if len(sys.argv) != 3 or sys.argv[1] not in {"--smoke", "--offline-smoke"}:
+        raise SystemExit("Use python -m tests.test_windows_installer --offline-smoke <installer.exe>.")
+    smoke(Path(sys.argv[2]), offline=sys.argv[1] == "--offline-smoke")

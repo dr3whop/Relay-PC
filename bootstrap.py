@@ -184,7 +184,7 @@ def _missing_whisper_files(python):
             if entry.suffix.lower() in (".dll", ".pyd") and not wheel.locate_file(entry).is_file()]
 
 
-def _repair_windows_whisper(python):
+def _repair_windows_whisper(python, *, wheelhouse=None):
     """Restore a missing native wheel without changing the rest of the environment."""
     command = [str(python), "-E", "-s"]
     try:
@@ -192,8 +192,9 @@ def _repair_windows_whisper(python):
         if not missing:
             return
         print(f"Repairing local whisper.cpp package ({', '.join(missing)}).", flush=True)
+        sources = ["--no-index", "--find-links", str(wheelhouse)] if wheelhouse is not None else []
         subprocess.run([*command, "-m", "pip", "--isolated", "--disable-pip-version-check",
-                        "install", "--no-input", "--no-deps", "--only-binary=:all:",
+                        "install", "--no-input", "--no-deps", "--only-binary=:all:", *sources,
                         "--force-reinstall", "pywhispercpp>=1.5.1,<2"],
                        check=True, timeout=90)
         subprocess.run([*command, "-c", "from pywhispercpp.model import Model"],
@@ -202,7 +203,9 @@ def _repair_windows_whisper(python):
         print(f"Could not repair local whisper.cpp: {exc}", flush=True)
 
 
-def online_python():
+def online_python(*, wheelhouse=None):
+    if wheelhouse is None and (ROOT / ".relay-installed").is_file() and (ROOT / "installer-wheels").is_dir():
+        wheelhouse = ROOT / "installer-wheels"
     env = ROOT / ".venv"
     python = interpreter(env)
     if not python.exists():
@@ -213,12 +216,19 @@ def online_python():
     requirements = "tools/installer/requirements-core.txt" if lean else "requirements.txt"
     digest = hashlib.sha256((ROOT / requirements).read_bytes()).hexdigest()
     if not marker.exists() or marker.read_text() != digest:
-        print("First start: downloading packages from PyPI. Leave this window open.", flush=True)
-        subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-                        "--only-binary=:all:", "-r", requirements], check=True)
+        command = [str(python), "-m", "pip"]
+        if wheelhouse is None:
+            print("First start: downloading packages from PyPI. Leave this window open.", flush=True)
+            sources = []
+        else:
+            print("Installing packages from the bundled Windows wheel cache.", flush=True)
+            command.append("--isolated")
+            sources = ["--no-index", "--no-input", "--find-links", str(wheelhouse)]
+        subprocess.run([*command, "install", "--disable-pip-version-check",
+                        "--only-binary=:all:", *sources, "-r", requirements], check=True)
         marker.write_text(digest)
     if sys.platform == "win32" and not lean:
-        _repair_windows_whisper(python)
+        _repair_windows_whisper(python, **({"wheelhouse": wheelhouse} if wheelhouse is not None else {}))
     return python
 
 

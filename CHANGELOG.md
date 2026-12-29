@@ -1,6 +1,8 @@
 # Relay change history
 
-## v1.1.0 development
+## v1.1.0
+
+- **Self-contained Windows installer.** Provision Relay with bundled 64-bit CPython and a Windows wheel cache. A build produced without the cache supports the existing online setup.
 
 - **Windows Spotlight.** Open a reviewable Relay draft with Alt+Space. Add a verified window capture, clipboard text, or a Bambu or Google Home status request.
 
