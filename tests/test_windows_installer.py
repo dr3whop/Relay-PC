@@ -1,6 +1,7 @@
 """Installer manifest checks and an opt-in real Windows install/uninstall smoke."""
 from hashlib import sha256
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import stat
@@ -132,24 +133,33 @@ SHORTCUTS = {
 def _check_shortcuts(app, env):
     script = r"""
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $links=New-Object -ComObject WScript.Shell
-$names=@{'Relay'='Start Relay.cmd';'Start Relay with Qwen'='Start with Qwen.cmd';'Pair Phone'='Phone.cmd'}
-foreach($where in @('Desktop','Start Menu')){
-  foreach($key in $names.Keys){
+$rows=foreach($where in @('Desktop','Start Menu')){
+  foreach($key in @('Relay','Start Relay with Qwen','Pair Phone')){
     $path=Join-Path $env:RELAY_SMOKE_APP "InstallerSmoke\$where\$key.lnk"
     if (!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing shortcut: $key"}
     $link=$links.CreateShortcut($path)
-    $expected=Join-Path $env:RELAY_SMOKE_APP $names[$key]
-    if ($link.TargetPath -ne $expected -or $link.WorkingDirectory -ne $env:RELAY_SMOKE_APP){
-      throw "Invalid shortcut: $key"
-    }
+    [pscustomobject]@{name=$key; target=$link.TargetPath; directory=$link.WorkingDirectory}
   }
 }
+ConvertTo-Json -Compress -InputObject @($rows)
 """
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", script],
-                   env=env | {"RELAY_SMOKE_APP": str(app)}, check=True, timeout=30,
-                   creationflags=subprocess.CREATE_NO_WINDOW)
+    result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", script],
+                            env=env | {"RELAY_SMOKE_APP": str(app)}, capture_output=True, timeout=30,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode:
+        raise RuntimeError("Could not inspect the installed shortcuts. " +
+                           result.stderr.decode("utf-8", "replace").strip())
+    rows = json.loads(result.stdout)
+    if len(rows) != 6:
+        raise RuntimeError("The installer did not create six shortcuts.")
+    for row in rows:
+        # Windows can return a long path for a link installed through a DOS short alias.
+        if (not Path(row["target"]).samefile(app / SHORTCUTS[row["name"]])
+                or not Path(row["directory"]).samefile(app)):
+            raise RuntimeError(f"Invalid shortcut: {row['name']}")
 
 
 def smoke(exe):
