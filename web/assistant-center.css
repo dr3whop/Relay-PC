@@ -1,0 +1,9 @@
+.assistant-center{max-width:990px;margin:0 auto;padding:clamp(16px,4vw,48px);color:var(--ink)}
+.today-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.today-heading h1{margin:0;font-size:clamp(25px,4vw,38px);line-height:1.15}
+.today-heading button{min-height:44px}
+.today-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.today-card{min-width:0;overflow-wrap:anywhere;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink)}
+.today-card h2{font-size:1rem;margin:0 0 8px}
+.today-list{margin:0;padding-inline-start:18px;display:grid;gap:6px}
+.today-note{margin:0;color:var(--ink)}

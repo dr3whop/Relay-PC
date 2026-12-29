@@ -70,6 +70,12 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Today dashboard
+
+The authenticated `/api/assistant-center` endpoint shares the same workspace and private-topic filters as `Relay.home`. It reads bounded job and schedule summaries and existing watcher snapshots. It never starts work or polls a provider. Personal on the PC can show upcoming checks when the Windows schedule clock is available. Printer readings older than 30 seconds show a stale status. The browser reuses its last local GPU status instead of fetching telemetry for the dashboard.
+
+The view opens at sign-in. Setup and explicit Spotlight drafts still go to Chat. Run `python -m unittest tests.test_assistant_center`, `node --test tests/test_assistant_center.js`, `python tests/mobile_webkit_audit.py --width 402`, the same script with `--today-edge`, and `Check.cmd --no-pause`. Revert the additive route and shell wiring together to restore the previous start view. Existing job, profile, and schedule records need no migration.
+
 ## Self-contained Windows Setup
 
 On x64 Windows, prepare the build cache and compile it with Inno Setup. Preparation fetches the [official CPython 3.13.17 Windows ZIP](https://www.python.org/ftp/python/3.13.17/windows-3.13.17.json), verifies the pinned checksum, and resolves Windows wheels for `requirements.txt`. Installations use the bundled interpreter and install from the local cache. LM Studio, models, Tailscale and optional integrations have separate setup steps.

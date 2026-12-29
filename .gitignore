@@ -432,6 +432,11 @@
 !/mesh_coordinator.py
 !/visual_3d_studio.py
 !/spotlight_bar.py
+!/assistant_center.py
+!/tests/test_assistant_center.py
+!/tests/test_assistant_center.js
+!/web/assistant-center.js
+!/web/assistant-center.css
 !/tests/test_spotlight_bar.py
 !/tests/test_visual_3d_studio.py
 !/web/visual-3d-studio.js

@@ -31,6 +31,8 @@ Choose **Inspect 3D** on an STL or 3MF in Workspace to rotate it in Canvas, comp
 
 From **Quick actions → Quick Share**, a paired phone can send a link, photo, STL or 3MF to a Project Space allowed by the owner in PC Settings. Links can also go to the Windows clipboard with separate permission. Chat and media can wake locally configured services.
 
+Open **Today** to see active tasks, recent outcomes and provider notices. Use **New chat** to start a request.
+
 Use **Schedules → Event reflexes** to watch Bambu print transitions and Home Assistant state changes. Review optional scenes from Activity on the PC. A paired phone can read the event notices.
 
 In paired Chat, ask “Create a photo of a dog” to render a new image with the PC’s configured ComfyUI and Media pack, or “Find an existing public photo of a dog” for a credited Wikimedia result. Images saved from paired Chat stay in that device’s Workspace.

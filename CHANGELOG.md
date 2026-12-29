@@ -1,5 +1,9 @@
 # Relay change history
 
+## Development
+
+- **Today.** See scoped tasks, upcoming Personal checks, and existing printer and PC status in one view.
+
 ## v1.1.0
 
 - **Self-contained Windows installer.** Provision Relay with bundled 64-bit CPython and a Windows wheel cache. A build produced without the cache supports the existing online setup.

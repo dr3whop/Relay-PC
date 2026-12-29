@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Today dashboard
+
+Today reads the signed-in workspace’s current work and recent outcomes. Personal on the PC can see authorized upcoming checks, cached printer status, and the last PC reading. Paired browsers see their own tasks and generic notices. [Build and verification](BUILD.md#today-dashboard)
+
 ### v1.1.0
 
 Windows Setup can bundle official CPython 3.13.17 for x64 and the packages in `requirements.txt`. CI builds the self-contained and online installers, checks both, and attaches the self-contained build as a workflow artifact. [Setup, smoke test and verification](BUILD.md#self-contained-windows-setup)

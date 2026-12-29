@@ -200,6 +200,11 @@ def layout(page, width, height, owner, scheme):
     page.locator("#shell").wait_for()
     assert page.evaluate("document.documentElement.dataset.relayTheme") == ("paper" if scheme=="light" else "midnight")
     assert page.evaluate("innerWidth") == width
+    click(page, '#primaryViews [data-do="today"]')
+    page.get_by_role("heading",name="Today",exact=True).wait_for()
+    page.get_by_text("Loading Today…",exact=True).wait_for(state="hidden")
+    sample("Today")
+    click(page, '#primaryViews [data-do="new"]')
     sample("Chat")
     if not owner:
         assert not page.get_by_text("See my screen & guide me",exact=True).is_visible()
@@ -630,6 +635,22 @@ if __name__=="__main__":
     parser.add_argument("--url",default="http://127.0.0.1:8765")
     parser.add_argument("--pin-file",type=Path,help="Private Relay startup log for installed verification")
     parser.add_argument("--width",type=int,choices=[width for width,_ in SIZES])
+    parser.add_argument("--today-edge",action="store_true",help="Check Today on a desktop Microsoft Edge channel")
     args=parser.parse_args()
     with target(args) as (url,pin,core):
-        run(args,url,pin,core)
+        if args.today_edge:
+            with sync_playwright() as playwright, playwright.chromium.launch(channel="msedge") as edge:
+                ctx=edge.new_context(viewport={"width":1440,"height":900},color_scheme="dark")
+                page=ctx.new_page()
+                token=api(url,{"Origin":url,"Content-Type":"application/json","X-Relay":"1"},"login",{"code":pin})["token"]
+                page.add_init_script(f"localStorage.setItem('relay.device',{json.dumps(token)});")
+                page.goto(url)
+                click(page, '#primaryViews [data-do="today"]')
+                page.get_by_role("heading",name="Today",exact=True).wait_for()
+                page.get_by_text("Loading Today…",exact=True).wait_for(state="hidden")
+                assert not page.evaluate(AUDIT)["violations"]
+                click(page, '#primaryViews [data-do="new"]')
+                assert page.locator("#prompt").is_visible()
+                print("Microsoft Edge 1440×900 Today view and Chat navigation passed.")
+        else:
+            run(args,url,pin,core)
