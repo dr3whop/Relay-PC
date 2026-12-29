@@ -2,6 +2,8 @@
 
 ## v1.1.0 development
 
+- **Quick Share and service wake.** Send files and links from paired browsers to PC-approved destinations. Wake local LM Studio or ComfyUI, and send a Wake-on-LAN packet to a node registered on the PC.
+
 - **Event reflexes.** Watch Bambu print transitions and Home Assistant state changes. Review an optional scene after a print cools or a home entity changes. Paired phones can read the notices in Activity.
 
 ## v1.0.0

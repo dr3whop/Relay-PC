@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Quick Share and service wake
+
+`mesh_coordinator.py` exposes two authenticated POST endpoints. `/api/quick-share` lists destinations or manages grants, and accepts a bounded binary upload from a paired browser for an explicitly granted destination. Pairing revocation invalidates all of that device's grants. Delivery uses the project file quota and atomic writer. Clipboard grants accept HTTP(S) links as text and Relay does not fetch them. Use PC Personal settings to grant or revoke destinations.
+
+`/api/services/wake` uses the GPU reservation for an explicit readiness check. Normal jobs wake the installed LM Studio server only after a refused local connection. Startup binds to loopback and asks the established Ora runtime to load only Ora. Render jobs use the existing ComfyUI launcher. Optional Wake-on-LAN uses a named PC-only registry and sends a UDP port 9 magic packet to the configured private LAN address. [LM Studio CLI](https://lmstudio.ai/docs/cli/serve/server-start)
+
+Run `python -m unittest tests.test_mesh_quick_share`, `python tests/mobile_webkit_audit.py --width 402`, and `Check.cmd --no-pause`. Revoke a share in Personal or remove a LAN node to stop future deliveries or wake requests.
+
 ## Event reflexes
 
 In v1.1, `reflex_engine.DeviceTransitions` tracks Bambu print transitions from the existing MQTT snapshots and one configured Home Assistant entity from its state endpoint. A finished print posts its notice immediately when observed. The optional scene requires the same identified job to finish and both reported temperatures to reach 50 °C or below. Home Assistant changes can propose a scene for the observed state. [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/) · [Scenes](https://www.home-assistant.io/integrations/scene/)

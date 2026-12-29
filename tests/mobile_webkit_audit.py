@@ -376,6 +376,40 @@ def exercise_reflexes(page, core, *, owner):
             core.reflexes.reset()
 
 
+def exercise_quick_share(pc_page, core, paired_actor):
+    import project_spaces
+
+    with core.lock:
+        project = project_spaces._create(core, "Audit Quick Share")
+    pc_page.evaluate("quickShareSettings()")
+    panel = pc_page.locator("#shareSettings")
+    panel.get_by_label("Paired browser").select_option(paired_actor)
+    panel.get_by_label("Destination").select_option(project)
+    panel.get_by_role("button", name="Allow this destination").click()
+    panel.get_by_text("Destination allowed.").wait_for()
+    assert not pc_page.evaluate(AUDIT)["violations"]
+    click(pc_page, '#dialog [data-do="close"]')
+    return project
+
+
+def exercise_paired_share(page, core, project):
+    click(page, "#quickDeck summary")
+    click(page, "#mobileQuickShare")
+    panel = page.locator("#shareForm")
+    destinations=panel.get_by_label("Send to").locator("option")
+    destinations.filter(has_text="Audit Quick Share").wait_for(state="attached")
+    assert destinations.all_text_contents() == ["Audit Quick Share"]
+    panel.get_by_label("Link").fill("https://example.org/quick-share")
+    panel.get_by_role("button", name="Send to PC").click()
+    panel.get_by_text("Saved Shared link.txt.").wait_for()
+    assert not page.evaluate(AUDIT)["violations"]
+    import space_files
+
+    assert space_files.read(core, project, "Shared link.txt") == b"https://example.org/quick-share\n"
+    click(page, '#dialog [data-do="close"]')
+    click(page, "#quickDeck summary")
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -485,6 +519,7 @@ def run(options, base, pin, core):
                     page.goto(base)
                     page.locator("#shell").wait_for()
                     exercise_reflexes(page,core,owner=True)
+                    share_project = exercise_quick_share(page,core,next(iter(created)))
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -530,6 +565,7 @@ def run(options, base, pin, core):
                                 exercise_connections(page,manage=owner)
                             if core and width==402 and not owner and scheme=="dark":
                                 exercise_reflexes(page,core,owner=False)
+                                exercise_paired_share(page,core,share_project)
                             if not owner and scheme=="dark" and width==(options.width or 402):
                                 exercise_phone(page,base,paired,core)
     finally:

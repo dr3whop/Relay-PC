@@ -143,8 +143,16 @@ def _label(core, project, name):
 
 def upload(core, session, project, version, name, content):
     """Validate the active PC scope and publish an exclusive, verified upload."""
-    with core.lock:
+    def authorize():
         project_spaces.require_current(core, session, project, version)
+
+    return _receive(core, project, authorize, name, content)
+
+
+def _receive(core, project, authorize, name, content):
+    """Publish through the same quota and verification path after a checked write grant."""
+    with core.lock:
+        authorize()
         _named(core, project)
     name = new_name(name, upload=True)
     check(isinstance(content, bytes) and 0 < len(content) <= SIZES, "Use a nonempty file up to 8 MB.")
@@ -161,7 +169,7 @@ def upload(core, session, project, version, name, content):
         try:
             with core.db:
                 core.sql("BEGIN IMMEDIATE")
-                project_spaces.require_current(core, session, project, version)
+                authorize()
                 used = core.one("SELECT coalesce(sum(size),0) AS n FROM space_files WHERE project=?", project)
                 check(used["n"] + len(content) <= _QUOTA, "Remove old files from this project before uploading more.")
                 name, key = _label(core, project, name)
@@ -176,7 +184,7 @@ def upload(core, session, project, version, name, content):
                            sha256=sha256(content).hexdigest(), size=len(content), ts=time.time(),
                            fingerprint=_fingerprint(path))
                 _bytes(core, row)
-                project_spaces.require_current(core, session, project, version)
+                authorize()
                 core.db.execute("""INSERT INTO space_files(id,project,name,label_hash,sha256,size,ts,fingerprint)
                     VALUES(:id,:project,:name,:label_hash,:sha256,:size,:ts,:fingerprint)""", row)
             return name
