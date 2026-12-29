@@ -207,7 +207,7 @@ Open **Canvas** below a completed reply to edit a code block, Markdown draft, or
 
 ## Use the Windows command bar
 
-On the regular Windows profile, press **Ctrl+/** or click the Relay icon in the notification area. Enter a message and choose **Open draft in Relay** to review it in Personal. **Read active window / selection** adds the title and available selected text from the window you were using. Right-click the tray icon for **Status**, **Open Relay**, **Restart Relay**, and **Quit**. See the [Windows command bar guide](docs/LIVE_DESKTOP.md#use-the-windows-command-bar) for the alternate shortcut.
+On the regular Windows profile, press **Alt+Space** or click the Relay icon in the notification area. Use Spotlight to stage a message, active-window capture, clipboard text, or a Bambu or Google Home status request. Choose **Open in Relay** to review the draft in Personal. Press **Esc** to dismiss Spotlight. Right-click the tray icon for **Status**, **Open Relay**, **Restart Relay**, and **Quit**. See the [Windows command bar guide](docs/LIVE_DESKTOP.md#use-the-windows-command-bar) for the alternate shortcut.
 
 ## Guide or control the desktop
 

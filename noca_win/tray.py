@@ -11,8 +11,9 @@ from threading import Event, Lock, Thread
 from time import monotonic
 import webbrowser
 
+import spotlight_bar as spotlight
 
-_HOTKEYS = {'Ctrl+/': (0x0002, 0xBF), 'Alt+Space': (0x0001, 0x20)}
+_HOTKEYS = spotlight.HOTKEYS
 _TRAY_MESSAGE = 0x8000 + 46
 _TASKBAR = 0x0205
 _HOTKEY = 0x0312
@@ -23,20 +24,23 @@ class Drafts:
         self._lock = Lock()
         self._drafts = OrderedDict()
 
-    def add(self, text):
+    def add(self, text, capture=b""):
         key = secrets.token_urlsafe(24)
         with self._lock:
             now = monotonic()
             self._drafts = OrderedDict((token, item) for token, item in self._drafts.items() if item[0] > now)
             if len(self._drafts) >= 8:
                 self._drafts.popitem(last=False)
-            self._drafts[key] = (now + 120, text)
+            self._drafts[key] = (now + 120, text, capture)
         return key
 
     def take(self, key):
+        return self.take_entry(key)[0]
+
+    def take_entry(self, key):
         with self._lock:
-            deadline, text = self._drafts.pop(key, (0, ''))
-        return text if deadline > monotonic() else ''
+            deadline, text, capture = self._drafts.pop(key, (0, '', b""))
+        return (text, capture) if deadline > monotonic() else ('', b"")
 
 
 class _NotifyIcon(ctypes.Structure):
@@ -139,17 +143,17 @@ class _WinTray:
 
 
 def _run(endpoint, drafts, stopping, change_server, hotkey):
-    from tkinter import Button, Entry, Frame, Label, Menu, StringVar, Tk
+    from tkinter import Button, Entry, Frame, Label, Menu, StringVar, TclError, Tk
     import window_control as windows
 
     api = windows.native()  # Set Per-Monitor V2 before creating the first control.
     root = Tk(className='RelayCommandBar')
     root.withdraw()
-    root.title('Relay command bar')
+    root.title('Relay Spotlight')
     root.attributes('-topmost', True)
     body = Frame(root, bg='#172132', padx=18, pady=16)
     body.pack(fill='both', expand=True)
-    Label(body, text='Relay', font=('Segoe UI Semibold', 15), bg='#172132', fg='#f2f5fb').pack(anchor='w')
+    Label(body, text='Relay Spotlight', font=('Segoe UI Semibold', 15), bg='#172132', fg='#f2f5fb').pack(anchor='w')
     command = StringVar(root)
     status = StringVar(root)
     entry = Entry(body, textvariable=command, font=('Segoe UI', 15), bg='#25354d', fg='#f2f5fb',
@@ -157,29 +161,27 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
     entry.pack(fill='x', pady=(8, 12), ipady=9)
     original = None
     context = ''
-    if hotkey not in _HOTKEYS:
-        hotkey = 'Ctrl+/'
+    captured = b""
+    hotkey = spotlight.hotkey(hotkey)
 
     def open_relay():
         webbrowser.open(endpoint + '/')
 
     def close_bar(*_):
-        nonlocal context, original
+        nonlocal context, original, captured
         context = ''
+        captured = b""
         original = None
         command.set('')
         root.withdraw()
 
     def forward(*_):
-        text = command.get().strip()
-        if not text:
-            status.set('Type a message to open a Relay draft.')
+        try:
+            payload = spotlight.draft_text(command.get(), context, captured=bool(captured))
+        except ValueError as exc:
+            status.set(str(exc))
             return
-        if len(text) > 4000:
-            status.set('Keep the message under 4,000 characters.')
-            return
-        payload = text + ('\n\nSelected context from Windows\n' + context if context else '')
-        key = drafts.add(payload)
+        key = drafts.add(payload, captured)
         if not key:
             status.set('Relay could not open the draft. Try again when Relay is ready.')
             return
@@ -232,13 +234,66 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
 
         root.after(120, observe)
 
+    def quick(kind):
+        command.set(spotlight.QUICK_DRAFTS[kind])
+        entry.focus_force()
+
+    def clipboard(summarize):
+        nonlocal context
+        try:
+            text = spotlight.clipboard_text(root.clipboard_get())
+        except (TclError, ValueError) as exc:
+            status.set(str(exc) if isinstance(exc, ValueError) else 'The Windows clipboard has no plain text.')
+            return
+        if summarize:
+            context = text
+            quick('clipboard')
+        else:
+            entry.insert('insert', text)
+            entry.focus_force()
+        status.set('Review the clipboard text in Relay before sending.')
+
+    def capture_active():
+        nonlocal captured
+        captured = b""
+        if original is None:
+            status.set('No supported application window was active.')
+            return
+        target = original
+        root.withdraw()
+
+        def observe():
+            nonlocal captured
+            try:
+                captured = spotlight.capture_window(api, target)
+                if not command.get().strip():
+                    quick('capture')
+                status.set('Window captured. Review it in Relay before sending.')
+            except (OSError, ValueError):
+                status.set('Could not capture the original window. Open Spotlight again.')
+            finally:
+                root.deiconify()
+                root.lift()
+                entry.focus_force()
+
+        root.after(120, observe)
+
     controls = Frame(body, bg='#172132')
     controls.pack(fill='x')
-    Button(controls, text='Read active window / selection', command=read_selection).pack(side='left')
-    Button(controls, text='Open draft in Relay', command=forward).pack(side='right')
+    for column, (label, action) in enumerate((
+        ('Capture window', capture_active), ('Read selection', read_selection),
+        ('Summarize clipboard', lambda: clipboard(True)), ('Paste', lambda: clipboard(False)),
+        ('Bambu status', lambda: quick('printer')), ('Google Home status', lambda: quick('home')),
+    )):
+        Button(controls, text=label, command=action).grid(row=column//3, column=column%3,
+                                                        sticky='ew', padx=3, pady=3)
+    for column in range(3):
+        controls.columnconfigure(column, weight=1)
+    Button(body, text='Open in Relay', command=forward).pack(anchor='e', pady=(8, 0))
     Label(body, textvariable=status, bg='#172132', fg='#b0bed1', font=('Segoe UI', 10)).pack(anchor='w', pady=(10, 0))
     root.bind('<Return>', forward)
     root.bind('<Escape>', close_bar)
+    root.protocol('WM_DELETE_WINDOW', close_bar)
     root.update_idletasks()
 
     def menu_at(x, y):
@@ -306,7 +361,7 @@ def start(endpoint, drafts, stopping, change_server, hotkey):
 
                 Thread(target=disconnect, name='Relay tray shutdown', daemon=True).start()
                 for raw in child.stdout:
-                    if len(raw) > 12000:
+                    if len(raw) > spotlight.MAX_DRAFT_MESSAGE:
                         break
                     try:
                         message = json.loads(raw)
@@ -316,7 +371,10 @@ def start(endpoint, drafts, stopping, change_server, hotkey):
                         break
                     operation = message.get('operation')
                     if operation == 'draft' and isinstance(message.get('draft'), str) and len(message['draft']) <= 7000:
-                        answer = drafts.add(message['draft'])
+                        try:
+                            answer = drafts.add(message['draft'], spotlight.capture_bytes(message.get('capture', '')))
+                        except ValueError:
+                            answer = ''
                     elif operation in ('restart', 'quit'):
                         answer = change_server(operation == 'restart')
                     else:
@@ -364,8 +422,8 @@ class _TrayLink:
         except Empty:
             return ''
 
-    def add(self, draft):
-        return self.request('draft', draft=draft)
+    def add(self, draft, capture=b""):
+        return self.request('draft', draft=draft, capture=spotlight.capture_message(capture))
 
     def change_server(self, restart):
         return self.request('restart' if restart else 'quit')

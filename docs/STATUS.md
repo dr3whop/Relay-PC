@@ -19,6 +19,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### v1.1.0 development
 
+Windows Spotlight stages quick prompts, captures, clipboard text and device status questions from Alt+Space. Review each draft in Personal. [Setup and verification](BUILD.md#windows-spotlight)
+
 Canvas previews STL and 3MF with P1S build-volume fit, approximate overhang area and first-generation AMS mapping. [Preview contract and tests](BUILD.md#visual-3d-print-studio)
 
 Quick Share delivers files or links to explicitly allowed projects, or sends links to the Windows clipboard. Local service wake uses the existing GPU queue. [Setup and verification](BUILD.md#quick-share-and-service-wake)

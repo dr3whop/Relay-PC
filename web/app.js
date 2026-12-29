@@ -445,6 +445,10 @@ async function unlock(code,fromLauncher=false){
           const combined=previous.trimEnd()+(previous.trim()?'\n\n':'')+result.draft;
           if(combined.length>12000)throw Error('The existing draft and command bar text exceed the message limit.');
           $('prompt').value=combined;
+          if(result.attachment&&!files.includes(result.attachment)){
+            await refresh();
+            useFile(result.attachment);
+          }
           saveDraft();renderComposer();focusPrompt();
           notify(previous.trim()?'Command bar text added to your draft.':'Review your command bar draft before sending.');
         }

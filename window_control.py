@@ -63,7 +63,7 @@ def target(root, *, minimized=False, dialogs=False):
             and root.title and root.title.strip() and root.app_name):
         return None
     if (root.app_name.lower() in _BLOCKED or "relay · local assistant" in root.title.lower()
-            or root.title in ("Program Manager", "Windows Input Experience", "Relay command bar")):
+            or root.title in ("Program Manager", "Windows Input Experience", "Relay command bar", "Relay Spotlight")):
         return None
     return Target(root.surface_handle, root.pid, root.process_generation,
                   root.app_name, root.title)

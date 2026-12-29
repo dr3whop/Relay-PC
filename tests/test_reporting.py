@@ -44,6 +44,14 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(changed["ok"])
         self.assertEqual(changed["missing"], set(required))
 
+    def test_hosted_failure_output_exposes_only_static_python_test_ids(self):
+        public = "tests.test_fixture.Demo.test_failure"
+        passed = "tests.test_fixture.Demo.test_success"
+        private = "tests.test_fixture.Demo.test_parameter(value='private fixture')"
+        result = report.summarize([public], [public, passed, private],
+                                  [(public, "FAIL"), (passed, "PASS"), (private, "ERROR")])
+        self.assertEqual(report.python_failure_ids(result), [(public, "FAIL")])
+
     def test_no_cases_duplicates_and_incomplete_results_do_not_pass(self):
         for required, names, results in (
             ([], [], []), ([], ["a"], [("a", "PASS")]),

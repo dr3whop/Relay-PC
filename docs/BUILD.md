@@ -70,6 +70,12 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Windows Spotlight
+
+`noca_win.tray` runs the Windows notification icon and overlay in the existing child process. `spotlight_bar.py` validates the hotkey settings, snapshots only the original active client window and limits draft clipboard text and images. The tray passes the browser an opaque one-use ID. Redeem it in signed-in Personal within two minutes to attach the capture and review the draft. No model or device action runs until the draft is sent.
+
+Run `python -m unittest tests.test_spotlight_bar tests.test_quick_tray`, the WebKit handoff smoke, and `Check.cmd --no-pause`. Set `RELAY_TRAY_HOTKEY=Ctrl+/` for the previous key or `RELAY_NO_TRAY=1` to disable the overlay on the next start.
+
 ## Visual 3D Print Studio
 
 `/api/mesh-preview` reads the authorized Workspace file using the same ownership checks as Download. `visual_3d_studio.preview` measures the complete, bounded mesh and samples up to 3,200 triangles for rendering. P1S fit compares its three unrotated extents with 256 mm. The overhang percentage estimates downward surfaces steeper than 45° above the first 0.2 mm. Check support and placement again in the slicer.
