@@ -12,14 +12,15 @@ from zipfile import BadZipFile, ZipFile
 from desk import check
 import project_spaces
 import projects
+import reflex_engine
 
 
 from system_watchdog import REFLEX_SERVICES, local_service_status
 
 
 EXTENSIONS = {".3mf", ".stl", ".xlsx", ".pdf"}
-DEFAULTS = dict(folder="", organize=False, service="", announce=False, printer=False, pause=False)
-ACTIVE_PRINTS = {"RUNNING", "PREPARE", "PAUSE"}
+_ORIGINAL = dict(folder="", organize=False, service="", announce=False, printer=False, pause=False)
+DEFAULTS = _ORIGINAL | reflex_engine.DEFAULTS
 
 
 @dataclass
@@ -40,8 +41,8 @@ class Reflexes:
         self.folder_snapshot = None
         self.new_files = set()
         self.service_status = None
-        self.print_state = ""
         self.print_alerts = set()
+        self.devices = reflex_engine.DeviceTransitions()
 
     def reset(self):
         generation = self.generation
@@ -91,20 +92,18 @@ class Reflexes:
         self.emit("Local service changed", f"{label}: {detail}.", f"{label}: {detail}.",
                   action, (config["service"],) if action else ())
 
-    def observe_print(self, config, snapshot, alerts):
+    def observe_print(self, config, snapshot, alerts, *, options=None, printer=None):
         if not config["printer"]:
             return
         state = str(snapshot.get("print_state") or "").upper()
-        if state == "FINISH" and self.print_state in ACTIVE_PRINTS:
-            self.emit("Print finished", "The Bambu P1S reported that the print finished.",
-                      "The Bambu P1S reported that the print finished.")
-        self.print_state = state
+        self.devices.observe_print(config, snapshot, options, printer, self.emit)
         for alert in alerts:
             if alert["id"] in self.print_alerts:
                 continue
             job = snapshot.get("job_id")
             pause = config["pause"] and state == "RUNNING" and bool(job)
-            self.emit("Printer alert", alert["message"], alert["message"], "Pause this print" if pause else "",
+            label = "Filament runout" if alert.get("kind") == "ams_runout" else "Printer alert"
+            self.emit(label, alert["message"], alert["message"], "Pause this print" if pause else "",
                       (job, alert["id"]) if pause else ())
         self.print_alerts = {alert["id"] for alert in alerts}
 
@@ -203,12 +202,24 @@ def poll(core):
         with core.lock:
             if not core.stopping.is_set() and core.reflexes.generation == generation:
                 core.reflexes.observe_service(config, result)
+    if config["home_entity"]:
+        with core.lock:
+            if core.stopping.is_set() or core.reflexes.generation != generation:
+                return
+            options = reflex_engine.connection(core)
+        value = reflex_engine.read_state(options, config["home_entity"])
+        with core.lock:
+            if (not core.stopping.is_set() and core.reflexes.generation == generation
+                    and reflex_engine.connection(core) == options):
+                core.reflexes.devices.observe_home(config, options, value, core.reflexes.emit)
 
 
 def _apply(core, item, config):
     from orchestrator import bridge_action
 
-    if item.action == "Move to Reviewed":
+    if item.target and item.target[0] in ("home_scene", "print_scene") and item.action.startswith("Run scene."):
+        reflex_engine.apply_scene(core, item, config)
+    elif item.action == "Move to Reviewed":
         from file_organizer import _check_category, _move_file
         folder, file, identity = item.target
         check(config["folder"] == folder and config["organize"], "That folder reflex changed.")
@@ -247,16 +258,19 @@ def dispatch(core, session, pc, project, data):
         if op == "settings" and data.keys() == {"op"}:
             return settings(core)
         if op == "save" and data.keys() == {"op", "settings"}:
-            config = data["settings"]
-            check(type(config) is dict and config.keys() == DEFAULTS.keys()
-                  and all(type(config[key]) is type(value) for key, value in DEFAULTS.items()),
+            changes = data["settings"]
+            check(type(changes) is dict and _ORIGINAL.keys() <= changes.keys() <= DEFAULTS.keys()
+                  and all(type(value) is type(DEFAULTS[key]) for key, value in changes.items()),
                   "Check the event reflex settings.")
+            previous = settings(core)
+            config = previous | changes
+            reflex_engine.validate(config)
             if config["folder"]:
                 _folder(config["folder"])
             check(not config["service"] or config["service"] in REFLEX_SERVICES, "Choose a local service.")
             check((not config["organize"] or config["folder"]) and (not config["pause"] or config["printer"])
                   and (not config["announce"] or config["service"]), "Enable the corresponding watch first.")
-            if config != settings(core):
+            if config != previous:
                 core.persist("event_reflexes", json.dumps(config))
                 core.reflexes.reset()
             return config

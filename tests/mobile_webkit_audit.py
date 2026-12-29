@@ -341,6 +341,41 @@ def exercise_connections(page, *, manage=False):
     click(page, '#dialog [data-do="close"]')
 
 
+def exercise_reflexes(page, core, *, owner):
+    with core.lock:
+        saved = core.pref("event_reflexes")
+        core.reflexes.emit("Home device changed", "sensor.private_fixture reported a new state.",
+                          "A watched home device reported a change.", "Run scene.fixture")
+    try:
+        page.evaluate("refresh(true)")
+        click(page, "#workspaceStatus")
+        panel = page.locator("#activityReflexes")
+        panel.get_by_text("Home device changed", exact=True).wait_for()
+        assert not page.evaluate(AUDIT)["violations"]
+        if owner:
+            assert panel.get_by_role("button", name="Approve", exact=True).count() == 1
+            click(page, '#dialog [data-do="close"]')
+            click(page, '#workspaceStatus')
+            click(page, '#dialog [data-do="recurrences"]')
+            click(page, '#page [data-do="reflexSettings"]')
+            form = page.locator("#reflexForm")
+            form.get_by_label("Home Assistant entity").fill("sensor.fixture")
+            form.get_by_label("Scene after a home state change").fill("scene.fixture")
+            with page.expect_response(lambda r:r.url.endswith("/api/event_reflexes") and r.ok):
+                form.get_by_role("button", name="Save watches", exact=True).click()
+            assert json.loads(core.pref("event_reflexes"))["home_scene"] == "scene.fixture"
+            page.locator("#dialog").wait_for(state="hidden")
+        else:
+            assert panel.get_by_role("button").count() == 0
+            assert "sensor.private_fixture" not in panel.inner_html()
+            assert "scene.fixture" not in panel.inner_html()
+            click(page, '#dialog [data-do="close"]')
+    finally:
+        with core.lock:
+            core.persist("event_reflexes", saved)
+            core.reflexes.reset()
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -442,6 +477,14 @@ def run(options, base, pin, core):
     try:
         with (sync_playwright() as playwright, playwright.webkit.launch() as browser,
               paired_proxy(base,paired) as phone_url):
+            if core:
+                with browser.new_context(viewport={"width":1440,"height":900},color_scheme="dark") as context:
+                    page=context.new_page()
+                    token=headers["Authorization"].removeprefix("Bearer ")
+                    page.add_init_script(f"localStorage.setItem('relay.device',{json.dumps(token)});")
+                    page.goto(base)
+                    page.locator("#shell").wait_for()
+                    exercise_reflexes(page,core,owner=True)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -485,6 +528,8 @@ def run(options, base, pin, core):
                                   f"{len(measurements)} surfaces, dock {dock:.0f}px, reconnect {ms:.0f}ms",flush=True)
                             if core and width in (390,402):
                                 exercise_connections(page,manage=owner)
+                            if core and width==402 and not owner and scheme=="dark":
+                                exercise_reflexes(page,core,owner=False)
                             if not owner and scheme=="dark" and width==(options.width or 402):
                                 exercise_phone(page,base,paired,core)
     finally:

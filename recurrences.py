@@ -575,6 +575,7 @@ def watch_prints(core):
     from bambu_printer_bridge import BambuPrinterBridge, BambuPrinterError
     from orchestrator import bridge_settings
     from event_reflexes import settings as reflex_settings
+    from reflex_engine import connection as scene_connection
     from episodic_memory import record_printer
     from tool_provisioner import enabled
 
@@ -585,10 +586,13 @@ def watch_prints(core):
             if core.stopping.is_set():
                 return
             settings = bridge_settings(core, "bambu_printer_bridge") if "maker" in enabled(core) else {}
+            quick_watch = reflex_settings(core)["printer"]
         if settings != previous:
             core.print_watchdog.reset()
             with core.lock:
-                core.reflexes.print_state = ""
+                core.reflexes.devices.print_state = ""
+                core.reflexes.devices.print_job = None
+                core.reflexes.devices.cooldown = None
                 core.reflexes.print_alerts.clear()
             previous = settings
             active_print = None
@@ -606,7 +610,10 @@ def watch_prints(core):
                         return
                     if "maker" in enabled(core) and bridge_settings(core, "bambu_printer_bridge") == settings:
                         core.print_watchdog.observe(snapshot)
-                        core.reflexes.observe_print(reflex_settings(core), snapshot, core.print_watchdog.view()["alerts"])
+                        config = reflex_settings(core)
+                        core.reflexes.observe_print(config, snapshot, core.print_watchdog.view()["alerts"],
+                                                    options=scene_connection(core) if config["finish_scene"] else None,
+                                                    printer=settings)
                         state = snapshot.get("print_state")
                         if state in {"FINISH", "FAILED"} and active_print:
                             try:
@@ -617,7 +624,7 @@ def watch_prints(core):
                             active_print = snapshot
                         elif state != "PAUSE":
                             active_print = None
-        core.stopping.wait(30)
+        core.stopping.wait(5 if quick_watch else 30)
 
 
 def tick(core):

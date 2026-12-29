@@ -27,6 +27,8 @@ Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio.
 
 Use Settings → Connections to set up Bambu LAN telemetry or Google Home through Home Assistant. Paired phones can check connection status. [Device setup](docs/APPS.md#device-setup)
 
+Use **Schedules → Event reflexes** to watch Bambu print transitions and Home Assistant state changes. Review optional scenes from Activity on the PC. A paired phone can read the event notices.
+
 In paired Chat, ask “Create a photo of a dog” to render a new image with the PC’s configured ComfyUI and Media pack, or “Find an existing public photo of a dog” for a credited Wikimedia result. Images saved from paired Chat stay in that device’s Workspace.
 
 Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Qwen4 35B Ora can handle semantic routing as Relay’s single resident model and choose a tool or plan several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.

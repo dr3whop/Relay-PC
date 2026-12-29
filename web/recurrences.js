@@ -306,7 +306,8 @@ function setupRecurrences(cache){
     cleanup();
     if(!eligible())return;
     screen('Schedules','Personal · '+(data.offline?'Offline':'Standard')+' profile · This PC sign-in only',
-      btn('tasks','View tasks','ListChecks'),
+      btn('tasks','View tasks','ListChecks')+
+      (data.offline?'':btn('reflexSettings','Event reflexes','Bell','secondary')),
       '<section class="stack" id="recurrencePanel"><div class="rec-head">'+
       '<div><strong id="recZone">Checking Windows time…</strong><p class="small">Keep Relay running and Personal selected. Signing out removes these schedules.</p></div>'+
       '<button class="secondary" id="recNew" type="button" aria-controls="recForm" aria-expanded="false" disabled>'+I('Plus')+'New schedule</button></div>'+
