@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Verified print-log reports
+
+Today sends the selected Workspace CSV or XLSX and a request identifier to `/api/goal-report`. In `goal_ledger.start`, bind the report to the authenticated session, selected Workspace revision and source digest. Insert the job and three durable step records in one SQLite transaction inside the existing Relay queue. Each step has an operation ID and a verification receipt. The UI receives step counts and the job link.
+
+`Relay.process_one` calls `goal_ledger.execute` to read the log, check the arithmetic against the source grams and publish the text report. Final publication and the last receipt commit together. On startup `goal_ledger.recover` can requeue a read or calculation once. An interrupted publication needs review. Stop preserves verified receipts and prevents the next step. This workflow uses the existing workbook format and requires no model, GPU or network access.
+
+Run `python -m unittest tests.test_goal_ledger`, `node --test tests/test_assistant_center.js` and the Windows suite. In Edge and paired WebKit, upload a sample print log to the current Workspace, start the report and reconnect to the same result. To roll back, stop unfinished reports through Tasks and revert the Today entry point and worker changes after closing Relay. Keep the SQLite tables and use the existing verified profile backup procedure if recovery is required.
+
 ## Reviewed watches
 
 The semantic `watch_draft` capability returns a read-only draft. `/api/watch-plan` checks the same job, actor and project again at review and enable time. A paired browser can preview its own draft. Only a signed-in Personal PC can enable a schedule. File checks stay within the authorized Workspace. Public HTTPS checks reuse the pinned public connection reader. Printer checks require the same identified print, a fresh cached reading, and unchanged printer configuration.

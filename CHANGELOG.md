@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Verified print-log reports.** Today starts a scoped report from a Workspace CSV or XLSX, shows verified progress and reconnects to the same report.
+
 - **Reviewed watches.** Draft a local file, public page, or current print watch in Chat, then review its expiration and quiet hours on the PC.
 
 - **Today.** See scoped tasks, upcoming Personal checks, and existing printer and PC status in one view.

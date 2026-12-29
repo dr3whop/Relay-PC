@@ -478,6 +478,32 @@ def exercise_watch_plan(page, core, headers, base):
     print("Chat watch preview and explicit PC confirmation passed.",flush=True)
 
 
+def exercise_goal_report(page, core, base, headers, filename):
+    headers = dict(headers, **{"Content-Type": "application/octet-stream"})
+    upload = request.Request(base+"/api/upload?name="+filename, headers=headers,
+                             data=b"Part,Planned_g,Used_g\nTray,20,24\nHandle,40,39\n")
+    with OPENER.open(upload, timeout=10) as response:
+        name = json.load(response)["name"]
+    page.evaluate("refresh(true)")
+    click(page, '#primaryViews [data-do="today"]')
+    page.get_by_role("button", name="Start print-log report").click()
+    page.get_by_label("Workspace print log").select_option(name)
+    with page.expect_response(lambda r: r.url.endswith("/api/goal-report") and r.ok) as result:
+        page.get_by_role("button", name="Start report", exact=True).click()
+    jid = result.value.json()["id"]
+    assert core.job(jid)["state"] == "queued"
+    assert core.process_one()
+    assert core.job(jid)["state"] == "done"
+    page.reload()
+    click(page, '#primaryViews [data-do="today"]')
+    page.get_by_text("3 of 3 steps verified · Done",exact=True).wait_for()
+    assert not page.evaluate(AUDIT)["violations"]
+    page.get_by_role("button",name="Print-log report",exact=True).click()
+    page.get_by_text("Used 63 g minus planned 60 g equals 3 g.",exact=False).wait_for()
+    assert len(core.many("SELECT id FROM report_goals WHERE id=?",jid)) == 1
+    print("Verified print-log report reopened from Today without resubmission.",flush=True)
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -637,6 +663,7 @@ def run(options, base, pin, core):
                             if core and width==402 and not owner and scheme=="dark":
                                 exercise_reflexes(page,core,owner=False)
                                 exercise_paired_share(page,core,share_project)
+                                exercise_goal_report(page,core,base,auth,"Paired-report.csv")
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
                             if not owner and scheme=="dark" and width==(options.width or 402):
@@ -675,5 +702,7 @@ if __name__=="__main__":
                 if core:
                     exercise_watch_plan(page,core,{"Origin":url,"Content-Type":"application/json",
                                                   "X-Relay":"1","Authorization":"Bearer "+token},url)
+                    exercise_goal_report(page,core,url,{"Origin":url,"X-Relay":"1",
+                                         "Authorization":"Bearer "+token},"PC-report.csv")
         else:
             run(args,url,pin,core)
