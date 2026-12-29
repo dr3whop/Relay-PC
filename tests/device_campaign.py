@@ -66,10 +66,61 @@ def uploads(base, phone):
     return rejected,accepted
 
 
+def stateful_checks(page):
+    owner = page.evaluate("data.pc")
+    click(page, "[data-shell-view=chat]")
+    if owner:
+        page.evaluate("chooseMode(plainChatChoice)")
+    page.locator("#prompt").fill("Queue this disposable draft while the connection changes.")
+    with page.expect_response(lambda r:r.url.endswith("/api/submit") and r.ok) as request:
+        click(page, "#send")
+    task = request.value.json()
+    stop = page.locator('[data-do="cancel"][data-id="'+task["id"]+'"]').filter(visible=True).first
+    stop.wait_for()
+
+    # Drop the transport with the chat still open. Only the status stream
+    # reconnects. A queued submission must never be sent again.
+    page.context.set_offline(True)
+    page.evaluate("dispatchEvent(new Event('offline'))")
+    if not owner:
+        wait_js(page, "document.querySelector('#relayConnection').dataset.state==='reconnecting'")
+    page.context.set_offline(False)
+    with page.expect_response(lambda r:r.url.endswith("/api/status") and r.ok):
+        page.evaluate("""() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+        }""")
+    with page.expect_response(lambda r:r.url.endswith("/api/action") and r.ok):
+        stop.click()
+    packet = page.evaluate("(id)=>api('progress',{id})",task["id"])
+    assert packet["state"]=="cancelled"
+
+    page.evaluate("document.querySelector('#foot [data-do=diagnose]').click()")
+    page.get_by_text("Logical CPUs" if owner else "This paired browser is connected to Relay.",exact=True).wait_for()
+    assert not page.evaluate(AUDIT)["violations"]
+    click(page, "#dialog [data-do=close]")
+
+    if owner:
+        click(page, '[data-do=spacePicker]')
+        click(page, '[data-do=spaceNew]')
+        page.locator("#spaceName").fill("Campaign isolated project")
+        with page.expect_navigation(wait_until="load"):
+            click(page, '[data-do=spaceCreate]')
+        wait_js(page, "Boolean(data?.workspace?.project&&data.workspace.project!=='owner')")
+        assert not page.evaluate("(topic)=>data.topics.some(row=>row.topic===topic)",task["topic"])
+        click(page, '[data-do=spacePicker]')
+        page.locator("#spaceChoice").select_option("owner")
+        with page.expect_navigation(wait_until="load"):
+            click(page, '[data-do=spaceSelect]')
+        wait_js(page, "data?.workspace?.project==='owner'")
+    print("Send, reconnect, Stop and status checks passed"+("; project scopes stayed isolated" if owner else ""),flush=True)
+
+
 def crawl(page, seed, count):
     rng = random.Random(seed)
     failures = []
     page.on("pageerror",lambda exc: failures.append(str(exc)))
+    stateful_checks(page)
     selectors = ["[data-shell-view=chat]","[data-shell-view=files]","#workspaceStatus",
                  "[data-shell-view=settings]","connections","theme","restore","compose"]
     # Verify visible Quick Actions even when it is not selected by the seed.

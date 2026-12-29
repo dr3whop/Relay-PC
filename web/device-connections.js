@@ -113,8 +113,16 @@ async function openDeviceConnections(){
     }
     if(cmd==='save'&&!working&&choice){verify('save');return}
     if(cmd==='try'){
+      if(!active()||busy||isUploading||voice.active)return;
       closePop();
+      if($('prompt').value.trim()||files.length||chatLinks.ids().length||pcFiles.request().targets.length||due||branchDraft){
+        notify('Your draft is still here. Open a new chat to try this connection.');
+        return;
+      }
+      const session=ticket,generation=pageGeneration;
       await navigate('new');
+      if(ticket!==session||pageGeneration!==generation+1||view!=='new'||$('prompt').value.trim())return;
+      chooseMode('chat');
       $('prompt').value='Show my device connection status.';
       $('prompt').dispatchEvent(new Event('input',{bubbles:true}));
       focusPrompt();

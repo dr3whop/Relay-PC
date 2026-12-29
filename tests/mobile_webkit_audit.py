@@ -289,6 +289,23 @@ def exercise_connections(page, *, manage=False):
     from unittest.mock import Mock, patch
     import connections
 
+    click(page, '[data-shell-view="chat"]')
+    prompt = page.locator("#prompt")
+    draft = "Keep this unfinished draft"
+    prompt.fill(draft)
+    click(page, '[data-shell-view="settings"]')
+    click(page, '[data-do="deviceConnections"]')
+    click(page, '[data-device-action="try"]')
+    page.locator("#dialog").wait_for(state="hidden")
+    assert prompt.input_value()==draft
+
+    prompt.fill("")
+    click(page, '[data-shell-view="settings"]')
+    click(page, '[data-do="deviceConnections"]')
+    click(page, '[data-device-action="try"]')
+    wait_js(page, "document.querySelector('#prompt').value==='Show my device connection status.'")
+    prompt.fill("")
+
     click(page, '[data-shell-view="settings"]')
     click(page, '[data-do="deviceConnections"]')
     panel = page.locator("#deviceConnections")
