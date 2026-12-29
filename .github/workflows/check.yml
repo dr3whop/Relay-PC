@@ -10,7 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -37,11 +37,8 @@ jobs:
           @'
           import unittest
 
-          suite = unittest.defaultTestLoader.discover("tests")
-          result = unittest.TestResult()
-          suite.run(result)
-          for test, _ in result.errors + result.failures + result.skipped:
-              print(test.id())
+          suite = unittest.defaultTestLoader.discover("tests", top_level_dir=".")
+          unittest.TextTestRunner().run(suite)
           '@ | .\.venv\Scripts\python.exe -E -s -B -
       - name: Audit iPhone layouts in WebKit
         shell: pwsh

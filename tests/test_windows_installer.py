@@ -87,7 +87,7 @@ class WindowsInstallerTests(TestCase):
             image = b"MZ" + b"\0" * 100_000
 
             def compile_inno(command, *, cwd, check):
-                self.assertEqual(command[0], str(compiler))
+                self.assertTrue(Path(command[0]).samefile(compiler))
                 self.assertTrue((cwd / "payload" / "Start Relay.cmd").is_file())
                 self.assertIn(f"/DRelayVersion={installer.VERSION}", command)
                 self.assertNotIn("dist", cwd.parts)
