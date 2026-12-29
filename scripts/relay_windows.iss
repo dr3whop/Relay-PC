@@ -39,11 +39,25 @@ Name: "{code:DesktopFolder}\Pair Phone"; Filename: "{app}\Phone.cmd"; WorkingDir
 Filename: "{app}\Start Relay.cmd"; Description: "Launch Relay now"; WorkingDir: "{app}"; Flags: postinstall skipifsilent nowait shellexec unchecked
 
 [UninstallDelete]
+#ifdef RelayBundledRuntime
+Type: filesandordirs; Name: "{app}\installer-runtime"
+Type: filesandordirs; Name: "{app}\installer-wheels"
+#endif
 Type: files; Name: "{app}\.relay-installed"
 
 [Code]
 var
   PythonCommand, PythonArgs: String;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  EnvDir: String;
+begin
+  EnvDir := ExpandConstant('{app}\.venv');
+  if (CurUninstallStep = usUninstall) and FileExists(EnvDir + '\relay-setup-owned') then
+    if not DelTree(EnvDir, True, True, True) then
+      Log('Relay could not remove its generated Python environment.');
+end;
 
 function IsSmoke: Boolean;
 var
@@ -86,9 +100,17 @@ begin
   Result := '';
   AppDir := ExpandConstant('{app}');
   if DirExists(AppDir + '\.git') or FileExists(AppDir + '\.git') or
-    ((FileExists(AppDir + '\relay.py') or DirExists(AppDir + '\.venv')) and
+    ((FileExists(AppDir + '\relay.py') or DirExists(AppDir + '\.venv') or
+      DirExists(AppDir + '\installer-runtime') or DirExists(AppDir + '\installer-wheels')) and
      not FileExists(AppDir + '\.relay-installed')) then begin
     Result := 'Choose a separate folder for this installation. Setup does not overwrite source or Git checkouts.';
+    exit;
+  end;
+#ifdef RelayBundledRuntime
+  exit;
+#else
+  if IsSmoke and (GetEnv('RELAY_SMOKE_BUNDLED_ONLY') = '1') then begin
+    Result := 'This verification needs the installer with bundled Python.';
     exit;
   end;
   TestPython := GetEnv('RELAY_INSTALLER_PYTHON');
@@ -99,7 +121,8 @@ begin
     if VerifyPython('py.exe', '-3') then exit;
     if VerifyPython('python.exe', '') then exit;
   end;
-  Result := 'Install 64-bit Python 3.11 or newer from python.org, then run Relay Setup again.';
+  Result := 'Install 64-bit Python 3.11 or newer and run Relay Setup again, or use the self-contained Relay installer.';
+#endif
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -109,14 +132,24 @@ begin
   if CurStep <> ssPostInstall then exit;
   if not SaveStringToFile(ExpandConstant('{app}\.relay-installed'), '{#RelayVersion}' + #13#10, False) then
     RaiseException('Relay could not record the installation directory.');
+#ifdef RelayBundledRuntime
+  if not VerifyPython(ExpandConstant('{app}\installer-runtime\python.exe'), '') then
+    RaiseException('Relay could not start its bundled 64-bit Python runtime.');
+  WizardForm.StatusLabel.Caption := 'Installing Relay from the bundled offline wheel cache...';
+#else
   WizardForm.StatusLabel.Caption := 'Preparing the Relay Python environment. This can take a few minutes...';
+#endif
   ShowMode := SW_SHOW;
   if WizardSilent then ShowMode := SW_HIDE;
   if not Exec(PythonCommand, PythonArgs + ' -E -s -B "' +
     ExpandConstant('{app}\scripts\prepare_windows_install.py') + '"', ExpandConstant('{app}'),
     ShowMode, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then begin
     Log('Relay Python preparation failed.');
-    RaiseException('Relay could not prepare its Python packages. Check the internet connection and run Setup again.');
+#ifdef RelayBundledRuntime
+    RaiseException('Relay could not prepare its bundled Python packages. Verify the installer checksum and run Setup again.');
+#else
+    RaiseException('Relay could not download its Python packages. Check your connection or use the self-contained installer.');
+#endif
   end;
 
 end;

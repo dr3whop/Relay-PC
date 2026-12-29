@@ -15,10 +15,10 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 </style>
 </head>
 <body><main>
-<header><img src="web/logo.svg" alt=""><h1>Relay v1.0.0</h1><strong>Windows setup guide</strong></header>
+<header><img src="web/logo.svg" alt=""><h1>Relay v1.1.0</h1><strong>Windows setup guide</strong></header>
 <section>
 <h2>Quick start on this PC</h2>
-<p><a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0"><b>Download Windows Installer (Relay-Setup-v1.0.0.exe)</b></a> and its SHA-256 checksum.</p>
+<p><a href="docs/BUILD.md#self-contained-windows-setup"><b>Relay-Setup-v1.1.0.exe</b></a> bundles 64-bit Python and Python packages. Verify its SHA-256 checksum before running Setup. The <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0">published v1.0.0 installer</a> is also available.</p>
 <p><b>Already installed?</b> Double-click <b>Start Relay.cmd</b>, enter the code from the Relay window in your browser, and type a question in <b>Chat</b> with <b>Auto</b> on. Keep the Relay window open.</p>
 <p><b>First run or upgrade?</b> Follow <a href="FIRST_SESSION.html">the checklist</a>. Before upgrading, stop Relay and back up the app and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All versions use that same data folder. Start only one copy at a time.</p>
 <p>Once configured, double-click <b>Start with Qwen.cmd</b> or a desktop shortcut to that file. The launcher checks LM Studio and loads Qwen if needed, then opens <a href="http://127.0.0.1:8765/">Relay</a> in your browser. Keep the Relay window running. Restore it from the taskbar for the unlock code.</p>
@@ -30,7 +30,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <h2>1 &nbsp; Start on your PC</h2>
 <ol>
 <li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> 3.11 or newer. Python 3.12 is the tested release setup. If you use the Python Install Manager, install a runtime too.</li>
-<li>Download <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0">Relay-Setup-v1.0.0.exe</a> and run it as your regular Windows user. Use the default <code>%LOCALAPPDATA%\Programs\Relay-PC</code> or choose a separate installation folder. Setup needs internet for packages from PyPI.</li>
+<li>Run <b>Relay-Setup-v1.1.0.exe</b> as your regular Windows user. Use the default <code>%LOCALAPPDATA%\Programs\Relay-PC</code> or choose a separate installation folder. The self-contained installer uses its own Python and wheels. Setup built without the offline cache uses installed Python and downloads packages from PyPI.</li>
 <li>Open <b>Relay</b> from the Desktop or Start menu. The <b>Start Relay with Qwen</b> and <b>Pair Phone</b> shortcuts are also available. For source downloads, extract the ZIP and use <b>Start Relay.cmd</b>.</li>
 <li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC and enter the unlock code in the Relay window. Each PC launch gets a new code. Keep it private.</li>
 </ol>

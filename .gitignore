@@ -588,6 +588,9 @@
 
 # Windows installer build output
 /dist/
+installer-runtime/
+installer-wheels/
+*.whl
 /build/
 *.exe
 !/scripts/

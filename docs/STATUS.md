@@ -17,7 +17,9 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
-### v1.1.0 development
+### v1.1.0
+
+Windows Setup can bundle official CPython 3.13.17 for x64 and the packages in `requirements.txt`. CI builds the self-contained and online installers, checks both, and attaches the self-contained build as a workflow artifact. [Setup, smoke test and verification](BUILD.md#self-contained-windows-setup)
 
 Windows Spotlight stages quick prompts, captures, clipboard text and device status questions from Alt+Space. Review each draft in Personal. [Setup and verification](BUILD.md#windows-spotlight)
 
