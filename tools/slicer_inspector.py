@@ -438,22 +438,32 @@ def _summarize_plate(index, sliced, filaments, model, project, gcode_data, mappi
 
 
 def inspect_slicer_file(path, *, ams_mapping=None):
-    """Return print estimates, filament routes, and P1S preflight warnings."""
+    """Inspect a local file or return its saved Bambu export settings."""
+    path = Path(path)
+    return _inspect(path, path.name, path.suffix.lower(), ams_mapping)
+
+
+def inspect_3mf_bytes(raw, *, ams_mapping=None):
+    """Read slicer profiles directly from verified workspace bytes."""
+    from io import BytesIO
+
+    return _inspect(BytesIO(raw), "preview.3mf", ".3mf", ams_mapping, preview=True)
+
+
+def _inspect(source, name, extension, ams_mapping, *, preview=False):
     mapping = dict(ams_mapping) if ams_mapping is not None else {}
     if any(type(key) is not int or key < 1 or
            not (slot == "external" or type(slot) is int and 1 <= slot <= 4)
            for key, slot in mapping.items()):
         raise ValueError("Map one-based filament IDs to AMS slots 1–4 or 'external'.")
-    path = Path(path)
-    extension = path.suffix.lower()
     if extension == ".3mf":
         try:
-            project, plates = _read_3mf(path, mapping)
+            project, plates = _read_3mf(source, mapping)
         except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as error:
             raise ValueError("Cannot read the 3MF archive.") from error
     elif extension == ".gcode":
         project = {}
-        with path.open("rb") as stream:
+        with source.open("rb") as stream:
             plates = [_summarize_plate(1, {}, {}, {}, project, _read_gcode(stream), mapping)]
     else:
         raise ValueError("Choose a .3mf or .gcode file.")
@@ -473,11 +483,17 @@ def inspect_slicer_file(path, *, ams_mapping=None):
         filaments.append({
             **rows[0], **{field: _total(row[field] for row in rows) for field in ("weight_g", "length_m")},
         })
+    if preview and not filaments:
+        materials = _vector(project.get("filament_type")) or []
+        colors = _vector(project.get("filament_colour") or project.get("filament_color")) or []
+        profiles = _vector(project.get("filament_settings_id")) or []
+        count = min(32, max(len(materials), len(colors), len(profiles)))
+        filaments = _filament_rows([project], {i: {} for i in range(1, count + 1)}, [], mapping, {}, None)[0]
     warnings = [{"plate": plate["plate"], **warning} for plate in plates for warning in plate["warnings"]]
     if not plates:
         _warning(warnings, "unsliced_project", "Slice the 3MF project to inspect print estimates and plate preflight.")
     return {
-        "file_name": path.name, "format": extension[1:], "is_sliced": bool(plates), **settings,
+        "file_name": name, "format": extension[1:], "is_sliced": bool(plates), **settings,
         **{field: _total(plate[field] for plate in plates)
            for field in ("estimated_time_seconds", "filament_weight_g", "filament_length_m")},
         "filaments": filaments, "ams_slots": [row for row in filaments if row["feed_route"] == "ams"],

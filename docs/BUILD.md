@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Visual 3D Print Studio
+
+`/api/mesh-preview` reads the authorized Workspace file using the same ownership checks as Download. `visual_3d_studio.preview` measures the complete, bounded mesh and samples up to 3,200 triangles for rendering. P1S fit compares its three unrotated extents with 256 mm. The overhang percentage estimates downward surfaces steeper than 45° above the first 0.2 mm. Check support and placement again in the slicer.
+
+The Canvas viewer uses a local 2D projection with pointer and keyboard rotation. Bambu 3MF profiles provide named filaments, saved colors and existing AMS assignments. Choose preview assignments in Canvas and apply them in the slicer. STL provides dimensions and a manual material check. Both preview routes keep the original file unchanged and cannot start a print.
+
+Run `python -m unittest tests.test_visual_3d_studio tests.test_mesh_repair tests.test_bambu_print_studio`, the WebKit audit at 390 and 402 widths, and `Check.cmd --no-pause`. Revert the preview route and viewer together to remove it.
+
 ## Quick Share and service wake
 
 `mesh_coordinator.py` exposes two authenticated POST endpoints. `/api/quick-share` lists destinations or manages grants, and accepts a bounded binary upload from a paired browser for an explicitly granted destination. Pairing revocation invalidates all of that device's grants. Delivery uses the project file quota and atomic writer. Clipboard grants accept HTTP(S) links as text and Relay does not fetch them. Use PC Personal settings to grant or revoke destinations.

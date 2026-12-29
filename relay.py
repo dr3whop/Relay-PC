@@ -2506,7 +2506,7 @@ STATIC.update({"/gpu.js":"gpu.js","/gpu.css":"gpu.css"})
 STATIC.update({"/"+name:name for name in ("evidence.js","evidence.css","verified-chart.js","verified-chart.css")})
 STATIC.update({"/"+name:name for name in ("conversations.js","conversations.css","workpanel.js","workpanel.css","message-list.js")})
 STATIC.update({"/crop.js":"crop.js","/crop.css":"crop.css","/ocr-reading.js":"ocr-reading.js","/canvas-content.js":"canvas-content.js"})
-STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js")})
+STATIC.update({"/"+name:name for name in ("appearance.js","appearance.css","formatted.css","formatted.js","reply-style.js","visual-3d-studio.js")})
 TYPES={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
 
 def secure_scope(r):
@@ -3028,6 +3028,21 @@ def make_app(core, request_restart=None):
             if name=="second_opinion":
                 check(scope=="desktop", "Request a second opinion on your PC.")
                 return JSONResponse(await second_opinion.review(core,session,r,d))
+            if name=="mesh-preview":
+                from bambu_print_studio import visual_preview
+
+                filename=text(d.get("name"),110)
+                extension=Path(filename).suffix.lower()
+                check(extension in (".stl",".3mf"),"Choose an STL or 3MF file.")
+                project=projects.workspace(scope=="desktop",session)
+                if space_files.is_named(project):
+                    raw=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
+                else:
+                    raw=await run_in_threadpool(projects.read,core,filename,project)
+                result=await run_in_threadpool(visual_preview,raw,extension)
+                if expired():
+                    return JSONResponse({"error":"Please unlock Relay."},401)
+                return JSONResponse(result)
             if name=="download":
                 filename=text(d.get("name"),110)
                 project=projects.workspace(scope=="desktop",session)
