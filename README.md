@@ -320,6 +320,7 @@ Use these tools to check or prepare local inputs and review the results.
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
 | `refine_prompt` | An actionable revised prompt. Rewrites the supplied request without executing it. | — |
+| `watch_draft` | Reviewable event and target. Creating or enabling a watch always requires PC approval. Chat can draft a watch. Enable it from signed-in Personal on the PC. | — |
 | `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
 | `mesh_repair` | Mesh and P1S preflight findings plus a verified copy for a repair or STL scale. Reads an attached mesh or consumes an STL just created by image tracing. Geometry edits preserve the input. | bambu_print_studio |
 | `log_doctor` | Likely exception cause and remediation guidance. Reads the supplied log without executing commands. | — |

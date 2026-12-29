@@ -562,6 +562,9 @@ def _advance_watch(core,row,now,observation,watch):
         outcome=watch.pop("pending")
         core.sql("""INSERT OR IGNORE INTO recurrence_days(schedule,day,due,outcome,checked_at)
                     VALUES(?,?,?,?,?)""",sid,f"event-{int(now)}",int(now),outcome,now)
+        core.sql("""DELETE FROM recurrence_days WHERE schedule=? AND day NOT IN (
+                        SELECT day FROM recurrence_days WHERE schedule=?
+                        ORDER BY due DESC,day DESC LIMIT 64)""",sid,sid)
         if not watch["repeat"]:
             _stop(core,sid,"paused",CLOSED)
     core.sql("UPDATE recurrences SET spec=? WHERE id=?",json.dumps({"watch":watch}),sid)
