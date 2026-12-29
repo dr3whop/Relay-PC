@@ -1,5 +1,6 @@
 """Execute an owner-authorized print-log copy with a durable receipt per job."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import secrets
@@ -64,6 +65,21 @@ def write_clipboard(python, text):
         raise ValueError("Relay could not write to the Windows clipboard.") from None
 
 
+def _clipboard_reply(core, job, source):
+    """Resolve repeat-copy receipts within the original signed-in chat."""
+    newer = job["id"]
+    while source:
+        row = core.one("""SELECT id,answer,json_extract(context,'$.clipboard[0]') action,
+                              json_extract(context,'$.clipboard[1]') source
+                       FROM jobs WHERE id=? AND topic=? AND actor=?
+                       AND origin='desktop' AND project='owner' AND mode='chat' AND state='done'
+                       AND rowid < (SELECT rowid FROM jobs WHERE id=?)""",
+                       source, job["topic"], job["actor"], newer)
+        if not row or row["action"] != "copy":
+            return row
+        newer, source = row["id"], row["source"]
+
+
 def clipboard_job(core, job, cancelled, stage):
     from model import Stopped
     import project_spaces
@@ -92,13 +108,13 @@ def clipboard_job(core, job, cancelled, stage):
             job["_clipboardText"] = read_clipboard(python)
             core.clipboard_history.record(job["actor"], "clipboard", job["_clipboardText"])
             return False
-        row = core.one("""SELECT answer FROM jobs WHERE id=? AND topic=? AND actor=?
-                       AND origin='desktop' AND project='owner' AND mode='chat' AND state='done'""",
-                       source, job["topic"], job["actor"])
+        row = _clipboard_reply(core, job, source)
         check(row and row["answer"], "That reply is unavailable. Open the chat and ask again.")
         write_clipboard(python, row["answer"])
         core.clipboard_history.record(job["actor"], "clipboard", row["answer"])
-        core.update(job["id"], state="done", answer="Copied the reply to your clipboard.", plan=None)
+        meta["clipboard"] = (action, row["id"])
+        core.update(job["id"], state="done", answer="Copied the reply to your clipboard.", plan=None,
+                    context=json.dumps(meta))
         return True
 
 
