@@ -307,7 +307,7 @@ class Relay:
                  "Relay restarted. Check the working file and Backups before reconnecting the repository.",time.time())
         goal_ledger.recover(self)
         self.sql("""UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')
-                    AND NOT EXISTS (SELECT 1 FROM report_goals WHERE id=jobs.id)""",
+                    AND json_extract(context,'$.printLogGoal') IS NULL""",
                  "Relay was interrupted. Check any output before trying again.",time.time())
         self.sql("DELETE FROM sessions WHERE expires<=?", time.time())
         for row in self.many("""SELECT d.owner,d.topic FROM remembered_desktops d

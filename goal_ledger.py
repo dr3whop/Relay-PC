@@ -203,6 +203,8 @@ def execute(core, job, cancelled, stage):
 
 def recover(core):
     """Requeue deterministic reads once; keep uncertain publication for review."""
+    if core.one("PRAGMA user_version")["user_version"] == 0:
+        return
     rows = core.many("""SELECT r.*,j.origin,s.state AS publish FROM report_goals r
                         JOIN jobs j ON j.id=r.id JOIN report_goal_steps s ON s.goal=r.id
                         WHERE j.state='running' AND s.ordinal=3
