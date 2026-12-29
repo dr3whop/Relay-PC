@@ -2,15 +2,26 @@
 
 Relay is a Windows assistant that uses AI models running on your PC through LM Studio. Ask a question, check a spreadsheet or turn research into a Word document without leaving the conversation.
 
-## Download Windows Installer (Relay-Setup-v1.0.0.exe)
+<a id="first-run-on-windows"></a>
 
-[Download Relay-Setup-v1.0.0.exe and its SHA-256 checksum](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0). On 64-bit Windows 10 or 11, install 64-bit Python 3.11 or newer first. Run Setup as your regular user, choose a folder, and leave Setup open while it prepares Relay’s Python packages. LM Studio and Qwen4 35B Ora are separate installs.
+## First run on Windows · Setup
+
+**[Download Windows Installer (Relay-Setup-v1.0.0.exe)](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0)**. The release also includes its SHA-256 checksum. On 64-bit Windows 10 or 11, install 64-bit Python 3.11 or newer first. Run Setup as your regular user, choose a folder, and leave Setup open while it prepares Relay’s Python packages. LM Studio and Qwen4 35B Ora are separate installs.
 
 For development, run `git clone https://github.com/dr3whop/Relay-PC.git` and follow the [source checkout guide](docs/RELEASES.md#start-from-the-repository).
 
-**Already set up?** Double-click **Start Relay.cmd**, enter the code shown in the Relay window, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start with Qwen.cmd** can load it for you.
+**Already set up?** Open the **Relay** shortcut or double-click **Start Relay.cmd**. Enter the code shown in the Relay window, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start Relay with Qwen** can load it for you.
 
 [Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [iPhone compatibility](docs/MOBILE_COMPATIBILITY.md) · [Change history](CHANGELOG.md)
+
+Once the files and model are ready, open Relay, enter the code and start chatting. Initial package and model downloads take additional time.
+
+1. **Get Relay.** Use the [Windows installer](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
+2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
+3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep the launcher window open and enter its code in the browser. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
+4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.
+
+Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio. It starts the local server if needed, loads Ora and releases idle extra models. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Windows setup and troubleshooting](START_HERE.html)
 
 ## What Relay can do
 
@@ -20,7 +31,8 @@ In paired Chat, ask “Create a photo of a dog” to render a new image with the
 
 Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Qwen4 35B Ora can handle semantic routing as Relay’s single resident model and choose a tool or plan several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.
 
-- Ask Relay to check a spreadsheet or look up public information and show you the sources. Index local documents in the Library, read scanned PDF pages with Windows OCR, and export cited Word briefs, PowerPoint decks with presenter notes, or charted Excel workbooks.
+- Ask Relay to check a spreadsheet or look up public information and show you the sources. Hand off the research to Relay’s local writer for a cited Word brief or a PowerPoint deck with presenter notes.
+- Index local documents in the Library, read scanned PDF pages with Windows OCR, or export a charted Excel workbook.
 - **Chat and Talk.** Type a question, dictate it or hear a reply. The spoken preview can be shorter than the full reply on screen. **Read aloud** is still available.
 - Work in a folder you grant, use Live Desktop vision to guide or assist an approved Windows task, or review a proposed edit to a local Git project with **Code with Relay**.
 - Ask “Summarize my clipboard” or “Copy that to clipboard” in Personal Auto. Attach or index local HTML, or let Relay try Markdown if its usual Office or PDF reader finds no text. Approve any package that Relay needs to add to its own Python environment. [Optional tool setup](docs/BUILD.md#optional-local-tools)
@@ -28,17 +40,6 @@ Start in **Chat**. Leave **Auto** on and describe what you need in your own word
 - Pair an iPhone Quick-Remote with the **Pair Phone** shortcut over private Tailscale. Keep Relay open on the PC. Each paired browser has its own chats and files. [Phone setup](START_HERE.html#pair-an-iphone)
 
 Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay from my iPhone?” Relay looks up its bundled guides and uses your selected LM Studio model to answer. If the model is unavailable, it shows the matching excerpts.
-
-## First run on Windows
-
-Once the files and model are ready, open Relay, enter the code and start chatting. Initial package and model downloads take additional time.
-
-1. **Get Relay.** Use the [Windows installer](#download-windows-installer-relay-setup-v100exe). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
-2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
-3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep the launcher window open and enter its code in the browser. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
-4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.
-
-Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio. It starts the local server if needed, loads Ora and releases idle extra models. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Windows setup and troubleshooting](START_HERE.html)
 
 ## Check a spreadsheet
 

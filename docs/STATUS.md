@@ -21,11 +21,11 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 [Relay v1.0.0](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) · Windows Setup
 
-Check.cmd --no-pause passed 2,654 Python tests, 521 Node tests and dependency validation. The installer packs the application and prepares its Python environment. LM Studio, models and optional services are separate.
+Check.cmd --no-pause passed 2,655 Python tests, 521 Node tests and dependency validation. The installer packs the application and prepares its Python environment. LM Studio, models and optional services are separate.
 
-**Installer:** Relay-Setup-v1.0.0.exe · 3,458,502 bytes
+**Installer:** Relay-Setup-v1.0.0.exe · 3,458,530 bytes
 
-**SHA-256:** c125eb92e9555e7cc1b4d90bf3860fb0c0f325104dab5449e7065145912e61de
+**SHA-256:** 0bb148cb441d23ca9608f707008b06eada47d96fa652ba4d7abb009e8bc42254
 
 ### v1.0.0 stabilization
 

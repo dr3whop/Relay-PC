@@ -62,6 +62,22 @@ class WindowsInstallerTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Phone.cmd"):
             installer.stage_archive(archive(omit=("Phone.cmd",)))
 
+    def test_archive_uses_lf_even_when_the_checkout_enables_autocrlf(self):
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        with TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment, clear=True):
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "core.autocrlf", "true"], cwd=root, check=True)
+            (root / "Start.cmd").write_bytes(b"@echo off\n")
+            subprocess.run(["git", "-c", "core.autocrlf=false", "add", "--", "Start.cmd"],
+                           cwd=root, check=True)
+            subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "user.name=Relay fixture",
+                            "-c", "user.email=fixture@example.invalid",
+                            "commit", "-qm", "Fixture"], cwd=root, check=True)
+            self.assertEqual((root / "Start.cmd").read_bytes(), b"@echo off\n")
+            with ZipFile(BytesIO(installer.reviewed_archive("HEAD", root))) as archive_file:
+                self.assertEqual(archive_file.read("Start.cmd"), b"@echo off\n")
+
     def test_builder_runs_inno_and_writes_checksum_and_payload_manifest(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

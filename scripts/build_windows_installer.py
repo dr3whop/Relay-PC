@@ -51,7 +51,9 @@ def reviewed_archive(revision, root=ROOT):
     # Resolve one commit separately so an option-shaped revision never reaches archive.
     commit = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
                                       revision + "^{commit}"], cwd=root, text=True).strip()
-    return subprocess.check_output(["git", "archive", "--format=zip", commit], cwd=root)
+    # Archive exports apply Git's working-tree conversions even without checkout.
+    return subprocess.check_output(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                                    "archive", "--format=zip", commit], cwd=root)
 
 
 def stage_archive(raw, directory=None):
