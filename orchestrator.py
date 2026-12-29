@@ -1984,6 +1984,12 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
     return "\n\n".join(answers), artifacts[0] if artifacts else None
 
 
+def _watch_draft(core, job, arguments):
+    from assistant_watch_plan import utility
+
+    return utility(core, job, arguments)
+
+
 def _barcode_utility(core, job, arguments):
     try:
         import local_barcodes
@@ -2666,6 +2672,7 @@ def _self_utility(core, job, kind, arguments, cancelled):
 _STANDALONE_UTILITIES = {
     "feature_packs_status": lambda core, job, arguments: ("\n\n".join(core.feature_packs.describe()), None),
     "event_reflexes": _event_reflex_status,
+    "watch_draft": _watch_draft,
     "episodic_recall": _episodic_recall,
     "mesh_satellite_status": _mesh_satellite_status,
     "shadow_eval_status": lambda core, job, arguments: (

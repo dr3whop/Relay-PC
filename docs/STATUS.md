@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Reviewed watches
+
+Chat drafts watches for an authorized Workspace file, public HTTPS page or the current identified print. Enable the draft in Personal on the PC. Today and Schedules show recorded observations and the watch can stop after a change or expire. [Build and verification](BUILD.md#reviewed-watches)
+
 ### Today dashboard
 
 Today reads the signed-in workspace’s current work and recent outcomes. Personal on the PC can see authorized upcoming checks, cached printer status, and the last PC reading. Paired browsers see their own tasks and generic notices. [Build and verification](BUILD.md#today-dashboard)

@@ -42,6 +42,7 @@ _HISTORY = {
     "baseline": "Saved the first observation for comparison.",
     "unchanged": "The watched target stayed the same.",
     "changed": "The watched target changed.",
+    "print_finished": "The identified print finished.",
     "check_failed": "Could not check the watched target. Relay kept the previous observation.",
     "missed": "The scheduled start window passed.",
     "busy": "The queue was full or an earlier run was still active.",
@@ -292,7 +293,7 @@ def _authorize(core, row, zone):
             check(not core.offline and core.improvements and learning.improvement_enabled(core), _OVERNIGHT)
 
 
-def _create(core, actor, version, data, zone, now):
+def _create(core, actor, version, data, zone, now, *, watch=None):
     fields = {"op", "requestId", "at", "cadence", "missed", "kind"}
     cadence, kind = data.get("cadence"), data.get("kind")
     check(kind in ("chat", "workbook", "check", "overnight"), "Choose a supported schedule task.")
@@ -305,7 +306,8 @@ def _create(core, actor, version, data, zone, now):
               "Choose a weekday from Monday to Sunday.")
     check(set(data) - {"condition", "notify_only_on_change"} == fields and data["missed"] in ("skip", "latest"),
           "Choose the schedule and how to handle missed runs.")
-    condition, quiet = _condition(data, core.offline)
+    condition, quiet = _condition(data, core.offline) if watch is None else (
+        {"type":watch["event"],"target":watch["target"] or "Current print"},True)
     check(kind != "check" or condition != _ALWAYS, "Choose a target for the check.")
     if kind == "overnight":
         check(condition == _ALWAYS and not quiet and data["missed"] == "skip",
@@ -323,7 +325,9 @@ def _create(core, actor, version, data, zone, now):
         safe_name(data["source"], {".csv", ".xlsx"})
     else:
         prompt = ""
-    request, digest = projects.request_key(data)
+    binding = data if watch is None else dict(data, watch={k:watch[k] for k in
+                             ("source","event","target","repeat","days","quietStart","quietEnd")})
+    request, digest = projects.request_key(binding)
     prior = core.one("SELECT * FROM recurrences WHERE actor=? AND request_id=?", actor, request)
     if prior:
         check(prior["request_hash"] == digest and prior["offline"] == int(core.offline)
@@ -342,13 +346,29 @@ def _create(core, actor, version, data, zone, now):
     elif kind == "workbook":
         spec = _workbook(core, actor, data["source"])
     stamp, label = _slot(zone, data, now, 1)
+    observation = None
+    if watch is not None:
+        spec = {"watch":dict(watch)}
+        observation = spec["watch"].pop("initial",None)
+        stamp,label = int(now)+1,zone.local(int(now)+1).strftime("%Y-%m-%d %H:%M:%S")
     core.sql("""INSERT INTO recurrences(id,actor,offline,version,request_id,request_hash,
                 kind,prompt,model,spec,timezone,cadence,weekday,at,missed,next,label,
-                condition,notify_only_on_change)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                condition,notify_only_on_change,observation)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
              secrets.token_hex(12), actor, int(core.offline), version, request, digest,
              kind, prompt, model, json.dumps(spec), zone.name, cadence, data.get("weekday"),
-             data["at"], data["missed"], stamp, label, json.dumps(condition), int(quiet))
+             data["at"], data["missed"], stamp, label, json.dumps(condition), int(quiet), observation)
+
+
+def create_watch(core, actor, version, policy, zone, now):
+    """Create one approved recurring-engine watch per Chat draft."""
+    request_id=sha256(("watch:"+policy["source"]).encode()).hexdigest()[:32]
+    prior=core.one("SELECT at FROM recurrences WHERE actor=? AND request_id=?",actor,request_id)
+    at=prior.get("at") or zone.local(now).strftime("%H:%M")
+    data=dict(op="create",requestId=request_id,at=at,cadence="daily",missed="latest",kind="check")
+    _create(core,actor,version,data,zone,now,watch=policy)
+    row=core.one("SELECT id,state FROM recurrences WHERE actor=? AND request_id=?",actor,request_id)
+    return {"id":row["id"],"state":row["state"]}
 
 
 def _stop(core, sid, state, reason=""):
@@ -384,6 +404,15 @@ def today_rows(core, session):
                                     ORDER BY next,id LIMIT 32""", actor, int(core.offline))}
 
 
+def today_watch_notices(core, session, now):
+    actor,_=_identity(core,session)
+    return core.many("""SELECT d.outcome FROM recurrence_days d
+                       JOIN recurrences r ON d.schedule=r.id
+                       WHERE r.actor=? AND r.offline=? AND json_type(r.spec,'$.watch')='object'
+                         AND d.outcome IN ('changed','print_finished') AND d.checked_at>=?
+                       ORDER BY d.checked_at DESC LIMIT 8""",actor,int(core.offline),now-86400)
+
+
 def _view(core, actor, zone):
     schedules = []
     for row in core.many("""SELECT * FROM recurrences WHERE actor=? AND offline=?
@@ -395,6 +424,9 @@ def _view(core, actor, zone):
         else:
             item["source"] = ""
         active = row["state"] == "active"
+        watch = json.loads(row["spec"]).get("watch") if row["kind"]=="check" else None
+        if watch:
+            item["watch"] = {k:watch[k] for k in ("repeat","expires","quietStart","quietEnd")}
         history = core.many("""SELECT d.day,d.due,j.id,d.outcome,
                                coalesce(j.modified,d.checked_at,d.due) AS timestamp,
                                CASE WHEN d.job IS NULL THEN d.outcome ELSE coalesce(j.state,'deleted') END state
@@ -442,6 +474,8 @@ def dispatch(core, session, data):
             check(row and row["revision"] == data["revision"] and row["state"] != "cancelled", _STALE)
             if op == "resume":
                 check(row["state"] == "paused", _STALE)
+                from assistant_watch_plan import CLOSED, EXPIRED
+                check(row["reason"] not in (CLOSED,EXPIRED), "Create a new watch after this one finishes.")
                 _authorize(core, dict(row, state="active", version=version), zone)
                 stamp, label = _slot(zone, row, time.time(), 1)
                 core.sql("""UPDATE recurrences SET state='active',reason='',revision=revision+1,
@@ -501,7 +535,43 @@ def _overnight(core, row, day, due, now):
         finished(outcome)
 
 
+def _advance_watch(core,row,now,observation,watch):
+    from assistant_watch_plan import CLOSED, EXPIRED, INTERVALS, quiet
+
+    sid=row["id"]
+    try:
+        zone=_WindowsZone()
+        _authorize(core,row,zone)
+    except (ValueError,OSError):
+        _stop(core,sid,"paused",_SPACE)
+        return None
+    if now>=watch["expires"]:
+        _stop(core,sid,"paused",EXPIRED)
+        return None
+    stamp=int(now)+INTERVALS[watch["event"]]
+    core.sql("UPDATE recurrences SET next=?,label=? WHERE id=?",stamp,
+             zone.local(stamp).strftime("%Y-%m-%d %H:%M:%S"),sid)
+    if watch["event"]=="print_finished":
+        if observation=="finished":
+            watch["pending"]="print_finished"
+    elif observation is not None:
+        if row["observation"] is not None and observation!=row["observation"]:
+            watch["pending"]="changed"
+        _remember(core,sid,observation)
+    if "pending" in watch and not quiet(watch,zone,now):
+        outcome=watch.pop("pending")
+        core.sql("""INSERT OR IGNORE INTO recurrence_days(schedule,day,due,outcome,checked_at)
+                    VALUES(?,?,?,?,?)""",sid,f"event-{int(now)}",int(now),outcome,now)
+        if not watch["repeat"]:
+            _stop(core,sid,"paused",CLOSED)
+    core.sql("UPDATE recurrences SET spec=? WHERE id=?",json.dumps({"watch":watch}),sid)
+    return None
+
+
 def _advance(core, row, now, observation):
+    watch=json.loads(row["spec"]).get("watch") if row["kind"]=="check" else None
+    if watch:
+        return _advance_watch(core,row,now,observation,watch)
     sid = row["id"]
     try:
         zone = _WindowsZone()
@@ -561,6 +631,10 @@ def _probe_due(core, row, now):
     try:
         zone = _WindowsZone()
         _authorize(core, row, zone)
+        watch=json.loads(row["spec"]).get("watch") if row["kind"]=="check" else None
+        if watch:
+            from assistant_watch_plan import observe
+            return observe(core,row,watch) if now<watch["expires"] else None
         due, _ = _slot(zone, row, now, -1)
         if due < row["next"] or (row["missed"] == "skip" and now >= due + GRACE):
             return None

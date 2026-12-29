@@ -433,6 +433,8 @@
 !/visual_3d_studio.py
 !/spotlight_bar.py
 !/assistant_center.py
+!/assistant_watch_plan.py
+!/tests/test_assistant_watch_plan.py
 !/tests/test_assistant_center.py
 !/tests/test_assistant_center.js
 !/web/assistant-center.js

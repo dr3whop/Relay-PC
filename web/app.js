@@ -3496,7 +3496,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.state==='done'?'':outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
+     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.state==='done'?'':outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.state==='done'&&j.toolResult==='watch_draft'?btn('watchDraft','Review watch','CalendarClock','secondary mini',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
      ${responseDetails(j)}
      ${secondary?actionDisclosure('More response actions',secondary):''}</div>`;
     return {id:j.id,html};
@@ -3867,6 +3867,32 @@ function wakeServices(){
     ${btn('wakeService','Start ComfyUI','Power','secondary','comfyui')}
     <p id="wakeServiceStatus" role="status"></p>
   </div>`,'wakeServices');
+}
+async function openWatchDraft(id){
+  const draft=await api('watch-plan',{op:'preview',id});
+  const change=draft.repeat?'Keep checking until expiration.':'Stop after the first notice.';
+  popup('Review watch',`<div class="stack"><p><strong>${esc(draft.label)}</strong></p>
+    ${draft.target?`<p class="cut">${esc(draft.target)}</p>`:''}<p>${change}</p>
+    ${draft.canEnable?`<form id="watchDraftForm" class="stack">
+      <label>Expires after days<input id="watchDays" type="number" inputmode="numeric" min="1" max="30" value="7" required></label>
+      <div class="grid2"><label>Quiet hours start<input id="watchQuietStart" type="time"></label>
+      <label>Quiet hours end<input id="watchQuietEnd" type="time"></label></div>
+      <p>Relay records notices in Today and Schedules. Open Relay to read them.</p>
+      <button type="submit" class="primary">Enable watch</button><p id="watchStatus" role="status"></p>
+    </form>`:'<p>Enable a watch from Personal on the PC.</p>'}</div>`,'watchDraft');
+  const form=$('watchDraftForm');
+  if(!form)return;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('button[type="submit"]'),status=$('watchStatus');
+    if(button.disabled)return;
+    button.disabled=true;status.textContent='Enabling watch…';
+    try{
+      const result=await api('watch-plan',{op:'enable',id,days:Number($('watchDays').value),
+        quietStart:$('watchQuietStart').value,quietEnd:$('watchQuietEnd').value});
+      status.textContent=result.state==='active'?'Watch enabled. Manage it in Schedules.':'This watch is already recorded in Schedules.';
+    }catch(error){status.textContent=error.message;button.disabled=false}
+  };
 }
 async function reflexSettings(){
   const session=ticket,revision=data?.workspace?.version,backToSystem=liveDialog==='settings';
@@ -5026,6 +5052,7 @@ async function handleActionClick(ev){
       if(op!=='install')await refresh();
       return;
     }
+    if(a==='watchDraft')return await openWatchDraft(id);
     if(a==='reflexSettings')return await reflexSettings();
     if(a==='episodicOpen')return episodicWorkspace();
     if(a==='episodicPrint')return episodicPrintForm();

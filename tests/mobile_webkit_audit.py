@@ -459,6 +459,25 @@ def exercise_spotlight_handoff(page, core, base):
     core.tray_drafts = None
 
 
+def exercise_watch_plan(page, core, headers, base):
+    filename=core.upload("Watched fixture.txt",b"original fixture","owner")
+    job=api(base,headers,"submit",{"mode":"chat","prompt":"Tell me when "+filename+" changes."})
+    context=core.job(job["id"])["context"]
+    context.update(toolResult="watch_draft",chatUtility={"tool":"watch_draft",
+                   "arguments":{"event":"file_changed","target":filename,"repeat":False}})
+    core.update(job["id"],state="done",answer="Watch draft",context=json.dumps(context))
+    page.evaluate("(topic) => navigate('chat',topic)",job["topic"])
+    page.get_by_role("button",name="Review watch").click()
+    assert not core.one("SELECT 1 FROM recurrences WHERE json_extract(spec,'$.watch.source')=?",job["id"])
+    page.get_by_label("Expires after days").fill("2")
+    page.get_by_role("button",name="Enable watch").click()
+    page.get_by_text("Watch enabled. Manage it in Schedules.",exact=True).wait_for()
+    assert core.one("SELECT 1 FROM recurrences WHERE json_extract(spec,'$.watch.source')=?",job["id"])
+    assert not page.evaluate(AUDIT)["violations"]
+    click(page,'#dialog [data-do="close"]')
+    print("Chat watch preview and explicit PC confirmation passed.",flush=True)
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -571,6 +590,7 @@ def run(options, base, pin, core):
                     share_project = exercise_quick_share(page,core,next(iter(created)))
                     exercise_3d_preview(page,base,headers)
                     exercise_spotlight_handoff(page,core,base)
+                    exercise_watch_plan(page,core,headers,base)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -652,5 +672,8 @@ if __name__=="__main__":
                 click(page, '#primaryViews [data-do="new"]')
                 assert page.locator("#prompt").is_visible()
                 print("Microsoft Edge 1440×900 Today view and Chat navigation passed.")
+                if core:
+                    exercise_watch_plan(page,core,{"Origin":url,"Content-Type":"application/json",
+                                                  "X-Relay":"1","Authorization":"Bearer "+token},url)
         else:
             run(args,url,pin,core)

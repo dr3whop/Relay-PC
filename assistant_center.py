@@ -11,7 +11,8 @@ _ACTIVE = {"queued", "running", "review", "applying"}
 _TERMINAL = {"done", "failed", "cancelled"}
 _PRIORITY = {"review": 0, "running": 1, "applying": 2, "queued": 3}
 _PRINTER = {"IDLE", "RUNNING", "PAUSE", "PREPARE", "FINISH", "FAILED"}
-_EVENTS = {"New file", "Local service changed", "Print cooled", "Home device changed"}
+_EVENTS = {"New file", "Local service changed", "Print cooled", "Home device changed",
+           "Watch change observed", "Watched print finished"}
 _SCHEDULES = {"chat", "workbook", "briefing", "overnight"}
 _MODES = {"chat": "Chat task", "agent": "Agent task", "desktop": "Desktop task",
           "code": "Code task"}
@@ -135,5 +136,9 @@ def snapshot(core, session, *, pc):
         events = core.reflexes.view(paired=not pc) if not core.offline and (personal or not pc) else None
         printer = core.print_watchdog.view(paired=not pc) if not core.offline and (personal or not pc) else None
         schedules = recurrences.today_rows(core,session) if personal and not core.offline else None
+        if schedules is not None:
+            receipts=recurrences.today_watch_notices(core,session,time())
+            events += [{"label":"Watched print finished" if row["outcome"]=="print_finished"
+                                 else "Watch change observed"} for row in receipts]
         return build_today(dict(pc=pc,offline=core.offline,items=items,reflexNotices=events,
                                 printWatchdog=printer), schedules=schedules, paired=not pc)
