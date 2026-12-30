@@ -149,7 +149,16 @@ def upload(core, session, project, version, name, content):
     return _receive(core, project, authorize, name, content)
 
 
-def _receive(core, project, authorize, name, content):
+def publish_report(core, project, authorize, name, content, record):
+    """Keep the registered workbook and its report receipt in one transaction."""
+    return _receive(core, project, authorize, name, content, record=record)
+
+
+def read_published_report(core, project, name, file_id):
+    return _bytes(core, _lookup(core, project, name, file_id))
+
+
+def _receive(core, project, authorize, name, content, *, record=None):
     """Publish through the same quota and verification path after a checked write grant."""
     with core.lock:
         authorize()
@@ -187,6 +196,8 @@ def _receive(core, project, authorize, name, content):
                 authorize()
                 core.db.execute("""INSERT INTO space_files(id,project,name,label_hash,sha256,size,ts,fingerprint)
                     VALUES(:id,:project,:name,:label_hash,:sha256,:size,:ts,:fingerprint)""", row)
+                if record is not None:
+                    record(row)
             return name
         except BaseException:
             if created is not None:

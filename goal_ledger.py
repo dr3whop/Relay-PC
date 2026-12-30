@@ -39,6 +39,9 @@ def migrate(db):
            CHECK(state IN ('pending','claimed','verified')),
         receipt TEXT, modified REAL NOT NULL,
         PRIMARY KEY(goal,ordinal))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS report_goal_exports (
+        goal TEXT PRIMARY KEY REFERENCES report_goals(id) ON DELETE CASCADE,
+        file_id TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, answer TEXT NOT NULL)""")
 
 
 def _authorize(core, actor, project, revision, pc):
@@ -82,7 +85,11 @@ def _find(core, identifier):
 
 
 def start(core, session, project, pc, data, *, skill=None, routed_key=None):
-    check(data.keys() == {"name", "requestId"}, "Choose a Workspace print log.")
+    check({"name", "requestId"} <= data.keys() <= {"name", "requestId", "saveCopy"},
+          "Choose a Workspace print log.")
+    save_copy = data.get("saveCopy", False)
+    check(type(save_copy) is bool and (not save_copy or pc and space_files.is_named(project) and skill is None),
+          "Save this checked copy from the selected Project Space on the PC.")
     name = safe_name(data["name"], EXTENSIONS)
     request, fingerprint = routed_key or projects.request_key({"report": "print_log", **data,
                                                                **({"skill":skill} if skill else {})})
@@ -103,6 +110,8 @@ def start(core, session, project, pc, data, *, skill=None, routed_key=None):
         reference = _source_ref(core, project, name)
         now, identifier = time(), secrets.token_hex(12)
         meta={_CONTEXT: name, "offline": core.offline, "memoryOff": True}
+        if save_copy:
+            meta["printLogCopy"] = True
         if skill:
             meta["relaySkill"]=skill
         context = json.dumps(meta)
@@ -153,6 +162,38 @@ def report_values(rows, report):
             "used": f"{used:f}", "difference": f"{used - planned:f}"}
 
 
+def _finish_copy(core, goal, source):
+    """Finish a registered copy exactly once. Caller owns the database transaction."""
+    identifier = goal["id"]
+    _read(core, goal, source)
+    saved = core.one("SELECT * FROM report_goal_exports WHERE goal=?", identifier)
+    check(saved, "The checked copy has no saved receipt.")
+    raw = space_files.read_published_report(core, goal["project"], saved["name"], saved["file_id"])
+    check(_digest(raw) == saved["sha256"], "The checked copy changed after publication.")
+    _phase(core, identifier, 3, saved["sha256"])
+    changed = core.sql("""UPDATE jobs SET state='done',answer=?,output=?,modified=?
+                          WHERE id=? AND state='running'""",
+                       saved["answer"], saved["name"], time(), identifier)
+    check(changed.rowcount == 1, "The report is no longer active.")
+
+
+def _publish_copy(core, goal, source, raw, answer, guard):
+    def authorize():
+        guard()
+        _read(core, goal, source)
+
+    def record(row):
+        core.sql("""INSERT INTO report_goal_exports(goal,file_id,name,sha256,answer)
+                    VALUES(?,?,?,?,?)""", goal["id"], row["id"], row["name"], row["sha256"], answer)
+
+    with core.lock:
+        space_files.publish_report(core, goal["project"], authorize, "Verified print-log copy.xlsx", raw, record)
+        with core.db:
+            core.sql("BEGIN IMMEDIATE")
+            guard()
+            _finish_copy(core, goal, source)
+
+
 def execute(core, job, cancelled, stage):
     identifier = job["id"]
     name = job["context"][_CONTEXT]
@@ -177,14 +218,25 @@ def execute(core, job, cancelled, stage):
         _phase(core, identifier, 1)
         raw = _read(core, goal, name)
     stage("Reading the source print log")
-    rows = workbook.inspect_log(raw, Path(name).suffix)
+    saving = job["context"].get("printLogCopy") is True
+    extension = Path(name).suffix.casefold()
+    if saving:
+        rows, rate = workbook.project_input(raw, extension)
+    else:
+        rows, rate = workbook.inspect_log(raw, extension), None
     with core.lock:
         guard()
         _phase(core, identifier, 1, _digest(raw))
         _phase(core, identifier, 2)
     stage("Checking the differences")
-    values = report_values(rows, workbook.compute_differences(rows))
-    receipt = _digest(json.dumps(values, sort_keys=True).encode())
+    report = workbook.compute_differences(rows)
+    values = report_values(rows, report)
+    summary = workbook.project_summary(report, rate) if saving else ()
+    receipt = _digest(json.dumps(values, sort_keys=True).encode() if not saving else
+                      json.dumps([(label, str(value)) for label, value in summary]).encode())
+    if saving:
+        copy = workbook.write_copy(report, project=True, rate=rate)
+        workbook.verify_copy(copy, report, project=True, rate=rate)
     with core.lock:
         guard()
         _phase(core, identifier, 2, receipt)
@@ -194,6 +246,11 @@ def execute(core, job, cancelled, stage):
     answer = (f"Verified {values['parts']} parts in the source print log. "
               f"Used {values['used']} g minus planned {values['planned']} g equals "
               f"{values['difference']} g.")
+    if saving:
+        answer += "\n\nThe checked workbook includes source rows and these verified figures."
+        answer += "".join(f"\n- {label}: {value:f}" for label, value in summary[:6])
+        _publish_copy(core, goal, name, copy, answer, guard)
+        return
     with core.lock:
         guard()
         _read(core, goal, name)
@@ -213,7 +270,7 @@ def recover(core):
     """Requeue deterministic reads once; keep uncertain publication for review."""
     if core.one("PRAGMA user_version")["user_version"] == 0:
         return
-    rows = core.many("""SELECT r.*,j.origin,s.state AS publish FROM report_goals r
+    rows = core.many("""SELECT r.*,j.origin,j.context,s.state AS publish FROM report_goals r
                         JOIN jobs j ON j.id=r.id JOIN report_goal_steps s ON s.goal=r.id
                         WHERE j.state='running' AND s.ordinal=3
                           AND coalesce(json_extract(j.context,'$.offline'),0)=?""", int(core.offline))
@@ -228,6 +285,18 @@ def recover(core):
                 core.sql("""UPDATE jobs SET state='failed',error=?,modified=? WHERE id=?""",
                          "The originating workspace or sign-in changed.", time(), identifier)
                 continue
+            context = json.loads(row["context"])
+            if row["publish"] == "claimed" and context.get("printLogCopy") is True:
+                # An absent or changed file remains for review. Never replay the copy.
+                core.sql("SAVEPOINT recover_report_copy")
+                try:
+                    _finish_copy(core, row, context[_CONTEXT])
+                except (ValueError, OSError):
+                    core.sql("ROLLBACK TO recover_report_copy")
+                else:
+                    core.sql("RELEASE recover_report_copy")
+                    continue
+                core.sql("RELEASE recover_report_copy")
             if row["retries"] == 0 and row["publish"] == "pending":
                 core.sql("UPDATE report_goals SET retries=1 WHERE id=?", identifier)
                 core.sql("UPDATE jobs SET state='queued',modified=? WHERE id=?", time(), identifier)

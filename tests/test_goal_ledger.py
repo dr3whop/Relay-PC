@@ -1,10 +1,13 @@
 """Restart, integrity, and API coverage for a queued verified report."""
+from io import BytesIO
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
+from openpyxl import Workbook, load_workbook
 from starlette.testclient import TestClient
 
 import goal_ledger
@@ -80,6 +83,87 @@ os._exit(73)
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.start(), jid)
         self.assertFalse(self.core.process_one())
+
+    def _maker_copy(self):
+        project = self.core.dispatch("spaces", {"op": "create", "version": 0, "name": "Maker"},
+                                     "desktop", self.actor)
+        headers = {"X-Relay": "1", "Origin": relay.LOCAL, "Authorization": "Bearer " + self.token,
+                   "X-Relay-Project": project["project"], "X-Relay-Version": str(project["version"])}
+        book = Workbook()
+        book.active.title = "Print log"
+        for row in (("Part", "Planned grams", "Actual grams"), ("Bracket", 100, 135),
+                    ("Test ring", 40, 52), ("Label", 30, 27), ("Material rate USD/g", .021, None)):
+            book.active.append(row)
+        raw = BytesIO()
+        book.save(raw)
+        with TestClient(relay.make_app(self.core), base_url=relay.LOCAL, client=("127.0.0.1", 5000)) as client:
+            upload = client.post("/api/upload?name=maker.xlsx", headers=headers,
+                                 content=raw.getvalue())
+            self.assertTrue(upload.is_success, upload.text)
+            data = {"name": upload.json()["name"], "requestId": REQUEST, "saveCopy": True}
+            reply = client.post("/api/goal-report", headers=headers, json=data)
+            self.assertTrue(reply.is_success, reply.text)
+            self.assertEqual(client.post("/api/goal-report", headers=headers, json=data).json(), reply.json())
+            changed = client.post("/api/goal-report", headers=headers, json={**data, "saveCopy": False})
+            self.assertEqual(changed.status_code, 400)
+        return project["project"], reply.json()["id"], raw.getvalue()
+
+    def _assert_maker_copy(self, project, jid, original):
+        job = self.core.job(jid)
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertIn("Actual material cost USD: 4.49", job["answer"])
+        raw = relay.space_files.read(self.core, project, job["output"])
+        self.assertEqual(relay.space_files.read(self.core, project, "maker.xlsx"), original)
+        with BytesIO(raw) as stream:
+            book = load_workbook(stream, read_only=True)
+            try:
+                self.assertEqual(book.sheetnames, ["Report", "Summary"])
+                values = dict(book["Summary"].values)
+                self.assertEqual([values[name] for name in (
+                    "Planned grams", "Actual grams", "Net excess grams", "Positive-only excess grams",
+                    "Actual material cost USD", "Row 2 (Bracket) share of net excess (%)")],
+                    [170, 214, 44, 47, 4.49, 79.55])
+            finally:
+                book.close()
+        receipt = self.core.one("SELECT state,receipt FROM report_goal_steps WHERE goal=? AND ordinal=3", jid)
+        self.assertEqual(receipt, {"state": "verified", "receipt": hashlib.sha256(raw).hexdigest()})
+        self.assertEqual(len(relay.space_files.listing(self.core, project)), 2)
+
+    def test_explicit_maker_copy_preserves_source_and_reopens_verified_summary(self):
+        project, jid, original = self._maker_copy()
+        self.assertTrue(self.core.process_one())
+        self._assert_maker_copy(project, jid, original)
+
+    def test_process_exit_after_copy_registration_reconciles_same_file(self):
+        project, jid, original = self._maker_copy()
+        self.core.close()
+        child = """import os, sys
+import goal_ledger, relay
+core = relay.Relay(sys.argv[1])
+goal_ledger._finish_copy = lambda *_: os._exit(74)
+core.process_one()
+"""
+        process = subprocess.run([sys.executable, "-B", "-c", child, str(self.folder)],
+                                 cwd=Path(__file__).resolve().parents[1], timeout=30, capture_output=True)
+        self.assertEqual(process.returncode, 74, process.stderr.decode(errors="replace"))
+        self.restart()
+        self._assert_maker_copy(project, jid, original)
+        self.assertFalse(self.core.process_one())
+        self.restart()
+        self._assert_maker_copy(project, jid, original)
+
+    def test_missing_copy_after_committed_registration_stops_for_review(self):
+        project, jid, _ = self._maker_copy()
+        with mock.patch.object(goal_ledger, "_finish_copy", side_effect=RuntimeError("interrupted")):
+            self.assertTrue(self.core.process_one())
+        saved = self.core.one("SELECT file_id FROM report_goal_exports WHERE goal=?", jid)
+        relay.space_files._path(self.core, project, saved["file_id"]).unlink()
+        self.core.update(jid, state="running")
+        self.restart()
+        self.assertEqual(self.state(jid), "failed")
+        self.assertEqual(goal_ledger.cards(self.core, self.actor["id"], project)[0]["state"], "review")
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(len(relay.space_files.listing(self.core, project)), 1)
 
     def test_named_project_switch_blocks_execution_and_keeps_receipts_private(self):
         spaces = relay.project_spaces
@@ -190,6 +274,9 @@ os._exit(73)
             upload = client.post("/api/upload", headers=phone | {"Content-Type": "application/octet-stream"},
                                  params={"name": "Paired.csv"}, content=LOG)
             self.assertEqual(upload.status_code, 200, upload.text)
+            denied_copy = client.post("/api/goal-report", headers=phone,
+                                      json={"name": upload.json()["name"], "requestId": REQUEST, "saveCopy": True})
+            self.assertEqual(denied_copy.status_code, 400)
             pending = client.post("/api/goal-report", headers=phone,
                                   json={"name": upload.json()["name"], "requestId": REQUEST})
             self.assertEqual(pending.status_code, 200, pending.text)

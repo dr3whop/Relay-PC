@@ -41,7 +41,7 @@ Choose **Personalize** in Today to name the assistant and arrange the cards. Cho
 
 Open **Memory → What improved** to see how Relay checked print-log numbers and citations. When local tests pass after repeated citation misses, Relay can guide the writer toward separate publishers. Pause or undo the guidance there.
 
-Choose **Start print-log report** in Today to check planned and used grams from a CSV or XLSX already in this Workspace. Today shows verified steps on the PC or the paired browser that started the report.
+Choose **Start print-log report** in Today to check planned and used grams from a CSV or XLSX already in this Workspace. Today shows verified steps on the PC or the paired browser that started the report. In a named Project Space on the PC, select **Save a separate checked workbook in this project** to export the source rows, checked totals and available material cost. Open the verified copy from the reply.
 
 In Personal Chat, ask Relay to watch a Workspace file or tell you when the current print finishes. Choose **Review watch** and set its expiration and quiet hours. Find its notices in Today and manage it in Schedules.
 

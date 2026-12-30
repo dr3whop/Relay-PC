@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Verified workbook copies.** Save a separate checked report in a named Project Space. A restart verifies and reopens the original registered copy after an interrupted publication.
+
 - **Capability Help.** Read a scoped, revision-backed overview immediately after request selection. Detailed Help streams a bounded answer from the local guides.
 
 - **Desktop and iPhone layout.** Share one composer between Today and Chat, navigate from a desktop rail or an iPhone bottom bar, and use Workspace to reach saved tools and files. Appearance can return to the previous layout on the PC.
