@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-SIZES = [(375, 812), (390, 844), (402, 874), (440, 956)]
+SIZES = [(320, 640), (375, 667), (375, 812), (390, 844), (402, 874), (440, 956)]
 IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
           "AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1")
 OPENER = request.build_opener(request.ProxyHandler({}))
@@ -191,6 +191,49 @@ def wait_js(page, expression):
     raise AssertionError(expression)
 
 
+def shell_geometry(page, *, mobile):
+    return page.evaluate("""phone => {
+        const nav=document.querySelector('#primaryViews');
+        const composer=document.querySelector('.today-composer #prompt');
+        const parent=nav.parentElement.id;
+        const dock=nav.getBoundingClientRect();
+        const targets=[...nav.querySelectorAll('button')].map(button=>button.getBoundingClientRect());
+        const settings=document.querySelector('[data-shell-view=settings]').getBoundingClientRect();
+        return {parent, bottom:Math.round(dock.bottom), count:targets.length,
+          minTarget:Math.min(...targets.map(rect=>Math.min(rect.width,rect.height))),
+          gaps:targets.slice(1).map((rect,index)=>Math.round(rect.left-targets[index].right)),
+          settings:settings.width>=40&&settings.height>=40,
+          composer:!!composer&&composer.getBoundingClientRect().width>=240,
+          overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth};
+    }""",mobile)
+
+
+def audit_mobile_keyboard(page,width,height):
+    prompt=page.locator(".today-composer #prompt")
+    draft="Preserve this draft when the keyboard opens."
+    prompt.fill(draft)
+    page.evaluate("""() => {
+      Object.defineProperty(window.visualViewport,'height',{value:innerHeight-220,configurable:true});
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    try:
+        page.locator("#primaryViews").wait_for(state="hidden")
+        assert prompt.is_visible() and prompt.input_value()==draft
+        assert page.evaluate("document.documentElement.clientWidth") == width
+    finally:
+        page.evaluate("""() => {
+          delete window.visualViewport.height;
+          window.visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        page.locator("#primaryViews").wait_for(state="visible")
+    page.set_viewport_size({"width":height,"height":width})
+    try:
+        assert prompt.is_visible() and prompt.input_value()==draft
+    finally:
+        page.set_viewport_size({"width":width,"height":height})
+    prompt.fill("")
+
+
 def layout(page, width, height, owner, scheme, *, evidence_expected=False):
     measurements = []
     def sample(name):
@@ -203,6 +246,14 @@ def layout(page, width, height, owner, scheme, *, evidence_expected=False):
     click(page, '#primaryViews [data-do="today"]')
     page.get_by_role("heading",name="Today",exact=True).wait_for()
     page.get_by_text("Loading Today…",exact=True).wait_for(state="hidden")
+    shell = shell_geometry(page, mobile=True)
+    assert shell["parent"]=="mainView" and shell["count"]==3 and shell["composer"], shell
+    assert page.locator('#primaryViews button[aria-current="page"]').get_attribute("data-shell-view")=="today"
+    assert page.locator("#primaryViews button.active").count()==0
+    assert shell["minTarget"]>=44 and shell["settings"] and min(shell["gaps"])>=8, shell
+    assert height-18<=shell["bottom"]<=height and not shell["overflow"], shell
+    if width==402 and not owner and scheme=="dark":
+        audit_mobile_keyboard(page,width,height)
     sample("Today")
     click(page, '#primaryViews [data-do="new"]')
     sample("Chat")
@@ -1117,9 +1168,47 @@ if __name__=="__main__":
                 page.get_by_role("heading",name="Today",exact=True).wait_for()
                 page.get_by_text("Loading Today…",exact=True).wait_for(state="hidden")
                 assert not page.evaluate(AUDIT)["violations"]
+                for width,height in ((1440,900),(1280,800)):
+                    page.set_viewport_size({"width":width,"height":height})
+                    page.locator("#primaryRail #primaryViews").wait_for()
+                    geometry=shell_geometry(page,mobile=False)
+                    assert geometry["composer"] and geometry["minTarget"]>=44 and not geometry["overflow"],geometry
+                    assert page.locator('#primaryViews button[aria-current="page"]').get_attribute("data-shell-view")=="today"
+                    assert page.locator("#primaryViews button.active").count()==0
+                page.set_viewport_size({"width":1440,"height":900})
+                page.locator("#prompt").fill("Draft stays when the palette opens")
+                page.keyboard.press("Control+k")
+                page.locator("#commandSearch").wait_for(state="visible")
+                assert page.locator("#commandSearch").evaluate("(element) => element === document.activeElement")
+                page.keyboard.press("Escape")
+                assert page.locator("#prompt").input_value()=="Draft stays when the palette opens"
+                assert page.locator("#prompt").evaluate("(element) => element === document.activeElement")
+                page.emulate_media(forced_colors="active",reduced_motion="reduce")
+                assert page.locator('#primaryViews [aria-current="page"]').evaluate(
+                    "el => getComputedStyle(el).outlineStyle==='solid' && getComputedStyle(el).outlineWidth==='2px'")
+                page.emulate_media(forced_colors="none",reduced_motion="no-preference")
+                click(page, '[data-shell-view="settings"]')
+                page.locator("#appearancePanel summary").click()
+                page.locator('#appearancePanel select[name="size"]').select_option("20")
+                assert page.locator("#prompt").evaluate("el => getComputedStyle(el).fontSize==='20px'")
+                legacy=page.get_by_label("Use previous layout",exact=True)
+                legacy.check()
+                page.locator(".top #primaryViews").wait_for()
+                assert page.locator("#prompt").input_value()=="Draft stays when the palette opens"
+                legacy.uncheck()
+                page.locator("#primaryRail #primaryViews").wait_for()
+                page.locator('#appearancePanel select[name="size"]').select_option("16")
+                page.keyboard.press("Escape")
+                if core:
+                    page.route("**/api/submit",lambda route: route.fulfill(status=400,json={"error":"Fixture submission stopped."}))
+                    with page.expect_request("**/api/submit") as sent:
+                        page.locator("#send").click()
+                    assert sent.value.post_data_json["prompt"]=="Draft stays when the palette opens"
+                    assert page.locator('#primaryViews [aria-current="page"]').get_attribute("data-shell-view")=="chat"
+                    page.unroute("**/api/submit")
                 click(page, '#primaryViews [data-do="new"]')
                 assert page.locator("#prompt").is_visible()
-                print("Microsoft Edge 1440×900 Today view and Chat navigation passed.")
+                print("Microsoft Edge 1440×900 and 1280×800 rail, Today composer and keyboard focus passed.")
                 if core:
                     exercise_watch_plan(page,core,{"Origin":url,"Content-Type":"application/json",
                                                   "X-Relay":"1","Authorization":"Bearer "+token},url)

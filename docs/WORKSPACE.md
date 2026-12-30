@@ -6,6 +6,8 @@
 
 ## In the app
 
+**Today** places the Chat composer above scoped work, upcoming checks and recent outcomes. Use the desktop rail or the iPhone bottom bar to reach **Chat** and **Workspace**. Settings stays in the iPhone header. On the PC, open **Appearance → Use previous layout** to switch back to the older navigation. The setting belongs to this browser.
+
 On the PC, open **Settings** and select **Appearance**. Your choices stay in this browser for the current PC session. **Focus** is temporary. Escape returns to the regular layout. **Reply style** saves the choices used for new Chat and Agent requests. Choose **Restore previous** to undo the last change. Maker, Study and Home currently set writing preferences. They have no effect on permissions or model selection.
 
 Open **Search chats** in the sidebar to search titles and messages. Select the menu beside a result or **Manage chat** below a conversation to rename, pin, archive or undo the last change. A query includes archived chats. Empty search shows recent chats. Lists show up to 100 results.

@@ -1,0 +1,86 @@
+:root{
+  --relay-rail-width:224px;
+  --relay-radius-card:16px;
+  --relay-radius-control:12px;
+}
+html:not([data-relay-legacy-layout])[data-relay-theme=midnight]{
+  --bg:#0c1424;--side:#101b2d;--panel:#142136;--hover:#1c2d43;
+  --ink:#f3f6fc;--muted:#a4b4cd;--line:#2e425a;
+  --glass:var(--side);--glass-edge:var(--line);
+}
+html:not([data-relay-legacy-layout])[data-relay-theme=midnight]:not([data-relay-accent=ocean],[data-relay-accent=iris]){
+  --green:#65e6cf;--soft:#23453f;
+}
+html:not([data-relay-legacy-layout]) #shell{background:var(--bg)}
+html:not([data-relay-legacy-layout]) #shell :is(.top,#sidebar,#primaryViews){
+  background:var(--side);backdrop-filter:none;-webkit-backdrop-filter:none
+}
+html:not([data-relay-legacy-layout]) #shell :is(.today-card,#box,.starter-card,.workspace-links button){
+  border-color:var(--line);border-radius:var(--relay-radius-card)
+}
+html:not([data-relay-legacy-layout]) #shell :is(#primaryViews button,[data-shell-view=settings]){
+  color:var(--ink);border-radius:var(--relay-radius-control);line-height:1.2
+}
+html:not([data-relay-legacy-layout]) #shell #primaryViews button[aria-current=page]{
+  color:var(--green);background:var(--soft);border-color:var(--green)
+}
+html:not([data-relay-legacy-layout]) #shell #primaryViews svg{
+  width:18px;height:18px;color:currentColor
+}
+html:not([data-relay-legacy-layout]) .assistant-center{
+  max-width:1344px;padding:clamp(16px,3vw,40px)
+}
+html:not([data-relay-legacy-layout]) .today-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start
+}
+html:not([data-relay-legacy-layout]) .today-card h2{font-size:clamp(16px,2vw,21px)}
+html:not([data-relay-legacy-layout]) .today-card .today-note{color:var(--muted)}
+.today-composer{min-width:0;margin-bottom:16px}
+.today-composer #compose{margin:0}
+.today-quick{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));
+  gap:8px;margin-bottom:20px
+}
+.today-quick button{
+  min-height:44px;min-width:0;padding:8px;justify-content:flex-start;text-align:start;
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--relay-radius-control)
+}
+.today-quick svg{flex:none;color:var(--green);width:18px;height:18px}
+.today-quick button:hover{background:var(--soft)}
+@media(min-width:901px){
+  html:not([data-relay-legacy-layout]) #sidebar{width:var(--relay-rail-width)}
+  #primaryRail #primaryViews{display:grid;gap:8px;margin:0 0 16px}
+  #primaryRail #primaryViews button{min-height:44px;justify-content:flex-start;text-align:start;padding:8px 12px}
+}
+@media(max-width:640px){
+  html:not([data-relay-legacy-layout]) .today-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .today-quick{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mainView > #primaryViews{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+    padding:4px 8px;flex:none;border-block-start:1px solid var(--line)
+  }
+  #mainView > #primaryViews button{
+    min-height:44px;min-width:0;flex-direction:column;justify-content:center;gap:2px;
+    padding:4px;font-size:12px
+  }
+  html[data-relay-keyboard] #mainView > #primaryViews{display:none}
+  html:not([data-relay-legacy-layout]) #shell #more{display:none}
+  html:not([data-relay-legacy-layout]) #mainView>.top{row-gap:4px}
+  html:not([data-relay-legacy-layout]) #talkDock:empty{display:none}
+  #mainView>.top>[data-shell-view=settings]{min-height:44px;min-width:44px;margin-inline-start:auto}
+  #mainView>.top>[data-shell-view=settings] span{
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+}
+@media(forced-colors:active){
+  #primaryViews button[aria-current=page]{outline:2px solid Highlight;outline-offset:-3px}
+  .today-card,.today-quick button{border:1px solid CanvasText}
+}
+
+html:not([data-relay-legacy-layout]) #dialog::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
+.today-title{min-width:0}
+.today-title:has(.today-greeting) h1{font-size:15px;color:var(--muted)}
+.today-greeting{
+  margin:8px 0 0;color:var(--ink);font-size:clamp(24px,3.3vw,40px);
+  font-weight:700;line-height:1.12;letter-spacing:-.02em;overflow-wrap:anywhere
+}

@@ -2633,6 +2633,7 @@ STATIC["/connections.js"]="connections.js"
 STATIC["/device-connections.js"]="device-connections.js"
 STATIC["/integration-studio.js"]="integration-studio.js"
 STATIC["/recovery-center.js"]="recovery-center.js"
+STATIC.update({"/shell-layout.js":"shell-layout.js","/shell-layout.css":"shell-layout.css"})
 STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})

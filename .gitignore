@@ -639,3 +639,6 @@ installer-wheels/
 !/recovery_drill.py
 !/web/recovery-center.js
 !/tests/test_recovery_center.py
+
+!/web/shell-layout.css
+!/web/shell-layout.js

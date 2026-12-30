@@ -1344,6 +1344,12 @@ See [the local control plan and checks](LIVE_DESKTOP.md), [the overlay](LIVE_OVE
 - **Build** Build a clean package from a tested commit. Rehearse install, migration, offline startup and restoration with disposable data. Run the accessibility and privacy checks. Test optional phone pairing separately.
 - **Prove and recover** Report results, omissions and rollback. Label untested paths as pending. Keep a tested prior package. Follow [publication steps](RELEASES.md#publish-an-update).
 
+## Desktop and iPhone shell
+
+[Shell layout](../web/shell-layout.js) moves the same navigation controls between the desktop rail, compact header and mobile bottom bar. [Shell styles](../web/shell-layout.css) apply the supplied dark concept’s palette through the existing theme variables. Today mounts the original composer in a persistent region and refreshes the read-only cards around it. The backend still authorizes every action through the current project and device session.
+
+Run `node --test tests/test_appearance.js tests/test_assistant_center.js tests/test_shell_experience.js`, `Check.cmd --no-pause` and `python tests/mobile_webkit_audit.py`. Use `--today-edge` for 1440×900 and 1280×800. Verify paired iPhone behavior over private HTTPS separately. **Use previous layout** in PC Appearance restores the prior shell on this browser. Reverting the shell commit needs no data migration.
+
 ## Recovery Center
 
 [Center.dispatch](../recovery_center.py) consumes a signed-in PC session and reviewed action token. [Relay.serve](../relay.py) runs a due backup after closing the listener, workers and database. It reuses [source_update.preserve](../source_update.py) and the reviewed Git or installer payload to record hashes, SQLite schema and revision. A failed attempt leaves the verified backup and current profile available. [recovery_drill.drill](../recovery_drill.py) restores to a disposable folder, blocks external actions and checks its own loopback listener and mapped project files.

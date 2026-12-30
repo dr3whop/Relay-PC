@@ -9,7 +9,7 @@ function setupAppearance({defaultTheme='system'}={}){
   const options={
     theme:['system','paper','midnight'],accent:['forest','ocean','iris'],
     size:['16','18','20'],density:['comfortable','compact'],
-    scenery:[true,false],reduceMotion:[false,true]
+    scenery:[true,false],reduceMotion:[false,true],legacyLayout:[false,true]
   };
   const defaults=()=>({...Object.fromEntries(Object.entries(options).map(([key,values])=>[key,values[0]])),theme:defaultTheme});
   const unavailable='Changes apply here, but this browser could not save them. Earlier choices may return on reload.';
@@ -22,7 +22,7 @@ function setupAppearance({defaultTheme='system'}={}){
   dark?.addEventListener('change',theme);
   function apply(){
     if(!key){
-      for(const name of ['Theme','Accent','Size','Density','Scenery','Motion'])delete root['relay'+name];
+      for(const name of ['Theme','Accent','Size','Density','Scenery','Motion','LegacyLayout'])delete root['relay'+name];
       theme();
       if(shared)root.relayAccent=shared.accent;
       return;
@@ -33,6 +33,8 @@ function setupAppearance({defaultTheme='system'}={}){
     root.relayDensity=prefs.density;
     root.relayScenery=prefs.scenery?'show':'hide';
     root.relayMotion=prefs.reduceMotion?'reduce':'system';
+    if(prefs.legacyLayout)root.relayLegacyLayout='on';
+    else delete root.relayLegacyLayout;
   }
   function setFocus(on){
     if(on&&key)root.relayFocus='on';
@@ -103,6 +105,7 @@ function setupAppearance({defaultTheme='system'}={}){
           </select></label>
           <label class="appearance-check"><input name="scenery" type="checkbox">Show scenery</label>
           <label class="appearance-check"><input name="reduceMotion" type="checkbox">Reduce motion</label>
+          <label class="appearance-check"><input name="legacyLayout" type="checkbox">Use previous layout</label>
         </div>
         <p class="small">Use Focus above the chat to hide the sidebar and past steps. Press Esc to return.</p>
         <div class="appearance-save"><button type="button" class="secondary">Reset appearance</button>
@@ -123,7 +126,11 @@ function setupAppearance({defaultTheme='system'}={}){
       apply();
       try{
         if(clear)window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key,JSON.stringify(prefs));
+        else{
+          const saved={...prefs};
+          if(!saved.legacyLayout)delete saved.legacyLayout;
+          window.localStorage.setItem(key,JSON.stringify(saved));
+        }
         status=clear?'Appearance reset.':'Appearance saved in this browser.';
       }catch{status=unavailable}
       display();

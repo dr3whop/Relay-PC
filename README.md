@@ -85,6 +85,8 @@ Open **Settings → Advanced → Models & Reasoning**. To switch from Qwen4 35B 
 
 ## Chat, Workspace and Settings
 
+Start a request directly in **Today** or open **Chat** for a conversation. The desktop rail and the iPhone bottom bar both lead to Today, Chat and Workspace. Open Settings to manage appearance. [Workspace guide](docs/WORKSPACE.md#in-the-app)
+
 Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.
 
 ### Chat tool results
