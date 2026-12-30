@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Personalization
+
+`personal_identity.view` and its signed-in Personal mutation route bind the display alias and Today order to the PC owner. The server validates all card identifiers and never accepts custom CSS. Appearance keeps existing browser-local values. Pairing can optionally share the currently selected theme and accent along with the alias and order through a separate revocable device grant. The paired view keeps its own workspace and uses system appearance when the grant is removed.
+
+Voice still uses the installed presets in `voice_settings`. Work, Study, Maker and Home are built-in reply guidance in `preferences`. They enter the existing job-level snapshot and leave routing, permissions, model roles and assistant-profile references unchanged. Reset the identity in Today, reset Appearance or Reply style in Settings, and turn off appearance sharing for individual devices in Pair your phone.
+
+Run `python -m unittest tests.test_personal_identity tests.test_voice_settings`, `node --test tests/test_appearance.js tests/test_reply_style.js tests/test_assistant_center.js` and the Edge/WebKit audit. Verify an active task and unsent draft survive changes. A rollback can remove the Personalize entry point while retaining the original appearance, voice, mode and device permissions.
+
 ## Evidence-based learning
 
 `evidence_learning` keeps bounded outcome counts and fingerprints of changed inputs for the current project, profile and model settings. For print-log questions, use the independent cell verifier and the existing learning probe. A visible percentage is graded only when its answer has an unambiguous numeric format and the current source gives a verified comparison value. For eligible deep research, use the retrieved passages and `web_research.publisher_groups`. Citation checks establish whether the answer cites retrieved material from separate publishers. Factual support for an individual claim still needs review.

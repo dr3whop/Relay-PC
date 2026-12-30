@@ -128,7 +128,10 @@ class EditJobs(TestCase):
     def test_deleted_copy_cannot_be_rebound_or_fall_back_to_original(self):
         first = self.finish(self.submit(), plan(PASTE))
         name = first["output"]
-        files = self.core.dispatch("home", {}, "desktop", self.owner)["files"]
+        # Home also checks optional local media services. Keep that unrelated
+        # readiness check out of this fixture's no-network image workflow.
+        with mock.patch("ace_music.available", return_value=False):
+            files = self.core.dispatch("home", {}, "desktop", self.owner)["files"]
         version = next(f["mediaVersion"] for f in files if f["name"] == name)
         self.core.dispatch("delete_media", dict(name=name, version=version), "desktop", self.owner)
         self.core.upload(name, png("green"), "owner")

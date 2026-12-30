@@ -96,6 +96,7 @@ import learning
 import approved_code
 import projects
 import goal_ledger
+import personal_identity
 import profile_preflight
 from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label,
                     prepare_pairing_audit, recent_pairing_events, revoke_paired_session,
@@ -620,6 +621,7 @@ class Relay:
                     workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
+                    identity=personal_identity.view(self,session,is_pc),
                     documentCopies=personal and documents.enabled(self),
                     replyStyle=preferences.get(self,project) if is_pc else None,
                     assistantProfile=assistant_profiles.current(self,project) if workspace else None,
@@ -633,8 +635,10 @@ class Relay:
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     savedMemory=bool(not is_pc and session and paired_memory_shared(self, session["id"])),
-                    devices=self.many("""SELECT s.id,s.created,s.expires,(m.session_id IS NOT NULL) AS savedMemory
+                    devices=self.many("""SELECT s.id,s.created,s.expires,(m.session_id IS NOT NULL) AS savedMemory,
+                        (a.session_id IS NOT NULL) AS appearanceShared
                         FROM sessions s LEFT JOIN paired_memory m ON m.session_id=s.id
+                        LEFT JOIN paired_appearance a ON a.session_id=s.id
                         WHERE s.scope!='desktop' AND s.expires>?""",time.time()) if personal else [],
                     pairingAudit=pairing_audit,quickPending=quick_pending,reflexNotices=reflex_notices,
                     printWatchdog=self.print_watchdog.view(paired=True)
@@ -1991,6 +1995,8 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="personal-identity":
+            return personal_identity.dispatch(self,session,project,pc,d)
         if name=="goal-report":
             return goal_ledger.start(self,session,project,pc,d)
         if name=="assistant-center":

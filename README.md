@@ -33,6 +33,8 @@ From **Quick actions → Quick Share**, a paired phone can send a link, photo, S
 
 Open **Today** to see active tasks, recent outcomes and provider notices. Use **New chat** to start a request.
 
+Choose **Personalize** in Today to name the assistant and arrange the cards. Choose Work, Study, Maker or Home under **Reply style**. Appearance and Voice keep their own controls in Settings. Share appearance with a paired browser from **Pair your phone**.
+
 Open **Memory → What improved** to see how Relay checked print-log numbers and citations. When local tests pass after repeated citation misses, Relay can guide the writer toward separate publishers. Pause or undo the guidance there.
 
 Choose **Start print-log report** in Today to check planned and used grams from a CSV or XLSX already in this Workspace. Today shows verified steps on the PC or the paired browser that started the report.

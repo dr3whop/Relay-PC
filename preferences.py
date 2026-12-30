@@ -9,6 +9,7 @@ import projects
 _TEXT = {
     "profile": {
         "default": "",
+        "work": "Lead with the decision or next action and keep supporting details separate.",
         "maker": "Keep units beside measurements and show relevant calculations.",
         "study": "Explain unfamiliar terms and preserve the user's wording when editing.",
         "home": "Group related quantities and flag missing measurements when relevant.",

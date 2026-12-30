@@ -35,6 +35,7 @@ def migrate(db, desk):
     import recurrences
     import image_mask
     import goal_ledger
+    import personal_identity
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -77,6 +78,7 @@ def migrate(db, desk):
         recurrences.migrate(db)
         image_mask.migrate(db)
         goal_ledger.migrate(db)
+        personal_identity.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

@@ -76,6 +76,18 @@ test('live controls update one sample in place and save only appearance values f
   assert.equal(restart.panel.controls.accent.value,'ocean');
 });
 
+test('paired appearance applies only an allowlisted grant and clears it when revoked',()=>{
+  const {appearance,root,records}=fixture();
+  appearance.sync({pc:false,identity:{appearance:{theme:'midnight',accent:'ocean',size:'20'}}});
+  assert.deepEqual(root,{relayTheme:'midnight',relayAccent:'ocean'});
+  appearance.sync({pc:false,identity:{appearance:{theme:'paper',accent:'unknown'}}});
+  assert.deepEqual(root,{relayTheme:'paper'});
+  appearance.sync({pc:false,identity:{appearance:{theme:'midnight',accent:'iris'}}});
+  appearance.sync({pc:false});
+  assert.deepEqual(root,{relayTheme:'paper'});
+  assert.equal(records.size,0);
+});
+
 test('System tracks OS theme changes while explicit themes remain selected',()=>{
   const {media,open,root,change}=fixture();
   media.matches=true;open();

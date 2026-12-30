@@ -121,6 +121,7 @@ def snapshot(core, session, *, pc):
     from access import active_paired_session
     from desk import check
     import goal_ledger
+    import personal_identity
     import project_spaces
     import projects
     import recurrences
@@ -144,4 +145,8 @@ def snapshot(core, session, *, pc):
         view = build_today(dict(pc=pc,offline=core.offline,items=items,reflexNotices=events,
                                 printWatchdog=printer), schedules=schedules, paired=not pc)
         view["goals"] = goal_ledger.cards(core, actor, project)
+        identity = personal_identity.view(core, session, pc)
+        if identity:
+            view["identity"] = {key: identity[key] for key in ("alias", "cards")}
+            view["identity"]["editable"] = personal
         return view
