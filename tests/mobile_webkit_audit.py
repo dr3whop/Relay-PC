@@ -547,6 +547,57 @@ def exercise_evidence_cards(page, core, base, headers):
     print("Evidence card showed holdout results and undid citation guidance.",flush=True)
 
 
+def exercise_personal_identity(page, core, base, headers):
+    page.evaluate("navigate('today')")
+    page.get_by_role("button",name="Personalize",exact=True).click()
+    page.get_by_label("Assistant name").fill("Aurora")
+    page.get_by_role("button",name="Move Upcoming up").click()
+    page.get_by_role("button",name="Save personalization").click()
+    page.get_by_text("Personalization saved.",exact=True).wait_for(state="visible")
+    click(page,'#dialog [data-do="close"]')
+    page.locator(".today-grid").get_by_role("heading",name="Upcoming",exact=True).wait_for(state="visible")
+    assert page.locator(".today-grid h2").first.inner_text()=="Upcoming"
+    assert page.get_by_text("Aurora",exact=True).is_visible()
+    page.evaluate("navigate('new')")
+    page.locator("#prompt").fill("Keep this draft while changing appearance.")
+    pending=api(base,headers,"submit",{"mode":"chat","prompt":"Synthetic running appearance check"})
+    core.update(pending["id"],state="running")
+    try:
+        page.evaluate("settings()")
+        click(page,'#dialog [data-do="settingsSimple"]')
+        click(page,"#appearancePanel summary")
+        theme=page.locator('#appearancePanel select[name="theme"]')
+        theme.select_option("paper")
+        wait_js(page,"document.documentElement.dataset.relayTheme==='paper'")
+        assert page.locator("#prompt").input_value()=="Keep this draft while changing appearance."
+        assert core.job(pending["id"])["state"]=="running"
+        theme.select_option("midnight")
+        click(page,'#dialog [data-do="close"]')
+    finally:
+        with core.lock:
+            core.cancel_task(pending["id"])
+        api(base,headers,"remove_topic",{"topic":pending["topic"]})
+    print("Personalization reordered Today and preserved the draft during a theme change.",flush=True)
+
+
+def exercise_paired_appearance(page,base,owner,device):
+    api(base,owner,"personal-identity",{"op":"share","id":device,"theme":"paper","accent":"ocean"})
+    try:
+        page.reload()
+        page.get_by_role("heading",name="Today",exact=True).wait_for(state="visible")
+        page.get_by_text("Aurora",exact=True).wait_for(state="visible")
+        assert page.locator(".today-grid h2").first.inner_text()=="Upcoming"
+        wait_js(page,"document.documentElement.dataset.relayTheme==='paper' && document.documentElement.dataset.relayAccent==='ocean'")
+        assert page.get_by_role("button",name="Personalize",exact=True).count()==0
+    finally:
+        api(base,owner,"personal-identity",{"op":"unshare","id":device})
+    page.reload()
+    page.get_by_role("heading",name="Today",exact=True).wait_for(state="visible")
+    wait_js(page,"!document.documentElement.dataset.relayAccent")
+    assert page.get_by_text("Aurora",exact=True).count()==0
+    print("Paired WebKit applied and then cleared the separately shared appearance.",flush=True)
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -660,6 +711,7 @@ def run(options, base, pin, core):
                     exercise_3d_preview(page,base,headers)
                     exercise_spotlight_handoff(page,core,base)
                     exercise_watch_plan(page,core,headers,base)
+                    exercise_personal_identity(page,core,base,headers)
                     exercise_evidence_cards(page,core,base,headers)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
@@ -709,6 +761,7 @@ def run(options, base, pin, core):
                                 exercise_reflexes(page,core,owner=False)
                                 exercise_paired_share(page,core,share_project)
                                 exercise_goal_report(page,core,base,auth,"Paired-report.csv")
+                                exercise_paired_appearance(page,base,headers,next(iter(created)))
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
                             if not owner and scheme=="dark" and width==(options.width or 402):
@@ -750,6 +803,7 @@ if __name__=="__main__":
                     edge_headers={"Origin":url,"Content-Type":"application/json","X-Relay":"1",
                                   "Authorization":"Bearer "+token}
                     exercise_goal_report(page,core,url,edge_headers,"PC-report.csv")
+                    exercise_personal_identity(page,core,url,edge_headers)
                     exercise_evidence_cards(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

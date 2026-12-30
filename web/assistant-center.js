@@ -43,22 +43,29 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
   const start=element('button','New chat','primary');
   start.type='button';start.dataset.do='new';
   header.append(element('h1','Today'),start);
+  const identity=data.identity;
+  if(identity?.alias)header.append(element('span',identity.alias,'today-note'));
+  let personalize=null;
+  if(identity?.editable){
+    personalize=element('button','Personalize','secondary');
+    personalize.type='button';personalize.dataset.do='personalize';header.append(personalize);
+  }
   const status=element('p',readStatus,'today-note');
   status.setAttribute('role','status');status.hidden=!readStatus;
   const grid=element('div','','today-grid');
   const unset=readStatus?'Waiting for this workspace.':'Status unavailable.';
-  grid.append(
-    panel('In progress',tasks(data.active),snapshot?'No active work.':unset),
-    panel('Upcoming',(data.upcoming||[]).map(row=>(todayScheduleLabels[row.kind]||'Scheduled check')+
-      ' · '+timeLabel(row.due)),data.availability?.schedules?'No upcoming checks.':'Schedules unavailable here.'),
-    panel('Attention',attention,data.availability?.events?'No active notices.':'Event status unavailable here.'),
-    panel('Recently completed',tasks(data.recent),snapshot?'No recent outcomes.':unset),
-    panel('Printer',[todayStateLabels[data.printer_status]||'Status unavailable'],unset),
-    panel('PC status',[health||'Status unavailable'],unset)
-  );
+  const panels=new Map([
+    ['active',panel('In progress',tasks(data.active),snapshot?'No active work.':unset)],
+    ['upcoming',panel('Upcoming',(data.upcoming||[]).map(row=>(todayScheduleLabels[row.kind]||'Scheduled check')+
+      ' · '+timeLabel(row.due)),data.availability?.schedules?'No upcoming checks.':'Schedules unavailable here.')],
+    ['attention',panel('Attention',attention,data.availability?.events?'No active notices.':'Event status unavailable here.')],
+    ['recent',panel('Recently completed',tasks(data.recent),snapshot?'No recent outcomes.':unset)],
+    ['printer',panel('Printer',[todayStateLabels[data.printer_status]||'Status unavailable'],unset)],
+    ['pc',panel('PC status',[health||'Status unavailable'],unset)]
+  ]);
   const focused=container.ownerDocument.activeElement;
   const restore=container.contains(focused)?focused.dataset:{};
-  let focusTarget=restore?.do==='new'?start:null;
+  let focusTarget=restore?.do==='new'?start:restore?.do==='personalize'?personalize:null;
   if(Array.isArray(data.goals)){
     const goals=panel('Verified reports',[],data.goals.length?'':'No print-log reports in this session.');
     if(data.goals.length)goals.replaceChildren(element('h2','Verified reports'));
@@ -76,7 +83,11 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
     const create=element('button','Start print-log report','secondary');
     create.type='button';create.dataset.do='goalReport';goals.append(create);
     if(restore?.do==='goalReport')focusTarget=create;
-    grid.append(goals);
+    panels.set('reports',goals);
+  }
+  const order=Array.isArray(identity?.cards)?identity.cards:[];
+  for(const id of new Set([...order,...panels.keys()])){
+    if(panels.has(id))grid.append(panels.get(id));
   }
   container.replaceChildren(header,status,grid);
   focusTarget?.focus({preventScroll:true});

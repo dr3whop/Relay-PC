@@ -1,7 +1,7 @@
 "use strict";
 
-// PC preferences belong to this workspace. A paired browser follows its system theme. Focus is a temporary layout, even
-// when the same conversation is reopened. Neither changes the composer.
+// PC preferences belong to this workspace. A paired browser uses its system theme or an explicitly shared appearance.
+// Focus stays temporary and changes only layout.
 function setupAppearance({defaultTheme='system'}={}){
   const root=document.documentElement.dataset,focus=document.getElementById('focusView');
   if(!focus)return;
@@ -13,16 +13,18 @@ function setupAppearance({defaultTheme='system'}={}){
   };
   const defaults=()=>({...Object.fromEntries(Object.entries(options).map(([key,values])=>[key,values[0]])),theme:defaultTheme});
   const unavailable='Changes apply here, but this browser could not save them. Earlier choices may return on reload.';
-  let key='',paired=false,prefs=defaults(),status='';
+  let key='',paired=false,shared=null,prefs=defaults(),status='';
 
   function theme(){
-    if(key||paired)root.relayTheme=paired||prefs.theme==='system'?(dark?.matches?'midnight':'paper'):prefs.theme;
+    const selected=paired?(shared?.theme||'system'):prefs.theme;
+    if(key||paired)root.relayTheme=selected==='system'?(dark?.matches?'midnight':'paper'):selected;
   }
   dark?.addEventListener('change',theme);
   function apply(){
     if(!key){
       for(const name of ['Theme','Accent','Size','Density','Scenery','Motion'])delete root['relay'+name];
       theme();
+      if(shared)root.relayAccent=shared.accent;
       return;
     }
     theme();
@@ -51,9 +53,12 @@ function setupAppearance({defaultTheme='system'}={}){
   function sync(home){
     const scope=home?.pc===true&&typeof home.draftScope==='string'&&/^[\w-]{16,128}$/.test(home.draftScope)
       ?'relay.appearance.v1.'+home.draftScope:'';
-    const phone=home?.pc===false;
-    if(scope===key&&phone===paired)return;
+    const phone=home?.pc===false,offered=home?.identity?.appearance;
+    const grant=phone&&options.theme.includes(offered?.theme)&&options.accent.includes(offered?.accent)
+      ?{theme:offered.theme,accent:offered.accent}:null;
+    if(scope===key&&phone===paired&&grant?.theme===shared?.theme&&grant?.accent===shared?.accent)return;
     paired=phone;
+    shared=grant;
     key=scope;
     prefs=defaults();
     status='';
@@ -139,5 +144,6 @@ function setupAppearance({defaultTheme='system'}={}){
     };
     display();
   }
-  return {sync,mount};
+  const shareable=()=>key?{theme:prefs.theme,accent:prefs.accent}:null;
+  return {sync,mount,shareable};
 }

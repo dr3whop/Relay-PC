@@ -3353,7 +3353,7 @@ function paintPendingTurn(){
 }
 function pendingStatus(turn,message,error=false){
   turn.node.innerHTML=`<div class="mine"><div class="bubble prose" dir="auto">${esc(turn.prompt)}</div></div>
-    <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>
+    <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>
     ${error?'':`<span class="thinking" role="status"><span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     ${esc(message)}</span>`}</div>${error?`<p class="err" role="alert">${esc(message)}</p>`:''}`;
 }
@@ -3479,7 +3479,7 @@ function renderChat(){
     const secondary=(!running?conversations?.actions(j)||'':'');
     const next=responseNextSteps(j);
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
-     <div class="speaker"><img alt="" src="/logo.svg"><strong>Relay</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
+     <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${pipelineTimeline(j)}
@@ -4328,6 +4328,7 @@ function settings(selected='models'){
   <section class="stack settings-simple" ${simple?'':'hidden'}>
     <div class="split"><div><strong>Voice</strong><p class="small">Choose how Relay listens and speaks.</p></div>${btn('settingsVoice','Voice settings','Mic','secondary')}</div>
     <div id="appearancePanel"></div>
+    ${!named?btn('personalize','Personalize Relay','Palette','secondary'):''}
     ${!named&&!data.offline?btn('featurePacks','Feature Packs','Layers3','secondary'):''}
     ${connections&&!named?btn('deviceConnections','Connections','Link','secondary'):''}
     ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
@@ -4394,8 +4395,62 @@ function settings(selected='models'){
   syncVoiceControls();
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();if(!simple)loadModels()
 }
+function personalize(){
+  const identity=data?.identity;
+  if(!data?.pc||namedProject()||!identity)return;
+  const session=ticket,scope=data.draftScope;
+  const names={active:'In progress',upcoming:'Upcoming',attention:'Attention',recent:'Recently completed',
+    printer:'Printer',pc:'PC status',reports:'Verified reports'};
+  let order=[...identity.cards],version=identity.version;
+  popup('Personalize Relay',`<form id="identityForm" class="stack">
+    <label>Assistant name<input name="alias" maxlength="32" value="${esc(identity.alias)}" placeholder="Relay"></label>
+    <fieldset><legend>Today card order</legend><ol id="identityCards" class="stack"></ol></fieldset>
+    <div class="row wrap"><button type="submit" class="primary">Save personalization</button>
+      <button type="button" id="resetIdentity" class="secondary">Reset name and cards</button></div>
+    <p id="identityStatus" class="small" role="status"></p>
+  </form><div class="row wrap">${btn('settingsSimple','Appearance','Palette','secondary')}
+    ${btn('settingsVoice','Voice settings','Mic','secondary')}
+    ${btn('settingsAdvanced','Reply style','SlidersHorizontal','secondary')}</div>`,'personalize');
+  const form=$('identityForm'),list=$('identityCards'),status=$('identityStatus');
+  const current=()=>form.isConnected&&ticket===session&&data?.draftScope===scope&&liveDialog==='personalize';
+  function render(){
+    list.innerHTML=order.map((id,index)=>`<li><div class="split"><span>${names[id]}</span>
+      <div class="row wrap"><button type="button" class="secondary mini" data-card="${id}" data-shift="-1"
+        aria-label="Move ${names[id]} up" ${index===0?'disabled':''}>Up</button>
+      <button type="button" class="secondary mini" data-card="${id}" data-shift="1"
+        aria-label="Move ${names[id]} down" ${index===order.length-1?'disabled':''}>Down</button></div></div></li>`).join('');
+  }
+  list.onclick=event=>{
+    const button=event.target.closest('button[data-card]');
+    if(!button||!current()||button.disabled)return;
+    const {card,shift}=button.dataset,index=order.indexOf(card),next=index+Number(shift);
+    if(index<0||next<0||next>=order.length)return;
+    [order[index],order[next]]=[order[next],order[index]];
+    render();
+    (list.querySelector(`[data-card="${card}"][data-shift="${shift}"]:not(:disabled)`)||
+      list.querySelector(`[data-card="${card}"]:not(:disabled)`))?.focus();
+  };
+  const save=form.querySelector('button[type="submit"]'),reset=$('resetIdentity');
+  const write=async(op)=>{
+    if(!current()||save.disabled)return;
+    save.disabled=true;reset.disabled=true;
+    try{
+      const request=op==='save'?{op,version,alias:form.elements.alias.value.trim(),cards:order}:{op,version};
+      const identity=await api('personal-identity',request);
+      if(!current())return;
+      data.identity=identity;
+      version=identity.version;order=[...identity.cards];form.elements.alias.value=identity.alias;render();
+      status.textContent=op==='save'?'Personalization saved.':'Name and card order reset.';
+      if(view==='today')await today?.sync(true);
+    }catch(error){if(current())status.textContent=error.message}
+    finally{save.disabled=false;reset.disabled=false}
+  };
+  form.onsubmit=event=>{event.preventDefault();return write('save')};
+  reset.onclick=()=>write('reset');
+  render();
+}
 function phones(origin=data.origin){
-  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}<br>Saved Personal facts ${x.savedMemory?'shared':'private'}</p><div class="row wrap">${btn('pairMemory',x.savedMemory?'Stop sharing facts':'Share saved facts','BookOpen','secondary mini',x.id)}${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div></div>`).join('');
+  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}<br>Saved Personal facts ${x.savedMemory?'shared':'private'}</p><div class="row wrap">${btn('pairMemory',x.savedMemory?'Stop sharing facts':'Share saved facts','BookOpen','secondary mini',x.id)}${appearance?.shareable()?btn('pairAppearance',x.appearanceShared?'Stop sharing appearance':'Share appearance','Palette','secondary mini',x.id):''}${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div></div>`).join('');
   popup('Pair your phone',`<ol class="sub">
     <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on your PC and phone. Connect both using the same private account.</li>
     <li>Start private phone access below and approve Serve and HTTPS if prompted. If you run <b>Phone.cmd</b> manually, keep its window open and paste the confirmed address here.</li>
@@ -4410,7 +4465,7 @@ function phones(origin=data.origin){
   ${btn('pair','Create pairing code','Smartphone','primary')}
   <div id="qr"></div>
   <p class="hint">Only pair a phone you trust. Each pairing has its own chats and files. It can review its own actions. Keep the PC awake. Tailscale HTTPS publishes your device’s DNS name in certificate logs.</p>
-  <h3>Paired browsers</h3><p class="small">Share saved Personal facts only with a browser you trust. It can recall those facts in Chat while Personal memory is on. Its files and chat history stay separate.</p>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
+  <h3>Paired browsers</h3><p class="small">Share saved Personal facts only with a browser you trust. It can recall those facts in Chat while Personal memory is on. Share appearance separately to send the current theme and accent, assistant name and Today card order. Its files and chat history stay separate.</p>${phones||'<p class="small">No other browsers connected.</p>'}${btn('refreshPhone','Refresh devices','RefreshCw','secondary')}`,'phones')
 }
 async function startPhone(button){
   const field=$('origin'),status=$('phoneSetupStatus'),approval=$('phoneSetupApproval');
@@ -5086,6 +5141,7 @@ async function handleActionClick(ev){
     }
     if(a==='watchDraft')return await openWatchDraft(id);
     if(a==='goalReport')return openGoalReport();
+    if(a==='personalize')return personalize();
     if(a==='goalThread')return await navigate('chat',id);
     if(a==='reflexSettings')return await reflexSettings();
     if(a==='episodicOpen')return episodicWorkspace();
@@ -5223,6 +5279,12 @@ async function handleActionClick(ev){
     if(a==='phone'&&!data.offline)phones();
     if(a==='startPhone')await startPhone(el);
     if(a==='pair')await makeQR();
+    if(a==='pairAppearance'){
+      const device=data.devices.find(item=>item.id===id),look=appearance?.shareable();
+      if(!device||!look)return;
+      await api('personal-identity',device.appearanceShared?{op:'unshare',id}:{op:'share',id,...look});
+      await refresh();phones();return;
+    }
     if(a==='pairMemory'){
       const device=data.devices.find(item=>item.id===id);
       if(!device)return;

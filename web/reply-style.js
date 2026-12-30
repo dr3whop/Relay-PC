@@ -4,7 +4,7 @@
 // reaches app state, and only while the same PC Settings panel is open.
 function setupReplyStyle({onChange}){
   const fields={
-    profile:['Writing preset','replyProfile',{default:'General',maker:'Maker',study:'Study',home:'Home'}],
+    profile:['Writing preset','replyProfile',{default:'General',work:'Work',maker:'Maker',study:'Study',home:'Home'}],
     length:['Answer length','replyLength',{auto:'Automatic',brief:'Brief',detailed:'Detailed'}],
     tone:['Tone','replyTone',{auto:'Automatic',direct:'Direct',friendly:'Friendly',formal:'Formal'}],
     style:['Answer format','replyFormat',{auto:'Automatic',steps:'Step by step',bullets:'Bullets',paragraphs:'Paragraphs'}]
@@ -18,6 +18,7 @@ function setupReplyStyle({onChange}){
   function example({profile,length,tone,style}){
     const [amount,calculation,check]={
       default:['30 items per box','Divide 90 items among 3 boxes.','Three boxes of 30 account for all 90 items.'],
+      work:['30 minutes per review','Assign each review a 30-minute slot.','Three reviews fit in the available 90 minutes.'],
       maker:['30 g per part','Divide 90 g of material by 3 parts.','Three parts at 30 g use the full 90 g.'],
       study:['30 minutes per topic','Split a 90-minute session into 3 equal blocks.','Review one topic per block.'],
       home:['30 cm per strip','Divide a 90 cm ribbon into 3 equal lengths.','Mark the ribbon at 30 cm and 60 cm before cutting.']

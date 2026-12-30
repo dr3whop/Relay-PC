@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Personalization
+
+Today supports a display alias and configurable card order. Appearance and Voice retain their existing controls. Work joins Study, Maker and Home as a project-local reply preset. Share appearance separately with a paired browser. [Build and verification](BUILD.md#personalization)
+
 ### Evidence-based learning
 
 What improved separates verified print-log results from graded first drafts and shows baseline and guided citation results for the current model and project. Repeated citation misses can enable a reversible prompt change after local changed-input checks pass. [Build and verification](BUILD.md#evidence-based-learning)

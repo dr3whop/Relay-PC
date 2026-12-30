@@ -39,6 +39,14 @@ test('Today links verified report progress and distinguishes interrupted publica
   assert.equal(link.dataset.id,'report');
 });
 
+test('Today respects a verified layout and leaves scope controls unavailable to paired browsers',()=>{
+  const {root,texts}=dom();
+  renderAssistantCenter(root,{identity:{alias:'Aurora',cards:['reports','active']},goals:[]},'');
+  assert.ok(texts().includes('Aurora'));
+  assert.equal(root.nodes[2].nodes[0].nodes[0].textContent,'Verified reports');
+  assert.ok(!texts().includes('Personalize'));
+});
+
 test('Today clears old project data on navigation and labels a failed refresh',async()=>{
   const {root,texts}=dom();
   let now=10_000,reply={active:[{title:'First workspace',state:'running'}]},fail=false;

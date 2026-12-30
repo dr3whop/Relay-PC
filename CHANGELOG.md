@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Personalization.** Name the assistant, arrange Today, use Work, Study, Maker or Home reply guidance, and separately share appearance with a paired browser.
+
 - **Evidence-based learning.** Compare scored drafts with verified print-log results and see when tested citation guidance is active. Pause or undo guidance in What improved.
 
 - **Verified print-log reports.** Today starts a scoped report from a Workspace CSV or XLSX, shows verified progress and reconnects to the same report.
