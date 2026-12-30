@@ -262,7 +262,9 @@ function setupLibrary(cache){
       names.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('')+
       '</select></label><button id="libraryAdd" type="submit" class="secondary" disabled>Add file</button></form>'+
       '<p class="small">Add a PDF, Word, PowerPoint, Excel, CSV or text file. Only files you add are indexed.</p>'+
-      '<div class="stack" id="librarySources"></div></fieldset></div>');
+      '<div class="stack" id="librarySources"></div></fieldset>'+
+      '<section id="knowledgeVaultPanel" aria-label="Knowledge Vault"></section></div>');
+    if(typeof mountKnowledgeVault==='function')mountKnowledgeVault($('knowledgeVaultPanel'));
     const s=mounted={session:ticket,project:w.project,version:w.version,root:$('libraryPanel'),
       names,signature:signature(),busy:false,sources:[],hits:[]};
     const choice=$('libraryChoice'),query=$('libraryQuery');

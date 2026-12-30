@@ -35,6 +35,9 @@ def migrate(db):
         count INTEGER NOT NULL, coverage TEXT NOT NULL, indexedAt REAL NOT NULL,
         UNIQUE(project, normalized))""")
     library_ocr.migrate(db)
+    import knowledge_vault
+
+    knowledge_vault.migrate(db)
 
 
 def _table(project):
@@ -46,6 +49,11 @@ def _table(project):
 
 def _source(core, project, name):
     safe_name(name, source_passages.TYPES)
+    import knowledge_vault
+
+    imported = knowledge_vault.folder_source(core, project, name)
+    if imported is not None:
+        return imported
     if space_files.is_named(project):
         return space_files.read(core, project, name)
     check(project == projects.OWNER, _STALE)
@@ -180,8 +188,13 @@ def _citation(row, passage):
 
 
 def reopen(core, session, project, version, source_id, passage):
+    return reopen_checked(core, project, source_id, passage,
+                          lambda: project_spaces.require_current(core, session, project, version))
+
+
+def reopen_checked(core, project, source_id, passage, authorize):
     with core.lock:
-        project_spaces.require_current(core, session, project, version)
+        authorize()
         row = _lookup(core, project, source_id)
         check(type(passage) is int and 1 <= passage <= row["count"], _STALE)
         raw = _verified(core, row)
@@ -195,9 +208,8 @@ def reopen(core, session, project, version, source_id, passage):
     else:
         item = source_passages.reopen(row["name"], raw, row["sha256"], passage, row["parser"])
     with core.lock:
-        project_spaces.require_current(core, session, project, version)
+        authorize()
         check(_verified(core, _lookup(core, project, source_id)) == raw, _STALE)
-        project_spaces.require_current(core, session, project, version)
         return _citation(row, item)
 
 

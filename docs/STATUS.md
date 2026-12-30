@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Personal Knowledge Vault
+
+Projects can ask about verified Library passages and review the provenance, conflicts and recall status of saved facts. Folder imports are explicitly previewed and approved. PC owners can separately grant a paired browser read-only access to confirmed entries and their cited passages.
+
+The 30 synthetic cases found all 20 answerable passages in the top five and reopened all 20 at the expected location. Ten unsupported cases returned no citations. Mean local retrieval was 1.85 ms for the existing index and 1.83 ms for the Vault wrapper in that run. Live Ora returned both verified intervals in 12.101 s, matched a paraphrased lookup in 7.101 s, and reported insufficient evidence in 6.406 s. [Build and verification](BUILD.md#personal-knowledge-vault)
+
 ### Foreground Talk
 
 Paired Talk uses the existing local microphone and speech paths for foreground conversations. An accepted recording creates an ordinary paired Chat turn. Pause, interrupt, connection loss and revocation discard callbacks from the old turn. Desktop Talk retains its existing permission and Stop behavior. [Build and verification](BUILD.md#foreground-talk)

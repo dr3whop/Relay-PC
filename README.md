@@ -97,6 +97,8 @@ Start with the tools you need today. Use **Settings → Feature Packs** to enabl
 
 ### Reasoning, memory and Library
 
+Open a Project Space, choose **Library → What Relay knows**, and ask a question about indexed documents. Relay shows exact excerpts with file and passage references. Review facts, decisions and conflicts, or preview a PC folder and approve specific files. If you share confirmed entries with a paired browser, they appear under **Memory → Shared project knowledge**. [Knowledge Vault setup](docs/BUILD.md#personal-knowledge-vault)
+
 - **Multi-step planning and self-critique.** Load a reasoning-capable model in LM Studio, then choose it in Settings or use automatic selection. In Personal Auto, give Relay a goal with constraints and ask for a checked plan. Relay can plan, critique and revise complex replies. Automation checks the result of each step and can retry a safe correction. Review assumptions and completed actions before sending another request.
 - **Smart LM Studio auto-tuner.** Refresh the model list after loading a model. Use automatic model selection to let Relay weigh the available model capabilities, context and reply headroom. Choose and save a model explicitly when you need a fixed role. Long conversations can compact older context. Inspect the activity log for the model that actually ran.
 - **Single-model utility routing.** Qwen4 35B Ora handles Pass 1 and any escalation. Routine requests exit after the first confident decision. Relay asks for missing inputs in the same conversation and uses bounded later passes to recover or explain blockers. The reference RTX 5070 Ti 16 GB setup reports about 4.68 GiB of model VRAM and under two seconds for KV-cached Pass 1.

@@ -103,6 +103,7 @@ _HELP_GUIDES = {
     "docs/WORKSPACE.md": ("Keep projects separate", "Review a draft locally", "Canvas and reusable artifacts", "Search a project library",
                           "Voice and selected media", "Project profiles and schedules"),
     "docs/LEARNING.md": ("Improve Relay's source", "Recover a source update", "What Relay learns today"),
+    "docs/BUILD.md": ("Personal Knowledge Vault",),
     "docs/LIVE_DESKTOP.md": ("Start normally", "Talk during one Desktop task", "Taking control", "Try the preview",
                              WINDOWS_TRAY_SECTION),
     "docs/OFFLINE.md": ("Prepare a private kit", "Check and start", "Runtime limits"),
