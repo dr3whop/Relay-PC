@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Desktop and iPhone layout.** Share one composer between Today and Chat, navigate from a desktop rail or an iPhone bottom bar, and use Workspace to reach saved tools and files. Appearance can return to the previous layout on the PC.
+
 - **Recovery Center.** Review local service repairs, export a sanitized diagnostic summary and verify matching stopped app and profile backups.
 
 - **Integration Studio.** Preview data-only provider contracts, test local connections, enable reviewed read tools, and separately share status with a paired browser.

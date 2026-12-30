@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Desktop and iPhone shell
+
+Today uses the Chat composer for new requests. Desktop has a navigation rail, and paired iPhone browsers have a bottom bar and header settings. The browser preserves visible draft text during viewport changes and retains the existing project and device permissions. Settings → Appearance can restore the previous PC layout. Edge passed 1440×900 and 1280×800. WebKit covered six mobile sizes from 320×640 to 440×956 in both themes and device scopes. It checked 5,047 text instances with a minimum contrast of 4.77:1. The composer measured 90 px and the slowest browser-side reconnect was 8 ms. [Build and verification](BUILD.md#desktop-and-iphone-shell)
+
 ### Recovery Center
 
 Settings → Recovery shows cached local health, reviewed repair actions and verified stopped backups. Paired browsers see whether Relay is responding. Scheduled backup is opt-in and runs on an eligible idle restart. The disposable Windows drill backed up a synthetic named-project file in 2.485 s and restored it in 1.250 s. The restored offline listener returned HTTP 200 and reopened the file through its original database mapping. [Build and verification](BUILD.md#recovery-center)

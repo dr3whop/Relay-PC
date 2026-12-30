@@ -69,6 +69,8 @@
 <script src="/appearance.js" defer></script>
 <script src="/reply-style.js" defer></script>
 <link rel="stylesheet" href="/mobile.css">
+<link rel="stylesheet" href="/shell-layout.css">
+<script src="/shell-layout.js" defer></script>
 <script src="/mobile-viewport.js" defer></script>
 <script src="/connection.js" defer></script>
 <script src="/links.js" defer></script><script src="/access.js" defer></script><script src="/app.js" defer></script>
@@ -92,6 +94,7 @@
  <button id="shade" tabindex="-1" data-do="sidebar" aria-label="Close navigation"></button>
  <aside id="sidebar" aria-label="Chat navigation">
   <header><div class="brand"><img alt="" src="/logo.svg">Relay</div><button class="icon" data-do="sidebar" aria-label="Close sidebar" id="sidebarClose" data-icon="PanelLeft"></button></header>
+  <div id="primaryRail"></div>
   <button class="primary new" data-do="new" data-icon="Plus">New chat</button>
   <nav id="nav" aria-label="Workspace views"></nav>
   <div class="side-title">Recent chats</div>
@@ -102,10 +105,10 @@
   <header class="top">
    <button id="hamburger" aria-controls="sidebar" aria-expanded="false" class="icon" data-do="sidebar" aria-label="Open sidebar" data-icon="PanelLeft"></button>
    <nav id="primaryViews" aria-label="Relay views">
-    <button type="button" data-shell-view="today" data-do="today">Today</button>
-    <button type="button" data-shell-view="chat" data-do="new" aria-current="page">Chat</button>
-    <button type="button" data-shell-view="files" data-do="files">Workspace</button>
-    <button type="button" data-shell-view="settings" data-do="settingsSimple">Settings</button>
+    <button type="button" data-shell-view="today" data-do="today" data-icon="Compass">Today</button>
+    <button type="button" data-shell-view="chat" data-do="new" data-icon="MessageSquare" aria-current="page">Chat</button>
+    <button type="button" data-shell-view="files" data-do="files" data-icon="FolderClosed">Workspace</button>
+    <button type="button" data-shell-view="settings" data-do="settingsSimple" data-icon="Settings"><span>Settings</span></button>
    </nav>
    <span id="title" class="sr-only">New chat</span>
    <div class="grow"></div>

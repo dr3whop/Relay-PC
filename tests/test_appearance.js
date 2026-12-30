@@ -51,6 +51,17 @@ function fixture(records=new Map()){
   return {root,window,document,media,panel,focus,access,records,appearance,open,change,escape};
 }
 
+test('previous layout stays local and resets independently of the grant',()=>{
+  const {open,change,root,appearance,panel}=fixture();
+  open();
+  const theme=appearance.shareable();
+  change('legacyLayout',true);
+  assert.equal(root.relayLegacyLayout,'on');
+  assert.deepEqual(appearance.shareable(),theme);
+  panel.reset.onclick();
+  assert.equal(root.relayLegacyLayout,undefined);
+});
+
 test('live controls update one sample in place and save only appearance values for offline reopening',()=>{
   const {open,panel,root,records,change,appearance}=fixture();
   open({...home,displayName:'Private',token:'secret',targets:['private.xlsx'],desktop:true});

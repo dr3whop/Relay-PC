@@ -196,7 +196,7 @@ async function exportCopy(payload){
   throw Error('Save unconfirmed. Check Tasks before resuming.');
 }
 function saveDraft(pendingRevision){
-  if(!drafts||!data?.draftScope||!['chat','new'].includes(view))return null;
+  if(!drafts||!data?.draftScope||!['chat','new','today'].includes(view))return null;
   editingDraft=true;
   return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
 }
@@ -691,8 +691,29 @@ const today=typeof setupAssistantCenter==='function'?setupAssistantCenter({api,
   target:()=>{
     $('title').textContent='Today';
     const host=document.createElement('div');host.className='assistant-center';
-    $('page').replaceChildren(host);return host;
+    $('page').replaceChildren(host);
+    if(document.documentElement.dataset.relayLegacyLayout)return host;
+    const heading=document.createElement('div');
+    heading.dataset.todayHeading='';
+    const composer=document.createElement('div');
+    composer.className='today-composer';
+    const quick=document.createElement('div');
+    quick.className='today-quick';
+    quick.innerHTML=[
+      btn('workspaceStatus','View activity','ListChecks'),
+      creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Sparkles'):'',
+      data.pc&&data.workspace?btn('library','Library','BookOpen'):'',
+      personalPC()?btn('diagnose','Check PC','Cpu'):btn('deviceConnections','Connections','Link')
+    ].join('');
+    const content=document.createElement('div');
+    content.dataset.todayContent='';
+    host.append(heading,composer,quick,content);
+    composer.append($('compose'));
+    $('compose').hidden=false;
+    renderComposer();
+    return host;
   },
+  greeting:()=>greetingText(),
   health:()=>data?.pc&&!namedProject()&&!data.offline&&telemetryMemory
     ?(Date.now()-telemetryCheckedAt>24000?'Status needs a fresh reading':telemetryMemory.label)
     :'Status unavailable'
@@ -823,18 +844,20 @@ function renderSidebar(){
 }
 function syncSidebarSelection(){
   const primary=liveDialog==='settings'?'settings':shellPrimaryView(view);
-  for(const item of document.querySelectorAll('#primaryViews button[data-shell-view]')){
+  for(const item of document.querySelectorAll('button[data-shell-view]')){
+    item.classList.remove('active');
     if(item.dataset.shellView===primary)item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
   for(const item of document.querySelectorAll('#sidebar button[aria-current="page"]')){
+    if(item.dataset.shellView)continue;
     item.classList.remove('active');
     item.removeAttribute('aria-current');
   }
   const selected=view==='chat'
     ?Array.from(document.querySelectorAll('#recent button[data-id]')).find(item=>item.dataset.id===current)
     :document.querySelector?.('#sidebar button[data-do="'+view+'"]');
-  if(selected){
+  if(selected&&!selected.dataset.shellView){
     selected.classList.add('active');
     selected.setAttribute('aria-current','page');
   }
@@ -2283,7 +2306,7 @@ function renderComposer(){
   if(desktop)talkComposer();
   updatePromptSuggestion(true);
   const guidance=$('composeGuidance'),toggle=$('capabilitiesToggle');
-  const collapsible=(view==='new'||view==='chat')&&!branchDraft&&(!!capability||
+  const collapsible=['new','chat','today'].includes(view)&&!branchDraft&&(!!capability||
     mode==='chat'&&!pcFiles.auto&&canUsePersonalTools());
   const below=$('below');
   if(capability)below.textContent=[capabilities[capability].hint,below.textContent].filter(Boolean).join(' ');
@@ -3392,9 +3415,9 @@ function pendingStatus(turn,message,error=false){
     ${esc(message)}</span>`}</div>${error?`<p class="err" role="alert">${esc(message)}</p>`:''}`;
 }
 function showPendingTurn(prompt,kind){
-  if(view!=='new'&&view!=='chat')return;
+  if(!['new','chat','today'].includes(view))return;
   removePendingTurn();
-  if(view==='new'){
+  if(view!=='chat'){
     $('dock').appendChild($('compose'));
     $('page').replaceChildren();
     $('title').textContent='Chat';
@@ -3675,7 +3698,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   closePop();setSidebarOverlay(false);
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   if(!preserve)resetDraft();
-  if(autoRoute()&&!preserve&&(v==='new'||(v==='chat'&&topic!==current&&!gameId)))restoreOverride(v==='chat'?topic:'');
+  if(autoRoute()&&!preserve&&(v==='new'||v==='today'||(v==='chat'&&topic!==current&&!gameId)))restoreOverride(v==='chat'?topic:'');
   if(view==='chat'||view==='new')$('page').replaceChildren();
   clearLiveAnswer();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
@@ -3686,7 +3709,10 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   $('composeGuidance').open=false;
   syncSidebarSelection();
   if(v==='new')hero();
-  if(v==='today')void today?.mount();
+  if(v==='today'){
+    if(!preserve){mode='chat';option='';plainChat=false}
+    void today?.mount();
+  }
   if(v==='tasks')tasks();
   if(v==='files')filePage();
   if(v==='memory')memory();

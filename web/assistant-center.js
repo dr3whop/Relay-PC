@@ -10,7 +10,7 @@ const goalStateLabels={blocked:'Workspace access changed',review:'Check interrup
   interrupted:'Interrupted before verification'};
 const todayScheduleLabels={chat:'Scheduled chat',workbook:'Workbook check',briefing:'Briefing',overnight:'Overnight check'};
 
-function renderAssistantCenter(container,snapshot,health,readStatus=''){
+function renderAssistantCenter(container,snapshot,health,readStatus='',greeting=''){
   const element=(tag,text,className)=>{
     const node=container.ownerDocument.createElement(tag);
     if(text)node.textContent=text;
@@ -42,7 +42,11 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
   const header=element('div','','today-heading');
   const start=element('button','New chat','primary');
   start.type='button';start.dataset.do='new';
-  header.append(element('h1','Today'),start);
+  const heading=element('div','','today-title');
+  heading.append(element('h1','Today'));
+  if(greeting)heading.append(element('p',greeting,'today-greeting'));
+  header.append(heading);
+  if(!container.querySelector?.('[data-today-heading]'))header.append(start);
   const identity=data.identity;
   if(identity?.alias)header.append(element('span',identity.alias,'today-note'));
   let personalize=null;
@@ -89,20 +93,24 @@ function renderAssistantCenter(container,snapshot,health,readStatus=''){
   for(const id of new Set([...order,...panels.keys()])){
     if(panels.has(id))grid.append(panels.get(id));
   }
-  container.replaceChildren(header,status,grid);
+  const headingSlot=container.querySelector?.('[data-today-heading]');
+  if(headingSlot){
+    headingSlot.replaceChildren(header);
+    container.querySelector('[data-today-content]').replaceChildren(status,grid);
+  }else container.replaceChildren(header,status,grid);
   focusTarget?.focus({preventScroll:true});
 }
 
-function setupAssistantCenter({api,target,health,now=Date.now}){
+function setupAssistantCenter({api,target,health,greeting=()=>'',now=Date.now}){
   let root=null,snapshot=null,stamp=0,running=null,sequence=0,signature='',notice='';
   function paint(status=notice){
     notice=status;
     if(!root)return;
-    const currentHealth=health();
-    const key=JSON.stringify([snapshot,currentHealth,status]);
+    const currentHealth=health(),salutation=greeting();
+    const key=JSON.stringify([snapshot,currentHealth,status,salutation]);
     if(signature===key)return;
     signature=key;
-    renderAssistantCenter(root,snapshot,currentHealth,status);
+    renderAssistantCenter(root,snapshot,currentHealth,status,salutation);
   }
   async function sync(force=false){
     if(!root||running)return;
