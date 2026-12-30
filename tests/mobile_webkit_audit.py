@@ -860,6 +860,25 @@ def exercise_vault_paired(page,core,base,owner,device):
     print("Paired Knowledge Vault opened the scoped citation and closed it when sharing was revoked.",flush=True)
 
 
+def exercise_recovery_center(page, *, paired):
+    click(page, '[data-shell-view="settings"]')
+    button = page.locator("#dialog").get_by_role("button", name="Recovery", exact=True)
+    if not paired and not button.first.is_visible():
+        page.locator("#dialog").get_by_role("button", name="Simple", exact=True).click()
+    page.locator("#dialog").get_by_role("button", name="Recovery", exact=True).filter(visible=True).click()
+    panel = page.locator("#recoveryContent")
+    if paired:
+        panel.get_by_text("Relay on your PC is responding.", exact=False).wait_for(state="visible")
+        assert panel.get_by_role("button", name="Create backup").count() == 0
+    else:
+        panel.get_by_role("button", name="Create backup").click()
+        panel.get_by_text("Close the listener and copy", exact=False).wait_for(state="visible")
+        assert panel.get_by_role("button", name="Confirm reviewed action").is_visible()
+    assert not page.evaluate(AUDIT)["violations"]
+    page.keyboard.press("Escape")
+    print("Recovery panel visibility and device boundary passed.", flush=True)
+
+
 def exercise_paired_talk_permission(page, core):
     from unittest import mock
 
@@ -1064,6 +1083,7 @@ def run(options, base, pin, core):
                                 exercise_creative_studio(page,core,base,auth,paired=True)
                                 exercise_skills_paired(page,core,base,headers,next(iter(created)))
                                 exercise_integration_paired(page,base,headers,next(iter(created)))
+                                exercise_recovery_center(page,paired=True)
                                 exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
@@ -1113,5 +1133,6 @@ if __name__=="__main__":
                     exercise_creative_studio(page,core,url,edge_headers)
                     exercise_skills_desktop(page,core,url,edge_headers)
                     exercise_integration_desktop(page,core,url,edge_headers)
+                    exercise_recovery_center(page,paired=False)
         else:
             run(args,url,pin,core)

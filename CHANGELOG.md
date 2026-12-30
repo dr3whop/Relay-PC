@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Recovery Center.** Review local service repairs, export a sanitized diagnostic summary and verify matching stopped app and profile backups.
+
 - **Integration Studio.** Preview data-only provider contracts, test local connections, enable reviewed read tools, and separately share status with a paired browser.
 
 - **Teach Relay.** Save a verified procedure as a skill, dry-trial and enable an immutable revision, and share eligible report skills with paired browsers.

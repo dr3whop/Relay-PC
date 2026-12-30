@@ -32,6 +32,10 @@ The ignore list allows only reviewed file paths. Add a specific exception in `.g
 
 ## Back up and recover
 
+In **Settings → Recovery** on the PC, choose **Create backup** and confirm the idle restart. Relay keeps the exact app and stopped profile under the local owner’s RelayBackups folder. **Verify backup** compares stored hashes and reopens a disposable database copy. A schedule runs only on an eligible restart. If the quota fills, choose a larger quota or manage old archives explicitly. Keep the protected full copy local because it contains private data. Use **Export diagnostic summary** for a report you can share.
+
+**Restore review** shows the matching revision and counts recent jobs that could be excluded. Follow the stopped procedure below and preserve the failed profile in a separate location before replacing anything.
+
 Include **ProjectFiles** and **Files** with the same stopped database. Project uploads have opaque on-disk names. The database maps them to their names in Relay. Verify that a restored upload opens in the correct project before removing the backup. Browser drafts stay in the original browser profile.
 
 1. Finish or cancel jobs, stop Relay and copy the entire `%LOCALAPPDATA%\RelayPC` folder to a dated, protected location outside the project. Also preserve the working code, model names and settings. Confirm the backup is readable. Do this before switching app versions.

@@ -98,6 +98,7 @@ class RestartRouteTests(IsolatedAsyncioTestCase):
 class RestartLifecycleTests(TestCase):
     def test_server_requests_exit_then_closes_worker_and_socket_before_respawn(self):
         core = mock.Mock(offline=True, improvements=None, pin="sample")
+        core.recovery.due.return_value = False
         server = mock.Mock(should_exit=False)
         handles = mock.Mock()
 
@@ -119,5 +120,5 @@ class RestartLifecycleTests(TestCase):
             relay.serve()
 
         self.assertEqual(handles.mock_calls,
-                         [mock.call.worker.start(), mock.call.worker.close(worker_timeout=10),
+                         [mock.call.worker.start(), mock.call.worker.recovery.due(), mock.call.worker.close(worker_timeout=10),
                           mock.call.socket.close(), mock.call.respawn()])

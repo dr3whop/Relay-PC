@@ -4344,7 +4344,7 @@ async function featurePacks(){
 }
 function settings(selected='models'){
   if(!data.pc){
-    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('deviceConnections','Connections','Link','secondary')}${btn('quickShare','Quick Share','Share2','secondary')}${btn('wakeServices','Wake a local service','Power','secondary')}${btn('logout','Sign out of this device','LogOut','secondary')}`);
+    popup('Paired device',`<p>This browser is paired to your PC. It can read its own chats and files, queue tasks, and review its own actions.</p><p class="hint">Saved Personal facts · ${data.savedMemory?'shared by the PC':'only on the PC'}</p><p class="hint">Current model · ${esc(shortModel())}</p><p class="hint">If Safari blocks the mic, open the page menu → Website Settings → Microphone and allow access. You can always type or use keyboard dictation.</p>${btn('deviceConnections','Connections','Link','secondary')}${btn('quickShare','Quick Share','Share2','secondary')}${btn('wakeServices','Wake a local service','Power','secondary')}${btn('recoveryCenter','Recovery','Shield','secondary')}${btn('logout','Sign out of this device','LogOut','secondary')}`);
     return
   }
   const named=namedProject(), simple=selected==='simple';
@@ -4370,6 +4370,7 @@ function settings(selected='models'){
     ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
     <p id="settingsPrinterStatus" class="small" role="status" hidden></p>
     <div class="split"><div><strong>Phone</strong><p class="small">${data.offline?'Pairing is off in Offline mode.':data.devices?.length?'A phone is paired.':'Chat from your phone on a private connection.'}</p></div>${data.offline?'':btn('phone','Pair phone','Smartphone','secondary')}</div>`}
+    ${btn('recoveryCenter','Recovery','Shield','secondary')}
     <div class="split"><strong>Everything Ready</strong>${btn('settingsReadiness','Check readiness','ListChecks','secondary')}</div>
     <ul id="settingsReadiness" class="small" aria-live="polite" hidden></ul>
   </section>
@@ -4393,6 +4394,7 @@ function settings(selected='models'){
   </details>
   ${githubIssues&&data.pc&&!data.offline&&data.github&&!namedProject()?btn('github','GitHub issues','Link','secondary'):''}
   ${connections?btn('deviceConnections','Connections','Link','secondary'):''}
+  ${btn('recoveryCenter','Recovery','Shield','secondary')}
   ${data.offline?'':btn('episodicSettings','Episodic memory','NotebookText','secondary')}
   <details><summary>Word, PDF and Slides copies</summary>
     <p class="small">Choose Create and save a copy in Word or Slides to write and verify one new document in Relay Files. Send keeps the draft available for review. Use Edit draft to export a PDF of your text. Copies can use attached Relay files.</p>
@@ -5210,6 +5212,7 @@ async function handleActionClick(ev){
     if(a==='settingsSimple')return settings('simple');
     if(a==='settingsAdvanced')return settings('models');
     if(a==='settingsSystem')return settings('system');
+    if(a==='recoveryCenter')return openRecovery({api,popup,esc,pc:data.pc});
     if(a==='featurePacks')return await featurePacks();
     if(a==='packServices')return await checkPackServices();
     if(a==='packFinish'){

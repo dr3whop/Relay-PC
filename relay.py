@@ -256,6 +256,8 @@ class Relay:
         self.evidence_pending={}
         self.practice_errors=set()
         self.improvements=None
+        from recovery_center import Center
+        self.recovery=Center(self,ROOT)
         from self_routing_audit import RoutingAudit, ShadowEval
         self.routing_audit = RoutingAudit()
         self.shadow_eval = ShadowEval(self)
@@ -2630,6 +2632,7 @@ STATIC.update({"/"+name:name for name in ("assistant-center.js","assistant-cente
 STATIC["/connections.js"]="connections.js"
 STATIC["/device-connections.js"]="device-connections.js"
 STATIC["/integration-studio.js"]="integration-studio.js"
+STATIC["/recovery-center.js"]="recovery-center.js"
 STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
@@ -3120,6 +3123,11 @@ def make_app(core, request_restart=None):
                 return await run_in_threadpool(system_restart,core,force,request_restart)
             if scope=="desktop":
                 bound=project_spaces.begin_request(core,session,r.headers,name)
+            if name=="recovery":
+                result=await run_in_threadpool(core.recovery.dispatch,scope,session,d,request_restart is not None)
+                if result.get("restart"):
+                    return JSONResponse(result,202,headers={"Connection":"close"},background=BackgroundTask(request_restart))
+                return JSONResponse(result)
             if name=="quick-share":
                 check(not core.offline,OFFLINE_LIMIT)
                 return JSONResponse(await run_in_threadpool(mesh_coordinator.quick_settings,core,session,scope,d))
@@ -3332,6 +3340,7 @@ def serve():
             tray_worker=start_tray(LOCAL,core.tray_drafts,core.stopping,change_from_tray,core.desk.tray_hotkey())
         server.run(sockets=[srv])
     finally:
+        backup = restarting and not (core.improvements and core.improvements.handoff) and core.recovery.due()
         try:
             core.close(worker_timeout=10 if restarting else 1)
             if tray_worker:
@@ -3342,6 +3351,8 @@ def serve():
         from source_update import supervise
         supervise(*core.improvements.handoff)
     elif restarting:
+        if backup and not any(t and t.is_alive() for t in (core.thread,core.reflex_thread,core.print_watch_thread)):
+            core.recovery.finish_safely()
         restart_process()
 
 

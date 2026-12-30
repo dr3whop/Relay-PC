@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Recovery Center
+
+Settings → Recovery shows cached local health, reviewed repair actions and verified stopped backups. Paired browsers see whether Relay is responding. Scheduled backup is opt-in and runs on an eligible idle restart. The disposable Windows drill backed up a synthetic named-project file in 2.485 s and restored it in 1.250 s. The restored offline listener returned HTTP 200 and reopened the file through its original database mapping. [Build and verification](BUILD.md#recovery-center)
+
 ### Integration Studio
 
 Settings → Connections can validate portable provider manifests, run local conformance checks and expose enabled read-only tools to Auto. Changing a schema or a local binding requires renewed review. Paired status grants do not authorize tool calls. Existing printer, Home Assistant and MCP credential handling continues through its original adapters. The Windows loopback fixture matched the provider and its downstream tool in 4.978 s, then carried the actual `22.76` °C reading through the declared result field. [Build and verification](BUILD.md#integration-studio)

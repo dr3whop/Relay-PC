@@ -96,11 +96,15 @@ def _review(files):
              "Committed files and reviewed .gitignore exceptions differ.")
 
 
-def snapshot(root, expected=None):
+def snapshot(root, expected=None, *, worktree=False, select=None):
     """Read commit objects, never package bytes from the working directory."""
     root = _local(root)
     git = _local(root / ".git")
-    _require(git.is_dir() and not any((git / p).exists() for p in (
+    if worktree and git.is_file():
+        common = _local(Path(os.fsdecode(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())))
+    else:
+        common = git
+    _require(common.is_dir() and not any((common / p).exists() for p in (
         "commondir", "objects/info/alternates", "info/grafts")), "Use a complete, ordinary local clone.")
     commit = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
     _require(_OID.fullmatch(commit) and (expected is None or expected == commit),
@@ -110,14 +114,17 @@ def snapshot(root, expected=None):
     rows, index, total = [], [], 0
     for record in tree[:-1]:
         meta, name = record.decode("ascii").split("\t", 1)
-        _name(name)
+        include = select is None or select(name)
+        if select is None:
+            _name(name)
         mode, kind, oid, size = meta.split()
         _require(mode == "100644" and kind == "blob" and _OID.fullmatch(oid),
                  "Only ordinary, non-executable source files are supported.")
         size = int(size)
         total += size
         _require(0 <= size <= _MAX_FILE and total <= _MAX_TREE, "Source exceeds package limits.")
-        rows.append((name, oid, size))
+        if include:
+            rows.append((name, oid, size))
         index.append(f"{mode} {oid} 0\t{name}\0".encode())
     _require(_git(root, "ls-files", "--stage", "-z") == b"".join(index),
              "The index differs from HEAD. Finish or review staged changes first.")
@@ -130,7 +137,11 @@ def snapshot(root, expected=None):
                  "Missing or duplicate source data.")
         files[name] = body
     _require(not stream.read(1), "Unexpected Git data.")
-    _review(files)
+    if select is None:
+        _review(files)
+    else:
+        _require({"relay.py", "web/index.html"} <= files.keys() and len({n.casefold() for n in files}) == len(files),
+                 "Incomplete or conflicting app inventory.")
     for name, body in files.items():
         path = _local(root / name)
         info = path.lstat()
