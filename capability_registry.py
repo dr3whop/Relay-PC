@@ -573,6 +573,17 @@ VAULT_QUESTION["parameters"]["required"] = ["question"]
 VAULT_QUESTION["parameters"]["properties"]["question"]["maxLength"] = 650
 
 
+CREATIVE_REVIEW = _tool(
+    "Review a stock local image or video render before explicitly queuing it.",
+    settings=("object", "Versioned stock preset, original prompt, optional verified photo, duration, aspect, seed, adapter and quality."),
+    rights=("boolean", "Explicit permission confirmation for supplied media."),
+    output="An actor-bound readiness review, or an actionable missing dependency.",
+    scope="Personal PC and authenticated paired browser, within the originating workspace.",
+    downstream=("comfy_workflow_manager",),
+)
+CREATIVE_REVIEW["parameters"]["required"] = ["settings", "rights"]
+
+
 MCP_EXPORTS = {
     "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
                                   required=("query",), downstream=("office_export",),

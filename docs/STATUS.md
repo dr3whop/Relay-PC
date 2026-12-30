@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local Creative Studio
+
+Personal and paired browsers can review stock image, Wan motion and LTX video presets, use an editable local-model draft, and reopen verified outputs. Starting photos and receipts stay scoped to their originating workspace. Studio checks local readiness and uses the existing media GPU lane. Experimental adapters and native audio require separate validation. The Windows stock Wan trial rendered the synthetic paper boat in 644.480 s with 13,470 MiB peak sampled VRAM. The saved H.264 clip decoded at 832×480 with 80 frames, motion and no audio stream. The initial worker shutdown reset a final probe on Windows. Relay now allows one bounded follow-up probe and requires explicit connection refusal before restoring Ora. [Build and verification](BUILD.md#local-creative-studio)
+
 ### Personal Knowledge Vault
 
 Projects can ask about verified Library passages and review the provenance, conflicts and recall status of saved facts. Folder imports are explicitly previewed and approved. PC owners can separately grant a paired browser read-only access to confirmed entries and their cited passages.

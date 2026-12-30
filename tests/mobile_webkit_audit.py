@@ -511,18 +511,17 @@ def exercise_goal_report(page, core, base, headers, filename):
 
 def assert_visible_evidence(page):
     panel = page.locator("#evidenceLearningPanel")
-    heading = panel.get_by_role("heading", name="Evidence checks", exact=True)
-    heading.wait_for(state="visible", timeout=7000)
-    assert heading.bounding_box()["height"] > 0
     page.wait_for_function("""() => {
         const node = document.getElementById('evidenceLearningPanel');
-        return node && !node.closest('#learningPanel, .learning-card')
+        const legacy = document.querySelectorAll('#learningPanel');
+        if (!node || legacy.length !== 1 || node.closest('#learningPanel, .learning-card')) return false;
+        const heading = Array.from(node.querySelectorAll('h1,h2,h3')).find(el => el.textContent.trim() === 'Evidence checks');
+        return heading && heading.getBoundingClientRect().height > 0
+            && getComputedStyle(heading).visibility === 'visible'
             && getComputedStyle(node).display !== 'none'
-            && getComputedStyle(node).visibility === 'visible';
-    }""")
-    legacy = page.locator("#learningPanel")
-    assert legacy.count() == 1 and not legacy.is_visible()
-    assert legacy.evaluate("node => getComputedStyle(node).display === 'none'")
+            && getComputedStyle(legacy[0]).display === 'none'
+            && legacy[0].getClientRects().length === 0;
+    }""", timeout=7000)
     return panel
 
 
@@ -638,6 +637,48 @@ def exercise_paired_performance(page,base,owner,device):
     assert page.locator('#dialog [data-do="performanceLab"]').count()==0
     click(page,'#dialog [data-do="close"]')
     print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
+
+
+def exercise_creative_studio(page,core,base,headers,paired=False):
+    from unittest import mock
+    from PIL import Image
+
+    click(page,"#workspaceStatus")
+    click(page,'#dialog [data-do="creativeStudio"]')
+    panel=page.locator("#creativeStudioPanel")
+    panel.get_by_label("Preset").select_option("wan-photo" if paired else "stock-image")
+    if paired:
+        png=BytesIO()
+        Image.new("RGB",(32,24),"#263a55").save(png,"PNG")
+        with page.expect_response(lambda response:"/api/upload?" in response.url and response.ok) as photo:
+            panel.get_by_label("Upload a new photo").set_input_files(
+                {"name":"audit-paper-boat.png","mimeType":"image/png","buffer":png.getvalue()})
+        filename=photo.value.json()["name"]
+        panel.get_by_text("Photo ready.",exact=True).wait_for(state="visible")
+        assert panel.get_by_label("Photo from Workspace").input_value()==filename
+    else:
+        filename=None
+    panel.get_by_role("textbox",name="Scene or storyboard").fill("A small paper boat beside a tiled pool")
+    assert panel.get_by_role("button",name="Queue render").is_disabled()
+    panel.get_by_text("I have permission to use the supplied material.").click()
+    with mock.patch("creative_presets._preflight",return_value={"state":"ready","message":"Stock fixture ready."}):
+        panel.get_by_role("button",name="Review render").click()
+        panel.get_by_text("Stock fixture ready.",exact=True).wait_for()
+    assert not page.evaluate(AUDIT)["violations"]
+    with page.expect_response(lambda r:r.url.endswith("/api/creative-studio") and r.ok) as queued:
+        panel.get_by_role("button",name="Queue render").click()
+    jid=queued.value.json()["id"]
+    row=core.job(jid)
+    assert row["state"]=="queued" and row["origin"]==("paired" if paired else "desktop")
+    assert row["files"]==([filename] if filename else [])
+    assert row["context"]["creativeRender"]["seconds"]==(5 if paired else None)
+    panel.get_by_role("button",name="Stop",exact=True).click()
+    panel.get_by_text("cancelled",exact=False).first.wait_for(state="visible")
+    panel.get_by_label("Preset").select_option("sound-effects")
+    panel.get_by_text("No reviewed sound-effects worker",exact=False).wait_for()
+    assert not panel.get_by_role("button",name="Queue render").is_visible()
+    click(page,'#dialog [data-do="close"]')
+    print("Creative Studio reviewed a scoped "+("paired photo" if paired else "desktop still")+" and stopped its queued job.",flush=True)
 
 
 def seed_vault_entry(core, base, owner):
@@ -897,6 +938,7 @@ def run(options, base, pin, core):
                                 exercise_paired_appearance(page,base,headers,next(iter(created)))
                                 exercise_paired_performance(page,base,headers,next(iter(created)))
                                 exercise_vault_paired(page,core,base,headers,next(iter(created)))
+                                exercise_creative_studio(page,core,base,auth,paired=True)
                                 exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
@@ -943,5 +985,6 @@ if __name__=="__main__":
                     exercise_evidence_cards(page,core,url,edge_headers)
                     exercise_performance_lab(page,core,url,edge_headers)
                     exercise_vault_desktop(page,core,url,edge_headers)
+                    exercise_creative_studio(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

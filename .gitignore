@@ -538,6 +538,9 @@
 !/weather_lookup.py
 !/tests/test_weather_lookup.py
 !/comfy_runtime.py
+!/creative_presets.py
+!/web/creative-studio.js
+!/tests/test_creative_presets.py
 !/comfy_assets.py
 !/tests/test_comfy_assets.py
 !/web_lookup.py

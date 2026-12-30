@@ -122,6 +122,7 @@ const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():
 // Only authenticated read views use these tab-local caches.
 const viewPayloads=new Map(), homeViews=new Map();
 const library=typeof setupLibrary==='function'?setupLibrary(viewPayloads):null;
+const creativeStudio=typeof setupCreativeStudio==='function'?setupCreativeStudio():null;
 const learning=typeof setupLearning==='function'?setupLearning(watchImprovementCount):null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
@@ -255,6 +256,7 @@ function releasePlayback(){
   }
 }
 function popup(title,body,id='popup'){
+  if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
@@ -273,6 +275,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
@@ -291,6 +294,7 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
   voicePreview?.stop();
@@ -695,7 +699,8 @@ const today=typeof setupAssistantCenter==='function'?setupAssistantCenter({api,
 let workspaceFilter='all';
 const workspaceFilters=[['all','All'],['media','Media & Audio'],['cad','3D & CAD'],['docs','Docs & Library']];
 function workspaceLinks(){
-  return [data?.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3','secondary'):'',
+  return [creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Image','secondary'):'',
+    data?.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3','secondary'):'',
     library&&data?.pc&&data.workspace?btn('library','Library','BookOpen','secondary'):'',
     data?.pc&&data.workspace&&!data.offline?btn('episodicOpen','Project memory','NotebookText','secondary'):'',
     analysis&&data?.pc&&!namedProject()?btn('analysis','Analyze a file','FileSpreadsheet','secondary'):''].join('');
@@ -707,6 +712,7 @@ function activityMenu(){
     <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
     ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
     ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}
+    ${creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Image','secondary'):''}
     ${data.performanceShared?btn('performanceLab','Performance Lab','Activity','secondary'):''}
     ${!data.pc&&canStartTalk()?btn('talk','Talk with Relay','Mic','secondary'):''}</div>
     <ul id="activityReflexes" class="stack" aria-label="Event notifications" hidden></ul>`,'workspaceStatus');
@@ -719,6 +725,7 @@ function commandPalette(){
     ...(library&&data.pc?[['library','Library','BookOpen']]:[]),
     ...(recurrences&&data.pc&&!namedProject()?[['recurrences','Schedules','CalendarClock']]:[]),
     ...(data.pc&&data.workspace?[['mediaGallery','Media gallery','Layers3']]:[]),
+    ...(creativeStudio?.eligible()?[['creativeStudio','Creative Studio','Image']]:[]),
     ...(liveAvailable()?[['seeScreen','See my screen','Monitor']]:[]),
     ...(personalPC()&&!data.offline?[['phone','Pair phone','Smartphone']]:[]),
     ...(canStartTalk()?[['talk','Voice','Mic']]:[])];
@@ -5308,6 +5315,7 @@ async function handleActionClick(ev){
         notify('Your draft is still here.');
       return;
     }
+    if(a==='creativeStudio')return creativeStudio?.open();
     if(a==='imageMask')return imageMask?.open(id);
     if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();

@@ -95,6 +95,10 @@ Select **Attach a screenshot** to choose a screen, window or tab and attach a si
 
 Start with the tools you need today. Use **Settings → Feature Packs** to enable a pack, install supported extras or see which local model or service is missing. Approve optional setup when Relay offers it. Relay keeps these packages in its own Python environment. The restricted offline profile and paired browsers offer fewer tools. [Windows capability setup](START_HERE.html#capability-setup) · [What has been verified](docs/STATUS.md#implementation-checkpoint)
 
+### Creative Studio
+
+Open **Workspace → Creative Studio** from Personal or your paired browser. Draft and edit a prompt, select a still or video preset, and review local readiness before queuing. Image-to-video uses one photo from the current workspace. Reopen or download a verified result from **My renders**. The stock video presets produce silent H.264 clips. [Creative Studio setup](docs/BUILD.md#local-creative-studio)
+
 ### Reasoning, memory and Library
 
 Open a Project Space, choose **Library → What Relay knows**, and ask a question about indexed documents. Relay shows exact excerpts with file and passage references. Review facts, decisions and conflicts, or preview a PC folder and approve specific files. If you share confirmed entries with a paired browser, they appear under **Memory → Shared project knowledge**. [Knowledge Vault setup](docs/BUILD.md#personal-knowledge-vault)

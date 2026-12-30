@@ -367,8 +367,14 @@ class MediaVRAMTests(TestCase):
         retained = {"devices":[{"type":"cuda","torch_vram_total":64,"torch_vram_free":55}]}
         args = ["main.py","--listen","127.0.0.1","--disable-all-custom-nodes","--offline","--disable-metadata"]
         stats = {"system":{"comfyui_version":"test","argv":args}}
-        for managed, outcome in ((True, True), (False, False)):
-            with self.subTest(managed=managed):
+        for managed, probes, outcome in (
+            (True, [ConnectionRefusedError], True),
+            (True, [ConnectionResetError, ConnectionRefusedError], True),
+            (True, [ConnectionResetError, None], False),
+            (True, [TimeoutError, TimeoutError], False),
+            (False, [], False),
+        ):
+            with self.subTest(managed=managed, probes=probes):
                 child = mock.Mock()
                 child.poll.return_value = None
                 children = {8197:child} if managed else {}
@@ -378,11 +384,12 @@ class MediaVRAMTests(TestCase):
                       mock.patch.object(runtime,"HTTPConnection"),
                       mock.patch.object(runtime,"_exchange",side_effect=[stats,queue,{},retained,queue]),
                       mock.patch.object(runtime.time,"monotonic",side_effect=[0,6]),
-                      mock.patch.object(runtime,"_probe",side_effect=ConnectionRefusedError) as probe):
+                      mock.patch.object(runtime.time,"sleep"),
+                      mock.patch.object(runtime,"_probe",side_effect=probes) as probe):
                     self.assertIs(runtime.release_render(8197), outcome)
                 self.assertEqual(child.terminate.call_count, int(managed))
                 self.assertEqual(child.wait.call_count, int(managed))
-                self.assertEqual(probe.call_count, int(managed))
+                self.assertEqual(probe.call_count, len(probes))
 
     def test_managed_worker_is_preserved_if_the_queue_stops_being_idle(self):
         child = mock.Mock()
