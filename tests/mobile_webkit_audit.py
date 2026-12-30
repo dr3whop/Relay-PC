@@ -639,6 +639,64 @@ def exercise_paired_performance(page,base,owner,device):
     print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
 
 
+def seed_report_skill(core,base,owner,name="Print totals"):
+    source=core.desk.store("skill-example.csv",b"Part,Planned_g,Used_g\nStand,20,24\nClip,40,39\n")
+    job=api(base,owner,"goal-report",{"name":source,"requestId":"c"*31+"a"})
+    assert core.process_one()
+    assert core.job(job["id"])["state"]=="done"
+    result=api(base,owner,"skill-catalog",{"op":"capture","job":job["id"],"name":name,
+        "description":"Read any supplied print log and verify consumed and planned grams."})
+    fields={"id":result["id"],"revision":1}
+    api(base,owner,"skill-catalog",{"op":"validate",**fields})
+    api(base,owner,"skill-catalog",{"op":"state","enabled":True,**fields})
+    return fields
+
+
+def exercise_skills_desktop(page,core,base,owner):
+    who=core.auth("desktop",owner["Authorization"].removeprefix("Bearer "))
+    row=core.one("SELECT id FROM report_goals WHERE actor=? ORDER BY rowid DESC",who["id"])
+    page.evaluate("(tid)=>navigate('chat',tid)",row["id"])
+    page.get_by_role("button",name="Save as skill",exact=True).click()
+    panel=page.locator("#relaySkillsPanel")
+    panel.get_by_label("Skill name",exact=True).fill("Audit print verification")
+    panel.get_by_role("textbox",name="Purpose",exact=True).fill("Check filament totals from a verified report.")
+    panel.get_by_role("button",name="Save draft",exact=True).click()
+    panel.get_by_role("heading",name="Audit print verification",exact=True).wait_for()
+    assert panel.get_by_role("button",name="Run",exact=True).count()==0
+    panel.get_by_role("button",name="Dry trial",exact=True).click()
+    panel.get_by_text("checked its report totals",exact=False).wait_for()
+    panel.get_by_role("button",name="Enable",exact=True).click()
+    panel.get_by_role("button",name="Run",exact=True).wait_for()
+    assert not page.evaluate(AUDIT)["violations"]
+    panel.get_by_role("button",name="Disable",exact=True).click()
+    panel.get_by_role("button",name="Run",exact=True).wait_for(state="hidden")
+    click(page,'#dialog [data-do="close"]')
+    print("Teach Relay saved a visible receipt-derived draft, passed its trial and disabled the enabled revision.",flush=True)
+
+
+def exercise_skills_paired(page,core,base,owner,device):
+    fields=seed_report_skill(core,base,owner)
+    api(base,owner,"skill-catalog",{"op":"share","device":device,"enabled":True,**fields})
+    try:
+        click(page,"#workspaceStatus")
+        click(page,'#dialog [data-do="skills"]')
+        panel=page.locator("#relaySkillsPanel")
+        panel.get_by_role("heading",name="Print totals",exact=True).wait_for(state="visible")
+        assert panel.get_by_role("button",name="Edit description",exact=True).count()==0
+        panel.get_by_role("button",name="Run",exact=True).click()
+        form=panel.get_by_label("Workspace print log")
+        assert not form.get_by_role("option",name="skill-example.csv").count()
+        assert not page.evaluate(AUDIT)["violations"]
+        click(page,'#dialog [data-do="close"]')
+    finally:
+        api(base,owner,"skill-catalog",{"op":"share","device":device,"enabled":False,**fields})
+    click(page,"#workspaceStatus")
+    click(page,'#dialog [data-do="skills"]')
+    page.get_by_text("No enabled skills are shared with this browser.").wait_for(state="visible")
+    click(page,'#dialog [data-do="close"]')
+    print("Paired WebKit showed the shared skill and only the phone's files, then hid it after revocation.",flush=True)
+
+
 def exercise_creative_studio(page,core,base,headers,paired=False):
     from unittest import mock
     from PIL import Image
@@ -939,6 +997,7 @@ def run(options, base, pin, core):
                                 exercise_paired_performance(page,base,headers,next(iter(created)))
                                 exercise_vault_paired(page,core,base,headers,next(iter(created)))
                                 exercise_creative_studio(page,core,base,auth,paired=True)
+                                exercise_skills_paired(page,core,base,headers,next(iter(created)))
                                 exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
@@ -986,5 +1045,6 @@ if __name__=="__main__":
                     exercise_performance_lab(page,core,url,edge_headers)
                     exercise_vault_desktop(page,core,url,edge_headers)
                     exercise_creative_studio(page,core,url,edge_headers)
+                    exercise_skills_desktop(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

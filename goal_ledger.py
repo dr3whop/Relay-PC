@@ -81,10 +81,11 @@ def _find(core, identifier):
     return core.one("SELECT * FROM report_goals WHERE id=?", identifier)
 
 
-def start(core, session, project, pc, data):
+def start(core, session, project, pc, data, *, skill=None, routed_key=None):
     check(data.keys() == {"name", "requestId"}, "Choose a Workspace print log.")
     name = safe_name(data["name"], EXTENSIONS)
-    request, fingerprint = projects.request_key({"report": "print_log", **data})
+    request, fingerprint = routed_key or projects.request_key({"report": "print_log", **data,
+                                                               **({"skill":skill} if skill else {})})
     check(request, "Start this report from Today.")
     actor = session["id"]
     revision = session.get("_version", 0) if pc else 0
@@ -101,7 +102,10 @@ def start(core, session, project, pc, data):
         raw = _source(core, project, name)
         reference = _source_ref(core, project, name)
         now, identifier = time(), secrets.token_hex(12)
-        context = json.dumps({_CONTEXT: name, "offline": core.offline, "memoryOff": True})
+        meta={_CONTEXT: name, "offline": core.offline, "memoryOff": True}
+        if skill:
+            meta["relaySkill"]=skill
+        context = json.dumps(meta)
         core.sql("BEGIN IMMEDIATE")
         try:
             core.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,
@@ -161,6 +165,10 @@ def execute(core, job, cancelled, stage):
             raise Stopped()
         try:
             _authorize(core, goal["actor"], goal["project"], goal["revision"], job["origin"] == "desktop")
+            if "relaySkill" in job["context"]:
+                from skill_catalog import guard_run
+
+                guard_run(core,job)
         except ValueError as error:
             raise Blocked(str(error)) from None
 

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Teach Relay.** Save a verified procedure as a skill, dry-trial and enable an immutable revision, and share eligible report skills with paired browsers.
+
 - **Creative Studio.** Review local still and video presets, edit an Ora-drafted prompt, check the selected input and retrieve a verified render from My renders.
 
 - **Personal Knowledge Vault.** Ask about indexed project sources, reopen exact citations, review saved facts and conflicts, and share confirmed entries with a paired browser.

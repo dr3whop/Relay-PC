@@ -139,6 +139,12 @@ def workspace_preset_name(name):
     return name
 
 
+def exact_workspace_preset_command(prompt):
+    """The explicit verified layout handoff includes its reviewed digest."""
+    match = re.fullmatch(r"apply exact workspace preset (.+) \| ([a-f0-9]{64})",prompt.strip(),re.I)
+    return (workspace_preset_name(match[1]),match[2].lower()) if match else None
+
+
 def workspace_preset_command(prompt):
     """Recognize a standalone, literal workspace command."""
     match = re.fullmatch(r"(?:please\s+)?(save|apply|restore)\s+workspace\s+preset(?:\s+(.*))?",

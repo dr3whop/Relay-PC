@@ -1243,7 +1243,7 @@ def _utility_steps(core, model, prompt, context, names, stopped, *, pending=None
     blocked = blocked_pack_tools(selected)
     if "desktop" not in selected:
         names = tuple(name for name in names if not name.startswith("mcp_"))
-        additional = None
+        additional = {name:tool for name,tool in (additional or {}).items() if not name.startswith("mcp_")}
     try:
         with core.gpu.reserve(secrets.token_hex(12), "chat", cancelled=stopped, timeout=12) as lease:
             client.ora_cold_route = core.studio.ora_cold_route
@@ -1355,7 +1355,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         if dimensions:
             context += "\n[Previous tool result] Captured dimensions available for clipboard_history preflight."
     bridge = getattr(core, "mcp", None)
-    additional = bridge.catalog() if bridge and not inputs else {}
+    from skill_catalog import catalog as skill_tools
+
+    skills = skill_tools(core,actor,projects.OWNER)
+    additional = (bridge.catalog() if bridge and not inputs else {}) | skills
     names = (*_eligible_utilities(), *additional, "video", "weather", "library", "xlsx")
     if inputs:
         names += ("file",)
@@ -1388,6 +1391,13 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                         utility=_route_message(selected.answer, retry))
     if not selected.steps:
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
+    skill_steps = [step for step in selected.steps if step["tool"] in skills]
+    if skill_steps:
+        if len(selected.steps) != 1:
+            return Decision("utility",prompt,utility=_route_message("Run the saved skill separately from other actions."))
+        step=skill_steps[0]
+        return Decision("skill",prompt,parameters={"tool":step["tool"],"arguments":step["arguments"]},
+                        route_pass=selected.pass_number)
     steps = _clipboard_capture_chain(selected.steps)
     if dimensions:
         steps = _clipboard_preflight_followup(steps, dimensions.id)
@@ -4087,6 +4097,11 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
     if decision.inherited_files and not d.get("files"):
         d["files"] = list(decision.inherited_files)
+    if kind == "skill":
+        from skill_catalog import routed
+
+        step=decision.parameters
+        return routed(core,session,projects.OWNER,step["tool"],step["arguments"],d,routed_key[0],routed_key=routed_key)
     if kind == "utility" and decision.utility:
         return core.submit(_UtilitySubmission(d, decision.utility), session, routed_key=routed_key)
     if kind == "music":
