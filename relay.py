@@ -243,6 +243,7 @@ class Relay:
         self.lock=threading.RLock()
         self.project_requests={}
         self.practice_pending={}
+        self.evidence_pending={}
         self.practice_errors=set()
         self.improvements=None
         from self_routing_audit import RoutingAudit, ShadowEval
@@ -1046,6 +1047,14 @@ class Relay:
                     self.sql("BEGIN")
                     if origin=="desktop":
                         meta["roleMap"]=role_registry.bind(self)
+                        if (topic==jid and mode in ("chat","agent") and not (retrying or marker or links or targets or branch)
+                                and not meta.get("memoryOff") and not meta.get("temporary")
+                                and ("printLogSha256" in meta or "learningProbe" in meta or
+                                     mode=="chat" and meta.get("deepResearch") and not
+                                     (files or article or academic or research_from or source_request))):
+                            scope=learning.review_scope(self,session,project,session.get("_version",0))
+                            if scope:
+                                meta["evidenceScope"]=scope
                         if (not self.offline and not named and not setting and not utility and not clipboard and not ratio and not calculation and not report
                                 and not d.get("due") and not marker and not branch and want_open is None
                                 and not source_request and not any(Path(f).suffix.lower() in IMAGE_TYPES for f in files)):
@@ -1829,6 +1838,8 @@ class Relay:
                 result,plan=direct,None
             else:
                 try:
+                    if job.get("_webResults") and learning.evidence_guided(self,job):
+                        job["_evidenceGuided"]=True
                     result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
                 except orchestrator.PairedImageRender:
                     from access import active_paired_session
@@ -1857,6 +1868,7 @@ class Relay:
                     self.sql("BEGIN IMMEDIATE")
                     evidence_store.record(self,job,job["_verification"])
                     self.update(jid,state="done",answer=result,plan=None)
+                learning.observe_evidence(self,job,verified=job["_verification"])
                 return True
             with self.lock:
                 if not cancelled():
@@ -1913,6 +1925,7 @@ class Relay:
                 self.running=None
                 self.live=None
         learning.record_friction(self,job)
+        learning.observe_evidence(self,job)
         if job["context"].get("learningProbe"):
             learning.completed(self,job)
         if job.get("_reviewFirst") and job["context"].get("reviewScope"):

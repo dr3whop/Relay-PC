@@ -57,6 +57,26 @@ function fixture(watchCount){
   return {ui,env,panel,calls,show};
 }
 
+test('verified evidence separates baseline and guided results and undo rechecks scope',async()=>{
+  const {calls,panel,show}=fixture();
+  const evidence={kind:'citations',before:1,beforeTotal:3,after:1,afterTotal:1,verified:2,corrected:0,
+    unknown:1,unresolved:2,regressed:0,guidance:{state:'active',checked:7,total:7,since:100}};
+  const active=status({evidenceCards:[evidence]});
+  await show(active);
+  assert.match(panel.html,/Before guidance · 1 of 3 · With guidance · 1 of 1/);
+  assert.match(panel.html,/7 of 7 changed-input checks passed/);
+  panel.click('undo_evidence');
+  const pending=panel.click('confirm');
+  assert.deepEqual(calls.at(-1).body,{op:'status'});
+  calls.at(-1).finish(active);
+  await tick();
+  assert.deepEqual(calls.at(-1).body,{op:'undo_evidence'});
+  calls.at(-1).finish(status({evidenceCards:[{...evidence,guidance:{...evidence.guidance,state:'undone'}}]}));
+  await pending;
+  assert.match(panel.html,/Citation guidance · Undone/);
+  assert.equal(panel.buttons.has('undo_evidence'),false);
+});
+
 const explanation=(extra={})=>({action:'Use <b>local</b> results.',change:'Read the previous answer before requesting another.',
   purpose:'Avoid a second wait.',files:[{path:'web/app.js',added:1,removed:1}],...extra});
 const update=(extra={})=>({state:'idle',id:'',message:'',summary:'',diff:'',explanation:null,automatic:false,canRollback:false,...extra});

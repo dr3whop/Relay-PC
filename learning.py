@@ -19,6 +19,7 @@ from access import forget_paired_fact, paired_facts, paired_memory_shared, save_
 import approved_code
 import desktop_learning
 import evidence
+import evidence_learning
 from gpu_queue import Busy, Cancelled
 import preferences
 import project_spaces
@@ -284,6 +285,7 @@ def migrate(db):
     """Within projects.migrate. Deleting a source job also removes its dependent trial."""
     desktop_learning.migrate(db)
     approved_code.migrate(db)
+    evidence_learning.migrate(db)
     db.execute("""CREATE TABLE IF NOT EXISTS learning_controls(
         project TEXT PRIMARY KEY REFERENCES project_spaces(id) ON DELETE CASCADE,
         paused INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0,
@@ -420,6 +422,60 @@ def review_scope(core, session, project, version):
     except Exception:
         with core.lock:
             core.practice_errors.add(project)
+
+
+def _evidence_binding(core, job):
+    """Recheck the active PC session, selection and learning/model settings."""
+    meta = job["context"]
+    scope, roles = meta.get("evidenceScope"), meta.get("roleMap")
+    if (not scope or not roles or job["origin"] != "desktop" or job["id"] != job["topic"]
+            or job["mode"] not in ("chat", "agent")
+            or any(meta.get(key) for key in ("memoryOff", "temporary", "links", "targets", "branch"))
+            or bool(meta.get("offline")) != core.offline):
+        return None
+    state = review_scope(core, {"id": job["actor"]}, job["project"], scope["version"])
+    if (state == scope and roles.get("revision") == state["config"] and roles.get("profile") == state["profile"]):
+        return state
+
+
+def evidence_guided(core, job):
+    if "evidenceScope" not in job["context"]:
+        return False
+    with core.lock:
+        scope = _evidence_binding(core, job)
+        return bool(scope and evidence_learning.current(core, job["project"], dict(scope, enabled=True)))
+
+
+def observe_evidence(core, job, *, verified=None):
+    """Keep counts and a changed-input fingerprint, never model text or retrieved text."""
+    if "evidenceScope" not in job["context"]:
+        return
+    grades = job.get("_evidenceSourceGrades")
+    if verified is None and not grades:
+        return
+    try:
+        with core.lock, core.db:
+            core.sql("BEGIN IMMEDIATE")
+            scope = _evidence_binding(core, job)
+            row = core.one("SELECT actor,project,state FROM jobs WHERE id=?", job["id"])
+            if not scope or row != dict(actor=job["actor"], project=job["project"], state="done"):
+                return
+            if verified is not None:
+                facts = verified.evidence
+                final = "passed" if facts and verified.status in ("checked", "corrected") else "unknown"
+                first = "unresolved" if final == "passed" and verified.status == "corrected" else "unknown"
+                evidence_learning.record(core, job, scope, evidence_learning.NUMBERS, first, final,
+                                         job["context"]["printLogSha256"])
+            else:
+                first, final, example, guided = grades
+                evidence_learning.record(core, job, scope, evidence_learning.SOURCES, first, final, example,
+                                         guided=guided)
+                if first == "unresolved":
+                    core.evidence_pending[job["project"]] = (job["actor"], scope["version"])
+    except (OSError, ValueError, sqlite3.Error):
+        # Optional learning leaves the user's completed answer intact.
+        with core.lock:
+            core.practice_errors.add(job["project"])
 
 
 def _review_source(core, job, phase):
@@ -772,8 +828,9 @@ def record(core, job):
                 return
         except (ValueError, OSError, BadZipFile):
             return
-        current = core.one("""SELECT project,actor,prompt,files,context FROM jobs WHERE id=? AND state='done'
+        current = core.one("""SELECT project,actor,prompt,files,context,answer FROM jobs WHERE id=? AND state='done'
                               AND mode='chat' AND origin='desktop' AND output IS NULL AND plan IS NULL""", jid)
+        answer = current.pop("answer", "")
         if row != current:
             return
         now = time.time()
@@ -781,6 +838,10 @@ def record(core, job):
         if core.one("SELECT count(*) n FROM learning_outcomes WHERE project=?", project)["n"] >= MAX_CASES:
             return
         scope = (project, state["profile"], state["config"], METHOD)
+        evidence_scope = meta.get("evidenceScope")
+        if evidence_scope and evidence_scope == review_scope(core, session, project, version):
+            first = evidence_learning.grade_numeric(answer, result.evidence.percentages[0].value)
+            evidence_learning.record(core, job, state, evidence_learning.NUMBERS, first, first, digest)
         if _rule(core, project, state):
             return
         elapsed = int((time.monotonic() - start) * 1000)
@@ -796,6 +857,9 @@ def invalidate(core, project, name):
     """Within the source deletion transaction. Includes both runtime profiles."""
     if core.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='learning_outcomes'"):
         core.sql("DELETE FROM learning_outcomes WHERE project=? AND source_tag=?", project, _tag(project, name))
+        core.sql("""DELETE FROM evidence_attempts WHERE project=? AND kind=? AND job IN (
+                    SELECT j.id FROM jobs j,json_each(j.files) f WHERE j.project=? AND lower(f.value)=lower(?))""",
+                 project, evidence_learning.NUMBERS, project, name)
 
 
 def _rule(core, project, state):
@@ -973,7 +1037,7 @@ def dispatch(core, session, project, version, data):
     op = data.get("op")
     if op in ("desktop_status","desktop_clear"):
         return desktop_learning.dispatch(core,session,project,version,data)
-    check((op in ("status", "pause", "resume", "reset") and data.keys() == {"op"})
+    check((op in ("status", "pause", "resume", "reset", "undo_evidence") and data.keys() == {"op"})
           or (op in ("undo", "forget", "approve_code", "rollback_code") and data.keys() == {"op","id"}), _INVALID)
     with core.lock, core.db:
         core.sql("BEGIN IMMEDIATE")
@@ -982,8 +1046,13 @@ def dispatch(core, session, project, version, data):
             check(op != "approve_code" or project not in core.practice_errors, _INVALID)
             approved_code.decide(core, session, project, version, state, _review_progress(core, project, state),
                                  _REVIEW_METHOD, LIFETIME, data)
+        if op == "undo_evidence":
+            check(evidence_learning.undo(core, project, state), _INVALID)
         if op in ("pause", "resume", "reset"):
             if op == "reset":
+                core.sql("DELETE FROM evidence_guidance WHERE project=?", project)
+                core.sql("DELETE FROM evidence_attempts WHERE project=?", project)
+                core.evidence_pending.pop(project, None)
                 core.sql("DELETE FROM learning_outcomes WHERE project=?", project)
                 core.sql("DELETE FROM review_attempts WHERE project=?", project)
                 core.sql("DELETE FROM approved_changes WHERE project=?", project)
@@ -1019,7 +1088,12 @@ def dispatch(core, session, project, version, data):
             core.wake.set()
         progress = _review_progress(core, project, state)
         changes = approved_code.summary(core, session, project, version, state, progress, _REVIEW_METHOD, LIFETIME)
-        return dict(paused=bool(state["paused"]), memory=bool(state["memory"]), blocked=state["blocked"] == METHOD,
+        evidence_cards = evidence_learning.summary(core, project, state)
+        if (op in ("status", "resume") and state["enabled"]
+                and evidence_learning.needs_trial(core, project, state)):
+            core.evidence_pending[project] = (session["id"], version)
+            core.wake.set()
+        return dict(evidenceCards=evidence_cards, paused=bool(state["paused"]), memory=bool(state["memory"]), blocked=state["blocked"] == METHOD,
                     improvementCount=improvement_count(core,session,project,version,state=state,
                                                        progress=progress,changes=changes),
                     unavailable=project in core.practice_errors, epoch=state["epoch"],
@@ -1050,8 +1124,27 @@ def completed(core, job):
             core.practice_errors.add(job["project"])
 
 
+def _idle_evidence(core):
+    with core.lock:
+        if (not core.evidence_pending or core.running or core.stopping.is_set() or core.one(
+                "SELECT 1 FROM jobs WHERE state='queued' AND due<=? LIMIT 1", time.time())):
+            return False
+        project = next(iter(core.evidence_pending))
+        actor, version = core.evidence_pending.pop(project)
+        try:
+            state = _state(core, {"id": actor}, project, version)
+            with core.db:
+                core.sql("BEGIN IMMEDIATE")
+                evidence_learning.evaluate(core, project, state)
+        except (OSError, ValueError, sqlite3.Error):
+            return False
+        return True
+
+
 def idle(core):
     """Run at most one pending practice pass when the foreground queue is empty."""
+    if _idle_evidence(core):
+        return
     with core.lock:
         if not core.practice_pending or core.stopping.is_set() or core.running:
             return

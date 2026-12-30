@@ -1171,6 +1171,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     elif job.get("context",{}).get("autoChat"):
         q=subject_prompt(q,job["context"].get("conversationSubject"),history)
     sources=job.get("_webResults")
+    citation_check=None
     prices=(mode=="chat" and job["context"].get("handoff") and "$" in q
             and re.search(r"\b(?:cheaper|more expensive|difference|savings?|costs?|how much|price)\b",q,re.I))
     if prices:
@@ -1252,6 +1253,18 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             +("Cite the supporting source numbers immediately after each claim like [1] or [1][2]. "
               "Only use the numbers provided. Omit a bibliography and URLs. Relay appends the source list."
               if mode!="xlsx" else "Keep the requested CSV format. Relay lists sources separately."))
+        if mode=="chat" and job["context"].get("evidenceScope"):
+            import evidence_learning
+
+            groups,example=evidence_learning.source_receipt(sources)
+            suggested=evidence_learning.indexes(groups) if job.get("_evidenceGuided") else ()
+            citation_check=(groups,example,bool(suggested))
+            if suggested:
+                numbers=" and ".join(f"[{index}]" for index in suggested)
+                messages[0]["content"]+=(
+                    f"\nConsider the retrieved passages {numbers} from separate publishers. "
+                    "Use each where it directly supports a finding. If their evidence is insufficient, "
+                    "describe the gap instead of adding a citation or an unsupported detail.")
         evidence=[dict(number=i,site=urlsplit(s["url"]).hostname,title=s["title"],
                        url=s["url"],kind=s.get("kind","preview"),accessed=s.get("accessed",""),excerpt=s["snippet"])
                   for i,s in enumerate(sources,1)]
@@ -1661,6 +1674,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 text=deck
             references=""
             if sources:
+                if citation_check and finish=="stop":
+                    groups,example,guided=citation_check
+                    grade=evidence_learning.grade_sources(text,sources,groups,_cited_publishers)
+                    first=job.get("_evidenceSourceGrades",(grade,))[0]
+                    job["_evidenceSourceGrades"]=(first,grade,example,guided)
                 if publishers and len(_cited_publishers(text,publishers))<2:
                     progress("",True)
                     check(not evidence_retry and not continuations,

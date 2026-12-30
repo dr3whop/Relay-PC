@@ -191,7 +191,7 @@ def wait_js(page, expression):
     raise AssertionError(expression)
 
 
-def layout(page, width, height, owner, scheme):
+def layout(page, width, height, owner, scheme, *, evidence_expected=False):
     measurements = []
     def sample(name):
         report = page.evaluate(AUDIT)
@@ -263,6 +263,11 @@ def layout(page, width, height, owner, scheme):
     click(page, "#workspaceStatus")
     sample("Activity")
     click(page, '#dialog [data-do="memory"]')
+    if evidence_expected:
+        assert_visible_evidence(page)
+    if not owner:
+        assert page.locator("#evidenceLearningPanel").count() == 0
+        assert not page.get_by_role("heading",name="Evidence checks",exact=True).is_visible()
     sample("Memory")
     click(page, '[data-shell-view="files"]')
     sample("Workspace")
@@ -504,6 +509,44 @@ def exercise_goal_report(page, core, base, headers, filename):
     print("Verified print-log report reopened from Today without resubmission.",flush=True)
 
 
+def assert_visible_evidence(page):
+    panel = page.locator("#evidenceLearningPanel")
+    heading = panel.get_by_role("heading", name="Evidence checks", exact=True)
+    heading.wait_for(state="visible", timeout=7000)
+    assert heading.bounding_box()["height"] > 0
+    assert panel.evaluate("""node => !node.closest('#learningPanel, .learning-card')
+        && getComputedStyle(node).display !== 'none' && getComputedStyle(node).visibility === 'visible'""")
+    legacy = page.locator("#learningPanel")
+    assert legacy.count() == 1 and not legacy.is_visible()
+    assert legacy.evaluate("node => getComputedStyle(node).display === 'none'")
+    return panel
+
+
+def exercise_evidence_cards(page, core, base, headers):
+    import evidence_learning
+    import learning
+
+    actor=core.auth("desktop",headers["Authorization"].removeprefix("Bearer "))
+    for digit in ("1","2"):
+        job=api(base,headers,"submit",{"mode":"chat","prompt":"Compare independent fixture findings "+digit})
+        core.update(job["id"],answer="A single fixture citation [1].",state="done")
+        with core.lock:
+            state=learning._state(core,actor,"owner",0)
+            evidence_learning.record(core,core.job(job["id"]),state,"citations","unresolved","unresolved",digit*64)
+    with core.lock:
+        core.evidence_pending["owner"]=(actor["id"],0)
+    learning.idle(core)
+    click(page,"#workspaceStatus")
+    click(page,'#dialog [data-do="memory"]')
+    panel = assert_visible_evidence(page)
+    panel.get_by_text("Citation guidance · Active",exact=True).wait_for(state="visible")
+    assert not page.evaluate(AUDIT)["violations"]
+    panel.get_by_role("button",name="Undo citation guidance",exact=True).click()
+    panel.get_by_role("button",name="Undo citation guidance",exact=True).click()
+    panel.get_by_text("Citation guidance · Undone",exact=True).wait_for(state="visible")
+    print("Evidence card showed holdout results and undid citation guidance.",flush=True)
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -617,6 +660,7 @@ def run(options, base, pin, core):
                     exercise_3d_preview(page,base,headers)
                     exercise_spotlight_handoff(page,core,base)
                     exercise_watch_plan(page,core,headers,base)
+                    exercise_evidence_cards(page,core,base,headers)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -638,7 +682,8 @@ def run(options, base, pin, core):
                                     JSON.stringify({theme:'paper'}));
                                 }""")
                                 page.reload()
-                            measurements,dock=layout(page,width,height,owner,scheme)
+                            measurements,dock=layout(page,width,height,owner,scheme,
+                                                     evidence_expected=bool(core and owner and width==402))
                             docks.append(dock)
                             for surface,entry in measurements:
                                 checks+=entry["checked"]
@@ -702,7 +747,9 @@ if __name__=="__main__":
                 if core:
                     exercise_watch_plan(page,core,{"Origin":url,"Content-Type":"application/json",
                                                   "X-Relay":"1","Authorization":"Bearer "+token},url)
-                    exercise_goal_report(page,core,url,{"Origin":url,"X-Relay":"1",
-                                         "Authorization":"Bearer "+token},"PC-report.csv")
+                    edge_headers={"Origin":url,"Content-Type":"application/json","X-Relay":"1",
+                                  "Authorization":"Bearer "+token}
+                    exercise_goal_report(page,core,url,edge_headers,"PC-report.csv")
+                    exercise_evidence_cards(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

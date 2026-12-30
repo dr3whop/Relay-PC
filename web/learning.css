@@ -9,20 +9,20 @@ nav button[data-do="memory"] .count {
   font-variant-numeric: tabular-nums;
 }
 #learningPanel:not(:empty) {margin-top: 18px}
-.learning-card {
+:is(.learning-card,.evidence-learning-card) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   overflow-wrap: anywhere;
 }
-.learning-card .split, .learning-actions, .learning-summary {
+:is(.learning-card,.evidence-learning-card) .split, .learning-actions, .learning-summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.learning-card h2 {font-size: 20px}
-.learning-card button {min-height: 38px}
+:is(.learning-card,.evidence-learning-card) h2 {font-size: 20px}
+:is(.learning-card,.evidence-learning-card) button {min-height: 38px}
 .learning-label {
   font-size: 13px;
   font-weight: 600;
@@ -82,6 +82,6 @@ nav button[data-do="memory"] .count {
 }
 .learning-feedback:empty {display: none}
 @media (max-width: 620px) {
-  .learning-card button {min-height: 44px}
+  :is(.learning-card,.evidence-learning-card) button {min-height: 44px}
   .learning-actions button {flex: 1 1 130px; text-align: center}
 }

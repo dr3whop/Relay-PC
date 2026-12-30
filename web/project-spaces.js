@@ -49,7 +49,8 @@ function setupProjectSpaces(){
       ${rows?`<div class="list">${rows}</div>`:'<p>No notes saved for this project.</p>'}
       <p class="hint">Save preferences you want Relay to remember. Keep passwords and sensitive details out of notes.</p>
       <section id="assistantProfilesPanel" aria-label="Assistant profile"></section>
-      <section id="learningPanel" aria-label="Project learning"></section></div>`);
+      <section id="learningPanel" aria-label="Project learning"></section>
+      <section id="evidenceLearningPanel" aria-label="Evidence-based learning" hidden></section></div>`);
     return true;
   }
   function show(w,kind,title,content,info={}){
