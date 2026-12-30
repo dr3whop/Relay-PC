@@ -123,6 +123,7 @@ const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():
 const viewPayloads=new Map(), homeViews=new Map();
 const library=typeof setupLibrary==='function'?setupLibrary(viewPayloads):null;
 const creativeStudio=typeof setupCreativeStudio==='function'?setupCreativeStudio():null;
+const skills=typeof setupSkills==='function'?setupSkills():null;
 const learning=typeof setupLearning==='function'?setupLearning(watchImprovementCount):null;
 const codeCheck=typeof setupCodeCheck==='function'?setupCodeCheck():null;
 const analysis=typeof setupAnalysis==='function'?setupAnalysis({onCheck:codeCheck?.open}):null;
@@ -699,7 +700,8 @@ const today=typeof setupAssistantCenter==='function'?setupAssistantCenter({api,
 let workspaceFilter='all';
 const workspaceFilters=[['all','All'],['media','Media & Audio'],['cad','3D & CAD'],['docs','Docs & Library']];
 function workspaceLinks(){
-  return [creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Image','secondary'):'',
+  return [skills&&!data?.offline?btn('skills','Skills','ListChecks','secondary'):'',
+    creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Image','secondary'):'',
     data?.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3','secondary'):'',
     library&&data?.pc&&data.workspace?btn('library','Library','BookOpen','secondary'):'',
     data?.pc&&data.workspace&&!data.offline?btn('episodicOpen','Project memory','NotebookText','secondary'):'',
@@ -713,6 +715,7 @@ function activityMenu(){
     ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
     ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}
     ${creativeStudio?.eligible()?btn('creativeStudio','Creative Studio','Image','secondary'):''}
+    ${skills&&!data.offline?btn('skills','Skills','ListChecks','secondary'):''}
     ${data.performanceShared?btn('performanceLab','Performance Lab','Activity','secondary'):''}
     ${!data.pc&&canStartTalk()?btn('talk','Talk with Relay','Mic','secondary'):''}</div>
     <ul id="activityReflexes" class="stack" aria-label="Event notifications" hidden></ul>`,'workspaceStatus');
@@ -3491,7 +3494,8 @@ function responseNextSteps(job){
   const options=mode==='chat'&&!branchDraft&&job===topicData.at(-1)?followUpOptions(job):[];
   const suggested=options.map(([label],index)=>
     btn('toolFollowUp',label,'','secondary mini follow-up-pill',String(index))).join('');
-  const next=suggested+(workPanel?.button(job,{draft})||'')+(readAloud?.button(job)||'');
+  const next=suggested+(workPanel?.button(job,{draft})||'')+(readAloud?.button(job)||'')+
+    (skills&&data.pc&&job.canTeachSkill?btn('teachSkill','Save as skill','ListChecks','secondary mini',job.id):'');
   return next?`<div class="response-next" aria-label="Next steps">${next}</div>`:'';
 }
 function renderChat(){
@@ -4753,6 +4757,7 @@ async function submit(options={}){
         ...(entireDesktop(windowChoice)?{desktopScope:'entire'}:{}),
         ...(windowChoice.armed&&windowChoice.remembered?{desktopRemember:true}:{})}
       :{prompt:p,mode,option,due,files,topic:current,links:chatLinks.ids(),...pcFiles.request(),...options};
+    if(kind==='desktop'&&windowChoice)body.skillReview=skills?.desktopReview(p);
     if(kind==='comfy'&&videoRender()){
       if(videoSeconds)body.videoSeconds=videoSeconds;
       if(option==='auto-animate'&&generateFrame&&!files.length)body.generateFrame=true;
@@ -4768,6 +4773,7 @@ async function submit(options={}){
     }
     if(namedProject()){
       delete body.draft;delete body.targets;delete body.due;delete body.option;
+      if(data.projectSkills&&kind==='chat'&&!plainChat&&!branchDraft&&!body.links?.length&&!options.prompt)body.skillAuto=true;
     }
     // If the acknowledgment was lost, the unchanged draft identifies the same request.
     if(data.pc&&['docx','pptx'].includes(kind)){
@@ -5316,6 +5322,8 @@ async function handleActionClick(ev){
       return;
     }
     if(a==='creativeStudio')return creativeStudio?.open();
+    if(a==='skills')return skills?.open();
+    if(a==='teachSkill')return skills?.open(id);
     if(a==='imageMask')return imageMask?.open(id);
     if(a==='github')return githubIssues?.open();
     if(a==='videoFrame')return videoFrame?.open();

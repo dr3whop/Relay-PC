@@ -77,6 +77,7 @@ import temporary_chat
 import library_index
 import knowledge_vault
 import creative_presets
+import skill_catalog
 import library_ocr
 import table_service
 import local_form
@@ -454,6 +455,8 @@ class Relay:
             if speech_service.eligible(self,r,meta,session,project):
                 r["canSpeak"]=True
             if session and r["actor"]==session["id"]:
+                if not self.offline and self.desktop_session(session["id"]) and skill_catalog.eligible_receipt(r,meta):
+                    r["canTeachSkill"]=True
                 if project==projects.OWNER and r["mode"]=="comfy":
                     r.update(movie_jobs.live_movie_fields(meta))
                 if r["mode"]=="music" and r["state"] in ("failed","cancelled") and not self.offline:
@@ -645,6 +648,8 @@ class Relay:
                     reviewDepth=self.pref("review_depth") or "standard",
                     files=files,workflows=self.desk.listing(True) if personal else [],
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
+                    projectSkills=bool(named and workspace and not self.offline and self.one(
+                        "SELECT 1 FROM relay_skills WHERE project=? AND state='enabled'",project)),
                     savedMemory=bool(not is_pc and session and paired_memory_shared(self, session["id"])),
                     devices=self.many("""SELECT s.id,s.created,s.expires,(m.session_id IS NOT NULL) AS savedMemory,
                         (a.session_id IS NOT NULL) AS appearanceShared,(b.session_id IS NOT NULL) AS performanceShared
@@ -664,7 +669,8 @@ class Relay:
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
-               revision_request="",workbook_source_sha="",vault_question=None,creative_render=None,creative_draft=None):
+               revision_request="",workbook_source_sha="",vault_question=None,creative_render=None,creative_draft=None,
+               skill_task=None,skill_message=""):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -849,7 +855,8 @@ class Relay:
             ratio=(mode in ("chat","agent") and not (files or links or targets or branch)
                    and self.checked_answer(prompt) is not None)
             check(model or utility or memory_command or (clipboard and clipboard[0]=="copy")
-                  or image_edit or setting or automatic or ratio or label_version or calculation or report or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
+                  or image_edit or setting or automatic or ratio or label_version or calculation or report or skill_task
+                  or skill_message or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -868,6 +875,18 @@ class Relay:
                 meta["gatewayInstructions"]=session.instructions
                 if session.satellite:
                     meta.update(memoryOff=True, meshInference=True)
+                private=True
+            if skill_task is not None:
+                meta.update(relaySkill=skill_task["marker"],relaySkillInputs=skill_task["inputs"],memoryOff=True)
+                private=True
+            if "skillReview" in d:
+                check(mode=="desktop" and session and not retrying and not is_live and
+                      d.get("desktopScope")=="entire" and d.get("desktopAuto") is True and not remember,
+                      "Choose Entire desktop for this layout and grant access for this run.")
+                meta["relaySkill"]=skill_catalog.layout_review(self,session,project,d["skillReview"],prompt)
+                private=True
+            if skill_message:
+                meta.update(relaySkillMessage=skill_message,memoryOff=True)
                 private=True
             if creative_draft is not None:
                 meta.update(creativeDraft=creative_draft,creativeVersion=(session or {}).get("_version",0),memoryOff=True)
@@ -1246,6 +1265,9 @@ class Relay:
                         raise Stopped()
                     guidance.check()
                 check((task.live is True)==is_live,DESKTOP_EXPIRED)
+                if "relaySkill" in job["context"]:
+                    skill_catalog.guard_run(self,job)
+                    check(task.choice.entire and task.automatic,DESKTOP_EXPIRED)
                 if is_live:
                     voice_session=task.voice_session
                     if voice_session is not None:
@@ -1509,6 +1531,16 @@ class Relay:
             recurrences.validate(self,job,starting=True)
             if "printLogGoal" in job["context"]:
                 goal_ledger.execute(self,job,cancelled,live.status)
+                return True
+            if "relaySkillInputs" in job["context"]:
+                from skill_execution import execute_folder
+
+                execute_folder(self,job,cancelled,live.status)
+                return True
+            if "relaySkillMessage" in job["context"]:
+                with self.lock:
+                    if not cancelled():
+                        self.update(jid,state="done",answer=job["context"]["relaySkillMessage"],plan=None)
                 return True
             if "creativeDraft" in job["context"]:
                 creative_presets.refine(self,job,cancelled,live.status)
@@ -2105,6 +2137,8 @@ class Relay:
             return self.github.dispatch(session,d)
         if name=="creative-studio":
             return creative_presets.dispatch(self,session,pc,project,d)
+        if name=="skill-catalog":
+            return skill_catalog.dispatch(self,session,pc,project,d)
         if name=="knowledge-vault":
             return knowledge_vault.dispatch(self, session, pc, project, d)
         if name=="library":
@@ -2386,6 +2420,12 @@ class Relay:
                 revoke_paired_session(self.db,actor)
             return {}
         if name=="submit":
+            if "skillAuto" in d:
+                check(pc and named,"Use this skill selector from an authorized project chat.")
+                selected=skill_catalog.named_select(self,session,project,d)
+                if selected:
+                    return selected
+                d={key:value for key,value in d.items() if key!="skillAuto"}
             if "autoRoute" in d or "allowDesktopOnce" in d:
                 check(pc,"Use the PC prompt.")
                 return orchestrator.submit(self,session,d)
@@ -2592,6 +2632,7 @@ STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","se
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css","/knowledge-vault.js":"knowledge-vault.js"})
 STATIC["/creative-studio.js"]="creative-studio.js"
+STATIC["/skills.js"]="skills.js"
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
 STATIC.update({"/image-mask.js":"image-mask.js","/image-mask.css":"image-mask.css"})
 STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})

@@ -10,11 +10,12 @@ import re
 from tempfile import NamedTemporaryFile
 import time
 
+from desk import check
 import desktop_apps as apps
 import desktop_model
 import desktop_plan
 from desktop_sequences import MACRO_RECEIPT, macro_command, macro_steps, run_macro_steps, split_commands
-from desktop_sequences import workspace_preset_command, workspace_preset_name
+from desktop_sequences import exact_workspace_preset_command, workspace_preset_command, workspace_preset_name
 import window_control as windows
 from desktop_browser import browser_search, desktop_website, game_options, game_plan, open_game, open_website, parse_website
 from vision_models import select_vision
@@ -71,10 +72,14 @@ def _preset_path(name):
     return Path(local) / "Relay" / "WorkspacePresets" / (key + ".json")
 
 
-def quick_layout_prompt(name):
-    """Check the existing preset before opening the normal scoped Desktop flow."""
-    if not _preset_path(name).is_file():
+def quick_layout_prompt(name, *, exact=False):
+    """Check the saved preset before opening the scoped Desktop flow."""
+    path = _preset_path(name)
+    if not path.is_file():
         raise ValueError("That workspace preset is not saved.")
+    if exact:
+        check(path.stat().st_size<=65536 and not path.is_symlink(),"Choose a regular saved workspace preset.")
+        return f"apply exact workspace preset {name} | {sha256(path.read_bytes()).hexdigest()}"
     return f"apply workspace preset {name}"
 
 
@@ -169,12 +174,17 @@ def save_workspace_preset(name, *, guard=lambda: None, commit=None):
     return f"Saved workspace preset {name.strip()} with {len(layout)} window(s)."
 
 
-def apply_workspace_preset(name, *, guard=lambda: None, commit=None):
+def apply_workspace_preset(name, *, guard=lambda: None, commit=None, expected_digest=None):
     """Place matching open windows within the current monitor work areas."""
     path = _preset_path(name)
     guard()
     try:
-        layout = json.loads(path.read_text(encoding="utf-8"))
+        if expected_digest is not None:
+            check(path.stat().st_size<=65536 and not path.is_symlink(),"Choose a regular saved workspace preset.")
+        data = path.read_bytes()
+        if expected_digest is not None:
+            check(sha256(data).hexdigest()==expected_digest,"The reviewed workspace preset changed.")
+        layout = json.loads(data.decode("utf-8"))
         for identity, label, bounds in layout:
             if (not isinstance(identity, str) or not isinstance(label, str) or len(bounds) != 4
                     or any(type(edge) is not int or not -(2**31) <= edge < 2**31 for edge in bounds)
@@ -193,11 +203,15 @@ def apply_workspace_preset(name, *, guard=lambda: None, commit=None):
     saved_labels = Counter(label for _, label, _ in layout)
     open_labels = Counter(label for _, label in current)
     reserved = {identity for identity, _, _ in layout if identity in by_identity}
+    if expected_digest is not None:
+        check(len({identity for identity,_,_ in layout})==len(layout)
+              and all(identity in by_identity for identity,_,_ in layout),
+              "An exact saved window is unavailable. Nothing was moved.")
     moved = 0
     for identity, label, bounds in layout:
         guard()
         target = by_identity.pop(identity, None)
-        if target is None and saved_labels[label] == open_labels[label] == 1:
+        if target is None and expected_digest is None and saved_labels[label] == open_labels[label] == 1:
             candidate = by_label[label]
             if _window_keys(candidate)[0] not in reserved:
                 target = candidate
@@ -207,7 +221,12 @@ def apply_workspace_preset(name, *, guard=lambda: None, commit=None):
             rect = _clamp_window(bounds, _monitor_work_area(bounds))
         except ValueError:
             continue
-        place = lambda: _place_window(target, rect)
+        def place():
+            if expected_digest is not None:
+                check(any(_window_keys(item)[0]==identity for item in windows.desktop_windows()),
+                      "The exact saved window changed during the layout.")
+            return _place_window(target, rect)
+
         moved += bool(commit(place) if commit else place())
     if not moved:
         raise ValueError("Relay could not restore any matching windows for this workspace preset.")
@@ -818,6 +837,11 @@ def run_desktop(task, studio, job, stage, log, cancelled, guard, commit, model_c
     guard()
     prompt = job["prompt"]
     if not task.approved:
+        if exact := exact_workspace_preset_command(prompt):
+            check(job["context"].get("relaySkill"),"Open the exact layout from a reviewed skill.")
+            name,digest=exact
+            stage("Restoring exact saved window positions")
+            return apply_workspace_preset(name,guard=guard,commit=commit,expected_digest=digest)
         if preset := workspace_preset_command(prompt):
             action, name = preset
             if action == "save":

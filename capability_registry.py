@@ -584,6 +584,17 @@ CREATIVE_REVIEW = _tool(
 CREATIVE_REVIEW["parameters"]["required"] = ["settings", "rights"]
 
 
+REVIEWED_SKILL = _tool(
+    "Run a validated, enabled revision of a saved procedure using current authorization.",
+    skill=("string", "The version-bound identifier of a reviewed skill."),
+    inputs=("object", "A project print-log filename, an explicitly selected PC folder, or no inputs for an exact saved layout."),
+    output="A verified report task, a read-only folder preview, or a fresh Desktop layout review.",
+    scope="Current authorized project. Only explicitly shared print-log skills run in paired workspaces.",
+    downstream=("folder_plan",),
+)
+REVIEWED_SKILL["parameters"]["required"] = ["skill", "inputs"]
+
+
 MCP_EXPORTS = {
     "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
                                   required=("query",), downstream=("office_export",),

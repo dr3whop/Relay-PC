@@ -160,7 +160,7 @@ def begin_request(core, session, headers, name):
                            "remove_file","evidence_cells","temporary_chat","canvas_rewrite","reply_style","format_dictation",
                            "transcribe","speak","models","configure","restore_model","gpu","library","learning",
                            "assistant_profiles","services/wake","mesh-preview","assistant-center","watch-plan","goal-report",
-                           "knowledge-vault"},
+                           "knowledge-vault","skill-catalog"},
                   "Switch to Personal to use this feature.")
         session.update(_space=project, _version=int(revision))
         actor=session["id"]

@@ -95,6 +95,10 @@ Select **Attach a screenshot** to choose a screen, window or tab and attach a si
 
 Start with the tools you need today. Use **Settings → Feature Packs** to enable a pack, install supported extras or see which local model or service is missing. Approve optional setup when Relay offers it. Relay keeps these packages in its own Python environment. The restricted offline profile and paired browsers offer fewer tools. [Windows capability setup](START_HERE.html#capability-setup) · [What has been verified](docs/STATUS.md#implementation-checkpoint)
 
+### Teach Relay
+
+Open a completed verified report and choose **Save as skill**. Give the recipe a name, pass a dry trial, and enable that revision in **Workspace → Skills**. Ask Auto to use the saved print-report skill with a new CSV or XLSX. Folder previews stay read-only, and saved layouts open Desktop for a new permission decision. Share an enabled print-report skill with a paired browser to let it use its own files. [Skills setup](docs/BUILD.md#teach-relay)
+
 ### Creative Studio
 
 Open **Workspace → Creative Studio** from Personal or your paired browser. Draft and edit a prompt, select a still or video preset, and review local readiness before queuing. Image-to-video uses one photo from the current workspace. Reopen or download a verified result from **My renders**. The stock video presets produce silent H.264 clips. [Creative Studio setup](docs/BUILD.md#local-creative-studio)

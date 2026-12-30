@@ -437,6 +437,11 @@
 !/spotlight_bar.py
 !/assistant_center.py
 !/goal_ledger.py
+!/skill_catalog.py
+!/skill_execution.py
+!/web/skills.js
+!/tests/test_skill_catalog.py
+!/tests/test_skill_execution.py
 !/personal_identity.py
 !/performance_lab.py
 !/voice_turns.py

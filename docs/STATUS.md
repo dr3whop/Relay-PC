@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Teach Relay
+
+Use completed receipts to create versioned Skills for verified print reports, read-only folder previews and exact saved layouts. A dry trial precedes activation, and queued work checks its current permission and revision before each effect. Enabled print-report skills can be shared individually with paired browsers. Live Ora selected the synthetic attached report in 3.287 s in Personal and 2.404 s in a named project. Both runs confirmed all three ledger steps, and duplicate Personal submission reused the original result. Ora also proposed editable details from the adapter contract. The unlocked Windows fixture restored the exact bounds of two disposable windows. [Build and verification](BUILD.md#teach-relay)
+
 ### Local Creative Studio
 
 Personal and paired browsers can review stock image, Wan motion and LTX video presets, use an editable local-model draft, and reopen verified outputs. Starting photos and receipts stay scoped to their originating workspace. Studio checks local readiness and uses the existing media GPU lane. Experimental adapters and native audio require separate validation. The Windows stock Wan trial rendered the synthetic paper boat in 644.480 s with 13,470 MiB peak sampled VRAM. The saved H.264 clip decoded at 832×480 with 80 frames, motion and no audio stream. The initial worker shutdown reset a final probe on Windows. Relay now allows one bounded follow-up probe and requires explicit connection refusal before restoring Ora. [Build and verification](BUILD.md#local-creative-studio)
