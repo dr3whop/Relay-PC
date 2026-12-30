@@ -1,5 +1,7 @@
 """Recognize a single direct request about Relay. No model, settings writes or actions."""
 import re
+from hashlib import sha256
+from time import perf_counter
 from html import unescape
 from pathlib import Path
 from typing import NamedTuple
@@ -75,6 +77,11 @@ def capability(text):
     return _capability(_words(text))
 
 
+def help_overview_request(prompt):
+    """Reuse the existing explicit Help and capability-overview intents."""
+    return prompt.strip(" .?!").casefold() == "help" or capability(prompt) == "overview"
+
+
 class HelpSection(NamedTuple):
     source: str
     heading: str
@@ -89,7 +96,7 @@ MCP_HELP_SECTION = "Connect local apps with MCP"
 CAPABILITY_REFERENCE = "Personal Auto capability reference"
 CAPABILITY_GUIDE = "README.md"
 CAPABILITY_REFERENCE_SECTIONS = frozenset({
-    CAPABILITY_REFERENCE, "Printing, hardware and workspace",
+    CAPABILITY_REFERENCE, "Asking about Relay", "Printing, hardware and workspace",
     "Files, analysis and diagnostics", "Chat, research and media", "Relay self-diagnostics",
     "Episodic project recall", "Mesh satellites", "Modular feature packs",
 })
@@ -188,37 +195,65 @@ def _guide_sections(root, filename, allowed):
         yield HelpSection(filename, heading, section)
 
 
-def help_sections(prompt, *, root=None):
+OVERVIEW_HEADINGS = {
+    "personal": "Personal capability overview",
+    "paired": "Paired capability overview",
+    "project": "Project capability overview",
+    "offline": "Offline capability overview",
+}
+
+
+def capability_overview(scope, *, root=None):
+    """Return the bundled scope's overview and a fingerprint of the rendered source."""
+    root = Path(__file__).resolve().parent if root is None else root
+    heading = OVERVIEW_HEADINGS[scope]
+    section = next(_guide_sections(root, CAPABILITY_GUIDE, (heading,)), None)
+    if section is None:
+        return ("The capability overview for this workspace is unavailable. Open the bundled "
+                "`README.md` or `START_HERE.html` for local guidance."), ""
+    revision = sha256(section.text.encode("utf-8")).hexdigest()[:12]
+    return f"**What Relay can do**\n\n{section.text}\n\nSource: `{section.source}` · {heading} · {revision}", revision
+
+
+def help_sections(prompt, *, root=None, timings=None):
     """Return up to three relevant source excerpts for a Relay help question."""
     root = Path(__file__).resolve().parent if root is None else root
     words = _help_terms(prompt)
     query = {_HELP_TERMS.get(word, word) for word in words}
     overview = capability(prompt) == "overview" or not query or query == {"capabilities"}
+    started = perf_counter()
+    sections = [section for filename, allowed in _HELP_GUIDES.items()
+                for section in _guide_sections(root, filename, allowed)
+                if section.heading not in OVERVIEW_HEADINGS.values()]
+    retrieved = perf_counter()
     ranked = []
-    for filename, allowed in _HELP_GUIDES.items():
-        for section in _guide_sections(root, filename, allowed):
-            heading_words = _help_terms(section.heading)
-            heading = {_HELP_TERMS.get(word, word) for word in heading_words}
-            body_words = _help_terms(section.text)
-            body = {_HELP_TERMS.get(word, word) for word in body_words}
-            if filename == "docs/GITHUB_READER.md":
-                heading.add("github")
-            score = (4 * len(query & heading) + 3 * len(words & heading_words)
-                     + len(query & body) + len(words & body_words))
-            if "phone" in query and "phone" in heading:
-                score += 8
-            if "schedule" in query and "schedule" in heading:
-                score += 8
-                if ("reminder" in words or {"one", "off"} <= words) and section.heading == "Documents and scheduled work":
-                    score += 12
-            if overview and section.heading == "What Relay can do":
-                score += 10
-            if filename == CAPABILITY_GUIDE and section.heading in CAPABILITY_REFERENCE_SECTIONS:
-                # Broad reference tables should follow specific setup and workflow instructions.
-                score = 1 if score else 0
-            if score:
-                ranked.append((score, section))
+    for section in sections:
+        filename = section.source
+        heading_words = _help_terms(section.heading)
+        heading = {_HELP_TERMS.get(word, word) for word in heading_words}
+        body_words = _help_terms(section.text)
+        body = {_HELP_TERMS.get(word, word) for word in body_words}
+        if filename == "docs/GITHUB_READER.md":
+            heading.add("github")
+        score = (4 * len(query & heading) + 3 * len(words & heading_words)
+                 + len(query & body) + len(words & body_words))
+        if "phone" in query and "phone" in heading:
+            score += 8
+        if "schedule" in query and "schedule" in heading:
+            score += 8
+            if ("reminder" in words or {"one", "off"} <= words) and section.heading == "Documents and scheduled work":
+                score += 12
+        if overview and section.heading == "What Relay can do":
+            score += 10
+        if filename == CAPABILITY_GUIDE and section.heading in CAPABILITY_REFERENCE_SECTIONS:
+            # Broad reference tables should follow specific setup and workflow instructions.
+            score = 1 if score else 0
+        if score:
+            ranked.append((score, section))
     ranked.sort(key=lambda entry: entry[0], reverse=True)
+    if timings is not None:
+        timings.update(guide_read_ms=round((retrieved - started) * 1000, 2),
+                       guide_rank_ms=round((perf_counter() - retrieved) * 1000, 2))
     return tuple(section for _, section in ranked[:3])
 
 

@@ -60,6 +60,7 @@ import movie_plan
 import ace_music
 import music_jobs
 import orchestrator
+import relay_commands
 import model_handoff
 import task_planning
 import media_files
@@ -425,6 +426,8 @@ class Relay:
                 if r[k]!=None:
                     r[k]=json.loads(r[k])
             meta=json.loads(r.pop("context"))
+            if (meta.get("capabilities") or meta.get("capabilityOverview")) and session and r["actor"]==session["id"]:
+                r["capabilityHelp"]=True
             if meta.get("visualRevision"):
                 r["renderScene"], r["prompt"] = r["prompt"], meta["visualRevision"]
             if r["mode"]=="code":
@@ -674,7 +677,8 @@ class Relay:
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
                revision_request="",workbook_source_sha="",vault_question=None,creative_render=None,creative_draft=None,
-               skill_task=None,skill_message=""):
+               skill_task=None,skill_message="",help_overview=False,help_submitted_at=None):
+        help_submitted_at = help_submitted_at or time.time()
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -760,11 +764,17 @@ class Relay:
         if (not utility and origin=="desktop" and project==projects.OWNER and routed_key is None
                 and not (self.offline or retrying or setting or clipboard or search or research_from or image_edit)):
             utility = orchestrator.explicit_prompt_rewrite(d)
-        if (origin=="desktop" and project==projects.OWNER and mode=="chat" and not files and not utility
-                and routed_key is None and not (retrying or setting or clipboard or search or research_from or image_edit)
-                and not any(d.get(k) for k in ("assistantProfile","due","option","targets","links","branch","draft","saveCopy"))
-                and not learning.memory_message(prompt) and orchestrator.relay_help_request(prompt)):
-            setting=capabilities=True
+        plain_help = (origin in ("desktop", "paired") and mode == "chat" and not files and not utility
+                      and not (retrying or setting or clipboard or search or research_from or image_edit)
+                      and not any(d.get(k) for k in
+                                  ("assistantProfile","due","option","targets","links","branch","draft","saveCopy")))
+        if plain_help and relay_commands.help_overview_request(prompt):
+            help_overview = True
+        if (plain_help and not help_overview and origin == "desktop" and project == projects.OWNER
+                and routed_key is None and not learning.memory_message(prompt)
+                and orchestrator.relay_help_request(prompt)):
+            setting = capabilities = True
+        check(not help_overview or plain_help, "Ask for an overview in a text chat without attachments.")
         memory_chat=(origin in ("desktop","paired") and mode=="chat" and not retrying and not files and not utility
                      and not (clipboard or setting or search or research_from or image_edit)
                      and not any(d.get(k) for k in ("due","option","targets","links","branch"))
@@ -860,7 +870,8 @@ class Relay:
                    and self.checked_answer(prompt) is not None)
             check(model or utility or memory_command or (clipboard and clipboard[0]=="copy")
                   or image_edit or setting or automatic or ratio or label_version or calculation or report or skill_task
-                  or skill_message or want_open is not None or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
+                  or skill_message or help_overview or want_open is not None
+                  or mode in ("launch","desktop","music"),"Choose a local model in Settings on the PC first.")
             if topic!=jid:
                 check(self.topic_allowed(topic,project),"Chat not found.")
                 check(not self.one("SELECT 1 FROM jobs WHERE topic=? AND state IN ('running','queued','review','applying')",topic),
@@ -910,13 +921,30 @@ class Relay:
                       "Use clipboard commands directly in Personal on this PC.")
                 meta.update(clipboard=clipboard, clipboardVersion=session.get("_version",0), memoryOff=True)
                 private=True
+            if help_overview:
+                check(not self.stopping.is_set(), "Relay is restarting.")
+                if paired:
+                    from access import active_paired_session
+
+                    check(active_paired_session(self, actor), "The paired connection expired.")
+                    overview_scope = "paired"
+                else:
+                    project_spaces.require_current(self, session, project, session.get("_version", 0))
+                    overview_scope = "offline" if self.offline else "project" if named else "personal"
+                grounding_start = time.perf_counter()
+                overview_answer, revision = relay_commands.capability_overview(overview_scope)
+                meta.update(capabilityOverview=overview_scope, capabilityRevision=revision, memoryOff=True,
+                            helpTiming=dict(submit_to_queue_ms=round((now - help_submitted_at) * 1000, 2),
+                                            queue_wait_ms=0, gpu_wait_ms=0,
+                                            grounding_ms=round((time.perf_counter() - grounding_start) * 1000, 2)))
+                private = origin == "desktop" and not named
             if setting:
                 check(origin=="desktop" and (triage or capabilities or not self.offline) and project==projects.OWNER and mode=="chat"
                       and not (files or links or targets or branch or search or d.get("due")),
                       "Change Relay settings directly in Personal.")
                 meta["relaySetting"]=session.get("_version",0)
                 if capabilities:
-                    meta["capabilities"]=True
+                    meta.update(capabilities=True, helpSubmittedAt=help_submitted_at, memoryOff=True)
                 if triage:
                     meta["githubTriage"]=True
                 private=True
@@ -1135,13 +1163,21 @@ class Relay:
                         project,origin,actor,request_id,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta),
                         project,origin,actor,request_id,request_hash)
+                    if help_overview:
+                        publication_start = time.perf_counter()
+                        self.update(jid, state="done", answer=overview_answer, plan=None)
+                        published = round((time.time() - help_submitted_at) * 1000, 2)
+                        meta["helpTiming"].update(
+                            publication_ms=round((time.perf_counter() - publication_start) * 1000, 2),
+                            submit_to_first_publish_ms=published, submit_to_publish_ms=published)
+                        self.update(jid, context=json.dumps(meta))
                     if memory_chat and not (image_edit or ratio or want_open is not None):
                         reply=learning.remember_chat(self,self.job(jid))
                         if reply:
                             self.update(jid,state="done",answer=reply)
                     if remember:
                         self.remember_desktop(session["id"],topic)
-                if due <= now:
+                if due <= now and not help_overview:
                     self.gpu.yield_idle()
             except Exception:
                 task=self.desktop.tasks.pop(jid,None)
@@ -1385,7 +1421,7 @@ class Relay:
                     self.improvements.idle()
                 self.wake.wait(1.5)
 
-    def _answer_grounded(self,job,actor,cancelled,stage,context,model_status,fallback_status):
+    def _answer_grounded(self,job,actor,cancelled,stage,context,model_status,fallback_status,*,help_reply=False):
         def guard():
             if cancelled():
                 raise Stopped()
@@ -1393,26 +1429,78 @@ class Relay:
 
         with self.lock:
             guard()
-        grounding,answer=context()
+        timings = {}
+        submitted = job["context"].get("helpSubmittedAt", job["created"])
+        started = time.perf_counter()
+        if help_reply:
+            timings.update(submit_to_queue_ms=round((job["created"] - submitted) * 1000, 2),
+                           queue_wait_ms=round((job["_started"] - job["created"]) * 1000, 2))
+            grounding, answer = context(timings=timings)
+            timings["grounding_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        else:
+            grounding, answer = context()
+
+        def publish(response, *, done=False):
+            publication_start = time.perf_counter()
+            with self.lock:
+                guard()
+                if done:
+                    self.update(job["id"], state="done", answer=response, plan=None)
+                else:
+                    self.update(job["id"], answer=response)
+                if help_reply:
+                    timings.setdefault("submit_to_first_publish_ms", round((time.time() - submitted) * 1000, 2))
+                    if done:
+                        timings.update(publication_ms=round((time.perf_counter() - publication_start) * 1000, 2),
+                                       submit_to_publish_ms=round((time.time() - submitted) * 1000, 2))
+                        self.update(job["id"], context=json.dumps(dict(job["context"], helpTiming=timings)))
+
         if grounding and job["model"]:
-            with self.gpu.reserve(job["id"],"chat",cancelled=cancelled,stage=stage):
+            waiting = time.perf_counter()
+            with self.gpu.reserve(job["id"],"chat",cancelled=cancelled,stage=stage) as lease:
                 with self.lock:
                     guard()
                 stage(model_status)
                 messages=[{"role":"system","content":grounding},{"role":"user","content":job["prompt"]}]
                 studio=self.studio
+                generation = time.perf_counter()
+                if help_reply:
+                    timings["gpu_wait_ms"] = round((generation - waiting) * 1000, 2)
+                last = 0
+
+                def model_stage(message):
+                    if help_reply and message in ("Reasoning through your request", "Writing response"):
+                        timings.setdefault("model_first_token_ms", round((time.perf_counter() - generation) * 1000, 2))
+                    stage(message)
+
+                def progress(content, *_):
+                    nonlocal last
+                    if help_reply and (response := visible(content)):
+                        now = time.perf_counter()
+                        first = round((now - generation) * 1000, 2)
+                        timings.setdefault("model_first_token_ms", first)
+                        timings.setdefault("model_first_visible_ms", first)
+                        if now - last >= 0.18:
+                            publish(response)
+                            last = now
+
                 if isinstance(studio,Studio):
-                    studio.stage,studio.fast,studio.budget=stage,False,2048
+                    previous = studio.stage, studio.fast, studio.budget
+                    studio.stage,studio.fast,studio.budget=model_stage,help_reply,384 if help_reply else 2048
                 try:
-                    reply,reason=studio.generate(job["model"],messages,[],lambda *_: None,cancelled)
+                    reply,reason=studio.generate(job["model"],messages,[],progress,lease.cancelled)
                     content=reply.get("content") if isinstance(reply,dict) else None
-                    if reason=="stop" and isinstance(content,str) and (response:=visible(content)):
-                        answer=response
+                    if (reason == "stop" or help_reply and reason == "length") and isinstance(content,str):
+                        if response := visible(content):
+                            answer = response
                 except (OSError,HTTPException,ValueError,KeyError,IndexError,TypeError):
                     stage(fallback_status)
-        with self.lock:
-            guard()
-            self.update(job["id"],state="done",answer=answer,plan=None)
+                finally:
+                    if isinstance(studio, Studio):
+                        studio.stage,studio.fast,studio.budget=previous
+                    if help_reply:
+                        timings["generation_ms"] = round((time.perf_counter() - generation) * 1000, 2)
+        publish(answer, done=True)
 
     def _run_chat_utility(self, job, cancelled, stage, *, model_reserved=False):
         def guard():
@@ -1500,6 +1588,7 @@ class Relay:
                 return False
             jid=row["id"]
             job=self.job(jid)
+            job["_started"] = time.time()
             self.running=jid
             self.live=live=LiveTask(self.lock)
             self.update(jid, state="running")
@@ -1586,8 +1675,9 @@ class Relay:
                                           "Answering from GitHub issue triage","Using GitHub issue triage directly")
                 elif capabilities:
                     self._answer_grounded(job,actor,cancelled,live.status,
-                                          lambda: orchestrator.help_context(job["prompt"]),
-                                          "Answering from the bundled Relay guides","Using the bundled guides directly")
+                                          lambda **kw: orchestrator.help_context(job["prompt"], **kw),
+                                          "Answering from the bundled Relay guides","Using the bundled guides directly",
+                                          help_reply=True)
                 return True
             if (job["mode"]=="comfy" and job["option"] in comfy_runtime.OPTIONS
                     or job["mode"] in ("agent","comfy") and comfy_jobs.has_receipt(self,jid)):
@@ -1943,6 +2033,10 @@ class Relay:
             with self.lock:
                 if not cancelled():
                     recurrences.validate(self,job)
+                    if job["context"].get("capabilityOverview") == "paired":
+                        from access import active_paired_session
+
+                        check(active_paired_session(self, job["actor"]), "The paired connection expired.")
                     approved_code.check_result(self,job,log)
                     if "_assistant" in job:
                         check(assistant_profiles.context(self,job)==job["_assistant"],

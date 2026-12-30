@@ -826,7 +826,7 @@ def relay_help_request(prompt):
     if (_HELP_ACTION.match(request) or model_handoff.SWITCH.match(request)
             or model_handoff.reason(prompt) == "Requested reasoning model"):
         return False
-    if request.strip(" .?!").casefold() == "help":
+    if relay_commands.help_overview_request(request):
         return True
     if (_HELP_MOBILE_QUESTION.match(request) and _HELP_MOBILE_DEVICE.search(request)
             and _HELP_MOBILE_WORKFLOW.search(request)):
@@ -910,11 +910,17 @@ def github_triage_context(core, actor, prompt=""):
     )
 
 
-def help_context(prompt):
+def _needs_help_scope_selection(prompt):
+    # Existing setup requests about a documented topic go straight to detailed guidance.
+    return not (relay_commands.help_overview_request(prompt) or relay_commands.capability(prompt)
+                or (_HELP_SETUP.search(prompt) and _HELP_SUBJECT.search(prompt)))
+
+
+def help_context(prompt, *, timings=None):
     """Return a system message and a local fallback from the same source excerpts."""
     if answer := relay_commands.one_time_schedule_help(prompt):
         return "", answer
-    sections = relay_commands.help_sections(prompt)
+    sections = relay_commands.help_sections(prompt, timings=timings)
     if not sections:
         return "", ("Open `START_HERE.html`, `README.md` or `FIRST_SESSION.html` in the Relay folder. "
                     "I couldn't find a matching section in the bundled guides.")
@@ -923,7 +929,8 @@ def help_context(prompt):
     system = (
         "You are Relay, the local Windows assistant. Answer the user's exact question naturally and directly. "
         "Use the bundled Relay guide excerpts below as the authoritative source for Relay features, setup, "
-        "and supported workflows. Reason from the relevant details and preserve documented requirements, "
+        "and supported workflows. Lead with the answer and keep setup to a few concise steps. "
+        "Reason from the relevant details and preserve documented requirements, "
         "permissions and limitations. If a feature is documented, acknowledge it and explain any conditions "
         "that apply. If the guides do not cover a detail, say what is uncertain. Do not invent steps or claim "
         "to have checked or changed this PC. Name the relevant guide.\n\nBundled Relay guides\n\n"
@@ -1368,6 +1375,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         names += ("revise_media",)
     if not files:
         names += ("music",)
+        if not inputs and not pending:
+            names += ("help_overview",)
     if not _public_weather(prompt, files):
         names = tuple(name for name in names if name != "weather")
     elif not inputs and _standalone_public(_request(prompt)):
@@ -1378,6 +1387,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         options["previous_dimensions"] = True
     if additional:
         options["additional"] = additional
+    if kind == "capabilities":
+        names, options = ("help_overview",), {}
     selected = _utility_steps(core, model, prompt, context, names, stop, **options)
     if not isinstance(selected, UtilityRouting):
         plan = _utility_plan(selected)
@@ -1391,6 +1402,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                         utility=_route_message(selected.answer, retry))
     if not selected.steps:
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
+    if _selected_help_overview(selected):
+        return Decision("help_overview", prompt, route_pass=selected.pass_number)
     skill_steps = [step for step in selected.steps if step["tool"] in skills]
     if skill_steps:
         if len(selected.steps) != 1:
@@ -1590,6 +1603,24 @@ def _paired_photo(core, job, arguments, cancelled, stage):
         return f"Public photo by {photo.credit}. License: {photo.license}."
 
 
+def _selected_help_overview(routing):
+    return routing.steps == ({"tool": "help_overview", "arguments": {}},)
+
+
+def _paired_help_overview(core, job, cancelled):
+    from access import active_paired_session
+    from model import Stopped
+
+    with core.lock:
+        if cancelled():
+            raise Stopped()
+        check(active_paired_session(core, job["actor"]), "The paired connection expired.")
+        answer, revision = relay_commands.capability_overview("paired")
+        job["context"].update(capabilityOverview="paired", capabilityRevision=revision, memoryOff=True)
+        core.update(job["id"], context=json.dumps(job["context"]))
+        return answer
+
+
 def run_paired_utility(studio, desk, job, cancelled, stage):
     """Dispatch within the paired Chat worker's existing model reservation."""
     from model import Studio, Stopped
@@ -1603,12 +1634,16 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     if not files and relay_help_request(prompt):
         if cancelled():
             raise Stopped()
+        if isinstance(studio, Studio) and _needs_help_scope_selection(prompt):
+            selected = _route_utility(studio, studio.primary_model, prompt, "", ("help_overview",), cancelled)
+            if _selected_help_overview(selected):
+                return _paired_help_overview(desk.core, job, cancelled)
         return help_context(prompt)[1]
     if not isinstance(studio, Studio) or any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
     names = _eligible_utilities(paired=True)
     if not files:
-        names += ("generate_image", "public_photo")
+        names += ("generate_image", "public_photo", "help_overview")
     weather_allowed = _public_weather(prompt, files)
     research_allowed = not files and public_google_query(prompt)
     if research_allowed:
@@ -1646,6 +1681,8 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
         return "I couldn't choose a tool for that request. Try specifying the result you want."
     if len(routed.steps) == 1 and not files:
         step, = routed.steps
+        if _selected_help_overview(routed):
+            return _paired_help_overview(desk.core, job, cancelled)
         if step["tool"] == "public_photo":
             return _paired_photo(desk.core, job, step["arguments"], cancelled, stage)
         if step["tool"] == "generate_image":
@@ -3648,7 +3685,13 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         if step := _explicit_readonly_utility(text):
             return Decision("utility", prompt, utility=step)
     if kind=="capabilities":
-        return Decision("chat",prompt) if data.get("assistantProfile") else direct
+        if data.get("assistantProfile"):
+            return Decision("chat", prompt)
+        if (data.get("autoRoute") is True and _needs_help_scope_selection(prompt)
+                and (selected := _semantic_utility(core, actor, data, cancelled, kind=kind))
+                and selected.kind == "help_overview"):
+            return selected
+        return direct
     if kind == "weather":
         weather = _WEATHER.fullmatch(request)
         return Decision(kind, request, parameters={"location": weather["place"] or weather["zip"]})
@@ -3981,6 +4024,7 @@ def redirect_research(core,job,live,cancelled):
 
 
 def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
+    submitted_at = time.time()
     if decision is None:
         with core.lock:
             # Check actor, mode and ledger before asking even the local model.
@@ -3992,7 +4036,7 @@ def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
         prepared=_prepare(core,session,data,anchor=anchor,defer_image_edit=decision.kind=="utility" or decision.parameters is not None)
         if isinstance(prepared,dict):
             return prepared
-        return _submit(core,session,*prepared,anchor,spoken_subject,decision)
+        return _submit(core,session,*prepared,anchor,spoken_subject,decision,submitted_at=submitted_at)
 
 
 def _clipboard_command(request):
@@ -4088,7 +4132,7 @@ def _prepare(core,session,data,*,anchor=None,defer_image_edit=False):
     return d,consent,routed_key
 
 
-def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
+def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,submitted_at=None):
     prompt,topic=d["prompt"],d.get("topic","")
     kind,request=decision.kind,decision.request
     revision_request = prompt if decision.parameters and "revised_prompt" in decision.parameters else ""
@@ -4164,8 +4208,10 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision):
                 raise MissingPaperSources("I need verified sources for that paper. What public topic should I research?")
             raise MissingPaperTopic("I can hand the research to the writer for a Word paper. What should the paper be about?")
         raise ValueError("What subject or source should I use for that?")
-    if kind=="capabilities":
-        return core.submit(d,session,routed_key=routed_key,setting=True,capabilities=True)
+    if kind in ("capabilities", "help_overview"):
+        overview = kind == "help_overview" or relay_commands.help_overview_request(prompt)
+        return core.submit(d,session,routed_key=routed_key,setting=not overview,capabilities=not overview,
+                           help_overview=overview,help_submitted_at=submitted_at)
     if link and previous and meta.get("wikipedia"):
         kind="source"
     elif link and (link[2] or link[3] or re.search(r"\b(?:you|your|again|that|this|those|these)\b",request,re.I)):

@@ -2796,6 +2796,7 @@ function paintLiveAnswer(stream,format=streamingAnswer){
   const preview=document.createElement('template');
   preview.innerHTML=format(stream.answer);
   patchAnswerNodes(stream.element,preview.content);
+  measureHelpPaint(topicData.at(-1),stream.element);
   if(bottom)page.scrollTop=page.scrollHeight;
 }
 function syncLiveAnswer(job){
@@ -3079,7 +3080,10 @@ function showProgress(job,update){
   Object.assign(job,update);
   if(job.answer!==previousAnswer){
     if(canPatchAnswer())syncLiveAnswer(job);
-    else $('liveAnswer').innerHTML=streamingAnswer(job.answer);
+    else{
+      $('liveAnswer').innerHTML=streamingAnswer(job.answer);
+      measureHelpPaint(job,$('liveAnswer'));
+    }
   }
   text('runStage',stage(job));
   if(mobileRunActions?.id===job.id)text('mobileRunStage',stage(job));
@@ -3391,7 +3395,17 @@ function outputCard(job){
     <div class="artifact-title">Result file</div><bdi class="artifact-filename">${esc(job.output)}</bdi>
     <footer>${actions}</footer></section>`;
 }
-let pendingTurn=null;
+let pendingTurn=null,helpPaint=null;
+function measureHelpPaint(job,element){
+  const sample=helpPaint;
+  if(!sample||sample.id!==job?.id||!job.capabilityHelp||!job.answer?.trim()||!element?.textContent.trim())return;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(helpPaint!==sample||!element.isConnected)return;
+    helpPaint=null;
+    performance.clearMeasures('relay-help-submit-to-visible');
+    performance.measure('relay-help-submit-to-visible',{start:sample.start,end:performance.now()});
+  }));
+}
 function visiblePendingTurn(){
   const turn=pendingTurn;
   if(turn?.session===ticket&&turn.page===pageGeneration&&view==='chat')return turn;
@@ -3566,6 +3580,7 @@ function renderChat(){
   if(typeof mountMessages==='function')mountMessages(page,rows,tail);
   else page.innerHTML=`<section class="messages wrapbox">${rows.map(r=>r.html).join('')}${tail}</section>`;
   syncLiveAnswer(last);
+  measureHelpPaint(last,page.querySelector?.('.message:last-of-type .reply-prose'));
   updatePromptSuggestion();
   const awaiting=visiblePendingTurn()?.topic;
   paintPendingTurn();
@@ -4711,6 +4726,7 @@ function sizeMobilePrompt(){
 }
 
 async function submit(options={}){
+  const started=globalThis.performance?.now();
   if(voice.active||changingProject||!data)return;
   const live=mode==='live'&&!options.mode;
   const kind=live?'desktop':options.mode||mode;
@@ -4901,6 +4917,7 @@ async function submit(options={}){
       else{windowChoice.topic=res.topic;windowChoice.expires=Date.now()+desktopLifetime;windowChoice.bound=true;windowChoice.armed=false}
     }
     if(turn){turn.id=res.id;turn.topic=res.topic}
+    if(Number.isFinite(started))helpPaint={id:res.id,start:started};
     // Once accepted, a refresh error must never turn this back into a fresh send.
     if(!options.prompt)rememberOverride(res.topic);
     closePop();

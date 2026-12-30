@@ -102,6 +102,18 @@ class SemanticSelectionTests(TestCase):
         self.assertEqual(select_tools("Set the hotend to 225.5", self.context, classify), (step,))
         self.assertIn(tool, classify.call_args.args[1]["tools"])
 
+    def test_capability_overview_requires_an_eligible_standalone_empty_contract(self):
+        prompt = "Give me a sense of the work you can take on."
+        classify = mock.Mock(return_value='{"t":"help_overview"}')
+        names = ("help_overview", "pc_health")
+        self.assertEqual(select_tools(prompt, "", classify, names=names, route_pass=1),
+                         ((dict(tool="help_overview", arguments={}),), False))
+        self.assertIsNone(select_tools(prompt, "", classify, names=("pc_health",), route_pass=1))
+        for reply in ('{"t":"help_overview","a":{"scope":"personal"}}',
+                      '{"t":["help_overview","pc_health"]}'):
+            classify.return_value = reply
+            self.assertIsNone(select_tools(prompt, "", classify, names=names, route_pass=1))
+
     def test_validated_order_and_structured_fallback(self):
         steps = [
             {"tool": "maker", "arguments": {"file": "part.3mf"}},

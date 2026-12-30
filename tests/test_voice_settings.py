@@ -271,8 +271,14 @@ class VoiceSettingsTests(TestCase):
                                        ("Can you hand research off to another model?", "Word"),
                                        ("Can you delegate tasks to other models?", "reasoning model")):
                 receipt = self.pc("submit", prompt=question, autoRoute=True, mode="chat")
-                self.assertTrue(self.r.process_one())
                 row = self.r.job(receipt["id"])
+                if question == "What are your capabilities?":
+                    self.assertEqual(row["context"].get("capabilityOverview"), "personal")
+                    self.assertFalse(self.r.process_one())
+                else:
+                    self.assertEqual(row["state"], "queued")
+                    self.assertTrue(self.r.process_one())
+                    row = self.r.job(receipt["id"])
                 self.assertEqual(row["state"], "done", row["error"])
                 self.assertIn(expected, row["answer"])
                 self.assertNotIn("enabled", row["answer"])
