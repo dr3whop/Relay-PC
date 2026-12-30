@@ -30,6 +30,7 @@ function voicePCM(mono,rate){
 // Also loaded as a same-origin AudioWorklet. Count audio frames, not DOM timers,
 // so switching to another app doesn't stretch a phrase into a long recording.
 const talkPhraseSeconds=60;
+const pairedTalkPhraseSeconds=18;
 const validTalkPause=seconds=>[1,2,3,5].includes(seconds);
 if(typeof AudioWorkletProcessor!=='undefined'){
   registerProcessor('relay-game-voice',class extends AudioWorkletProcessor{
@@ -37,11 +38,15 @@ if(typeof AudioWorkletProcessor!=='undefined'){
       super();
       this.desktop=processorOptions?.desktop===true;
       this.standalone=processorOptions?.standalone===true;
+      this.phraseSeconds=processorOptions?.paired===true?pairedTalkPhraseSeconds:talkPhraseSeconds;
+      this.echoInterrupt=processorOptions?.echoInterrupt===true;
+      this.interruptFrames=0;
+      this.interruptSent=false;
       const pause=processorOptions?.pauseSeconds;
       this.endPause=(this.standalone?(validTalkPause(pause)?pause:2):0.42)*sampleRate;
       // Leave room for pre-roll and the final quiet interval. Standalone
       // requests can contain clauses and natural pauses between them.
-      this.ring=new Float32Array((this.standalone?talkPhraseSeconds+6:this.desktop?12:5)*sampleRate);
+      this.ring=new Float32Array((this.standalone?this.phraseSeconds+6:this.desktop?12:5)*sampleRate);
       this.at=this.length=this.voiced=this.quiet=0;
       this.captureEpoch=0;
       this.port.onmessage=({data}={})=>{
@@ -72,6 +77,8 @@ if(typeof AudioWorkletProcessor!=='undefined'){
             return;
           }
           this.muted=true;
+          this.interruptFrames=0;
+          this.interruptSent=false;
           this.changing=data==='grant';
           this.ring.fill(0);
           this.quiet=this.at=0;
@@ -126,6 +133,13 @@ if(typeof AudioWorkletProcessor!=='undefined'){
         // Never save playback samples. Count at most 200 ms of continuous
         // quiet before playback ends. At least 100 ms must still follow it.
         this.quiet=loud?0:Math.min(this.quiet+frame.length,sampleRate*0.2);
+        if(this.echoInterrupt&&!this.interruptSent){
+          this.interruptFrames=power>frame.length*0.075**2?this.interruptFrames+frame.length:0;
+          if(this.interruptFrames>=sampleRate*0.16){
+            this.interruptSent=true;
+            this.port.postMessage('interruptPlayback');
+          }
+        }
         return true;
       }
       if(this.changing||this.tail){
@@ -166,7 +180,7 @@ if(typeof AudioWorkletProcessor!=='undefined'){
       // Retain every internal pause, with the original pre-roll and trailing pad.
       const trim=this.standalone?this.quiet-Math.round(sampleRate*0.42):0;
       const size=this.length+Math.round(sampleRate*0.18)-trim;
-      const tooLong=this.standalone?this.length-this.quiet>sampleRate*talkPhraseSeconds:
+      const tooLong=this.standalone?this.length-this.quiet>sampleRate*this.phraseSeconds:
         this.desktop?size>this.ring.length:this.length>sampleRate*4.5;
       if(this.voiced>=sampleRate*0.08&&!tooLong){
         const clip=new Float32Array(size);
@@ -230,6 +244,8 @@ function setupGameTalk(){
       s.finishReply?.();
     }
     s.node.port.postMessage({micPaused:paused,captureEpoch:session.captureEpoch});
+    if(session.paired)api('talk_pause',{id:session.id,paused,revision:++session.pauseRevision},null,s.controller.signal)
+      .catch(()=>{if(ready(s))stop('Microphone off. Could not verify microphone state.')});
     if(paused)show(s,'Microphone and speech paused.','paused');
     else{
       s.source.connect(s.node);
@@ -301,6 +317,12 @@ function setupGameTalk(){
   }
   window.addEventListener('pagehide',()=>stop());
   document.addEventListener('freeze',()=>stop());
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&current?.session?.paired)stop('Microphone off. Start Talk again when Relay is visible.');
+  });
+  window.addEventListener('offline',()=>{
+    if(current?.session?.paired)stop('Microphone off. Lost connection to Relay.');
+  });
   function watch(s,ms){
     clearTimeout(s.watchdog);
     s.deadline=Date.now()+ms;
@@ -410,16 +432,20 @@ function setupGameTalk(){
       if(current===s)stop('Microphone off. Voice control timed out.');
     },recognitionMs);
     try{
-      const {text}=await api('transcribe',{},voicePCM(clip,s.context.sampleRate),signal);
+      const paired=s.session?.paired;
+      const route=paired?'transcribe?talk='+encodeURIComponent(s.session.id):'transcribe';
+      const {text,turn}=await api(route,{},voicePCM(clip,s.context.sampleRate),signal);
       s.recognition=null;
       if(!sameCapture()||!ready(s))return;
       if(s.session){
         const phrase=text.trim();
-        if(!phrase||Array.from(phrase).length>2000)return show(s,'Please use a shorter phrase.');
+        if(!phrase)return show(s,'Listening · Please repeat the phrase.');
+        if(Array.from(phrase).length>2000||paired&&!turn)return show(s,'Please use a shorter phrase.');
         s.session.onUpdate({user:phrase});
         if(s.session.result)await completeTask(s);
         if(sameCapture()&&ready(s))
-          await sessionTurn(s,'talk_turn',{text:phrase,desktop:s.session.desktop,...s.session.videoChanges?.()});
+          await sessionTurn(s,'talk_turn',{text:phrase,desktop:s.session.desktop,
+            ...(paired?{turn}:s.session.videoChanges?.())});
         return;
       }
       if(s.desktop)return await converse(s,text);
@@ -463,13 +489,16 @@ function setupGameTalk(){
       await Promise.race([aborted,Promise.all([mic,s.context.resume(),s.context.audioWorklet.addModule('/dictation.js')])]);
       if(!ready(s))throw Error();
       s.node=new window.AudioWorkletNode(s.context,'relay-game-voice',{numberOfOutputs:0,channelCount:1,
-        channelCountMode:'explicit',processorOptions:{desktop,standalone:!!session,pauseSeconds:session?.pauseSeconds}});
+        channelCountMode:'explicit',processorOptions:{desktop,standalone:!!session,pauseSeconds:session?.pauseSeconds,
+          paired:session?.paired,echoInterrupt:session?.paired&&s.stream.getAudioTracks?.()[0]?.getSettings?.()?.echoCancellation===true}});
       s.node.onprocessorerror=()=>{if(current===s)stop('Microphone off. Audio processing stopped.')};
       s.node.port.onmessage=({data})=>{
         if(!s.listening||!ready(s))return;
         if(data==='idle'||data==='occupied')return s.accessGate?.(data==='idle');
         if(data==='quiet'||data==='busy')return s.startReply?.(data==='quiet');
-        if(data==='long')return show(s,'Listening · Keep each phrase under '+(s.session?talkPhraseSeconds:12)+' seconds.');
+        if(data==='interruptPlayback'&&s.session?.paired&&s.finishReply)return interruptTalk();
+        if(data==='long')return show(s,'Listening · Keep each phrase under '+
+          (s.session?.paired?pairedTalkPhraseSeconds:s.session?talkPhraseSeconds:12)+' seconds.');
         if(data==='repeat'||data==='rearmed'){
           if(s.rearming){
             s.rearming=false;
@@ -502,14 +531,15 @@ function setupGameTalk(){
   }
   // Standalone voice has its own session identifier. It is never a thread job
   // ID. Poll even while the Relay tab is hidden, decoding or playing a reply.
-  async function startSession({onUpdate,onEnd,spoken=true,videoChanges,pauseSeconds=2}){
-    const session={onUpdate,onEnd,spoken,desktop:false,revision:0,videoChanges,micPaused:false,captureEpoch:0,
+  async function startSession({onUpdate,onEnd,spoken=true,videoChanges,pauseSeconds=2,paired=false}){
+    if(paired&&document.hidden)throw Error('Open Relay before starting Talk.');
+    const session={onUpdate,onEnd,spoken,paired,desktop:false,revision:0,videoChanges,micPaused:false,captureEpoch:0,pauseRevision:0,
       pauseSeconds:validTalkPause(pauseSeconds)?pauseSeconds:2};
     const s=await prepare({desktop:true,session});
     try{
       if(!ready(s))return;
       show(s,'Connecting to Relay…','waiting');
-      const {id}=await api('talk_start',{desktop:false,...videoChanges?.()},null,s.controller.signal);
+      const {id}=await api('talk_start',{desktop:false,...(paired?{}:videoChanges?.())},null,s.controller.signal);
       if(!ready(s))return endSession(id);
       if(!id)throw Error('Could not start a conversation.');
       session.id=id;
@@ -591,7 +621,7 @@ function setupGameTalk(){
     const session=s.session,job=session.result;
     session.result=null;
     session.lastResult=job;
-    await sessionTurn(s,'talk_result',{job});
+    await sessionTurn(s,'talk_result',{job,...(session.paired?{spoken:s.spoken&&!session.micPaused}:{})});
   }
   async function drain(s){
     const session=s.session;
@@ -679,7 +709,25 @@ function setupGameTalk(){
     s.listening=true;
     show(s,s.desktop?'Listening · Ask Relay about this task.':'Listening for a command…');
   }
-  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setVolume,setPauseSeconds,setPaused,
+  function interruptTalk(){
+    const s=current,session=s?.session;
+    if(!session?.paired||!session.id||session.interrupting||!ready(s))return;
+    session.interrupting=true;
+    session.revision++;
+    session.result=null;
+    s.audioRevision++;
+    discardCapture(s);
+    s.finishReply?.();
+    s.node.port.postMessage({discard:true,captureEpoch:session.captureEpoch});
+    api('talk_interrupt',{id:session.id},null,s.controller.signal).then(()=>{
+      if(!ready(s))return;
+      s.node.port.postMessage('listen');
+      s.node.port.postMessage('unhold');
+      show(s,'Repeat your question after Listening.','rearming');
+    }).catch(()=>{if(ready(s))stop('Microphone off. Could not confirm interruption.')})
+      .finally(()=>{session.interrupting=false});
+  }
+  return {prepare,stop,sync,startSession,setDesktop,setSpoken,setVolume,setPauseSeconds,setPaused,interruptTalk,
     bind(id){if(current&&!current.session&&id)current.id=id},
     get standalone(){return !!current?.session},
     get active(){return !!current},get id(){return current?.id},get message(){return current?.message}};

@@ -18,7 +18,8 @@ function fixture(){
     transcribe:{text:'What is a bookmark?'},talk_turn:{message:'A saved link.'},
     talk_access:({desktop})=>({desktop}),talk_result:{message:'Done.'},talk_end:{}};
   const c={calls:[],events:[],ends:[],timers:new Map(),server,players:[],gains:[],track:{
-    stop(){this.stopped=true},addEventListener(name,fn){this[name]=fn}
+    stop(){this.stopped=true},addEventListener(name,fn){this[name]=fn},
+    getSettings(){return {echoCancellation:true}}
   }};
   c.sent=name=>c.calls.filter(x=>x.name===name);
   c.fire=async ms=>{
@@ -87,11 +88,16 @@ function fixture(){
     navigator:{mediaDevices:{async getUserMedia(){
       c.requested=true;
       if(c.permission)await c.permission;
-      return {getTracks:()=>[c.track]};
+      return {getTracks:()=>[c.track],getAudioTracks:()=>[c.track]};
     }}},
     setTimeout(fn,ms){c.timers.set(fn,ms);return fn},clearTimeout(fn){c.timers.delete(fn)}
   });
   c.talk=vm.runInContext(src+'\nsetupGameTalk()',context);
+  c.startPaired=()=>{
+    context.document.hidden=false;
+    return c.talk.startSession({paired:true,onUpdate:e=>c.events.push({...e}),onEnd:r=>c.ends.push(r)});
+  };
+  c.hide=()=>{context.document.hidden=true;c.visibilitychange()};
   c.start=pauseSeconds=>c.talk.startSession({desktop:true,pauseSeconds,onUpdate:e=>c.events.push({...e}),onEnd:r=>c.ends.push(r)});
   return c;
 }
@@ -120,6 +126,31 @@ test('standalone Talk requests the microphone in the click and stays open for fo
   assert.equal(c.ends.length,1);
   assert.deepEqual(c.sent('talk_end')[0].body,{id:'session'});
   assert.equal(c.timers.size,0);
+});
+
+test('paired Talk binds final recordings, ignores echo and closes the microphone when hidden',async()=>{
+  const c=fixture();
+  c.server['transcribe?talk=session']={text:'What is a bookmark?',turn:'final-turn'};
+  c.server.talk_turn={message:'A saved link.',audio:'UklGRg=='};
+  c.server.talk_interrupt={active:true};
+  await c.startPaired();
+  c.sample(.2,.25);
+  c.sample(0,2.1);
+  await settle();
+  assert.deepEqual(c.sent('talk_turn')[0].body,
+                   {id:'session',text:'What is a bookmark?',desktop:false,turn:'final-turn'});
+  assert.equal(c.players[0].playing,true);
+  c.sample(.033,.35);
+  assert.equal(c.sent('talk_interrupt').length,0);
+  c.sample(.13,.17);
+  await settle();
+  assert.equal(c.players[0].playing,false);
+  assert.equal(c.sent('talk_interrupt').length,1);
+  assert.equal(c.sent('talk_turn').length,1);
+  c.hide();
+  assert.equal(c.talk.active,false);
+  assert.equal(c.sent('talk_end').length,1);
+  assert.ok(c.track.stopped);
 });
 
 test('Talk volume adjusts replies and announcements without changing capture',async()=>{

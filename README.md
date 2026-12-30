@@ -207,6 +207,8 @@ New Office files and generated media get readable names. Duplicate names get a n
 
 ## Talk with Relay
 
+On a paired phone, open **Activity → Talk with Relay** and allow the microphone for a foreground conversation. Pause or Interrupt reply from the Talk panel. The composer mic still supports dictation.
+
 For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) in the cloned folder’s `AI Model` directory. Refresh Relay on the PC. Open **Personal → Talk with Relay**, allow the microphone and wait for **Listening**. You can ask questions with desktop access off.
 
 - **Pop out** moves Talk to a separate window. Keep the original tab open. **Dock** brings it back.
