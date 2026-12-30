@@ -33,6 +33,12 @@ _FORMAT = ("string", "Requested output format.")
 _TEXT = ("string", "Text supplied by the user.")
 _URL = ("string", "User-supplied URL.")
 TOOLS = {
+    "help_overview": _tool(
+        "Describe the assistant's overall capabilities across categories in the current workspace. "
+        "Use individual guidance for a specific workflow and an action tool when work is requested.",
+        output="Concise, revision-backed capability overview for the current scope.",
+        scope="Reads the bundled guide only. Uses the current PC workspace or paired session.",
+        downstream=()),
     "feature_packs_status": _tool(
         "Explain which modular feature packs are enabled and where to enable, install or disable them.",
         output="Enabled feature packs and setup directions.",

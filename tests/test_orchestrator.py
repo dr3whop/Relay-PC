@@ -19,7 +19,7 @@ import web_lookup
 from desk import extract
 from orchestrator import conversation_subject, media_studio_request, movie_request, route, screenplay, wiki_topic
 from relay import Relay, bridge_request, tick_bridge_briefing
-from relay_commands import help_sections
+from relay_commands import capability_overview, help_sections
 from tests.test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 
@@ -2203,8 +2203,6 @@ class Jobs(TestCase):
             "How do I connect GitHub?": ("README.md", "Settings → Advanced → GitHub issues", "RELAY_ENABLE_GITHUB=1", "read-only"),
             "How do I set up GitHub issues?": ("docs/GITHUB_READER.md", "RELAY_GITHUB_CLIENT_ID",
                                                "Read recent issues"),
-            "What can you do?": ("What Relay can do", "Chat and Talk", "Library", "Code with Relay", "ComfyUI"),
-            "What tools do you have?": ("What Relay can do", "check a spreadsheet"),
             "How do I set up Relay?": ("First run on Windows", "FIRST_SESSION.html", "Calibrate & Verify Model"),
         }
         for index, (prompt, expected) in enumerate(examples.items()):
@@ -2225,6 +2223,93 @@ class Jobs(TestCase):
         self.web.assert_not_called()
         self.assertFalse(self.studio.requests)
 
+    def test_capability_overview_skips_models_and_queue_for_existing_help_intents(self):
+        self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the planner"))
+        self.core.persist("model", "")
+        for prompt in ("Help", "What can you do?", "What tools do you have?"):
+            with self.subTest(prompt=prompt):
+                ticket = self.submit(prompt)
+                row = self.core.job(ticket["id"])
+                self.assertEqual(row["state"], "done")
+                self.assertEqual(row["context"]["capabilityOverview"], "personal")
+                self.assertIn(row["context"]["capabilityRevision"], row["answer"])
+                self.assertIn("Code with Relay", row["answer"])
+                self.assertEqual(row["context"]["helpTiming"]["queue_wait_ms"], 0)
+        self.assertFalse(self.core.process_one())
+        self.assertFalse(self.studio.requests)
+        self.web.assert_not_called()
+
+    def test_semantic_overview_and_action_use_distinct_validated_routes(self):
+        from orchestrator import UtilityRouting
+
+        choices = (
+            ("Give me the big picture of the work I can bring here.", "help_overview", {}),
+            ("I’m new here. What sort of work belongs in this workspace?", "help_overview", {}),
+            ("Could you give me a tour of the things this assistant can help with?", "help_overview", {}),
+            ("What can I use this assistant for?", "help_overview", {}),
+            ("Draw a process diagram of the steps from seed to bloom.", "diagram",
+             dict(source="seed -> bloom")),
+        )
+        for prompt, tool, args in choices:
+            with self.subTest(prompt=prompt), mock.patch("orchestrator._utility_steps",
+                    return_value=UtilityRouting((dict(tool=tool, arguments=args),))) as select:
+                row = self.core.job(self.submit(prompt)["id"])
+                self.assertIn("help_overview", select.call_args.args[4])
+                if tool == "help_overview":
+                    self.assertEqual(row["state"], "done")
+                    self.assertEqual(row["context"]["capabilityOverview"], "personal")
+                    self.assertIn("Library and research", row["answer"])
+                else:
+                    self.assertEqual(row["state"], "queued")
+                    self.assertEqual(row["context"]["chatUtility"]["tool"], tool)
+                    self.assertTrue(self.core.process_one())
+                    done = self.core.job(row["id"])
+                    self.assertEqual(done["state"], "done", done["error"])
+                    self.assertTrue(done["output"].endswith(".html"))
+
+    def test_paired_overview_is_scoped_and_does_not_require_a_model(self):
+        self.core.persist("model", "")
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        ticket = self.core.dispatch("submit", {"prompt": "Help"}, scope, phone)
+        row = self.core.job(ticket["id"])
+        self.assertEqual((row["state"], row["project"]), ("done", projects.workspace(False, phone)))
+        self.assertEqual(row["context"]["capabilityOverview"], "paired")
+        self.assertIn("owner’s grants", row["answer"])
+        self.assertNotIn("Code with Relay", row["answer"])
+        self.assertNotIn("Desktop task", row["answer"])
+        self.assertFalse(self.studio.requests)
+
+    def test_missing_overview_does_not_offer_another_scopes_capabilities(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "README.md").write_text("### Personal capability overview\n\nPrivate controls.", encoding="utf-8")
+            answer, revision = capability_overview("paired", root=root)
+        self.assertFalse(revision)
+        self.assertIn("unavailable", answer)
+        self.assertNotIn("Private controls", answer)
+
+    def test_detailed_help_streams_and_stop_prevents_later_publication(self):
+        ticket = self.submit("How do I link my phone?")
+        jid = ticket["id"]
+
+        def generate(model, messages, tools, progress, cancelled):
+            self.assertFalse(tools)
+            progress("<think>hidden</think>Start with the pairing guide.")
+            running = self.core.job(jid)
+            self.assertEqual(running["state"], "running")
+            self.assertEqual(running["answer"], "Start with the pairing guide.")
+            self.core.dispatch("action", {"id": jid, "action": "cancel"}, "desktop", self.owner)
+            self.assertTrue(cancelled())
+            return {"content": "Late text after Stop."}, "stop"
+
+        with mock.patch.object(self.studio, "generate", side_effect=generate):
+            self.assertTrue(self.core.process_one())
+        stopped = self.core.job(jid)
+        self.assertEqual(stopped["state"], "cancelled")
+        self.assertEqual(stopped["answer"], "Start with the pairing guide.")
+
     def test_relay_help_is_lazy_and_missing_docs_return_local_guidance(self):
         with mock.patch("relay_commands.help_sections",return_value=()) as read:
             self.finish(self.submit("Tell me a joke."),"A joke.")
@@ -2238,6 +2323,8 @@ class Jobs(TestCase):
 
     def test_relay_help_sends_original_question_and_local_guides_to_active_model(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Help should skip the task planner"))
+        self.enterContext(mock.patch("orchestrator._utility_steps",
+                                      side_effect=AssertionError("Specific setup should go to guide retrieval")))
         for prompt, fact, source in (
             ("how do i connect you to my phone", "Create pairing code", "START_HERE.html"),
             ("can I use Relay from my iPhone?", "Tailscale", "START_HERE.html"),

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Capability Help.** Read a scoped, revision-backed overview immediately after request selection. Detailed Help streams a bounded answer from the local guides.
+
 - **Desktop and iPhone layout.** Share one composer between Today and Chat, navigate from a desktop rail or an iPhone bottom bar, and use Workspace to reach saved tools and files. Appearance can return to the previous layout on the PC.
 
 - **Recovery Center.** Review local service repairs, export a sanitized diagnostic summary and verify matching stopped app and profile backups.

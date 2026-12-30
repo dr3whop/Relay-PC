@@ -25,6 +25,8 @@ Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio.
 
 ## What Relay can do
 
+Send **Help** in Chat for a short overview of the current workspace. Ask about a specific workflow for instructions from the bundled guides. Documented features can require local setup or review.
+
 Use Settings → Connections to set up Bambu LAN telemetry or Google Home through Home Assistant. Paired phones can check connection status. [Device setup](docs/APPS.md#device-setup)
 
 Choose **Inspect 3D** on an STL or 3MF in Workspace to rotate it in Canvas, compare its dimensions with the P1S build volume, review an overhang estimate and plan first-generation AMS assignments. The original file stays available for download.
@@ -58,6 +60,31 @@ Start in **Chat**. Leave **Auto** on and describe what you need in your own word
 - Pair an iPhone Quick-Remote with the **Pair Phone** shortcut over private Tailscale. Keep Relay open on the PC. Each paired browser has its own chats and files. [Phone setup](START_HERE.html#pair-an-iphone)
 
 Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay from my iPhone?” Relay looks up its bundled guides and uses your selected LM Studio model to answer. If the model is unavailable, it shows the matching excerpts.
+
+## Capability overviews
+
+### Personal capability overview
+
+- **Chat and Talk.** Ask questions, dictate, or read replies aloud with a configured local model.
+- **Library and research.** Work with your files or check a spreadsheet. Public research needs a connection, and the local writer can turn sources into Office drafts.
+- **Windows and devices.** Use a granted folder, review a Desktop task, or propose local Git edits in Code with Relay. Device integrations need setup and may require approval.
+- **Media.** Use ComfyUI and other configured local services to make images, clips or audio.
+
+### Paired capability overview
+
+- Chat and work with the files in this paired browser’s own Workspace. Foreground Talk requires microphone permission and local voice setup.
+- Check public information when connected. Configured image creation and shared device features depend on PC setup and the owner’s grants.
+
+### Project capability overview
+
+- Chat about the files and sources in this Project Space. Use its Library to find saved passages.
+- Keep project work and reply preferences together. Switch to Personal for PC controls.
+
+### Offline capability overview
+
+- Use a loaded offline model for Chat and work with files available in the offline profile.
+- Check the offline setup guide for supported local workflows and required assets.
+
 
 ## Check a spreadsheet
 
@@ -316,6 +343,12 @@ Run `Check.cmd` after setup with Node.js available. Keep `local-reports`, privat
 ## Personal Auto capability reference
 
 Personal Auto chooses capabilities from the task and its inputs. Review any proposed action in Relay before approving it.
+
+### Asking about Relay
+
+| Capability | Result and limits | Possible next steps |
+| --- | --- | --- |
+| `help_overview` | Concise, revision-backed capability overview for the current scope. Reads the bundled guide only. Uses the current PC workspace or paired session. | — |
 
 ### Printing, hardware and workspace
 

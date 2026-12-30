@@ -17,6 +17,12 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Capability Help latency
+
+Explicit Help and semantically selected overviews show a short, scoped excerpt with its bundled guide revision. Specific Help streams from Ora with a 384-token limit.
+
+On Windows Edge with Ora already resident, the first Help request in a fresh disposable app profile took 47.8 s on the previous revision and 56 ms on the candidate. A matched “What can you do?” turn after Help took 118.0 s before and 20 ms after. The old path received visible model text at 51.4 s and withheld it until generation finished. Sixteen warm natural paraphrases reached the scoped overview at 1.79 s p95. The first semantic request with a cold catalog took 6.67 s. This comparison kept the same model instance loaded and did not reproduce the reported 180 s. A matched phone setup question showed the first text at 0.34 s instead of 67.3 s and completed in 29.4 s. Live Stop preserved the text already shown and prevented further publication. Ora returned the right Personal and paired overviews and ran the Performance Lab’s two-step diagnostics fixture against this PC and its local LM Studio listener. [Build and measurement procedure](BUILD.md#capability-help-latency)
+
 ### Desktop and iPhone shell
 
 Today uses the Chat composer for new requests. Desktop has a navigation rail, and paired iPhone browsers have a bottom bar and header settings. The browser preserves visible draft text during viewport changes and retains the existing project and device permissions. Settings → Appearance can restore the previous PC layout. Edge passed 1440×900 and 1280×800. WebKit covered six mobile sizes from 320×640 to 440×956 in both themes and device scopes. It checked 5,047 text instances with a minimum contrast of 4.77:1. The composer measured 90 px and the slowest browser-side reconnect was 8 ms. [Build and verification](BUILD.md#desktop-and-iphone-shell)
