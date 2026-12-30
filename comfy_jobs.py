@@ -91,7 +91,11 @@ def _authorized_actor(core, job, actor):
 
     if not isinstance(actor, str) or job["actor"] != actor:
         return False
-    if paired_image(job):
+    studio = job["context"].get("creativeRender")
+    paired_studio = (isinstance(studio,dict) and job["origin"]=="paired" and job["mode"]=="comfy"
+                     and job["option"] in ("auto-image","auto-video","auto-animate")
+                     and job["project"]==projects.workspace(False,{"id":actor}))
+    if paired_image(job) or paired_studio:
         return active_paired_session(core, actor)
     return (job["project"] == projects.OWNER and job["origin"] == "desktop"
             and job["mode"] in ("comfy", "agent") and core.desktop_session(actor))
@@ -294,6 +298,10 @@ def _verify_name(job, op):
     return name
 
 
+def _fps(job):
+    return 24 if job["context"].get("creativeRender",{}).get("preset")=="ltx-photo" else 16
+
+
 def _record(core, folder, op, seconds):
     """Reopen the exact published file, including after interruption. Never recreate it."""
     video = op["workflow"] in ("auto-video","auto-animate")
@@ -304,7 +312,7 @@ def _record(core, folder, op, seconds):
     data = files._read(path, SIZES, full=True)[0]
     check(sha256(data).hexdigest() == op["output_sha256"], _OUTPUT_CHANGED)
     if video:
-        receipts.validate_video(data,seconds=seconds)
+        receipts.validate_video(data,seconds=seconds,**({"fps":24} if _fps(core.job(op["job_id"]))==24 else {}))
     else:
         validate_image(data, ext)
     if op["state"] == "publishing":
@@ -327,10 +335,13 @@ def _publish(core, folder, op, image, guard, seconds):
     video = op["workflow"] in ("auto-video","auto-animate")
     ext = Path(safe_name(image.name, {".mp4"} if video else IMAGE_TYPES)).suffix.lower()
     if video:
-        receipts.validate_video(image.raw,seconds=seconds)
+        receipts.validate_video(image.raw,seconds=seconds,**({"fps":24} if _fps(core.job(op["job_id"]))==24 else {}))
     else:
         validate_image(image.raw, ext)
     jid = op["job_id"]
+    if core.job(jid)["context"].get("creativeRender"):
+        check(image.seed is not None and str(image.seed)==op["seed"] and image.graph_hash==op["plan_hash"],
+              "ComfyUI returned a different graph or seed for the reviewed Studio draft.")
     with ExitStack() as cleanup:
         with core.lock:
             guard()
@@ -393,7 +404,7 @@ def _automatic(core,job,guard,stage,stopped):
         actual = core.job(job["id"])
         check(actual["option"]==job["option"] and actual["prompt"]==job["prompt"]
               and actual["files"]==job["files"]
-              and all(actual["context"].get(k)==job["context"].get(k) for k in ("initialFrame","videoSeconds"))
+              and all(actual["context"].get(k)==job["context"].get(k) for k in ("initialFrame","videoSeconds","creativeRender"))
               and not has_receipt(core,job["id"]),_CHANGED)
         core.sql("""INSERT INTO comfy_jobs
             (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,seed,state)
@@ -460,7 +471,7 @@ def _execute(core, job, cancelled, log, stage, *, timeout):
     else:
         stage("Waiting for the local ComfyUI video" if video else "Waiting for the local ComfyUI image")
         result = receipts.poll(op["prompt_id"], port=op["port"], cancelled=stopped, timeout=timeout,
-                               video=video, seconds=seconds)
+                               video=video, seconds=seconds, **({"fps":24} if _fps(live)==24 else {}))
         guard()
         check(result.prompt_id == op["prompt_id"], "ComfyUI returned a different prompt ID.")
         if result.state != "verified":

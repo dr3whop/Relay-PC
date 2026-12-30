@@ -423,19 +423,33 @@ def _source(raw,ext):
 def prepare(core,job,guard,stage,cancelled):
     kind = OPTIONS[job["option"]]
     seconds = comfy_auto.validate_video_seconds(kind,job["context"].get("videoSeconds"))
+    settings=job["context"].get("creativeRender")
+    if settings is not None:
+        from creative_presets import VERSION
+
+        check(settings.get("version")==VERSION,"This Studio preset changed. Review and start a new render.")
     ready(guard,stage)
     guard()
     stage("Matching installed models and built-in ComfyUI nodes")
     source = None
     if job["files"]:
         name, = job["files"]
-        raw = projects.read(core,name,projects.OWNER)
+        raw = projects.read(core,name,job.get("project",projects.OWNER))
         check(kind=="animate" and sha256(raw).hexdigest()==job["context"].get("initialFrame"),
               "The starting image changed. Choose the image again.")
         ext = Path(name).suffix.lower()
         check(ext in IMAGE_TYPES,"Choose an image as the starting frame.")
         guard()
         source = _source(raw,ext)
+    if settings is not None:
+        from creative_presets import compile_graph
+
+        stage("Compiling the reviewed stock preset")
+        info=_metadata("/object_info",timeout=20)
+        seed=settings["seed"] if settings["seed"] is not None else secrets.randbits(53)
+        graph=compile_graph(info,dict(settings,seed=seed),source)
+        guard()
+        return graph,seed
     return _compile(kind,job["prompt"],source,seconds,guard,stage,cancelled,job["context"].get("movieQuality"),
                     **({"install_missing":False} if job.get("origin")=="paired" else {}))
 

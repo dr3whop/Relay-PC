@@ -189,7 +189,15 @@ def _adapters(info, family):
     return pair if all(pair) else None
 
 
-def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=None):
+def studio_size(width, height, settings):
+    if not settings or settings["aspect"] == "landscape":
+        return width,height
+    if settings["aspect"] == "portrait":
+        return height,width
+    return min(width,height),min(width,height)
+
+
+def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=None, studio=None):
     """Return one connected API graph with a single flat output at node 90."""
     if not isinstance(info,dict) or kind not in ("image","video","animate","keyframe"):
         raise ValueError("Choose an image, video or animation and connect to local ComfyUI.")
@@ -250,6 +258,11 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=N
         width,height = (512,512) if kind=="image" else ((832,480) if production else (416,240))
         if cinema:
             width,height = 1280,720
+        if studio and kind=="image" and studio["aspect"]!="square":
+            height=384
+        if studio and production and kind in ("video","animate") and studio["quality"]=="standard":
+            width,height=960,544
+        width,height=studio_size(width,height,studio)
         size = dict(width=width,height=height,length=frames,batch_size=1)
         pos,neg = positive,negative
         if start:
@@ -259,11 +272,18 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=N
             latent = add("EmptyHunyuanLatentVideo",**size)
         # Render the movie's reference at full quality even with fast video adapters.
         adapters = None if kind=="keyframe" or cinema=="wan-full" else _adapters(info,family)
-        steps,cfg = (4,1.0) if adapters else (20 if production else 12,3.5)
+        strength = 1.0
+        if studio is not None:
+            strength = studio["adapter"]
+            if strength and not adapters:
+                raise ValueError("Install both compatible stock LoRA files or choose no adapter.")
+            if not strength:
+                adapters = None
+        steps,cfg = (4,1.0) if adapters else (20 if production or studio and studio["quality"]=="standard" else 12,3.5)
         for i,unet in enumerate(models[family]):
             model = add("UNETLoader",unet_name=unet,weight_dtype="default")
             if adapters:
-                model = add("LoraLoaderModelOnly",model=model,lora_name=adapters[i],strength_model=1.0)
+                model = add("LoraLoaderModelOnly",model=model,lora_name=adapters[i],strength_model=strength)
             model = add("ModelSamplingSD3",model=model,shift=5.0)
             latent = add("KSamplerAdvanced",model=model,positive=pos,negative=neg,latent_image=latent,
                          noise_seed=seed,steps=steps,cfg=cfg,sampler_name="euler",scheduler="simple",
@@ -280,9 +300,16 @@ def build(info, kind, prompt, seed, source=None, *, video_seconds=None, cinema=N
         side = _STILLS[still.replace("\\","/").split("/")[-1]]
         node,_ = add("CheckpointLoaderSimple",ckpt_name=still)
         pos,neg = encode([node,1])
-        latent = add("EmptyLatentImage",width=side,height=side,batch_size=1)
+        width,height=side,side
+        if studio:
+            height=side if studio["aspect"]=="square" else (side*3//4)
+            width,height=studio_size(width,height,studio)
+            if studio["adapter"]:
+                raise ValueError("The installed still checkpoint does not use the stock Wan adapter.")
+        latent = add("EmptyLatentImage",width=width,height=height,batch_size=1)
         samples = add("KSampler",model=[node,0],positive=pos,negative=neg,latent_image=latent,
-                      sampler_name="euler",scheduler="normal",steps=20,cfg=7.0,seed=seed,denoise=1.0)
+                      sampler_name="euler",scheduler="normal",steps=14 if studio and studio["quality"]=="draft" else 20,
+                      cfg=7.0,seed=seed,denoise=1.0)
         images = add("VAEDecode",samples=samples,vae=[node,2])
     elif source:
         images = add("LoadImage",image=source)

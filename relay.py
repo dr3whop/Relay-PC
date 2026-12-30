@@ -76,6 +76,7 @@ import space_files
 import temporary_chat
 import library_index
 import knowledge_vault
+import creative_presets
 import library_ocr
 import table_service
 import local_form
@@ -241,6 +242,7 @@ class Relay:
         self.desktop=Desktop(self.forget_desktop)
         self.talk_session=None
         self.voice_turns=voice_turns.VoiceTurns(self)
+        self.creative_reviews={}
         self.local_forms={}
         self.schedule_issue=False
         self.briefing_attempt=(None, 0)
@@ -662,7 +664,7 @@ class Relay:
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
-               revision_request="",workbook_source_sha="",vault_question=None):
+               revision_request="",workbook_source_sha="",vault_question=None,creative_render=None,creative_draft=None):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -676,7 +678,8 @@ class Relay:
             check(session and mode=="chat" and not any(d.get(k) for k in
                   ("draft","option","targets","due","window","desktopScope","desktopAuto","saveCopy")),
                   "Use Chat with project attachments, or switch to Personal for PC tools.")
-        check(not paired or mode not in ("desktop","comfy","music"),"Use this feature on the PC.")
+        check(not paired or mode not in ("desktop","comfy","music") or mode=="comfy" and creative_render is not None,
+              "Use this feature on the PC.")
         check(not self.offline or mode in OFFLINE_MODES,OFFLINE_LIMIT)
         check(mode in ("chat","agent","docx","xlsx","pptx","comfy","launch","desktop","music")
               or (mode=="code" and coding is not None),"Unknown task mode.")
@@ -702,7 +705,7 @@ class Relay:
         if mode=="launch":
             check(option in APPS, "Unknown PC application.")
         label_version=None
-        if mode=="comfy" and option=="auto-video" and isinstance(d.get("prompt"),str):
+        if mode=="comfy" and option=="auto-video" and creative_render is None and isinstance(d.get("prompt"),str):
             if orchestrator.screenplay(d["prompt"]) or orchestrator.movie_request(d["prompt"]):
                 option="auto-movie"
         automatic=mode=="comfy" and option in comfy_runtime.OPTIONS
@@ -719,7 +722,8 @@ class Relay:
         check(type(generate_frame) is bool and (not generate_frame or
               (automatic and option=="auto-animate" and not d.get("files"))),"Choose one source for the first frame.")
         if automatic:
-            check(session and not paired and not named and not self.offline and len(d.get("prompt",""))<=(12000 if movie else 4000)
+            check((session and not paired and not named or paired and creative_render is not None and not movie)
+                  and not self.offline and len(d.get("prompt",""))<=(12000 if movie else 4000)
                   and not any(d.get(k) for k in ("quickLabel","targets","links","due","branch")),
                   "Use a short automatic ComfyUI request in Personal.")
             check(movie or not d.get("files") or (option=="auto-animate" and type(d["files"]) is list
@@ -865,6 +869,9 @@ class Relay:
                 if session.satellite:
                     meta.update(memoryOff=True, meshInference=True)
                 private=True
+            if creative_draft is not None:
+                meta.update(creativeDraft=creative_draft,creativeVersion=(session or {}).get("_version",0),memoryOff=True)
+                private=origin=="desktop"
             if vault_question is not None:
                 meta={"vaultQuestion": vault_question, "vaultVersion": session["_version"], "memoryOff": True}
                 private=True
@@ -891,9 +898,13 @@ class Relay:
                     meta["githubTriage"]=True
                 private=True
             if automatic:
-                check(self.desktop_session(actor),"Start ComfyUI from the original PC session.")
-                private=True
-                meta["owner"]=actor
+                check(creative_render is not None and paired or self.desktop_session(actor),
+                      "Start ComfyUI from the original authorized session.")
+                if not paired:
+                    private=True
+                    meta["owner"]=actor
+                if creative_render is not None:
+                    meta["creativeRender"]=dict(creative_render,version=creative_presets.VERSION)
                 if movie:
                     meta.update(shotFrames=frames,movieInputs=hashes)
                     if not board and not files:
@@ -1499,6 +1510,9 @@ class Relay:
             if "printLogGoal" in job["context"]:
                 goal_ledger.execute(self,job,cancelled,live.status)
                 return True
+            if "creativeDraft" in job["context"]:
+                creative_presets.refine(self,job,cancelled,live.status)
+                return True
             if "vaultQuestion" in job["context"]:
                 knowledge_vault.answer_job(self,job,cancelled,live.status)
                 return True
@@ -2089,6 +2103,8 @@ class Relay:
         if name=="github":
             check(pc and not named and self.github and not self.offline,"GitHub is unavailable in this profile.")
             return self.github.dispatch(session,d)
+        if name=="creative-studio":
+            return creative_presets.dispatch(self,session,pc,project,d)
         if name=="knowledge-vault":
             return knowledge_vault.dispatch(self, session, pc, project, d)
         if name=="library":
@@ -2302,6 +2318,7 @@ class Relay:
                     self.clipboard_history.clear(session["id"])
                 if not pc:
                     self.voice_turns.close(session["id"])
+                    self.creative_reviews.pop(session["id"],None)
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
@@ -2364,6 +2381,8 @@ class Relay:
             with self.lock:
                 actor=text(d.get("id"),64)
                 self.voice_turns.close(actor)
+                if hasattr(self,"creative_reviews"):
+                    self.creative_reviews.pop(actor,None)
                 revoke_paired_session(self.db,actor)
             return {}
         if name=="submit":
@@ -2433,7 +2452,8 @@ class Relay:
                         check(pc,"Resume the movie on the PC.")
                         return movie_jobs.resume(self,job,session["id"])
                     if comfy_jobs.has_receipt(self,jid):
-                        check(pc,"Only the PC can recheck the original render.")
+                        check(pc or job["actor"]==session["id"] and job["context"].get("creativeRender"),
+                              "Recheck this render from its original session.")
                         return comfy_jobs.recheck(self,jid,session["id"])
                     if "chatUtility" in job["context"]:
                         check(session["id"]==job["actor"] and self.running!=jid,
@@ -2571,6 +2591,7 @@ STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"r
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css","/knowledge-vault.js":"knowledge-vault.js"})
+STATIC["/creative-studio.js"]="creative-studio.js"
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
 STATIC.update({"/image-mask.js":"image-mask.js","/image-mask.css":"image-mask.css"})
 STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})

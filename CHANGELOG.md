@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Creative Studio.** Review local still and video presets, edit an Ora-drafted prompt, check the selected input and retrieve a verified render from My renders.
+
 - **Personal Knowledge Vault.** Ask about indexed project sources, reopen exact citations, review saved facts and conflicts, and share confirmed entries with a paired browser.
 
 - **Foreground Talk on paired browsers.** Start an explicit microphone conversation, interrupt replies, and get local speech when available. Leaving the app or losing the connection ends capture.
