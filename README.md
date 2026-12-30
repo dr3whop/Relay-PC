@@ -33,8 +33,6 @@ From **Quick actions → Quick Share**, a paired phone can send a link, photo, S
 
 Open **Today** to see active tasks, recent outcomes and provider notices. Use **New chat** to start a request.
 
-On a paired phone, open **Activity → Talk with Relay** and allow the microphone for a foreground conversation. Pause or Interrupt reply from the Talk panel. The composer mic still supports dictation.
-
 Open **Settings → Performance Lab** on the PC to measure fixed routing, chat, speech or video workloads when the required local service is ready. Lab runs yield to foreground work. Share a read-only result separately from Pair your phone.
 
 Choose **Personalize** in Today to name the assistant and arrange the cards. Choose Work, Study, Maker or Home under **Reply style**. Appearance and Voice keep their own controls in Settings. Share appearance with a paired browser from **Pair your phone**.
@@ -208,6 +206,8 @@ Tell Relay which file type you need and what you want readers to see. Open the s
 New Office files and generated media get readable names. Duplicate names get a number. Relay can reopen supported copies to check their contents. Check the facts and formatting yourself before sharing. [Office examples and checks](docs/BUILD.md#powerpoint-planning-and-verification)
 
 ## Talk with Relay
+
+On a paired phone, open **Activity → Talk with Relay** and allow the microphone for a foreground conversation. Pause or Interrupt reply from the Talk panel. The composer mic still supports dictation.
 
 For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) in the cloned folder’s `AI Model` directory. Refresh Relay on the PC. Open **Personal → Talk with Relay**, allow the microphone and wait for **Listening**. You can ask questions with desktop access off.
 

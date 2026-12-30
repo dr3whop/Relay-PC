@@ -626,11 +626,13 @@ class PairingSecurity(unittest.TestCase):
 
     def test_live_login_and_disconnect_use_the_security_helpers(self):
         from relay import Relay
+        from voice_turns import VoiceTurns
 
         core = Relay.__new__(Relay)
         core.db = self.db
         self.db.row_factory = sqlite3.Row
         core.lock = threading.RLock()
+        core.voice_turns = VoiceTurns(core)
         core.offline = False
         core.pairing_cooldown = self.cooldown
         origin = "https://relay.example.ts.net"
