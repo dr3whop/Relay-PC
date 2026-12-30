@@ -216,10 +216,17 @@ def release_render(number):
                     return False
                 owned.terminate()
                 owned.wait(timeout=_PROBE_SECONDS)
-                try:
-                    _probe(_PROBE_SECONDS)
-                except ConnectionRefusedError:
-                    return True
+                for attempt in range(2):
+                    try:
+                        _probe(_PROBE_SECONDS)
+                        return False  # A successful response may be a replacement worker.
+                    except ConnectionRefusedError:
+                        return True
+                    except (ConnectionResetError, TimeoutError):
+                        if attempt == 0:
+                            # Windows can reset a late connection during socket teardown.
+                            # Wait once for an explicit refusal before restoring VRAM.
+                            time.sleep(.15)
         return False
     except (OSError, HTTPException, ValueError, subprocess.TimeoutExpired):
         return False
