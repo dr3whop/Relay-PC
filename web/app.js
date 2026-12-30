@@ -707,7 +707,8 @@ function activityMenu(){
     <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
     ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
     ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}
-    ${data.performanceShared?btn('performanceLab','Performance Lab','Activity','secondary'):''}</div>
+    ${data.performanceShared?btn('performanceLab','Performance Lab','Activity','secondary'):''}
+    ${!data.pc&&canStartTalk()?btn('talk','Talk with Relay','Mic','secondary'):''}</div>
     <ul id="activityReflexes" class="stack" aria-label="Event notifications" hidden></ul>`,'workspaceStatus');
   renderReflexNotices(data,null);
 }
@@ -1367,15 +1368,18 @@ async function saveVoice(patch){
 // Only an explicit change on the panel can grant desktop actions.
 let talkPanel=null,instantTalk=false;
 function canStartTalk(){
-  return !!gameTalk?.startSession&&personalPC()&&data.talkSession===true&&!!data.desktopEpoch;
+  if(!gameTalk?.startSession||!data)return false;
+  if(data.pc)return personalPC()&&data.talkSession===true&&!!data.desktopEpoch;
+  return data.pairedTalk===true&&window.isSecureContext&&!!window.AudioWorkletNode&&!!window.AudioContext
+    &&typeof navigator.mediaDevices?.getUserMedia==='function';
 }
 function showInstantTalk(){
-  return canStartTalk()&&(!desktopWindow||!$('prompt').value.trim());
+  return data?.pc===true&&canStartTalk()&&(!desktopWindow||!$('prompt').value.trim());
 }
 function talkOption(){
   return canStartTalk()?`<button type="button" class="opt" data-do="talk">
     <span class="tile">${$('mic').innerHTML}</span>
-    <span class="grow">Talk with Relay<small>Start listening now. Ask questions or allow desktop actions.</small></span>
+    <span class="grow">Talk with Relay<small>${data.pc?'Start listening now. Ask questions or allow desktop actions.':'Start a foreground microphone conversation.'}</small></span>
     ${I('ChevronRight')}</button>`:'';
 }
 function publicHTTPS(url){
@@ -1490,8 +1494,8 @@ function talkPauseSeconds(){
 // Keep one panel and microphone when moving between Relay and a supported
 // browser's picture-in-picture window. No transcript is copied into storage.
 function mountTalk(){
-  let canPin=!!window.documentPictureInPicture?.requestWindow;
-  const canOpen=typeof window.open==='function';
+  let canPin=data.pc&&!!window.documentPictureInPicture?.requestWindow;
+  const canOpen=data.pc&&typeof window.open==='function';
   const popTitle=()=>canPin?'Keep Talk above other windows':'Move Talk to a separate window';
   const node=document.createElement('section');
   node.id='talkWidget';
@@ -1504,6 +1508,7 @@ function mountTalk(){
           <strong id="talkPhase" role="status">Connecting…</strong></div>
       </div>
       <button type="button" id="talkPause" class="icon" title="Pause microphone and speech. Tasks continue." aria-label="Pause microphone and speech" disabled>${I('Pause')}</button>
+      ${data.pc?'':'<button type="button" id="talkInterrupt" class="icon" title="Interrupt reply" aria-label="Interrupt reply" disabled>'+I('CircleStop')+'</button>'}
       <button type="button" id="talkFold" class="icon" title="Hide captions" aria-label="Hide captions" aria-expanded="true" aria-controls="talkBody">${I('MessageSquare')}</button>
       ${canPin||canOpen?'<button type="button" id="talkPop" title="'+popTitle()+'">Pop out</button>':''}
       <button type="button" id="talkOptions" class="icon" title="Talk settings" aria-label="Talk settings" aria-expanded="false" aria-controls="talkSettings">${I('Settings')}</button>
@@ -1513,7 +1518,7 @@ function mountTalk(){
     <p id="talkTask" role="status" hidden></p>
     <div id="talkSettings" hidden>
       <div class="split">
-        ${data.voiceSettings?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':'<strong>Talk settings</strong>'}
+        ${(data.voiceSettings||!data.pc)?'<label class="speak-check" title="Speak replies"><input id="talkSpoken" type="checkbox" aria-label="Spoken replies"><span id="talkOutput">Voice on</span></label>':'<strong>Talk settings</strong>'}
       </div>
       <label class="talk-delay">Wait for silence
         <select id="talkDelay" disabled>
@@ -1528,12 +1533,13 @@ function mountTalk(){
         ${videoLength('talkSeconds',0)}
         <p class="small">Choose a saved image here or paste one into the message box. Changes apply to your next spoken request.</p>
       </details>`:''}
-      <div class="talk-access">
+      <div class="talk-access" ${data.pc?'':'hidden'}>
         <label><input type="checkbox" id="talkDesktop" disabled aria-describedby="talkScope">Allow desktop actions for this conversation</label>
         <p class="small" id="talkScope">Relay can see and control every window until you turn this off or end Talk.</p>
         <p class="small" id="talkIdeas" hidden>Clicks and typing can stop a live task. Say “Open Firefox” or “On my desktop, search Google for hiking trails.”</p>
       </div>
-      <p class="small">The mic stays on in the background. Pause silences the mic and replies while tasks continue. Press <kbd>Esc</kbd> to end, or say “stop” while listening.</p>
+      <p class="small">${data.pc?'The mic stays on in the background. Pause silences the mic and replies while tasks continue. Press <kbd>Esc</kbd> to end, or say “stop” while listening.':
+        'Talk ends when Relay is hidden or disconnected. Pause silences the microphone and replies. Use Interrupt reply or say “stop” while listening.'}</p>
       <details><summary>${autoRoute()?'Search, downloads and privacy':'Privacy'}</summary>
         <p class="small" id="talkTools">People nearby can give commands and hear replies. ${autoRoute()?'Try “Search the web for lunar eclipses.” '+esc(toolNotes())+' ':''}Task requests and results are saved in chat.</p>
       </details>
@@ -1734,7 +1740,16 @@ async function startTalk(){
   closePop();
   const panel=mountTalk();
   const videoChanges=setupTalkVideo(panel);
-  const access=$('talkDesktop'),log=$('talkTurns');
+  const access=$('talkDesktop'),log=$('talkTurns'),paired=!data.pc;
+  const speak=$('talkSpoken'),interrupt=$('talkInterrupt');
+  if(paired&&speak){
+    speak.checked=true;
+    speak.onchange=()=>{
+      gameTalk.setSpoken(speak.checked);
+      $('talkOutput').textContent=speak.checked?'Voice on':'Text only';
+    };
+  }
+  if(interrupt)interrupt.onclick=()=>gameTalk.interruptTalk();
   let started=false;
   access.checked=false;
   access.disabled=true;
@@ -1796,8 +1811,13 @@ async function startTalk(){
     finally{if(currentPanel())access.disabled=false}
   };
   try{
-    await gameTalk.startSession({desktop:false,spoken:data.voiceSettings?.spoken!==false,pauseSeconds:talkPauseSeconds(),onUpdate:update,onEnd:finish,videoChanges});
-    if(currentPanel())access.disabled=panel.get('talkDelay').disabled=panel.get('talkPause').disabled=false;
+    await gameTalk.startSession({desktop:false,paired,spoken:data.voiceSettings?.spoken!==false,
+      pauseSeconds:talkPauseSeconds(),onUpdate:update,onEnd:finish,videoChanges});
+    if(currentPanel()){
+      access.disabled=paired;
+      panel.get('talkDelay').disabled=panel.get('talkPause').disabled=false;
+      if(interrupt)interrupt.disabled=false;
+    }
   }catch(error){
     if(currentPanel()){
       releaseTalk();

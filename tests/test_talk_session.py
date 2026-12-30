@@ -1483,9 +1483,16 @@ class TalkSessionTests(TestCase):
         origin, user = "https://relay.talk-test.ts.net", "test@example.invalid"
         code = self.pc("pair", origin=origin)["code"]
         phone = self.app.post("login", dict(code=code), origin=origin, user=user)[1]["token"]
-        self.assertEqual(self.app.post("talk_start", {"desktop":False}, phone, origin, user)[0], 400)
+        self.assertEqual(self.app.post("talk_start", {"desktop":True}, phone, origin, user)[0], 400)
         other = self.pc("login", code=self.r.pin)["token"]
         self.start()
+        ready, paired_talk = self.app.post("talk_start", {"desktop":False}, phone, origin, user)
+        self.assertEqual(ready, 200)
+        self.assertNotEqual(paired_talk["id"], self.sid)
+        self.assertEqual(self.app.post("talk_access", {"id":paired_talk["id"], "desktop":True},
+                                       phone, origin, user)[0], 400)
+        self.assertEqual(self.app.post("talk_status", {"id":self.sid}, phone, origin, user),
+                         (200, {"active":False}))
         self.denied("talk_access", dict(id=self.sid, desktop=True), other)
         self.denied("talk_turn", dict(id=self.sid, text="stop", desktop=False), other)
         for route in ("talk_status", "talk_end"):

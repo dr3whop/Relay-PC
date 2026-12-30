@@ -514,8 +514,12 @@ def assert_visible_evidence(page):
     heading = panel.get_by_role("heading", name="Evidence checks", exact=True)
     heading.wait_for(state="visible", timeout=7000)
     assert heading.bounding_box()["height"] > 0
-    assert panel.evaluate("""node => !node.closest('#learningPanel, .learning-card')
-        && getComputedStyle(node).display !== 'none' && getComputedStyle(node).visibility === 'visible'""")
+    page.wait_for_function("""() => {
+        const node = document.getElementById('evidenceLearningPanel');
+        return node && !node.closest('#learningPanel, .learning-card')
+            && getComputedStyle(node).display !== 'none'
+            && getComputedStyle(node).visibility === 'visible';
+    }""")
     legacy = page.locator("#learningPanel")
     assert legacy.count() == 1 and not legacy.is_visible()
     assert legacy.evaluate("node => getComputedStyle(node).display === 'none'")
@@ -634,6 +638,40 @@ def exercise_paired_performance(page,base,owner,device):
     assert page.locator('#dialog [data-do="performanceLab"]').count()==0
     click(page,'#dialog [data-do="close"]')
     print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
+
+
+def exercise_paired_talk_permission(page, core):
+    from unittest import mock
+
+    with mock.patch("relay.SPEECH_MODEL",mock.Mock(is_file=lambda:True)):
+        page.add_init_script("""(() => {
+          // Windows headless WebKit lacks native media capture and Web Audio.
+          // Exercise the denial UI with a feature-present browser fixture.
+          window.AudioContext ??= class {
+            audioWorklet={addModule:async()=>{}};
+            resume(){return Promise.resolve();}
+            close(){return Promise.resolve();}
+          };
+          window.AudioWorkletNode ??= class {};
+          const getUserMedia=async()=>{
+            window.fixtureMicRequested=true;
+            throw new DOMException('Fixture denied microphone','NotAllowedError');
+          };
+          if(navigator.mediaDevices)Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:getUserMedia});
+          else Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia}});
+        })()""")
+        page.reload()
+        page.locator("#shell").wait_for()
+        click(page,"#workspaceStatus")
+        talk = page.locator('#dialog [data-do="talk"]')
+        talk.wait_for(state="visible")
+        assert page.evaluate("!window.fixtureMicRequested")
+        talk.click()
+        wait_js(page,"window.fixtureMicRequested===true")
+        page.get_by_text("Could not start voice controls.",exact=False).wait_for(state="visible")
+        assert not page.locator("#talkWidget").is_visible()
+        assert not core.voice_turns.sessions
+    print("Paired WebKit requested the microphone only on Start Talk and handled denial.",flush=True)
 
 
 def audio_fixture():
@@ -802,6 +840,7 @@ def run(options, base, pin, core):
                                 exercise_goal_report(page,core,base,auth,"Paired-report.csv")
                                 exercise_paired_appearance(page,base,headers,next(iter(created)))
                                 exercise_paired_performance(page,base,headers,next(iter(created)))
+                                exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
                             if not owner and scheme=="dark" and width==(options.width or 402):

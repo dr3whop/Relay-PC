@@ -83,7 +83,7 @@ def _decode_whisper(whisper, directory, samples, device, compute_type):
                 _log.warning("faster-whisper CUDA unload failed: %s", exc)
 
 
-def transcribe_faster(samples):
+def transcribe_faster(samples, *, prefer_cpu=False):
     """Decode validated 16 kHz float32 samples or raise ValueError for fallback."""
     whisper, issue = _faster_whisper()
     if whisper is None:
@@ -104,7 +104,7 @@ def transcribe_faster(samples):
 
     cuda_issue = ""
     try:
-        if import_module("ctranslate2").get_cuda_device_count():
+        if not prefer_cpu and import_module("ctranslate2").get_cuda_device_count():
             with dictation_gpu() as acquired:
                 if acquired:
                     try:

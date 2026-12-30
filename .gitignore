@@ -436,6 +436,8 @@
 !/goal_ledger.py
 !/personal_identity.py
 !/performance_lab.py
+!/voice_turns.py
+!/tests/test_voice_turns.py
 !/tests/test_performance_lab.py
 !/tests/test_personal_identity.py
 !/evidence_learning.py

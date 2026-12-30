@@ -24,7 +24,7 @@ def _recognizer():
                  print_progress=False, print_realtime=False, print_timestamps=False)
 
 
-def transcribe(raw):
+def transcribe(raw, *, cpu_first=False):
     if len(raw) % 2 or not RATE // 2 <= len(raw) <= MAX_BYTES:
         raise ValueError("Record between a quarter second and two minutes of audio.")
     import numpy as np
@@ -36,7 +36,7 @@ def transcribe(raw):
         raise ValueError("Relay is still transcribing another recording. Please retry in a moment.")
     try:
         try:
-            result = transcribe_faster(samples)
+            result = transcribe_faster(samples,prefer_cpu=True) if cpu_first else transcribe_faster(samples)
         except ValueError as faster_error:
             _log.debug("%s. Trying whisper.cpp.", faster_error)
             try:

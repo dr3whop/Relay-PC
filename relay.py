@@ -98,6 +98,7 @@ import projects
 import goal_ledger
 import personal_identity
 import performance_lab
+import voice_turns
 import profile_preflight
 from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label,
                     prepare_pairing_audit, recent_pairing_events, revoke_paired_session,
@@ -238,6 +239,7 @@ class Relay:
         self.voice=VoiceService(self.gpu)
         self.desktop=Desktop(self.forget_desktop)
         self.talk_session=None
+        self.voice_turns=voice_turns.VoiceTurns(self)
         self.local_forms={}
         self.schedule_issue=False
         self.briefing_attempt=(None, 0)
@@ -613,6 +615,8 @@ class Relay:
                     liveDesktop=live_available,liveGameVoice=live_available and voice_available and SPEECH_MODEL.is_file(),
                     desktopTalk=live_available and voice_available and SPEECH_MODEL.is_file(),
                     talkSession=voice_available and SPEECH_MODEL.is_file(),
+                    pairedTalk=bool(not is_pc and session and not self.offline and sys.platform=="win32"
+                                    and "voice" in selected_packs and SPEECH_MODEL.is_file()),
                     voiceSettings=voice_settings.settings(self) if voice_available else None,
                     autoRoute=windows_personal,autoComfy=media_available,
                     aceMusic=media_available and ace_music.available(),
@@ -2283,6 +2287,8 @@ class Relay:
                 if pc:
                     recurrences.revoke(self,session["id"])
                     self.clipboard_history.clear(session["id"])
+                if not pc:
+                    self.voice_turns.close(session["id"])
                 self.sql("DELETE FROM sessions WHERE id=?",session["id"])
                 self.grants={k:v for k,v in self.grants.items() if k[0]!=session["id"]}
             return {}
@@ -2343,7 +2349,9 @@ class Relay:
             return {}
         if name=="revoke":
             with self.lock:
-                revoke_paired_session(self.db,text(d.get("id"),64))
+                actor=text(d.get("id"),64)
+                self.voice_turns.close(actor)
+                revoke_paired_session(self.db,actor)
             return {}
         if name=="submit":
             if "autoRoute" in d or "allowDesktopOnce" in d:
@@ -2523,6 +2531,7 @@ class Relay:
         self.feature_packs.close()
         self.shadow_eval.close(worker_timeout)
         talk_session.shutdown(self)
+        self.voice_turns.shutdown()
         if self.github:
             self.github.close()
         self.gpu.close()
@@ -2955,11 +2964,16 @@ def make_app(core, request_restart=None):
             if name=="transcribe":
                 tool_provisioner.require(core,"voice")
                 check(r.headers.get("content-type")=="application/octet-stream","Expected recorded audio.")
-                samples=await bounded(r,MAX_AUDIO_BYTES)
+                identifier=r.query_params.get("talk")
+                samples=await bounded(r,MAX_AUDIO_BYTES if identifier is None else 640000)
                 if expired():
                     return JSONResponse({"error":"Please unlock Relay."},401)
                 if scope=="desktop":
                     bound=project_spaces.begin_request(core,session,r.headers,name)
+                if identifier is not None:
+                    check(scope!="desktop" and not core.offline,"Use this recording in paired Talk.")
+                    return JSONResponse(await voice_turns.recorded(core.voice_turns,session,identifier,samples,
+                                                                    lambda clip: transcribe(clip,cpu_first=True),r))
                 return JSONResponse({"text":await run_in_threadpool(transcribe,samples)})
             if name=="import_snapshot":
                 check(scope=="desktop" and core.desktop_session(session["id"]),"Use Connections on the PC.")
@@ -3071,8 +3085,13 @@ def make_app(core, request_restart=None):
                 check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use desktop conversation in Personal on this PC.")
                 return JSONResponse(await desktop_talk.respond(core,session,r,d))
-            if name in talk_session.ROUTES:
-                check(scope=="desktop" and not core.offline and projects.workspace(True,session)==projects.OWNER,
+            if name in talk_session.ROUTES or name in ("talk_pause","talk_interrupt"):
+                if scope!="desktop":
+                    tool_provisioner.require(core,"voice")
+                    if name=="talk_start":
+                        check(sys.platform=="win32" and SPEECH_MODEL.is_file(),"Check the local speech model on this PC.")
+                    return JSONResponse(await voice_turns.respond(core.voice_turns,session,name,d,r))
+                check(name in talk_session.ROUTES and not core.offline and projects.workspace(True,session)==projects.OWNER,
                       "Use Talk with Relay in Personal on this PC.")
                 if name=="talk_start":
                     tool_provisioner.require(core,"voice")
