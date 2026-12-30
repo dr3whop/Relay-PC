@@ -27,8 +27,6 @@ Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio.
 
 Use Settings → Connections to set up Bambu LAN telemetry or Google Home through Home Assistant. Paired phones can check connection status. [Device setup](docs/APPS.md#device-setup)
 
-Open **Settings → Recovery** on the PC to check local services, review repairs and verify stopped backups. [Back up and recover](docs/RELEASES.md#back-up-and-recover)
-
 Choose **Inspect 3D** on an STL or 3MF in Workspace to rotate it in Canvas, compare its dimensions with the P1S build volume, review an overhang estimate and plan first-generation AMS assignments. The original file stays available for download.
 
 From **Quick actions → Quick Share**, a paired phone can send a link, photo, STL or 3MF to a Project Space allowed by the owner in PC Settings. Links can also go to the Windows clipboard with separate permission. Chat and media can wake locally configured services.
@@ -96,6 +94,10 @@ Select **Attach a screenshot** to choose a screen, window or tab and attach a si
 ## Set up more capabilities
 
 Start with the tools you need today. Use **Settings → Feature Packs** to enable a pack, install supported extras or see which local model or service is missing. Approve optional setup when Relay offers it. Relay keeps these packages in its own Python environment. The restricted offline profile and paired browsers offer fewer tools. [Windows capability setup](START_HERE.html#capability-setup) · [What has been verified](docs/STATUS.md#implementation-checkpoint)
+
+### Recovery Center
+
+Open **Settings → Recovery** on the PC to check local services, review repairs and verify stopped backups. [Back up and recover](docs/RELEASES.md#back-up-and-recover)
 
 ### Integration Studio
 
