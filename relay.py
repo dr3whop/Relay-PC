@@ -75,6 +75,7 @@ import project_spaces
 import space_files
 import temporary_chat
 import library_index
+import knowledge_vault
 import library_ocr
 import table_service
 import local_form
@@ -661,7 +662,7 @@ class Relay:
     def submit(self,d,session=None,*,paired=None,retrying=False,search=False,routed_key=None,setting=False,
                article=False,paper=False,research_from="",deep=False,academic=False,coding=None,source_request=None,
                planned_reasoning=False,question="",capabilities=False,related="",image_edit=None,clipboard=None,
-               revision_request="",workbook_source_sha=""):
+               revision_request="",workbook_source_sha="",vault_question=None):
         project=projects.workspace(paired is None,paired or session)
         named=space_files.is_named(project)
         actor=(paired or session or {}).get("id")
@@ -863,6 +864,9 @@ class Relay:
                 meta["gatewayInstructions"]=session.instructions
                 if session.satellite:
                     meta.update(memoryOff=True, meshInference=True)
+                private=True
+            if vault_question is not None:
+                meta={"vaultQuestion": vault_question, "vaultVersion": session["_version"], "memoryOff": True}
                 private=True
             if utility:
                 meta.update(chatUtility=utility, memoryOff=True)
@@ -1495,6 +1499,9 @@ class Relay:
             if "printLogGoal" in job["context"]:
                 goal_ledger.execute(self,job,cancelled,live.status)
                 return True
+            if "vaultQuestion" in job["context"]:
+                knowledge_vault.answer_job(self,job,cancelled,live.status)
+                return True
             if "chatUtility" in job["context"]:
                 self._run_chat_utility(job, cancelled, live.status)
                 return True
@@ -1956,7 +1963,8 @@ class Relay:
                 json_extract(context,'$.owner') AS owner,project,
                 json_extract(context,'$.desktopLive') AS is_live,
                 json_extract(context,'$.desktopScope') AS desktop_scope,
-                json_extract(context,'$.desktopGuide') AS guide FROM jobs WHERE id=?""",jid)
+                json_extract(context,'$.desktopGuide') AS guide,
+                json_extract(context,'$.vaultCitations') AS vault_citations FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
             check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
             owner=row.pop("owner")
@@ -1989,6 +1997,9 @@ class Relay:
                 return {}
             row.update(events=json.loads(row["events"]),can_steer=allowed,
                        stage=live.stage if live else "",elapsed=int(time.monotonic()-live.started) if live else 0)
+            vault_citations=row.pop("vault_citations")
+            if pc and vault_citations is not None:
+                row["vaultCitations"]=json.loads(vault_citations)
             renderable=row.pop("mode") in ("agent","comfy")
             if pc and renderable:
                 if projects.workspace(pc,session)==projects.OWNER:
@@ -2078,6 +2089,8 @@ class Relay:
         if name=="github":
             check(pc and not named and self.github and not self.offline,"GitHub is unavailable in this profile.")
             return self.github.dispatch(session,d)
+        if name=="knowledge-vault":
+            return knowledge_vault.dispatch(self, session, pc, project, d)
         if name=="library":
             check(pc,"Use the local library on the PC.")
             return library_index.dispatch(self,session,project,session.get("_version",0),d)
@@ -2557,7 +2570,7 @@ STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","con
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
-STATIC.update({"/library.js":"library.js","/library.css":"library.css"})
+STATIC.update({"/library.js":"library.js","/library.css":"library.css","/knowledge-vault.js":"knowledge-vault.js"})
 STATIC.update({"/local-form.js":"local-form.js","/local-form.css":"local-form.css"})
 STATIC.update({"/image-mask.js":"image-mask.js","/image-mask.css":"image-mask.css"})
 STATIC.update({"/"+name:name for name in ("assistant-profiles.js","assistant-profiles.css","recurrences.js","recurrences.css")})

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Personal Knowledge Vault.** Ask about indexed project sources, reopen exact citations, review saved facts and conflicts, and share confirmed entries with a paired browser.
+
 - **Foreground Talk on paired browsers.** Start an explicit microphone conversation, interrupt replies, and get local speech when available. Leaving the app or losing the connection ends capture.
 
 - **Performance Lab.** Run fixed local benchmarks on the existing idle GPU lane and review measured quality, timing and hardware counters. Share results through a separate read-only device grant.

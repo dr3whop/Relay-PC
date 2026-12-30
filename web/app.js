@@ -2673,7 +2673,9 @@ function memory(){
   }
   let rows=data.notes.map(n=>`<div class="listrow"><p>${esc(n.value)}</p>${data.pc?mini('forget','Trash2','Remove memory',n.id):''}</div>`).join('');
   screen('Memory','Saved notes',data.pc?btn('remember','Add note','Plus','primary'):'',
-    rows?'<div class="list memory-notes">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”'))
+    (rows?'<div class="list memory-notes">'+rows+'</div>':empty('NotebookText','What should Relay remember?','Save preferences like “Use inches and millimeters for 3D printing.”'))+
+    (!data.pc?'<section id="pairedVaultPanel" aria-label="Shared project knowledge"></section>':''));
+  if(!data.pc&&typeof mountKnowledgeVault==='function')mountKnowledgeVault($('pairedVaultPanel'),true);
 }
 function mountAnalysisImprovements(){
   const screen=$('page').querySelector('.screen');

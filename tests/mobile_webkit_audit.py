@@ -640,6 +640,62 @@ def exercise_paired_performance(page,base,owner,device):
     print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
 
 
+def seed_vault_entry(core, base, owner):
+    name = core.desk.store("audit-vault-fixture.txt", b"Service interval: 37 days.")
+    source = api(base,owner,"library",{"op":"index","name":name})
+    entry = api(base,owner,"knowledge-vault",{"op":"save","subject":"Audit service interval",
+        "value":"<img src=audit> 37 days","kind":"fact","status":"confirmed","id":None,"revision":None,
+        "source":source["id"],"passage":1})
+    return entry["id"]
+
+
+def exercise_vault_desktop(page,core,base,owner):
+    entry=seed_vault_entry(core,base,owner)
+    page.evaluate("navigate('library')")
+    panel=page.locator("#knowledgeVaultPanel")
+    panel.get_by_text("What Relay knows",exact=True).click()
+    panel.get_by_text("Audit service interval",exact=True).wait_for(state="visible")
+    assert panel.get_by_text("<img src=audit> 37 days",exact=True).is_visible()
+    assert panel.locator("img").count()==0
+    assert not page.evaluate(AUDIT)["violations"]
+    panel.get_by_role("button",name="Open source passage",exact=True).click()
+    dialog=page.locator("#dialog")
+    dialog.get_by_text("Service interval: 37 days.",exact=True).wait_for(state="visible")
+    click(page,'#dialog [data-do="close"]')
+    panel.get_by_role("button",name="Edit entry",exact=True).click()
+    panel.get_by_role("textbox",name="Entry",exact=True).fill("38 days observed")
+    panel.get_by_role("button",name="Save entry",exact=True).click()
+    panel.get_by_text("38 days observed",exact=True).wait_for(state="visible")
+    page.once("dialog",lambda confirmation:confirmation.accept())
+    panel.get_by_role("button",name="Remove entry",exact=True).click()
+    panel.get_by_text("Audit service interval",exact=True).wait_for(state="hidden")
+    assert not core.one("SELECT id FROM vault_facts WHERE id=?",entry)
+    print("Knowledge Vault showed a verified citation, escaped the entry and saved and removed a correction.",flush=True)
+
+
+def exercise_vault_paired(page,core,base,owner,device):
+    entry=seed_vault_entry(core,base,owner)
+    page.evaluate("navigate('memory')")
+    panel=page.locator("#pairedVaultPanel")
+    panel.get_by_text("Shared project knowledge",exact=True).click()
+    panel.get_by_text("No project knowledge is shared with this phone.").wait_for()
+    api(base,owner,"knowledge-vault",{"op":"share","device":device,"enabled":True})
+    try:
+        panel.get_by_role("button",name="Refresh shared knowledge").click()
+        panel.get_by_text("Audit service interval",exact=True).wait_for(state="visible")
+        assert panel.get_by_role("button",name="Edit entry").count()==0
+        assert not page.evaluate(AUDIT)["violations"]
+        panel.get_by_role("button",name="Open source passage").click()
+        page.locator("#dialog").get_by_text("Service interval: 37 days.",exact=True).wait_for()
+        assert not page.evaluate(AUDIT)["violations"]
+    finally:
+        api(base,owner,"knowledge-vault",{"op":"share","device":device,"enabled":False})
+    panel.get_by_text("Audit service interval",exact=True).wait_for(state="hidden",timeout=9000)
+    assert not page.locator("#dialog").is_visible()
+    api(base,owner,"knowledge-vault",{"op":"remove","id":entry,"revision":1})
+    print("Paired Knowledge Vault opened the scoped citation and closed it when sharing was revoked.",flush=True)
+
+
 def exercise_paired_talk_permission(page, core):
     from unittest import mock
 
@@ -840,6 +896,7 @@ def run(options, base, pin, core):
                                 exercise_goal_report(page,core,base,auth,"Paired-report.csv")
                                 exercise_paired_appearance(page,base,headers,next(iter(created)))
                                 exercise_paired_performance(page,base,headers,next(iter(created)))
+                                exercise_vault_paired(page,core,base,headers,next(iter(created)))
                                 exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
@@ -885,5 +942,6 @@ if __name__=="__main__":
                     exercise_personal_identity(page,core,url,edge_headers)
                     exercise_evidence_cards(page,core,url,edge_headers)
                     exercise_performance_lab(page,core,url,edge_headers)
+                    exercise_vault_desktop(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

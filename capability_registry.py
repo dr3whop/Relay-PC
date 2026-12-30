@@ -562,6 +562,17 @@ TRAY_DRAFT = _tool(
 TRAY_DRAFT["parameters"]["required"] = ["key"]
 
 
+VAULT_QUESTION = _tool(
+    "Answer a question about explicitly indexed sources in the selected project.",
+    question=("string", "Question of up to 650 characters submitted from the Knowledge Vault."),
+    output="Queued local answer with exact excerpts and verified filename and passage references.",
+    scope="Signed-in PC project. Paired browsers can view only separately shared confirmed entries.",
+    downstream=("library",),
+)
+VAULT_QUESTION["parameters"]["required"] = ["question"]
+VAULT_QUESTION["parameters"]["properties"]["question"]["maxLength"] = 650
+
+
 MCP_EXPORTS = {
     "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
                                   required=("query",), downstream=("office_export",),

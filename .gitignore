@@ -345,6 +345,9 @@
 !/web/temporary-chat.js
 !/web/temporary-chat.css
 !/library_index.py
+!/knowledge_vault.py
+!/web/knowledge-vault.js
+!/tests/test_knowledge_vault.py
 !/source_passages.py
 !/tests/test_source_passages.py
 !/tests/test_library_index.py
