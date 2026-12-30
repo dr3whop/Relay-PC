@@ -111,7 +111,8 @@ class ShadowEval:
             project_spaces.require_current(self.core, actor, "owner", actor.get("_version", 0))
             op = data.get("op")
             if op == "shadow_run":
-                check(not self.task and not self.queued, "A shadow replay is already queued or running.")
+                check(not self.task and not self.queued and not self.core.performance_lab.queued,
+                      "A shadow replay or Lab benchmark is already queued or running.")
                 self.observe(actor)
                 self.queued = True
                 self.state, self.message = "queued", "Waiting for the GPU to become idle."
@@ -141,8 +142,18 @@ class ShadowEval:
 
         core = self.core
         with core.lock:
-            if (self.task or not self.owner or core.offline or not isinstance(core.studio, Studio)
+            lab = core.performance_lab
+            if (self.task or not (self.owner or lab.queued) or core.offline or not isinstance(core.studio, Studio)
                     or not core.pref("model") or not _quiet(core)):
+                return
+            if lab.queued:
+                actor, kind, queued_at = lab.queued
+                lab.queued = None
+                self.stop.clear()
+                self.task = Thread(target=self._run_lab, args=(actor,kind,queued_at), name="Relay performance lab", daemon=True)
+                self.task.start()
+                return
+            if not self.owner:
                 return
             automatic = core.pref("shadow.automatic") == "1"
             if not self.queued and (not automatic or monotonic() < self.next_check):
@@ -166,6 +177,15 @@ class ShadowEval:
             self.state, self.message = "running", "Replaying fixed prompts with the active model."
             self.task = Thread(target=self._run, args=(actor, model), name="Relay shadow eval", daemon=True)
             self.task.start()
+
+    def _run_lab(self, actor, kind, queued_at):
+        from source_improvements import _foreground
+
+        try:
+            self.core.performance_lab.run(actor,kind,queued_at,lambda: self.stop.is_set() or bool(_foreground(self.core)))
+        finally:
+            with self.core.lock:
+                self.task = None
 
     def _run(self, actor, model):
         import json

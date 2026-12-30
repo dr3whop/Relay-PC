@@ -434,6 +434,7 @@ async function unlock(code,fromLauncher=false){
     mode=saved!=='live'&&modeChoices().includes(saved)?saved:'chat';
     option=mode==='comfy'?initialWorkflow(preference(workflowKey)):'';
     $('gate').hidden=true;$('shell').hidden=false;
+    renderSidebar();
     await navigate(!today||trayDraftKey||phoneHost||data.featureSetup?'new':'today');if(data.pc){probe()}
     if(trayDraftKey&&data.pc&&!data.offline&&!namedProject()){
       const key=trayDraftKey;
@@ -705,7 +706,8 @@ function activityMenu(){
   popup('Activity',`<p>${running?running+' active '+(running===1?'task':'tasks')+'.':'No active tasks.'}</p>
     <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
     ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
-    ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}</div>
+    ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}
+    ${data.performanceShared?btn('performanceLab','Performance Lab','Activity','secondary'):''}</div>
     <ul id="activityReflexes" class="stack" aria-label="Event notifications" hidden></ul>`,'workspaceStatus');
   renderReflexNotices(data,null);
 }
@@ -4329,6 +4331,7 @@ function settings(selected='models'){
     <div class="split"><div><strong>Voice</strong><p class="small">Choose how Relay listens and speaks.</p></div>${btn('settingsVoice','Voice settings','Mic','secondary')}</div>
     <div id="appearancePanel"></div>
     ${!named?btn('personalize','Personalize Relay','Palette','secondary'):''}
+    ${!named&&!data.offline?btn('performanceLab','Performance Lab','Activity','secondary'):''}
     ${!named&&!data.offline?btn('featurePacks','Feature Packs','Layers3','secondary'):''}
     ${connections&&!named?btn('deviceConnections','Connections','Link','secondary'):''}
     ${named?'':`<div class="split"><div><strong>Printer</strong><p class="small">Check your Windows print setup.</p></div>${btn('settingsPrinter','Check printer','Printer','secondary')}</div>
@@ -4395,6 +4398,58 @@ function settings(selected='models'){
   syncVoiceControls();
   appearance?.mount();replyStyle?.mount();if(!named)gpuPanel?.mount();if(!simple)loadModels()
 }
+async function performanceLab(op='status'){
+  if(!ticket||namedProject()||(!data.pc&&!data.performanceShared))return;
+  const session=ticket,scope=data.draftScope;
+  if(liveDialog!=='performanceLab')popup('Performance Lab','<div id="performanceLabPanel" class="stack"></div>','performanceLab');
+  const panel=$('performanceLabPanel');
+  if(!panel||panel.busy)return;
+  clearTimeout(panel.timer);
+  panel.busy=true;
+  const current=()=>panel.isConnected&&ticket===session&&data?.draftScope===scope&&liveDialog==='performanceLab';
+  const previous=panel.querySelector('#labScenario')?.value;
+  const body=op==='run'?{op,scenario:previous}:{op};
+  const oldFocus=panel.contains(document.activeElement)?document.activeElement.dataset.id:null;
+  try{
+    const result=await api('performance-lab',body);
+    if(!current())return;
+    const state={idle:'Ready',queued:'Waiting for the idle GPU lane',running:'Measuring',
+      complete:'Measured',cancelled:'Cancelled',interrupted:'Interrupted',unavailable:'Benchmark unavailable'};
+    const unavailable={video:'Video unavailable. Check the isolated worker, installed models and free VRAM.',
+      speech:'Speech unavailable. Check the installed voice and audio workers.',
+      routes:'Routing benchmark unavailable. Check the resident Ora service.',
+      chat:'Chat benchmark unavailable. Check the resident Ora service.'};
+    const status=result.state==='unavailable'&&unavailable[result.scenario]?
+      unavailable[result.scenario]:(state[result.state]||'Status unavailable');
+    const measured=result.manage?result.runs?.[0]:result.recent;
+    const metrics=measured?.metrics;
+    const metric=(value,suffix='')=>Number.isFinite(value)?esc(value)+suffix:'Unavailable';
+    const latency=metrics?'<dl class="stack"><div><dt>Median</dt><dd>'+metric(metrics.medianMs,' ms')+
+      '</dd></div><div><dt>'+esc(result.metricLabel||'p95')+'</dt><dd>'+metric(metrics.p95Ms,' ms')+'</dd></div><div><dt>Quality checks</dt><dd>'+
+      metric(metrics.passed)+' of '+metric(metrics.total)+'</dd></div>'+
+      (metrics.chainsTotal?'<div><dt>Ordered chain checks</dt><dd>'+metric(metrics.chainsPassed)+' of '+metric(metrics.chainsTotal)+'</dd></div>':'')+
+      (metrics.frames?'<div><dt>Decoded frames</dt><dd>'+metric(metrics.frames)+'</dd></div>':'')+'</dl>':'<p>No completed measurement.</p>';
+    const compare=result.comparison;
+    const health=measured&&result.manage?`<p>Peak VRAM ${metric(measured.peakVramMiB,' MiB')} · CPU ${metric(measured.peakCpuPercent,'%')} · RAM ${metric(measured.peakRamPercent,'%')}</p>
+      <p>GPU temperature ${metric(measured.peakTempC,' °C')} · GPU power ${metric(measured.peakPowerW,' W')} · Queue wait ${metric(measured.queueMs,' ms')}</p>
+      <details><summary>Measured configuration</summary><p>${esc(measured.model)} · ${esc(measured.system)} · ${esc(measured.gpu.join(', ')||'GPU counters unavailable')}</p>
+      <p>Model settings ${esc(JSON.stringify(measured.config))}</p><p>Runtime ${esc(JSON.stringify(measured.runtime||{}))}</p><p>${esc(new Date(measured.completed*1000).toLocaleString())}</p></details>`:'';
+    const action=(name,label)=>btn('performanceAct',label,'Activity','secondary',name);
+    const active=result.state==='running'||result.state==='queued';
+    panel.innerHTML=`<p role="status">${status}</p>${result.manage?`<label>Benchmark<select id="labScenario">
+      ${Object.entries(result.scenarios).map(([id,label])=>`<option value="${esc(id)}" ${id===(previous||result.scenario)?'selected':''}>${esc(label)}</option>`).join('')}
+      </select></label><div class="row wrap">${active?action('cancel','Cancel'):action('run','Run benchmark')}
+      ${action('status','Refresh')}${result.canApply?action('apply','Apply measured profile'):''}
+      ${result.canRestore?action('restore','Restore previous profile'):''}</div>`:''}
+      ${latency}${health}${compare?`<p>Matched p95 ${metric(compare.p95BeforeMs,' ms')} → ${metric(compare.p95AfterMs,' ms')} · ${metric(compare.speedup,'×')}</p>`:''}`;
+    if(oldFocus)Array.from(panel.querySelectorAll('[data-id]')).find(button=>button.dataset.id===oldFocus)?.focus();
+    if(active)panel.timer=setTimeout(()=>{if(current())void performanceLab()},1800);
+  }catch(error){
+    if(current())panel.textContent=error.message;
+  }finally{
+    panel.busy=false;
+  }
+}
 function personalize(){
   const identity=data?.identity;
   if(!data?.pc||namedProject()||!identity)return;
@@ -4450,7 +4505,7 @@ function personalize(){
   render();
 }
 function phones(origin=data.origin){
-  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}<br>Saved Personal facts ${x.savedMemory?'shared':'private'}</p><div class="row wrap">${btn('pairMemory',x.savedMemory?'Stop sharing facts':'Share saved facts','BookOpen','secondary mini',x.id)}${appearance?.shareable()?btn('pairAppearance',x.appearanceShared?'Stop sharing appearance':'Share appearance','Palette','secondary mini',x.id):''}${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div></div>`).join('');
+  const phones=data.devices.map(x=>`<div class="split"><p class="small">Paired ${when(x.created)}<br>Expires ${when(x.expires)}<br>Saved Personal facts ${x.savedMemory?'shared':'private'}</p><div class="row wrap">${btn('pairMemory',x.savedMemory?'Stop sharing facts':'Share saved facts','BookOpen','secondary mini',x.id)}${appearance?.shareable()?btn('pairAppearance',x.appearanceShared?'Stop sharing appearance':'Share appearance','Palette','secondary mini',x.id):''}${btn('pairPerformance',x.performanceShared?'Stop sharing benchmarks':'Share benchmark summary','Activity','secondary mini',x.id)}${btn('revoke','Disconnect','X','secondary mini danger',x.id)}</div></div>`).join('');
   popup('Pair your phone',`<ol class="sub">
     <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on your PC and phone. Connect both using the same private account.</li>
     <li>Start private phone access below and approve Serve and HTTPS if prompted. If you run <b>Phone.cmd</b> manually, keep its window open and paste the confirmed address here.</li>
@@ -5142,6 +5197,8 @@ async function handleActionClick(ev){
     if(a==='watchDraft')return await openWatchDraft(id);
     if(a==='goalReport')return openGoalReport();
     if(a==='personalize')return personalize();
+    if(a==='performanceLab')return await performanceLab();
+    if(a==='performanceAct'&&liveDialog==='performanceLab')return await performanceLab(id);
     if(a==='goalThread')return await navigate('chat',id);
     if(a==='reflexSettings')return await reflexSettings();
     if(a==='episodicOpen')return episodicWorkspace();
@@ -5279,6 +5336,12 @@ async function handleActionClick(ev){
     if(a==='phone'&&!data.offline)phones();
     if(a==='startPhone')await startPhone(el);
     if(a==='pair')await makeQR();
+    if(a==='pairPerformance'){
+      const device=data.devices.find(item=>item.id===id);
+      if(!device)return;
+      await api('performance-lab',{op:device.performanceShared?'unshare':'share',id});
+      await refresh();phones();return;
+    }
     if(a==='pairAppearance'){
       const device=data.devices.find(item=>item.id===id),look=appearance?.shareable();
       if(!device||!look)return;

@@ -16,3 +16,6 @@
 #identityCards{padding-inline-start:20px}
 #identityCards li{padding-inline-start:2px}
 #identityCards button{min-height:40px}
+#performanceLabPanel{overflow-wrap:anywhere}
+#performanceLabPanel dl{margin:0}
+#performanceLabPanel dd{margin-inline-start:0;font-variant-numeric:tabular-nums}

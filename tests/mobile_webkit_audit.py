@@ -598,6 +598,44 @@ def exercise_paired_appearance(page,base,owner,device):
     print("Paired WebKit applied and then cleared the separately shared appearance.",flush=True)
 
 
+def exercise_performance_lab(page, core, base, headers):
+    from tests.test_performance_lab import receipt
+
+    page.evaluate("settings()")
+    click(page,'#dialog [data-do="settingsSimple"]')
+    click(page,'#dialog [data-do="performanceLab"]')
+    region=page.locator("#performanceLabPanel")
+    region.get_by_text("No completed measurement.",exact=True).wait_for(state="visible")
+    core.performance_lab.save("complete","routes",receipt())
+    region.get_by_role("button",name="Refresh",exact=True).click()
+    region.get_by_text("28 of 28",exact=True).wait_for(state="visible")
+    region.get_by_text("8 of 8",exact=True).wait_for(state="visible")
+    assert "Unavailable" in region.inner_text()
+    assert not page.evaluate(AUDIT)["violations"]
+    click(page,'#dialog [data-do="close"]')
+    print("Performance Lab distinguished no data, measured quality and unavailable counters.",flush=True)
+
+
+def exercise_paired_performance(page,base,owner,device):
+    api(base,owner,"performance-lab",{"op":"share","id":device})
+    try:
+        page.reload()
+        click(page,"#workspaceStatus")
+        click(page,'#dialog [data-do="performanceLab"]')
+        panel=page.locator("#performanceLabPanel")
+        panel.get_by_text("28 of 28",exact=True).wait_for(state="visible")
+        assert panel.get_by_role("button",name="Run benchmark").count()==0
+        assert not page.evaluate(AUDIT)["violations"]
+    finally:
+        api(base,owner,"performance-lab",{"op":"unshare","id":device})
+    page.reload()
+    page.locator("#shell").wait_for()
+    click(page,"#workspaceStatus")
+    assert page.locator('#dialog [data-do="performanceLab"]').count()==0
+    click(page,'#dialog [data-do="close"]')
+    print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
+
+
 def audio_fixture():
     data = BytesIO()
     with wave.open(data,"wb") as wav:
@@ -713,6 +751,7 @@ def run(options, base, pin, core):
                     exercise_watch_plan(page,core,headers,base)
                     exercise_personal_identity(page,core,base,headers)
                     exercise_evidence_cards(page,core,base,headers)
+                    exercise_performance_lab(page,core,base,headers)
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -762,6 +801,7 @@ def run(options, base, pin, core):
                                 exercise_paired_share(page,core,share_project)
                                 exercise_goal_report(page,core,base,auth,"Paired-report.csv")
                                 exercise_paired_appearance(page,base,headers,next(iter(created)))
+                                exercise_paired_performance(page,base,headers,next(iter(created)))
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
                             if not owner and scheme=="dark" and width==(options.width or 402):
@@ -805,5 +845,6 @@ if __name__=="__main__":
                     exercise_goal_report(page,core,url,edge_headers,"PC-report.csv")
                     exercise_personal_identity(page,core,url,edge_headers)
                     exercise_evidence_cards(page,core,url,edge_headers)
+                    exercise_performance_lab(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)
