@@ -401,6 +401,48 @@ def ready(guard,stage):
     raise ValueError("Local ComfyUI did not finish starting. No render was submitted.")
 
 
+def restart_owned_idle(guard):
+    """Restart only the known Relay child after querying its own idle queue."""
+    number = port()
+    with _STARTING:
+        guard()
+        child = _CHILDREN.get(number)
+        check(child is not None and child.poll() is None, "No Relay-owned media worker is running.")
+        conn = HTTPConnection("127.0.0.1", number, timeout=_PROBE_SECONDS)
+        try:
+            conn.connect()
+            conn.auto_open = 0
+            stats = _exchange(conn, "/system_stats")
+            check(_worker_args(stats) == _runtime_args(number, create=False),
+                  "The listener does not match Relay's automatic worker.")
+            queue = _exchange(conn, "/prompt").get("exec_info", {})
+            check(type(queue.get("queue_remaining")) is int and queue["queue_remaining"] == 0,
+                  "Finish the media queue before restarting the worker.")
+            guard()
+            check(child.poll() is None, "The media worker already stopped.")
+            child.terminate()
+            child.wait(timeout=_PROBE_SECONDS)
+        finally:
+            conn.close()
+        try:
+            _probe(_PROBE_SECONDS)
+        except ConnectionRefusedError:
+            pass
+        except (ConnectionResetError, TimeoutError):
+            time.sleep(.15)
+            try:
+                _probe(_PROBE_SECONDS)
+            except ConnectionRefusedError:
+                pass
+            else:
+                raise ValueError("Another media listener appeared. Check Connections.")
+        else:
+            raise ValueError("Another media listener appeared. Check Connections.")
+        launched = _CHILDREN[number] = _launch(guard, lambda *_: None)
+    ready(guard, lambda *_: None)
+    check(launched.poll() is None and _worker_args(request("/system_stats", timeout=_PROBE_SECONDS)) == _runtime_args(number, create=False),
+          "Could not verify the restarted media worker.")
+
 def _metadata(path,**options):
     try:
         return request(path,**options)

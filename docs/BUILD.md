@@ -1344,6 +1344,12 @@ See [the local control plan and checks](LIVE_DESKTOP.md), [the overlay](LIVE_OVE
 - **Build** Build a clean package from a tested commit. Rehearse install, migration, offline startup and restoration with disposable data. Run the accessibility and privacy checks. Test optional phone pairing separately.
 - **Prove and recover** Report results, omissions and rollback. Label untested paths as pending. Keep a tested prior package. Follow [publication steps](RELEASES.md#publish-an-update).
 
+## Recovery Center
+
+[Center.dispatch](../recovery_center.py) consumes a signed-in PC session and reviewed action token. [Relay.serve](../relay.py) runs a due backup after closing the listener, workers and database. It reuses [source_update.preserve](../source_update.py) and the reviewed Git or installer payload to record hashes, SQLite schema and revision. A failed attempt leaves the verified backup and current profile available. [recovery_drill.drill](../recovery_drill.py) restores to a disposable folder, blocks external actions and checks its own loopback listener and mapped project files.
+
+Run `python -m unittest tests.test_recovery_center tests.test_source_update tests.test_windows_installer`, then `Check.cmd --no-pause` and the Edge/paired WebKit layout audit. Use a disposable profile for the restore drill. To roll back, return to the matching app and keep snapshots for the stopped recovery procedure in [Releases](RELEASES.md#back-up-and-recover).
+
 ## Ideas that still need a prototype
 
 These are experiments, outside the first release commitments. Record the result before adding a dependency.

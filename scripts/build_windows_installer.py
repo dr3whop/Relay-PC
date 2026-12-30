@@ -54,7 +54,7 @@ def runtime_path(name):
         return False
     if len(path.parts) == 1:
         return name in ROOT_FILES or path.suffix == ".py"
-    return path.parts[0] in RUNTIME_DIRS or name == BOOTSTRAP
+    return path.parts[0] in RUNTIME_DIRS or name in {BOOTSTRAP, "scripts/build_windows_installer.py"}
 
 
 def reviewed_archive(revision, root=ROOT):
@@ -69,6 +69,7 @@ def reviewed_archive(revision, root=ROOT):
 def stage_archive(raw, directory=None):
     manifest = {}
     with ZipFile(BytesIO(raw)) as archive:
+        commit = archive.comment.decode("ascii", errors="replace")
         for entry in sorted(archive.infolist(), key=lambda item: item.filename):
             name = entry.filename
             if entry.is_dir() or (name != RECIPE and not runtime_path(name)):
@@ -85,7 +86,10 @@ def stage_archive(raw, directory=None):
                 os.utime(target, (FIXED_TIME, FIXED_TIME))
         if missing := sorted((REQUIRED | {RECIPE}) - {name for name, _ in manifest.values()}):
             raise ValueError("Missing installer files: " + ", ".join(missing))
-    return {"version": VERSION, "files": dict(manifest.values())}
+    result = {"version": VERSION, "files": dict(manifest.values())}
+    if re.fullmatch(r"[a-f0-9]{40}", commit):
+        result["revision"] = commit
+    return result
 
 
 def find_inno():
@@ -214,6 +218,10 @@ def build(revision, compiler, output, *, root=ROOT, offline_cache=None):
     with tempfile.TemporaryDirectory(prefix="installer-", dir=cache) as folder:
         stage = Path(folder)
         manifest = stage_archive(reviewed_archive(revision, root), stage)
+        if "revision" in manifest:
+            payload = {"revision": manifest["revision"],
+                       "files": {name: digest for name, digest in manifest["files"].items() if name != RECIPE}}
+            (stage / "payload" / MANIFEST).write_bytes(manifest_bytes(payload))
         defines = [f"/DRelayVersion={VERSION}"]
         if offline_cache is not None:
             manifest["offline"] = stage_offline(offline_cache, stage)

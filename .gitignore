@@ -634,3 +634,8 @@ installer-wheels/
 !/scripts/windows-release-v1.json
 !/tests/test_windows_installer.py
 !/.github/workflows/windows-installer.yml
+
+!/recovery_center.py
+!/recovery_drill.py
+!/web/recovery-center.js
+!/tests/test_recovery_center.py
