@@ -1963,7 +1963,7 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
             from gpu_queue import Cancelled
             if isinstance(error, (Stopped, Cancelled)):
                 raise
-            if (isinstance(step, dict) and step.get("_route_pass")
+            if (isinstance(step, dict) and step.get("_route_pass") and not kind.startswith("mcp_studio.")
                     and isinstance(error, (ValueError, OSError, HTTPException))):
                 answer, artifact = _recover_utility(core, job, step, error, cancelled, stage,
                                                     model_reserved, authorize, not answers)

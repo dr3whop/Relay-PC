@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Integration Studio
+
+Settings → Connections can validate portable provider manifests, run local conformance checks and expose enabled read-only tools to Auto. Changing a schema or a local binding requires renewed review. Paired status grants do not authorize tool calls. Existing printer, Home Assistant and MCP credential handling continues through its original adapters. The Windows loopback fixture matched the provider and its downstream tool in 4.978 s, then carried the actual `22.76` °C reading through the declared result field. [Build and verification](BUILD.md#integration-studio)
+
 ### Teach Relay
 
 Use completed receipts to create versioned Skills for verified print reports, read-only folder previews and exact saved layouts. A dry trial precedes activation, and queued work checks its current permission and revision before each effect. Enabled print-report skills can be shared individually with paired browsers. Live Ora selected the synthetic attached report in 3.287 s in Personal and 2.404 s in a named project. Both runs confirmed all three ledger steps, and duplicate Personal submission reused the original result. Ora also proposed editable details from the adapter contract. The unlocked Windows fixture restored the exact bounds of two disposable windows. [Build and verification](BUILD.md#teach-relay)

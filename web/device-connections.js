@@ -29,6 +29,7 @@ async function openDeviceConnections(){
         <div class="device-buttons">${manage?(card.checked?
           action('test-saved','Test')+action('connect','Edit')+action('confirm-disconnect','Disconnect'):
           action('connect','Connect',true)):''}${action('try','Try in Chat')}</div></article>`).join('')}
+    ${action('integration-studio',manage?'Integration Studio':'Shared integration status')}
     ${manage?btn('legacyConnections','Files, code and snapshots','FolderClosed','secondary'):''}`;
   }
   function shell(title,body){
@@ -103,6 +104,7 @@ async function openDeviceConnections(){
     if(!el)return;
     const cmd=el.dataset.deviceAction;
     const card=cards.find(item=>item.id===el.closest('[data-provider]')?.dataset.provider);
+    if(cmd==='integration-studio'&&!working&&typeof openIntegrationStudio==='function')return openIntegrationStudio();
     if(cmd==='cancel'){if(!working)list();return}
     if(cmd==='connect'&&card){discover(card);return}
     if(cmd==='manual'&&choice){form(choice.values);choice.values={};return}

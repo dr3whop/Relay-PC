@@ -78,6 +78,7 @@ import library_index
 import knowledge_vault
 import creative_presets
 import skill_catalog
+import integration_studio
 import library_ocr
 import table_service
 import local_form
@@ -227,6 +228,7 @@ class Relay:
         self.desk=Desk(folder)
         self.offline=self.desk.offline
         self.mcp=mcp_bridge.Bridge(self.desk.mcp_config())
+        self.mcp.studio=integration_studio.IntegrationStudio(self)
         self.local_api_key=LocalAPIKey()
         self.mesh=mesh_nodes.MeshNodes()
         self.tray_drafts=None
@@ -2139,6 +2141,8 @@ class Relay:
             return creative_presets.dispatch(self,session,pc,project,d)
         if name=="skill-catalog":
             return skill_catalog.dispatch(self,session,pc,project,d)
+        if name=="integration-studio":
+            return self.mcp.studio.dispatch(session,pc,project,d)
         if name=="knowledge-vault":
             return knowledge_vault.dispatch(self, session, pc, project, d)
         if name=="library":
@@ -2625,6 +2629,7 @@ STATIC.update({"/"+name:name for name in ("links.js","drafts.js","access.js","ac
 STATIC.update({"/"+name:name for name in ("assistant-center.js","assistant-center.css")})
 STATIC["/connections.js"]="connections.js"
 STATIC["/device-connections.js"]="device-connections.js"
+STATIC["/integration-studio.js"]="integration-studio.js"
 STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})

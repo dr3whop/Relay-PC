@@ -595,6 +595,16 @@ REVIEWED_SKILL = _tool(
 REVIEWED_SKILL["parameters"]["required"] = ["skill", "inputs"]
 
 
+INTEGRATION_REVIEW = _tool(
+    "Validate a data-only provider manifest and preview its reviewed read-only capabilities.",
+    manifest=("object", "Versioned provider, approved transport and zone, typed tool schemas, effects and synthetic fixtures."),
+    output="A manifest validation and capability preview before setup or enablement.",
+    scope="Signed-in Personal PC only. Paired browsers can view separately shared status.",
+    downstream=("device_connection_status",),
+)
+INTEGRATION_REVIEW["parameters"]["required"] = ["manifest"]
+
+
 MCP_EXPORTS = {
     "library_search": _mcp_export("Find indexed passages in the Personal Library.", "Matching passages.",
                                   required=("query",), downstream=("office_export",),

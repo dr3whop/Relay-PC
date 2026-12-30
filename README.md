@@ -95,6 +95,10 @@ Select **Attach a screenshot** to choose a screen, window or tab and attach a si
 
 Start with the tools you need today. Use **Settings → Feature Packs** to enable a pack, install supported extras or see which local model or service is missing. Approve optional setup when Relay offers it. Relay keeps these packages in its own Python environment. The restricted offline profile and paired browsers offer fewer tools. [Windows capability setup](START_HERE.html#capability-setup) · [What has been verified](docs/STATUS.md#implementation-checkpoint)
 
+### Integration Studio
+
+Open **Settings → Connections → Integration Studio** on the PC to preview a read-only provider manifest, test its approved connection and enable its tools. Credentials and executable settings stay in the existing private connection configuration. You can share just the provider’s status with one paired browser. [Integration Studio setup](docs/APPS.md#integration-studio)
+
 ### Teach Relay
 
 Open a completed verified report and choose **Save as skill**. Give the recipe a name, pass a dry trial, and enable that revision in **Workspace → Skills**. Ask Auto to use the saved print-report skill with a new CSV or XLSX. Folder previews stay read-only, and saved layouts open Desktop for a new permission decision. Share an enabled print-report skill with a paired browser to let it use its own files. [Skills setup](docs/BUILD.md#teach-relay)

@@ -70,6 +70,14 @@ Run `python -m unittest tests.test_conversations tests.test_access tests.test_de
 
 Migrate bounded episodic job and printer receipt tables with the existing project schema. Relay.update calls the optional observation hook in learning only for completed jobs. The graph references existing project and chat identities, records artifact checksums from evidence_store and rechecks bytes and Library inputs during recall. The printer watchdog records a running-to-terminal observation, and Workspace accepts explicitly labeled PC user receipts. Paired, temporary and excluded activity stays outside the graph. Test collection off, pause and clear, exclusions, source replacement, print outcomes, and named versus authorized cross-project recall. Run Check.cmd and a new artifact-and-recall replay. Pause or clear the graph before reverting its feature code. The additive tables do not alter existing chats, files or printer controls.
 
+## Integration Studio
+
+`integration_manifest.py` validates portable versioned data contracts, bounded argument and result schemas, synthetic fixtures, and declared effect scope. `integration_studio.py` stores the reviewed revision and exposes only enabled read tools through the existing MCP catalog. `integration_conformance.py` checks the registered MCP server’s local binding and live input and result schemas before a canary or a tool call. Result references remain subject to the downstream input contract. The fixed local REST fixture uses GET on a reviewed loopback port. Built-in status cards reuse the existing device providers.
+
+Open Personal → Settings → Connections → Integration Studio. Preview, save, configure and test a draft. Manifest exports leave out private bindings. Stored device and MCP credentials remain in their existing adapters. Pairing can share status only. Disabling or changing the reviewed revision removes its routing aliases and blocks stale requests. For rollback, disable the Studio providers, preserve the original Connections configuration, and leave existing read and write approval flows unchanged.
+
+Run `python -m unittest tests.test_integration_manifest tests.test_integration_conformance tests.test_mcp_bridge tests.test_connections tests.test_api_workbench`, the Edge/WebKit audits, and `Check.cmd --no-pause`. Test local fixtures with no real device credentials, validate the typed result handoff, and replay the measured 28 route and 8 chain cases on the resident model.
+
 ## Teach Relay
 
 `skill_catalog.py` creates immutable versions from completed, authorized receipts. The initial recipes reuse the verified print-log goal, the read-only organizer, and the exact-window layout handoff. Inputs are a project CSV or XLSX, a freshly supplied local PC folder, or a checked layout. The record references the original receipt and omits the original prompt and private report contents. Skills do not grant file, desktop or device access.

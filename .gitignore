@@ -245,6 +245,12 @@
 !/tests/test_document_operations.py
 !/tests/test_document_jobs.py
 !/connections.py
+!/integration_manifest.py
+!/integration_conformance.py
+!/integration_studio.py
+!/web/integration-studio.js
+!/tests/test_integration_manifest.py
+!/tests/test_integration_conformance.py
 !/snapshots.py
 !/git_connection.py
 !/tests/test_connections.py

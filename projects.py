@@ -82,6 +82,9 @@ def migrate(db, desk):
         import skill_catalog
 
         skill_catalog.migrate(db)
+        import integration_studio
+
+        integration_studio.migrate(db)
         personal_identity.migrate(db)
         performance_lab.migrate(db)
         db.commit()

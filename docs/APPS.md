@@ -129,6 +129,14 @@ In a **regular PC** session, choose Personal and Desktop. Open **Choose desktop 
 3. Try a changed value or switch to another window during the check. The task must stop before touching another target. Review partial changes. A normal failure keeps an existing full grant. **Esc**, **Stop** or **Ctrl+Shift+F8** revokes authority for that task and chat. An edit already authorized just before Stop may finish.
 4. After Stop, open a fresh draft if disconnected, choose permission again and send a new request. No task resumes on restart. A missing, hidden or renamed field, a blocked popup or ambiguous window ends the attempt. Close the draft to discard it.
 
+## Integration Studio
+
+Open **Settings → Connections → Integration Studio**. Choose **Add provider** and load a template. Preview the network zone, each tool’s effect, its typed input and result, and its synthetic fixture. Save a JSON manifest, then select its approved adapter settings and run **Test** before **Enable**. You can disable a provider, export its portable manifest, or share its status with a paired browser. The exported file contains no endpoints, launch commands, runtime credentials or saved results.
+
+Use the local temperature template for a loopback JSON canary, and the printer or Home Assistant template to read existing Connections status. For MCP, first approve each server and tool in Relay’s private MCP configuration. The imported manifest cannot add or run a new executable by itself. Studio validates the discovered contract in the same session before invoking the tool. Use an explicit loopback IP for Streamable HTTP. An operator’s reviewed grant determines scope. Tool annotations and descriptions are metadata. [MCP tool contracts](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+Only read-only reviewed Studio tools are enabled for Chat. A changed binding or schema requires a new review. Paired browsers can see a separately shared provider’s state and cannot invoke its tools. Third-party executable installs and automatic external writes remain outside this workflow.
+
 ## Connect local apps with MCP
 
 Open **Settings → Connections → Advanced · Connect other apps with MCP** in Personal. Choose **Show setup** for your private `mcp-servers.json` path. The bridge starts empty. The regular PC profile and desktop sign-in are required.

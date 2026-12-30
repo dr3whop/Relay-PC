@@ -671,6 +671,7 @@ dialog:has(#galleryGrid){margin:0 0 0 auto;width:min(720px,100%);max-width:100%;
 .gallery-player audio,.gallery-player video{width:100%}
 .gallery-player video{max-height:240px}
 .studio-preview{display:block;max-width:100%;max-height:360px;object-fit:contain}
+.integration-schema{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 #creativeStudioPanel :is(p,li,bdi){overflow-wrap:anywhere}
 
 /* Primary views and first-run controls */
