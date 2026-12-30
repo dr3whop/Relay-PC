@@ -36,6 +36,7 @@ def migrate(db, desk):
     import image_mask
     import goal_ledger
     import personal_identity
+    import performance_lab
     db.execute("BEGIN IMMEDIATE")
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -79,6 +80,7 @@ def migrate(db, desk):
         image_mask.migrate(db)
         goal_ledger.migrate(db)
         personal_identity.migrate(db)
+        performance_lab.migrate(db)
         db.commit()
     except BaseException:
         db.rollback()

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Performance Lab.** Run fixed local benchmarks on the existing idle GPU lane and review measured quality, timing and hardware counters. Share results through a separate read-only device grant.
+
 - **Personalization.** Name the assistant, arrange Today, use Work, Study, Maker or Home reply guidance, and separately share appearance with a paired browser.
 
 - **Evidence-based learning.** Compare scored drafts with verified print-log results and see when tested citation guidance is active. Pause or undo guidance in What improved.

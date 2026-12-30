@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Performance Lab
+
+PC Settings starts fixed routing, warm chat, local speech and video benchmarks on Relay’s existing idle GPU lane. The Lab compares matching, valid receipts and reports unavailable counters separately. An individual paired browser can receive a read-only summary when the PC owner grants it. The Windows Ora trial matched 28 of 28 routes and 8 of 8 chains. Warm Pass-1 p95 was 3,649 ms, chain p95 was 2,595 ms and peak sampled VRAM was 4,493 MiB. The chat checks passed 9 of 9 at 712 ms first-token p95, and local speech produced a verified 16 kHz WAV. The video trial could not start because the isolated worker and the required free VRAM were unavailable. [Build and verification](BUILD.md#performance-lab)
+
 ### Personalization
 
 Today supports a display alias and configurable card order. Appearance and Voice retain their existing controls. Work joins Study, Maker and Home as a project-local reply preset. Share appearance separately with a paired browser. [Build and verification](BUILD.md#personalization)

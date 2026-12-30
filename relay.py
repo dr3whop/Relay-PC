@@ -97,6 +97,7 @@ import approved_code
 import projects
 import goal_ledger
 import personal_identity
+import performance_lab
 import profile_preflight
 from access import (ChatAccess, Work, paired_memory_shared, pairing_device_label,
                     prepare_pairing_audit, recent_pairing_events, revoke_paired_session,
@@ -260,6 +261,7 @@ class Relay:
             profile_preflight.supported_version(self.db,projects.VERSION)
             self.db.row_factory=sqlite3.Row
             self._prepare_profile()
+            self.performance_lab=performance_lab.PerformanceLab(self)
         except BaseException:
             self.db.close()
             raise
@@ -622,6 +624,8 @@ class Relay:
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
                     identity=personal_identity.view(self,session,is_pc),
+                    performanceShared=bool(not is_pc and not self.offline and session and
+                                           performance_lab.paired_allowed(self,session["id"])),
                     documentCopies=personal and documents.enabled(self),
                     replyStyle=preferences.get(self,project) if is_pc else None,
                     assistantProfile=assistant_profiles.current(self,project) if workspace else None,
@@ -636,9 +640,10 @@ class Relay:
                     folder=str(self.desk.files) if personal else "",origin=self.pref("origin") if personal else "",
                     savedMemory=bool(not is_pc and session and paired_memory_shared(self, session["id"])),
                     devices=self.many("""SELECT s.id,s.created,s.expires,(m.session_id IS NOT NULL) AS savedMemory,
-                        (a.session_id IS NOT NULL) AS appearanceShared
+                        (a.session_id IS NOT NULL) AS appearanceShared,(b.session_id IS NOT NULL) AS performanceShared
                         FROM sessions s LEFT JOIN paired_memory m ON m.session_id=s.id
                         LEFT JOIN paired_appearance a ON a.session_id=s.id
+                        LEFT JOIN paired_performance b ON b.session_id=s.id
                         WHERE s.scope!='desktop' AND s.expires>?""",time.time()) if personal else [],
                     pairingAudit=pairing_audit,quickPending=quick_pending,reflexNotices=reflex_notices,
                     printWatchdog=self.print_watchdog.view(paired=True)
@@ -1330,8 +1335,8 @@ class Relay:
             self.wake.clear()
             if not self.process_one() and not self.stopping.is_set():
                 learning.idle(self)
+                self.shadow_eval.idle()
                 if self.improvements:
-                    self.shadow_eval.idle()
                     self.improvements.idle()
                 self.wake.wait(1.5)
 
@@ -1995,6 +2000,8 @@ class Relay:
         pc=scope=="desktop"
         project=projects.workspace(pc,session)
         named=space_files.is_named(project)
+        if name=="performance-lab":
+            return self.performance_lab.dispatch(session,pc,project,d)
         if name=="personal-identity":
             return personal_identity.dispatch(self,session,project,pc,d)
         if name=="goal-report":

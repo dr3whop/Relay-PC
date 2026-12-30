@@ -435,6 +435,8 @@
 !/assistant_center.py
 !/goal_ledger.py
 !/personal_identity.py
+!/performance_lab.py
+!/tests/test_performance_lab.py
 !/tests/test_personal_identity.py
 !/evidence_learning.py
 !/tests/test_evidence_learning.py
