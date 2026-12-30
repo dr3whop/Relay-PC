@@ -639,6 +639,71 @@ def exercise_paired_performance(page,base,owner,device):
     print("Paired Performance Lab summary appeared only with its separate read-only grant.",flush=True)
 
 
+def exercise_integration_desktop(page,core,base,headers):
+    from tests.test_integration_conformance import fixture
+
+    page.evaluate("openDeviceConnections()")
+    click(page,'#deviceConnections [data-device-action="integration-studio"]')
+    panel=page.locator("#integrationStudioPanel")
+    panel.get_by_role("button",name="Add provider",exact=True).click()
+    panel.get_by_role("button",name="Preview manifest",exact=True).click()
+    panel.get_by_role("heading",name="Review Temperature fixture").wait_for()
+    assert panel.get_by_text("read_temperature · read",exact=True).is_visible()
+    panel.get_by_role("button",name="Save draft",exact=True).click()
+    panel.get_by_role("spinbutton",name="Local port").wait_for()
+    with fixture(lambda *_:{"celsius":22.4}) as port:
+        panel.get_by_role("spinbutton",name="Local port").fill(str(port))
+        panel.get_by_role("button",name="Save setup",exact=True).click()
+        panel.get_by_text("Setup saved.",exact=False).wait_for()
+        panel.get_by_role("button",name="Test",exact=True).click()
+        panel.get_by_text("1 reviewed operation checks passed.",exact=True).wait_for()
+    panel.get_by_role("button",name="Enable",exact=True).click()
+    panel.get_by_text("Provider enabled.",exact=True).wait_for()
+    assert any(name.startswith("mcp_studio.temperature.") for name in core.mcp.catalog())
+    assert not page.evaluate(AUDIT)["violations"]
+    panel.get_by_role("button",name="Disable",exact=True).click()
+    panel.get_by_text("Disabled",exact=True).wait_for()
+    assert not any(name.startswith("mcp_studio.temperature.") for name in core.mcp.catalog())
+    click(page,'#dialog [data-do="close"]')
+    print("Integration Studio displayed the exact manifest, passed a local canary and revoked its enabled catalog entry.",flush=True)
+
+
+def exercise_integration_paired(page,base,owner,device):
+    from integration_manifest import template
+    from tests.test_integration_conformance import fixture
+
+    def request(op,**fields):
+        return api(base,owner,"integration-studio",{"op":op,**fields})
+
+    raw=json.dumps(template("temperature"))
+    preview=request("preview",raw=raw)
+    draft=request("save",raw=raw,digest=preview["digest"],revision=None)
+    with fixture(lambda *_:{"celsius":23.6}) as port:
+        setup=request("setup",id=draft["id"],revision=draft["revision"],settings={"port":port})
+        assert request("test",id=setup["id"],revision=setup["revision"])["status"]=="ready"
+    enabled=request("state",id=setup["id"],revision=setup["revision"],enabled=True)
+    fields={"id":enabled["id"],"revision":enabled["revision"]}
+    request("share",**fields,device=device,enabled=True)
+    try:
+        page.evaluate("openDeviceConnections()")
+        click(page,'#deviceConnections [data-device-action="integration-studio"]')
+        panel=page.locator("#integrationStudioPanel")
+        panel.get_by_role("heading",name="Temperature fixture",exact=True).wait_for()
+        assert panel.get_by_text("Ready",exact=True).is_visible()
+        assert panel.get_by_role("button",name="Setup",exact=True).count()==0
+        assert panel.get_by_role("button",name="Test",exact=True).count()==0
+        assert panel.get_by_role("button",name="Edit manifest",exact=True).count()==0
+        assert not page.evaluate(AUDIT)["violations"]
+        click(page,'#dialog [data-do="close"]')
+    finally:
+        request("share",**fields,device=device,enabled=False)
+    page.evaluate("openDeviceConnections()")
+    click(page,'#deviceConnections [data-device-action="integration-studio"]')
+    page.get_by_text("No integration status is shared with this browser.",exact=True).wait_for()
+    click(page,'#dialog [data-do="close"]')
+    print("Paired Integration Studio exposed only a shared status and removed it after revocation.",flush=True)
+
+
 def seed_report_skill(core,base,owner,name="Print totals"):
     source=core.desk.store("skill-example.csv",b"Part,Planned_g,Used_g\nStand,20,24\nClip,40,39\n")
     job=api(base,owner,"goal-report",{"name":source,"requestId":"c"*31+"a"})
@@ -998,6 +1063,7 @@ def run(options, base, pin, core):
                                 exercise_vault_paired(page,core,base,headers,next(iter(created)))
                                 exercise_creative_studio(page,core,base,auth,paired=True)
                                 exercise_skills_paired(page,core,base,headers,next(iter(created)))
+                                exercise_integration_paired(page,base,headers,next(iter(created)))
                                 exercise_paired_talk_permission(page,core)
                             if core and not owner and scheme=="dark" and width in (390,402):
                                 exercise_3d_preview(page,base,auth)
@@ -1046,5 +1112,6 @@ if __name__=="__main__":
                     exercise_vault_desktop(page,core,url,edge_headers)
                     exercise_creative_studio(page,core,url,edge_headers)
                     exercise_skills_desktop(page,core,url,edge_headers)
+                    exercise_integration_desktop(page,core,url,edge_headers)
         else:
             run(args,url,pin,core)

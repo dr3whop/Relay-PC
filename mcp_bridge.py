@@ -82,7 +82,7 @@ def _schema_valid(schema):
     return Draft202012Validator(schema, registry=Registry())
 
 
-def _run(server, action, *, deadline):
+def _run(server, action, *, deadline, cancelled=None):
     try:
         import anyio
         import httpx
@@ -91,33 +91,63 @@ def _run(server, action, *, deadline):
     except ImportError:
         raise ValueError("Install the optional MCP client package from the setup guide.") from None
 
+    async def connection():
+        async with AsyncExitStack() as stack:
+            if server["transport"] == "stdio":
+                with open(os.devnull, "w", encoding="utf-8") as errors:
+                    async with stdio_client(StdioServerParameters(command=server["command"],
+                                           args=server.get("args", [])), errlog=errors) as (reader, writer):
+                        async with ClientSession(reader, writer) as session:
+                            await session.initialize()
+                            return await action(session)
+            token_env = server.get("tokenEnv")
+            token = os.getenv(token_env) if token_env else None
+            if token_env and not token:
+                raise ValueError("The MCP bearer token environment variable is empty.")
+            client = await stack.enter_async_context(httpx.AsyncClient(
+                headers={"Authorization": f"Bearer {token}"} if token else {},
+                trust_env=False, follow_redirects=False))
+            reader, writer, _ = await stack.enter_async_context(
+                streamable_http_client(server["url"], http_client=client))
+            session = await stack.enter_async_context(ClientSession(reader, writer))
+            await session.initialize()
+            return await action(session)
+
     async def request():
         with anyio.fail_after(deadline):
-            async with AsyncExitStack() as stack:
-                if server["transport"] == "stdio":
-                    with open(os.devnull, "w", encoding="utf-8") as errors:
-                        async with stdio_client(StdioServerParameters(command=server["command"],
-                                               args=server.get("args", [])), errlog=errors) as (reader, writer):
-                            async with ClientSession(reader, writer) as session:
-                                await session.initialize()
-                                return await action(session)
-                token_env = server.get("tokenEnv")
-                token = os.getenv(token_env) if token_env else None
-                if token_env and not token:
-                    raise ValueError("The MCP bearer token environment variable is empty.")
-                client = await stack.enter_async_context(httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {token}"} if token else {},
-                    trust_env=False, follow_redirects=False))
-                reader, writer, _ = await stack.enter_async_context(
-                    streamable_http_client(server["url"], http_client=client))
-                session = await stack.enter_async_context(ClientSession(reader, writer))
-                await session.initialize()
-                return await action(session)
+            if cancelled is None:
+                return await connection()
 
+            async def watch(scope):
+                while not cancelled():
+                    await anyio.sleep(.05)
+                scope.cancel()
+
+            result=None
+            async with anyio.create_task_group() as group:
+                group.start_soon(watch,group.cancel_scope)
+                result=await connection()
+                group.cancel_scope.cancel()
+            return result
+
+    stopped=lambda: cancelled is not None and cancelled()
     try:
-        return anyio.run(request)
+        if stopped():
+            from model import Stopped
+
+            raise Stopped()
+        result=anyio.run(request)
     except (OSError, TimeoutError, ValueError, ExceptionGroup):
+        if stopped():
+            from model import Stopped
+
+            raise Stopped() from None
         raise ValueError("The MCP server could not complete the request. Check the connection in Settings.") from None
+    if stopped():
+        from model import Stopped
+
+        raise Stopped()
+    return result
 
 
 async def _discover(session):
@@ -157,6 +187,7 @@ class Bridge:
         self._tools = {}
         self._errors = ()
         self._grant = None
+        self.studio = None
 
     def refresh(self):
         with self.refresh_lock:
@@ -196,10 +227,11 @@ class Bridge:
         try:
             servers, _ = _configuration(self.path)
         except (ValueError, OSError):
-            return {}
+            servers={}
         with self.lock:
-            return {alias: tool.metadata for alias, tool in self._tools.items()
-                    if servers.get(tool.server) == self._servers.get(tool.server)}
+            catalog={alias: tool.metadata for alias, tool in self._tools.items()
+                     if servers.get(tool.server) == self._servers.get(tool.server)}
+        return catalog | (self.studio.catalog() if self.studio else {})
 
     def resolve(self, alias, arguments, previous, answer):
         references = {key: value["$relay_result"] for key, value in arguments.items()
@@ -220,6 +252,8 @@ class Bridge:
         return output
 
     def call(self, alias, arguments, cancelled):
+        if self.studio and alias.startswith("mcp_studio."):
+            return self.studio.call(alias,arguments,cancelled)
         servers, _ = _configuration(self.path)
         with self.lock:
             tool = self._tools.get(alias)
