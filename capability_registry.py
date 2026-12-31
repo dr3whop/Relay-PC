@@ -216,6 +216,15 @@ TOOLS = {
         text=_TEXT,
         output="File-specific validation findings for the supplied attachments. One input can produce a formatted download.", scope="Reads supplied configuration without applying it.",
         downstream=()),
+    "print_log_totals": _tool(
+        "Calculate checked planned, used and overage totals for retained print-log rows. Use this for named row "
+        "inclusions or exclusions, including requests for the results of the remaining parts. "
+        "Pass exact named parts as string lists in include or exclude. Omit include when keeping every other row.",
+        include=("array", "Exact user-named part labels to retain, up to 32 strings."),
+        exclude=("array", "Exact user-named part labels to omit, up to 32 strings."),
+        output="Retained print-log rows and their checked combined planned, used and overage totals.",
+        scope="Read-only calculation from one attached CSV or XLSX in Personal PC Chat.",
+        downstream=()),
     "service_probe": _tool("Check whether an explicitly named local service is responding, such as LM Studio or ComfyUI.", url=_URL,
         output="A plain-English summary of the local service response and its HTTP status when available.", scope="Probes an explicitly supplied local service.",
         downstream=()),
@@ -389,6 +398,10 @@ DOMAIN_SUB_ACTIONS = {
     "comfy_ace_studio": {"workflow":"comfy_workflow_manager", "master_audio":"audio_mastering"},
     "pc_health": {"network":"network_scanner", "bench":"bench_mode"},
 }
+for field in ("include", "exclude"):
+    TOOLS["print_log_totals"]["parameters"]["properties"][field].update(
+        items={"type": "string", "maxLength": 120}, minItems=1, maxItems=32)
+
 DEVELOPER_CHAT_TOOLS = frozenset({"dataset_curator", "prompt_ab_tester"})
 COMPATIBILITY_TOOLS = {tool:domain for domain, actions in DOMAIN_SUB_ACTIONS.items() for tool in actions.values()}
 PAIRED_CHAT_TOOLS = frozenset({"generate_image", "public_photo"})
@@ -454,6 +467,7 @@ _INPUTS = {
     "video_transcript": (("url",),),
     "pdf_markdown": (("file",),),
     "validate_config": (("file", "text"),),
+    "print_log_totals": (("include", "exclude"),),
     "refine_prompt": (("text",),),
     "stl_cad_generator": (("file", "part"),),
     "nozzle_advisor": (("material",),),

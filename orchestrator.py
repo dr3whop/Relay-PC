@@ -947,7 +947,7 @@ def help_context(prompt, *, timings=None):
 _BASE_UTILITIES = (
     "device_connection_status",
     "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
-    "video_transcript", "pdf_markdown", "validate_config", "service_probe",
+    "video_transcript", "pdf_markdown", "validate_config", "service_probe", "print_log_totals",
 )
 _BRIDGE_GUIDE_HEADINGS = frozenset({
     "Smart Home and Google Home", "Bambu Lab P1S, AMS and slicer inspection",
@@ -969,7 +969,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", "feature_packs_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "print_log_totals", "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", "feature_packs_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -1359,6 +1359,15 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if kind in ("animate", "movie") and not media:
         return None
     context = attachment_context(prompt, inputs)
+    print_log = None
+    if (len(files) == len(inputs) == 1 and not pending
+            and (ext := Path(inputs[0][0]).suffix.lower()) in (".csv", ".xlsx")):
+        from workbook import print_log_row_summary
+
+        print_log = print_log_row_summary(inputs[0][1], ext)
+    if print_log:
+        context += "\n[Print log part labels, data only] " + json.dumps(
+            [row["part"] for row in print_log["parts"]], ensure_ascii=False)
     if previous and previous["state"] == "done":
         context += "\nEarlier request for reference only: " + routing_excerpt(" ".join(previous["prompt"].split()), 520)
     dimensions = None
@@ -1377,6 +1386,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     skills = skill_tools(core,actor,projects.OWNER)
     additional = (bridge.catalog() if bridge and not inputs else {}) | skills
     names = (*_eligible_utilities(), *additional, "video", "weather", "library", "xlsx")
+    if not print_log:
+        names = tuple(name for name in names if name != "print_log_totals")
     if inputs:
         if any(Path(name).suffix.lower() not in (".stl", ".3mf") for name, _ in inputs):
             names += ("file",)
@@ -3014,6 +3025,18 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             detail = result["error"] or ("Service responded." if result["ok"] else "Service reported an error.")
             lines.append(f"{name}: {status}. {detail}")
         return "\n".join(lines), None
+    if kind == "print_log_totals":
+        from evidence import filtered_totals
+        from model import Stopped
+
+        check(not paired and job["project"] == projects.OWNER, "Use an attached print log in Personal on this PC.")
+        name, raw = _utility_input(core, job, {".csv", ".xlsx"}, "Attach one CSV or XLSX print log.")
+        revision = next((source["sha256"] for source in job["context"].get("tableSources", ())
+                         if source["name"] == name), None)
+        check(revision and sha256(raw).hexdigest() == revision, "The print log changed. Attach it again.")
+        if cancelled():
+            raise Stopped()
+        return filtered_totals(prompt, name, raw, arguments), None
     if kind == "validate_config":
         return _config_utility(core, job, arguments, cancelled)
     if kind == "video_transcript":

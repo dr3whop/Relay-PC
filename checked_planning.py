@@ -457,7 +457,8 @@ def _valid_tool_steps(steps, options, additional=None):
 
     if len(steps) > 1 and any(isinstance(step, dict) and step.get("tool") == "help_overview" for step in steps):
         return False
-    types = {"object": (dict,), "string": (str,), "number": (int, float), "integer": (int,), "boolean": (bool,)}
+    types = {"object": (dict,), "array": (list,), "string": (str,),
+             "number": (int, float), "integer": (int,), "boolean": (bool,)}
     for step in steps:
         if not isinstance(step, dict) or step.keys() != {"tool", "arguments"}:
             return False

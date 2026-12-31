@@ -122,6 +122,7 @@ _HELP_STOP = frozenset("a about an app are assistant be between can connect conn
 _HELP_ALIASES = {
     "phone": "phone iphone ios mobile smartphone safari pairing",
     "subaction": "subaction domain grouped print media diagnostics",
+    "overage": "filament print log planned used grams retained totals",
     "hardware": "hardware tier compact balanced enthusiast workstation gpu vram ram",
     "storyboard": "storyboard animatic movie draft preview shot",
     "calibrate": "calibrate calibration verify model loaded",

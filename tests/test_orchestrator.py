@@ -842,6 +842,19 @@ class Jobs(TestCase):
             plan = plan_turn(self.core, self.owner, data)
         self.assertEqual(plan.kind, "image")
 
+    def test_natural_filtered_print_log_totals_use_only_the_bound_attachment(self):
+        source = b"Part,Planned_g,Used_g\nCap,20,25\nTray,60,100\nBracket,30,35\n"
+        name = self.core.upload("filtered.csv", source, "owner")
+        self.select_utility(("print_log_totals", {"exclude": ["Tray"]}),
+                            ("print_log_totals", {"include": ["Bracket", "Cap"]}))
+        for prompt in ("Leaving Tray out, how much filament did the remaining items use against plan?",
+                       "For Cap and Bracket only, what did they use together compared to their planned amount?"):
+            row = self.utility_result(self.submit(prompt, files=[name]), "print_log_totals")
+            self.assertIn("50 g planned · 60 g used · 10 g over plan (20.0%)", row["answer"])
+            self.assertNotIn("Row 3", row["answer"])
+            self.assertFalse(row["output"])
+        self.assertEqual(projects.read(self.core, name, "owner"), source)
+
     def test_config_comparison_reports_each_original_and_preserves_attachments(self):
         originals = {"ready.json": b'{"enabled": true}', "invalid.json": b'{"enabled": true,}'}
         names = [self.core.upload(name, raw, "owner") for name, raw in originals.items()]

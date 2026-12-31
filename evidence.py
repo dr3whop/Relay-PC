@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 from typing import Literal
 
-from desk import SIZES, safe_name
+from desk import SIZES, check, safe_name
 from workbook import _QUESTIONS, Report, compute_differences, inspect_log
 
 
@@ -329,6 +329,53 @@ def _answer(facts: Evidence) -> str:
                 label += " over plan" if ratio.numerator_g else " on plan"
         lines.append(f"{label} · {ratio.numerator_g} g ÷ {ratio.denominator_g} g × 100 = {ratio.value}%.")
     return "\n\n".join([*lines, f"Source · {source.name}"])
+
+
+def filtered_totals(question: str, name: str, raw: bytes, selection: dict) -> str:
+    """Sum selected original rows and cite their physical cells."""
+
+    def normalize(text):
+        return " ".join(text.casefold().split())
+
+    prompt = normalize(question)
+    rows = inspect_log(raw, Path(name).suffix.lower())
+    check(len(rows) <= 32, "Use a print log with up to 32 parts for filtered totals.")
+    labels = {}
+    for row in rows:
+        labels.setdefault(normalize(row.part), []).append(row)
+
+    chosen = {}
+    for field, values in selection.items():
+        check(field in ("include", "exclude") and isinstance(values, list) and 0 < len(values) <= 32,
+              "Specify the part names to include or exclude.")
+        matched = set()
+        for value in values:
+            check(isinstance(value, str) and 0 < len(value) <= 120, "Use exact part names from column A.")
+            key = normalize(value)
+            check(len(labels.get(key, ())) == 1 and re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", prompt),
+                  "I couldn't verify one named row. Use unique part names from column A.")
+            matched.add(labels[key][0].row)
+        chosen[field] = matched
+
+    include, exclude = chosen.get("include"), chosen.get("exclude", set())
+    check(bool(chosen) and not (include and include & exclude),
+          "Specify a consistent set of part names to include or exclude.")
+    kept = tuple(row for row in rows if (include is None or row.row in include) and row.row not in exclude)
+    check(bool(kept), "No rows remain after applying the selection.")
+    report = compute_differences(kept)
+    with localcontext() as context:
+        context.prec = 40
+        ratio = _ratio("total plan", report.total, report.planned)
+    detail = [
+        f"- Row {row.row} · {row.part} · B{row.row} planned {row.planned} g · C{row.row} used {row.used} g"
+        for row in kept
+    ]
+    overage = f"{report.total} g over plan" if report.total >= 0 else f"{-report.total} g under plan"
+    percent = (f" ({ratio.value.copy_abs()}%)" if ratio.value is not None
+               else ". Percentage is undefined because the retained plan is zero")
+    heading = (f"**Combined totals for {len(kept)} retained rows**\n\n"
+               f"{report.planned} g planned · {report.used} g used · {overage}{percent}.")
+    return "\n\n".join((heading, "**Retained rows**\n" + "\n".join(detail), f"Source · {name}"))
 
 
 def verify_print_log(question: str, name: str, raw: bytes, *, expected_sha256: str | None = None,
