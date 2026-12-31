@@ -1243,7 +1243,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 log(checked.event)
                 return checked.answer,None
         n=18000//max(1,len(job["files"]))
-        if ext == ".pdf" and mode == "chat" and job.get("origin") == "desktop" and not job["context"].get("offline"):
+        if (ext == ".pdf" and mode in ("chat", "docx")
+                and job.get("origin") == "desktop" and not job["context"].get("offline")):
             from library_ocr import chat_pdf_pages
 
             pdf = chat_pdf_pages(raw, n, cancelled, stage)

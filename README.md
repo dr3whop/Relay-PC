@@ -52,7 +52,7 @@ In paired Chat, ask “Create a photo of a dog” to render a new image with the
 Start in **Chat**. Leave **Auto** on and describe what you need in your own words. Qwen4 35B Ora can handle semantic routing as Relay’s single resident model and choose a tool or plan several steps in order. Open **Workspace** to find your files, Library and saved work. Open **Settings** to check what is ready, connect a model or add tools.
 
 - Ask Relay to check a spreadsheet or look up public information and show you the sources. Hand off the research to Relay’s local writer for a cited Word brief or a PowerPoint deck with presenter notes.
-- Read scanned PDF attachments in Windows PC Chat with page references and review OCR estimates against the original. You can also index local documents in the Library or export a charted Excel workbook.
+- Read scanned PDF attachments in Windows PC Chat with page references and save a Word report from the same scan. Review OCR estimates against the original. You can also index local documents in the Library or export a charted Excel workbook.
 - **Chat and Talk.** Type a question, dictate it or hear a reply. The spoken preview can be shorter than the full reply on screen. **Read aloud** is still available.
 - Work in a folder you grant, use Live Desktop vision to guide or assist an approved Windows task, or review a proposed edit to a local Git project with **Code with Relay**.
 - Ask “Summarize my clipboard” or “Copy that to clipboard” in Personal Auto. Attach or index local HTML, or let Relay try Markdown if its usual Office or PDF reader finds no text. Approve any package that Relay needs to add to its own Python environment. [Optional tool setup](docs/BUILD.md#optional-local-tools)

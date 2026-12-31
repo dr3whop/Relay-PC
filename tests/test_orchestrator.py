@@ -1678,8 +1678,10 @@ class Jobs(TestCase):
         stats = inspect_mesh(projects.read(self.core, second["output"], projects.OWNER), ".stl")
         self.assertEqual([264, 252, 14.4], [round(x, 1) for x in stats["dimensions"]])
 
-    def test_chat_pdf_passes_physical_page_evidence_without_indexing(self):
+    def test_chat_pdf_passes_physical_page_evidence_to_word_followup_without_indexing(self):
         from pypdf import PdfWriter
+        from docx import Document
+        from orchestrator import UtilityRouting
 
         pdf = PdfWriter()
         for _ in range(2):
@@ -1688,15 +1690,23 @@ class Jobs(TestCase):
         pdf.write(payload)
         raw = payload.getvalue()
         name = self.core.upload("scan.pdf", raw, projects.OWNER)
-        with mock.patch("ocr_worker.recognize_page", side_effect=["Serial SCAN-1", "Serial SCAN-2"]) as ocr:
+        reply = "SCAN-1 (scan.pdf, page 1, OCR estimate). SCAN-2 (scan.pdf, page 2, OCR estimate)."
+        with mock.patch("ocr_worker.recognize_page", side_effect=["Serial SCAN-1", "Serial SCAN-2"] * 2) as ocr:
             ticket = self.submit("Read the attached PDF and cite the physical pages.", files=[name])
-            row = self.finish(ticket, "SCAN-1 (scan.pdf, page 1). SCAN-2 (scan.pdf, page 2).")
-        self.assertEqual([call.args[:2] for call in ocr.call_args_list], [(raw, 1), (raw, 2)])
+            row = self.finish(ticket, reply)
+            with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(
+                    ({"tool": "docx", "arguments": {}},))):
+                export = self.submit("Save those findings as a Word report.", topic=row["topic"])
+            word = self.finish(export, reply)
+        self.assertEqual([call.args[:2] for call in ocr.call_args_list], [(raw, 1), (raw, 2)] * 2)
         messages, _ = self.studio.requests[-1]
         self.assertIn("Windows OCR estimate", messages[-1]["content"])
         self.assertIn('"page": 2', messages[-1]["content"])
-        self.assertIn("scan.pdf, page 2", row["answer"])
+        self.assertEqual(row["answer"], reply)
         self.assertFalse(row["output"])
+        self.assertEqual(word["files"], [name])
+        report = Document(io.BytesIO(projects.read(self.core, word["output"], projects.OWNER)))
+        self.assertIn(reply, [paragraph.text for paragraph in report.paragraphs])
         self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
         self.assertEqual([], self.core.many("SELECT id FROM library_sources"))
 
