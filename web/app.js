@@ -3599,7 +3599,7 @@ function updateJumpLatest(){
   const page=$('page');
   const jump=$('jumpLatest');
   jump.hidden=view!=='chat'||!(page.scrollHeight-page.scrollTop-page.clientHeight>=150);
-  if(!jump.hidden&&$('dock').offsetHeight)jump.style.bottom=($('dock').offsetHeight+12)+'px';
+  if(!jump.hidden&&$('dock').offsetHeight)jump.style.setProperty('--jump-bottom',($('dock').offsetHeight+12)+'px');
 }
 $('page').addEventListener('scroll',updateJumpLatest,{passive:true});
 $('jumpLatest').addEventListener('click',()=>{

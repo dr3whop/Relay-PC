@@ -25,6 +25,13 @@ html #shell .mobile-camera{display:none!important}
   #shell{padding:var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left)}
   #gate{padding:max(16px,var(--edge-top)) max(16px,var(--edge-right)) max(16px,var(--edge-bottom)) max(16px,var(--edge-left))}
   #mainView,#page,#sidebar{min-height:0}
+  /* Anchor the overlay to the end of the chat viewport as the dock and bottom bar resize. */
+  #jumpLatestAnchor{display:block;position:relative;flex:none}
+  #jumpLatest{
+    bottom:8px;right:auto;inset-inline-end:12px;width:44px;height:44px;padding:0;
+    display:grid;place-items:center;border-radius:12px;color:var(--green);background:var(--panel)
+  }
+  #jumpLatest svg{width:20px;height:20px}
   #sidebar footer,#snack,#talkDock{padding-bottom:8px}
   #dock:not(:empty){
     max-height:60dvh;max-height:calc(var(--relay-visible-height,100dvh) * .6);

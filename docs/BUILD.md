@@ -1360,6 +1360,8 @@ See [the local control plan and checks](LIVE_DESKTOP.md), [the overlay](LIVE_OVE
 
 [Shell layout](../web/shell-layout.js) moves the same navigation controls between the desktop rail, compact header and mobile bottom bar. [Shell styles](../web/shell-layout.css) apply the supplied dark concept’s palette through the existing theme variables. Today mounts the original composer in a persistent region and refreshes the read-only cards around it. The backend still authorizes every action through the current project and device session.
 
+In Chat, `web/app.js:updateJumpLatest` shows the jump button when the message viewport is at least 150 px from the bottom. The desktop layout uses the measured dock height. The mobile stylesheet positions the shared ChevronDown button above the end of the message viewport, which moves with the composer, bottom navigation and shell safe-area padding. The paired WebKit audit covers the accessible button, placement before and after composer growth, tap, and visibility at the bottom and outside Chat. Revert the web changes together to restore the previous placement. No profile migration is required.
+
 Run `node --test tests/test_appearance.js tests/test_assistant_center.js tests/test_shell_experience.js`, `Check.cmd --no-pause` and `python tests/mobile_webkit_audit.py`. Use `--today-edge` for 1440×900 and 1280×800. Verify paired iPhone behavior over private HTTPS separately. **Use previous layout** in PC Appearance restores the prior shell on this browser. Reverting the shell commit needs no data migration.
 
 ## Recovery Center
