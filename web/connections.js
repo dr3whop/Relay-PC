@@ -109,6 +109,7 @@ function setupConnections(ready=()=>true){
         <label>Other Python files<textarea id="repoSupport" maxlength="730" rows="3" spellcheck="false" placeholder="tax.py"></textarea></label>
         <p class="small">Add up to four dependencies, one path per line. Tests can use the selected files and part of the Python standard library.</p>
       </div></details>
+      <label class="row"><input type="checkbox" id="repoJournal"><span>Keep a private repair journal</span></label>
       <label class="row"><input type="checkbox" id="repoSave" disabled><span>Save without review if the selected tests pass</span></label>
       <p class="small">Only skip review for trusted changes. Tests can miss bugs and unsafe behavior.</p>
       <button type="button" class="primary" data-connection="code" id="repoRun">Check &amp; review</button>
@@ -282,8 +283,9 @@ function setupConnections(ready=()=>true){
       const support=$('repoSupport').value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
       if(!prompt||!path)return notify('Enter the change and a relative Python file path.');
       if(support.length>4)return notify('Choose up to four other Python files.');
-      const save=!!test&&!$('repoSave').disabled&&$('repoSave').checked;
-      const body={...context,...inspected,prompt,path,symbol,test,support,save};
+      const journal=$('repoJournal')?.checked===true;
+      const save=!journal&&!!test&&!$('repoSave').disabled&&$('repoSave').checked;
+      const body={...context,...inspected,prompt,path,symbol,test,support,save,...(journal?{journal:true}:{})};
       const signature=JSON.stringify(body);
       if(submission?.signature!==signature)submission={signature,
         requestId:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
@@ -368,7 +370,7 @@ function setupConnections(ready=()=>true){
       if(!active()||!inspected)return;
       const save=$('repoSave');
       if(event.target!==save)save.checked=false;
-      save.disabled=!$('repoTest').value.trim();
+      save.disabled=$('repoJournal')?.checked===true||!$('repoTest').value.trim();
       $('repoRun').textContent=save.checked?'Test & save':'Check & review';
     });
     panel.addEventListener('change',event=>{

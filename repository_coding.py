@@ -36,8 +36,11 @@ _FENCE = "```"
 
 def submit(core, session, data):
     """Use the normal queue, moving the draft grant once, even on a lost response."""
-    check(data.keys() == _FIELDS and type(data["prompt"]) is str and len(data["prompt"]) <= 2000
-          and data["requestId"] is not None, "Enter a coding request of up to 2,000 characters.")
+    check(data.keys() in (_FIELDS, _FIELDS | {"journal"}) and type(data["prompt"]) is str
+          and len(data["prompt"]) <= 2000 and data["requestId"] is not None,
+          "Enter a coding request of up to 2,000 characters.")
+    check(type(data.get("journal", False)) is bool and not (data.get("journal") and data["save"]),
+          "Journal repairs require review before saving.")
     request, digest = projects.request_key(data)
     with core.lock:
         project_spaces.require_current(core, session, projects.OWNER, session.get("_version", 0))
@@ -334,7 +337,7 @@ def _candidate(original, focus, replacement):
     return before + "".join(shifted) + after
 
 
-def _save(core, job, plan, answer, *, cancelled=None):
+def _save(core, job, plan, answer, *, cancelled=None, journal_claim=None):
     """The same locked, single-publication path handles approval and explicit test-and-save."""
     spec = job["context"]["repository"]
     root = _authorize(core, job)
@@ -342,11 +345,19 @@ def _save(core, job, plan, answer, *, cancelled=None):
     stamp, files = _snapshot(root, spec)
     expected = stamp["hashes"][path]
     check(plan["kind"] == "repository" and plan["path"] == path and plan["test"] == spec["test"], _CHANGED)
-    raw = plan["content"].encode("utf-8")
-    if (files[path] or b"").startswith(b"\xef\xbb\xbf"):
-        raw = b"\xef\xbb\xbf" + raw
+    if journal_claim is None:
+        raw = plan["content"].encode("utf-8")
+        if (files[path] or b"").startswith(b"\xef\xbb\xbf"):
+            raw = b"\xef\xbb\xbf" + raw
+        restore = {}
+    else:
+        raw = journal_claim.publish_bytes
+        restore = dict(job["context"]["codeRestore"])
+        check(restore["operationId"] == journal_claim.operation_id
+              and restore["beforeSha256"] == (expected or None)
+              and sha256(raw).hexdigest() == journal_claim.publish_sha256, _CHANGED)
     checkpoint = repository_checkpoint(root, spec["commit"], branch=spec["branch"])
-    restore = dict(checkpoint, path=path, backup="", created=files[path] is None, status="applying")
+    restore.update(checkpoint, path=path, backup="", created=files[path] is None, status="applying")
     meta = dict(job["context"], codeRestore=restore)
     core.update(job["id"], state="applying", plan=None, context=json.dumps(meta))
 
@@ -359,6 +370,9 @@ def _save(core, job, plan, answer, *, cancelled=None):
         if cancelled is not None and cancelled():
             raise Stopped()
         check(_authorize(core, job) == root, _CHANGED)
+        if journal_claim is not None:
+            restore["phase"] = "replace_armed"
+            core.update(job["id"], context=json.dumps(meta))
 
     try:
         backup = fs.commit(root, path, raw, expected, core.desk.root / "Backups", before_replace=before_replace)
@@ -372,11 +386,16 @@ def _save(core, job, plan, answer, *, cancelled=None):
     except (OSError, ValueError):
         raise ValueError(_UNVERIFIED) from None
     check(saved == raw, _UNVERIFIED)
+    if journal_claim is not None:
+        observed_ms = core.code_repairs.clock()
+        restore["phase"] = "readback_verified"
+        core.update(job["id"], context=json.dumps(meta))
+        return observed_ms
+    restore["status"] = "verified"
     answer += "\n\nSaved and reopened " + path + "."
     if backup:
         answer += "\nOriginal saved in Relay Backups as " + backup
     answer += "\nGit checkpoint " + checkpoint["tag"] + "."
-    restore["status"] = "verified"
     meta.update(codeDiff=plan["diff"], codePatchSummary=plan.get("patchSummary"))
     core.update(job["id"], state="done", answer=answer, context=json.dumps(meta), plan=None)
 
@@ -393,6 +412,25 @@ def approve(core, job):
 
 
 def execute(core, job, stage, log, cancelled):
+    events = None
+    try:
+        if job["context"].get("repairGoal"):
+            from repository_journal import RunEvents
+
+            events = RunEvents(core, job)
+            job = dict(job, prompt=events.goal_text)
+            def journal_log(_message):
+                return None
+            log = journal_log
+        return _execute(core, job, stage, log, cancelled, events)
+    except Exception as exc:
+        if job["context"].get("repairGoal"):
+            core.code_repairs.end_child(job["context"]["repairGoal"], job["id"],
+                                        stopped=isinstance(exc, Stopped) or cancelled())
+        raise
+
+
+def _execute(core, job, stage, log, cancelled, events):
     spec = job["context"]["repository"]
     path, test = spec["path"], spec["test"]
 
@@ -408,7 +446,8 @@ def execute(core, job, stage, log, cancelled):
     required = tuple(name for name in present if name in raw)
     omitted = [name for name in present if name not in raw]
     created = raw[path] is None
-    original = (raw.pop(path) or b"").decode("utf-8-sig")
+    original_raw = raw.pop(path) or b""
+    original = original_raw.decode("utf-8-sig")
     files = {name: data.decode("utf-8-sig") for name, data in raw.items()}
     draft = original
     focus = _focus(draft, spec["symbol"])
@@ -416,7 +455,7 @@ def execute(core, job, stage, log, cancelled):
     feedback = ""
     log(f"{spec['branch']} · {spec['commit'][:12]} · {path}")
 
-    def trial(source, *, expected=None, expected_evidence=None):
+    def trial(source, slot, *, expected=None, expected_evidence=None):
         guard()
         try:
             result = repository_worker.check_candidate(
@@ -425,7 +464,13 @@ def execute(core, job, stage, log, cancelled):
                 expected_case_evidence=expected_evidence,
             )
         except TimeoutError:
+            if events:
+                events.finish(slot, "timed_out", source)
             raise ValueError("The isolated Python trial timed out. No change was saved.") from None
+        except ValueError:
+            if events:
+                events.finish(slot, "worker_unavailable", source)
+            raise
         guard()
         return result
 
@@ -435,7 +480,11 @@ def execute(core, job, stage, log, cancelled):
     baseline_passed = False
     if test and not created:
         stage("Checking the original against " + test)
-        baseline = trial(original)
+        if events:
+            events.claim(0)
+        baseline = trial(original, 0)
+        if events:
+            events.finish(0, "passed" if baseline["passed"] else "failed", original, baseline)
         baseline_count = baseline["count"]
         baseline_digest = baseline.get("case_digest")
         baseline_evidence = baseline.get("case_evidence")
@@ -448,6 +497,8 @@ def execute(core, job, stage, log, cancelled):
     for attempt in range(1, _ATTEMPTS + 1):
         guard()
         label = f"Attempt {attempt} of {_ATTEMPTS}"
+        if events:
+            events.claim(attempt)
         stage(label + " · Writing " + path)
         messages = _messages(job, excerpt, files, feedback)
         if isinstance(studio, Studio):
@@ -459,15 +510,23 @@ def execute(core, job, stage, log, cancelled):
             candidate = _candidate(draft, focus, replacement)
             check(candidate != original, "The proposal was identical. Return the requested change.")
         except ValueError as exc:
+            if events:
+                events.finish(attempt, "invalid_output")
             feedback = str(exc)
             log(label + " · " + feedback)
             continue
         stage(label + " · " + ("Running " + test if test else "Checking syntax"))
-        result = trial(candidate, expected=baseline_digest, expected_evidence=baseline_evidence)
+        result = trial(candidate, attempt, expected=baseline_digest, expected_evidence=baseline_evidence)
         expanded = bool(baseline_evidence and result.get("additional_subtests"))
         if result["passed"] and baseline_digest and result.get("case_digest") != baseline_digest and not expanded:
             result = dict(result, passed=False, output="The executed test cases differ from the baseline.")
-        if not result["passed"] or result["count"] < baseline_count:
+        accepted = result["passed"] and result["count"] >= baseline_count
+        if events:
+            evidence = result
+            if test and omitted:
+                evidence = dict(result, output=result["output"] + "\nUnselected package initializers: " + ", ".join(omitted))
+            events.finish(attempt, "passed" if accepted else "failed", candidate, evidence)
+        if not accepted:
             try:
                 focus = _focus(candidate, spec["symbol"])
             except ValueError:
@@ -497,7 +556,15 @@ def execute(core, job, stage, log, cancelled):
                   f"{detail} {label}. Risk: {preview['risk']}.")
         with core.lock:
             root = guard()
-            if spec["save"] and baseline_digest and not baseline_passed and not expanded and result["count"] > 0:
+            if events:
+                _snapshot(root, spec)
+                publish = candidate.encode("utf-8")
+                if original_raw.startswith(b"\xef\xbb\xbf"):
+                    publish = b"\xef\xbb\xbf" + publish
+                events.review(attempt, publish, plan["diff"])
+                core.update(job["id"], state="review", plan=None,
+                            answer="Open the repair journal to review the proposed change.")
+            elif spec["save"] and baseline_digest and not baseline_passed and not expanded and result["count"] > 0:
                 _save(core, job, plan, answer, cancelled=cancelled)
             else:
                 _snapshot(root, spec)

@@ -24,7 +24,8 @@ class MigrationTests(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         # Build a pre-project profile using the application's original schema.
-        with mock.patch.object(projects, "migrate"):
+        with (mock.patch.object(projects, "migrate"),
+              mock.patch("code_repair_journal.Journal.recover_on_startup")):
             old = Relay(self.root, ScriptedStudio())
         try:
             old.desk.store("before.txt", b"original")
@@ -74,18 +75,24 @@ class MigrationTests(TestCase):
     def test_partial_migration_rolls_back_schema_records_and_version(self):
         db = sqlite3.connect(self.root / "relay.sqlite3", isolation_level=None)
         self.addCleanup(db.close)
+        db.execute("PRAGMA foreign_keys=ON")
         before = db.execute("SELECT * FROM jobs").fetchall()
-        with mock.patch.object(projects.operations, "migrate", side_effect=RuntimeError("interruption")):
-            with self.assertRaisesRegex(RuntimeError, "interruption"):
-                projects.migrate(db, self.desk)
-        self.assertFalse(db.in_transaction)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
-        self.assertEqual(db.execute("SELECT * FROM jobs").fetchall(), before)
-        self.assertNotIn("project", {r[1] for r in db.execute("PRAGMA table_info(notes)")})
-        self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='artifacts'").fetchone())
+        for stage in ("operations.migrate", "skill_catalog.migrate"):
+            with self.subTest(stage=stage):
+                with mock.patch(stage, side_effect=RuntimeError("interruption")):
+                    with self.assertRaisesRegex(RuntimeError, "interruption"):
+                        projects.migrate(db, self.desk)
+                self.assertFalse(db.in_transaction)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT * FROM jobs").fetchall(), before)
+                self.assertNotIn("project", {r[1] for r in db.execute("PRAGMA table_info(notes)")})
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertNotIn("artifacts", tables)
+                self.assertNotIn("repair_goals", tables)
         projects.migrate(db, self.desk)
         self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], projects.VERSION)
         self.assertEqual(db.execute("SELECT count(*) FROM artifacts").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT count(*) FROM repair_goals").fetchone()[0], 0)
 
 
 class ProjectBoundaryTests(TestCase):

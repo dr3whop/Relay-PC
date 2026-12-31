@@ -262,13 +262,15 @@ def _oid(value):
 
 
 @contextmanager
-def _pin(path):
+def _pin(path, *, protect_contents=False):
     # Deny rename/delete while the Windows file is checked and read. Open
     # reparse points themselves and never recall offline file content.
     if os.name != "nt":
         yield
         return
-    handle = fs._kernel.CreateFileW(str(path), 0x80, 1, None, 3, 0x00300000, None)
+    # Read access also makes FILE_SHARE_READ exclude concurrent data writers.
+    access = 0x80000000 if protect_contents else 0x80
+    handle = fs._kernel.CreateFileW(str(path), access, 1, None, 3, 0x00300000, None)
     if handle == fs.wt.HANDLE(-1).value:
         raise fs.ctypes.WinError(fs.ctypes.get_last_error())
     try:

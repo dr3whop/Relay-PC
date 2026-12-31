@@ -173,6 +173,28 @@ test('Code never auto-saves syntax checks and a lost acknowledgment reuses the r
   assert.notEqual(p.calls[4].body.requestId,p.calls[2].body.requestId);
 });
 
+test('A private journal request disables automatic saving and remains scoped to the selected repository',async()=>{
+  const p=coding();
+  p.nodes.repoJournal={checked:false};
+  p.ctx.current='chat1';
+  await p.open(true);
+  await p.click('git',1);
+  assert.match(p.html(),/Keep a private repair journal/);
+  p.nodes.repoTest.value='tests/test_billing.py';
+  p.nodes.connectionPanel.input({target:p.nodes.repoTest});
+  p.nodes.repoSave.checked=true;
+  p.nodes.repoJournal.checked=true;
+  p.nodes.connectionPanel.input({target:p.nodes.repoJournal});
+  assert.equal(p.nodes.repoSave.checked,false);
+  assert.equal(p.nodes.repoSave.disabled,true);
+  await p.click('code');
+  const {route,body}=p.calls.at(-1);
+  assert.equal(route,'repository');
+  assert.deepEqual({journal:body.journal,save:body.save,root:body.root,topic:body.topic},
+    {journal:true,save:false,root:'folder',topic:'chat1'});
+  assert.equal(p.calls.some(call=>call.route==='access'),false);
+});
+
 test('Coding controls require a writable attached branch and Personal on a supported PC',async()=>{
   for(const change of [p=>p.server.folders[1].write=false,p=>p.server.repository.detached=true,
                       p=>p.server.repository.commit=null,p=>p.ctx.data.offline=true,
