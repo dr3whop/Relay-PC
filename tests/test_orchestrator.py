@@ -3944,6 +3944,34 @@ class Jobs(TestCase):
             self.assertIn("Uncached. No stored result to verify.", row["answer"])
         self.web.assert_not_called()
 
+    def test_csv_followups_bind_an_adjacent_original_after_export_and_an_exact_name(self):
+        from orchestrator import UtilityRouting
+
+        print_log = self.core.upload("runs.csv", b"Part,Planned_g,Used_g\nFork,54,51\n", "owner")
+        other = self.core.upload("counts.csv", b"Run,Units\nJade,141\nIndigo,220\n", "owner")
+        completed = self.finish(self.submit("Read the attached CSV.", files=[print_log]), "Source read.")
+        self.core.sql("UPDATE jobs SET mode='xlsx',output='Reviewed copy.xlsx' WHERE id=?", completed["id"])
+
+        def select_file(core, model, prompt, context, names, stopped, **options):
+            file = other if "counts.csv" in prompt else print_log
+            self.assertIn("file", names)
+            self.assertIn(file, context)
+            return UtilityRouting(({"tool": "file", "arguments": {"file": file}},))
+
+        with mock.patch("orchestrator._utility_steps", side_effect=select_file):
+            result = self.submit("Which part used less than planned in the attached log?", topic=completed["topic"])
+            self.assertEqual(self.core.job(result["id"])["files"], [print_log])
+            self.finish(result, "Fork used 3 g less.")
+            (self.core.desk.root / "Files" / print_log).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "attachment changed"):
+                self.submit("Which part used less than planned again?", topic=completed["topic"])
+
+        fresh_log = self.core.upload("separate.csv", b"Run,Units\nCopper,40\n", "owner")
+        combined = self.finish(self.submit("Read the attached files.", files=[fresh_log, other]), "Sources read.")
+        with mock.patch("orchestrator._utility_steps", side_effect=select_file):
+            ticket = self.submit("I meant counts.csv. Give just its total units.", topic=combined["topic"])
+            self.assertEqual(self.core.job(ticket["id"])["files"], [other])
+
     def test_conversation_followups_do_not_pick_an_old_file_over_a_new_answer(self):
         self.core.desk.store("notes.txt",b"A note.",upload=True)
         old=self.submit("Read notes.txt")

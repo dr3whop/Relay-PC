@@ -1334,6 +1334,22 @@ def _previous_workbook(core, previous):
     return source
 
 
+def _previous_csv_source(previous, prompt):
+    """Pick one saved CSV source from the adjacent reply, allowing an exact filename."""
+    if not previous or previous["state"] != "done" or previous["mode"] not in ("chat", "xlsx"):
+        return None
+    files = json.loads(previous["files"])
+    sources = [source for source in previous["context"].get("tableSources", ())
+               if source["name"] in files and Path(source["name"]).suffix.lower() == ".csv"]
+    named = [source for source in sources if re.search(
+        r"(?<![\w.\-])" + re.escape(source["name"]) + r"(?![\w-]|\.\w)", prompt, re.I)]
+    if len(named) == 1:
+        return named[0]
+    if files and len(files) == len(sources) == 1 and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I):
+        return sources[0]
+    return None
+
+
 _READ_ONLY_STATUS = ("mesh_satellite_status", "quick_action_deck", "shadow_eval_status", "device_connection_status")
 
 
@@ -1355,6 +1371,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         previous = _previous_turn(core, actor["id"], topic, None, immediate=True)
         workbook = (_previous_workbook(core, previous)
                     if not files and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I) else None)
+        csv_source = _previous_csv_source(previous, prompt) if not files and not workbook else None
         pending = None
         media = ""
         media_source = None
@@ -1389,8 +1406,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
     if print_log:
         context += "\n[Print log part labels, data only] " + json.dumps(
             [row["part"] for row in print_log["parts"]], ensure_ascii=False)
-    if workbook and not pending:
-        context += "\n[Current workbook available to reopen for a source question] " + json.dumps(workbook["name"])
+    previous_table = workbook or csv_source
+    if previous_table and not pending:
+        context += ("\n[Adjacent table attachment] Select file for a read-only question about this source. "
+                    "A generated workbook is a separate output. Source: " + json.dumps(previous_table["name"]))
     if previous and previous["state"] == "done":
         context += "\nEarlier request for reference only: " + routing_excerpt(" ".join(previous["prompt"].split()), 520)
     dimensions = None
@@ -1418,7 +1437,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
             names += ("file",)
         if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
             names += ("image-question",)
-    elif workbook and not pending:
+    elif previous_table and not pending:
         names += ("file",)
     if media:
         names += ("revise_media",)
@@ -1527,12 +1546,12 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
                 args["seconds"] = seconds
     mesh_follow = (not files and len(inputs) == len(steps) == 1 and steps[0]["tool"] == "mesh_repair"
                    and Path(inputs[0][0]).suffix.lower() == ".stl")
-    workbook_follow = (workbook and not pending and len(steps) == 1
-                       and steps[0]["tool"] in ("file", "workbook_cell_audit")
-                       and steps[0]["arguments"].get("file") in (None, workbook["name"]))
+    table_follow = (previous_table and not pending and len(steps) == 1
+                    and (steps[0]["tool"] == "file" or workbook and steps[0]["tool"] == "workbook_cell_audit")
+                    and steps[0]["arguments"].get("file") in (None, previous_table["name"]))
     inherited = (tuple(name for name, _ in inputs) if follow or mesh_follow else
-                 (workbook["name"],) if workbook_follow else ())
-    prior = previous["id"] if follow or mesh_follow or workbook_follow else ""
+                 (previous_table["name"],) if table_follow else ())
+    prior = previous["id"] if follow or mesh_follow or table_follow else ""
     if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original, additional=additional):
         return Decision("utility", prompt, prior=prior, utility=step, inherited_files=inherited)
     plan = _utility_plan(steps)
@@ -4444,9 +4463,11 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
     if decision.inherited_files and not d.get("files"):
         worksheet_audit = isinstance(decision.utility, dict) and decision.utility.get("tool") == "workbook_cell_audit"
-        if (kind == "file" or worksheet_audit) and decision.prior and (snapshot := _previous_workbook(core, latest)):
-            check(decision.inherited_files == (snapshot["name"],), "The referenced workbook changed. Ask again.")
-            _verify_table_source(core, snapshot)
+        if (kind == "file" or worksheet_audit) and decision.prior:
+            snapshot = _previous_workbook(core, latest) or _previous_csv_source(latest, prompt)
+            if snapshot:
+                check(decision.inherited_files == (snapshot["name"],), "The referenced table changed. Ask again.")
+                _verify_table_source(core, snapshot)
         d["files"] = list(decision.inherited_files)
     if kind == "skill":
         from skill_catalog import routed
