@@ -78,6 +78,12 @@ Open Personal → Settings → Connections → Integration Studio. Preview, save
 
 Run `python -m unittest tests.test_integration_manifest tests.test_integration_conformance tests.test_mcp_bridge tests.test_connections tests.test_api_workbench`, the Edge/WebKit audits, and `Check.cmd --no-pause`. Test local fixtures with no real device credentials, validate the typed result handoff, and replay the measured 28 route and 8 chain cases on the resident model.
 
+## PC health and reply timing
+
+`system_watchdog.collect_system_health_snapshot` timestamps collection in UTC and reads free VRAM directly from the existing NVIDIA query. Missing readings stay unavailable. `desk.tool_result_markdown` formats the same fields for PC Chat without changing the raw JSON or paired connection view. `model.run_job` asks for each requested result once and recognizes a one-sentence format at either end of a plain request. It keeps the existing reasoning and recovery path.
+
+Run the watchdog, Personal orchestration and model checks. Compare matched authenticated Chrome turns using submit, first visible reply, visible completion and Stop-to-ready timings. Check answer accuracy and local dependency fallbacks. Reverting the source changes restores the previous text and diagnostics, with no profile migration.
+
 ## Verified workbook handoffs
 
 The Excel destination binder in `output_names.workbook_destination` recognizes a named output clause after Excel export has been selected. `orchestrator.source_files` resolves inputs within the PC actor and project. An ambiguous referenced turn requires a named or attached source. For standard print logs, `model._checked_print_workbook` asks Ora for a typed list of retained physical rows and uses the original attachment for all values. `workbook.write_formula_copy` generates native formulas for the two sums, difference and ratio of totals. It reopens both formula and cached-value views before review and at export. The original source is rechecked at approval, and the operation requires one-time review. `desk.sheet_preview` exposes stored formulas and cache state without evaluating user formulas.

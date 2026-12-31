@@ -369,7 +369,7 @@ Use these tools to check printers, devices, files and PC status.
 | `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
 | `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |
 | `quick_action_deck` | Pending quick-action review count and the location of the drawer. Available in Personal on the PC. Chat reads review status; the drawer handles confirmations. | bluetooth_audio_switcher, google_home_bridge, bambu_printer_bridge |
-| `pc_health` | PC snapshot with CPU, RAM, GPU and process readings, or paired connection status. Read-only. Hardware readings and raw JSON stay on the PC. | — |
+| `pc_health` | PC readings with sample time and free VRAM, or paired connection status. Read-only. Hardware readings and raw JSON stay on the PC. | — |
 | `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
 | `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
 | `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |

@@ -193,7 +193,7 @@ TOOLS = {
         scope="Available in Personal on the PC. Chat reads review status; the drawer handles confirmations.",
         downstream=('bluetooth_audio_switcher', 'google_home_bridge', 'bambu_printer_bridge')),
     "pc_health": _tool("Report CPU usage, GPU temperatures and Windows process resource usage.",
-        output="PC snapshot with CPU, RAM, GPU and process readings, or paired connection status.",
+        output="PC readings with sample time and free VRAM, or paired connection status.",
         scope="Read-only. Hardware readings and raw JSON stay on the PC.",
         downstream=()),
     "diagram": _tool("Draw an architecture diagram or flowchart as an exportable Mermaid preview.", source=_TEXT,

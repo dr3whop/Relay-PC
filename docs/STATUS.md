@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### PC diagnostics and concise replies
+
+PC health reports the UTC sample time and free VRAM when the driver supplies it. Short chat answers put the requested values in one place and honor an explicit one-sentence format.
+
 ### Verified workbook handoffs
 
 An Excel request can reuse an unambiguous source from its PC conversation and name a separate output. Checked print-log exports verify retained rows, formulas and totals before review. Workbook inspection identifies formulas with no cached value.

@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 import subprocess
 import unittest
@@ -66,8 +67,8 @@ class SystemWatchdogTests(unittest.TestCase):
         inaccessible.memory_info.side_effect = ProcessError
         run.side_effect = [
             SimpleNamespace(stdout=(
-                'GPU-a, 0, "Example, GPU", 87, 97, 950, 1000\n'
-                "GPU-b, 1, Cool GPU, 40, 20, 100, 2000\n"
+                'GPU-a, 0, "Example, GPU", 87, 97, 950, 1000, 31\n'
+                "GPU-b, 1, Cool GPU, 40, 20, 100, 2000, 1850\n"
             )),
             SimpleNamespace(stdout="GPU-b, 12, Browser, 40\nGPU-a, 11, Renderer, 800\n"),
         ]
@@ -82,6 +83,8 @@ class SystemWatchdogTests(unittest.TestCase):
         self.assertEqual(snapshot["gpus"][0]["name"], "Example, GPU")
         self.assertEqual(snapshot["gpus"][0]["vram_used_percent"], 95)
         self.assertEqual(snapshot["gpus"][1]["temperature_c"], 40)
+        self.assertEqual([gpu["vram_free_mib"] for gpu in snapshot["gpus"]],[31,1850])
+        self.assertEqual(datetime.fromisoformat(snapshot["captured_at_utc"]).utcoffset().total_seconds(),0)
         ranks = snapshot["top_processes"]
         self.assertEqual([(row["pid"], row["cpu_percent"]) for row in ranks["cpu"]],
                          [(11, 50), (12, 25)])
@@ -112,6 +115,7 @@ class SystemWatchdogTests(unittest.TestCase):
         self.assertEqual(gpu["temperature_c"], 42)
         self.assertIsNone(gpu["utilization_percent"])
         self.assertIsNone(gpu["vram_used_percent"])
+        self.assertIsNone(gpu["vram_free_mib"])
         entry, = snapshot["top_processes"]["vram"]
         self.assertEqual(entry["pid"], 12)
         self.assertEqual(entry["vram_used_mib"], 35)

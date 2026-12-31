@@ -2,6 +2,7 @@
 
 import csv
 import ctypes
+from datetime import datetime, timezone
 from functools import lru_cache
 import os
 import shutil
@@ -222,15 +223,15 @@ def _collect_gpus(executable):
     if executable is None:
         return []
     rows = _query_nvidia(
-        executable, "uuid,index,name,temperature.gpu,utilization.gpu,memory.used,memory.total"
+        executable, "uuid,index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,memory.free"
     )
     gpus = []
     for row in rows or ():
-        if len(row) != 7:
+        if len(row) not in (7, 8):
             continue
-        uuid, index, name, temp, utilization, used, total = row
-        index, temp, utilization, used, total = map(
-            _nonnegative_int, (index, temp, utilization, used, total)
+        uuid, index, name, temp, utilization, used, total, *available = row
+        index, temp, utilization, used, total, free = map(
+            _nonnegative_int, (index, temp, utilization, used, total, available[0] if available else "")
         )
         if index is None or not uuid.strip():
             continue
@@ -242,6 +243,7 @@ def _collect_gpus(executable):
             "utilization_percent": utilization,
             "vram_used_mib": used,
             "vram_total_mib": total,
+            "vram_free_mib": free,
             "vram_used_percent": round(100 * used / total, 1)
             if used is not None and total else None,
         })
@@ -302,8 +304,9 @@ def collect_system_health_snapshot():
     CPU rankings show percentages of total logical CPU capacity over a short sample.
     RAM rankings use resident bytes. GPU process rankings use NVIDIA compute-process
     VRAM in MiB, which drivers may withhold and which excludes graphics-only processes.
-    Missing metrics are None. Warnings use fixed diagnostic thresholds and describe
-    a point-in-time sample.
+    The UTC timestamp marks completion of this snapshot. Free VRAM uses the
+    driver's reading, which can differ from total minus used because of reservations.
+    Missing metrics are None. Warnings use fixed diagnostic thresholds.
     """
     notes = []
     if psutil is None:
@@ -325,6 +328,7 @@ def collect_system_health_snapshot():
         notes.append("NVIDIA compute-process VRAM reporting is incomplete or unavailable on this driver.")
 
     return {
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "cpu": cpu,
         "ram": ram,
         "gpus": gpus,

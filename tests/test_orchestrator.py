@@ -525,8 +525,10 @@ class Jobs(TestCase):
 
     def test_health_result_uses_readable_units_and_supports_explicit_json(self):
         snapshot = {
+            "captured_at_utc": "2026-12-30T21:45:00+00:00",
             "ram": {"total_bytes": 32_000_000_000, "used_percent": 43.8},
-            "gpus": [{"temperature_c": 61.4}],
+            "gpus": [{"temperature_c": 61.4, "vram_free_mib": 1024}],
+            "notes": ["psutil is unavailable. Process CPU and RAM rankings require psutil."],
         }
         with mock.patch("system_watchdog.collect_system_health_snapshot", return_value=snapshot):
             ticket = self.submit("Check my CPU usage and GPU temperature right now")
@@ -534,6 +536,10 @@ class Jobs(TestCase):
             self.assertIn("32 GB", row["answer"])
             self.assertIn("44%", row["answer"])
             self.assertIn("61 °C", row["answer"])
+            self.assertIn("Driver-reported free VRAM", row["answer"])
+            self.assertIn("1.07 GB", row["answer"])
+            self.assertIn("2026-12-30T21:45:00+00:00", row["answer"])
+            self.assertIn("psutil is unavailable", row["answer"])
             self.assertNotIn("total_bytes", row["answer"])
             thread = self.core.thread_data(row["topic"], self.owner)
             self.assertEqual(thread[-1]["toolResult"], "pc_health")
@@ -2643,6 +2649,15 @@ class Jobs(TestCase):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError,"public topic"):
                 self.core.dispatch("submit",dict(mode="chat",autoRoute=True,prompt=prompt,topic=topic),"desktop",actor)
         self.web.assert_not_called()
+
+    def test_sentence_constraint_at_end_of_a_request_is_forwarded_to_the_model(self):
+        first=self.submit("Give the order of the workshop tasks.")
+        self.finish(first,"A before C.")
+        revised=self.submit("Correction: C takes one day. Give the workday range in one sentence.",topic=first["topic"])
+        self.finish(revised,"C runs on day three.")
+        messages,tools=self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertIn("Return exactly one sentence",messages[0]["content"])
 
     def test_workbook_destination_keeps_only_the_authorized_preceding_source(self):
         first=self.core.desk.store("previous.csv",b"Part,Planned_g,Used_g\nA,2,3",upload=True)

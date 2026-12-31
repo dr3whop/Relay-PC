@@ -52,7 +52,8 @@ def tool_result_markdown(value, prompt="", *, title=""):
     if wants_raw_tool_result(prompt):
         return "~~~json\n" + json.dumps(value, indent=2, ensure_ascii=False) + "\n~~~"
 
-    labels = {"gpus": "GPUs", "rss_bytes": "Resident memory", "pid": "Process ID"}
+    labels = {"gpus": "GPUs", "rss_bytes": "Resident memory", "pid": "Process ID",
+              "captured_at_utc": "Sample time (UTC)", "vram_free_mib": "Driver-reported free VRAM"}
     units = (("_bytes", 1000 ** 3, " GB", 2), ("_mib", 1000 ** 3 / 1024 ** 2, " GB", 2),
              ("_percent", 1, "%", 0), ("_c", 1, " °C", 0))
     lines = [f"## {title}", ""] if title else []
