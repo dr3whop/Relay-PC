@@ -3558,7 +3558,9 @@ function renderChat(){
      ${!running&&j.movieDraft?movieProgress({...j,shotProgress:null}):''}
      ${running?runningResponse(j):`
      <div class="events">${j.events.filter(e=>!/^Step \d+ of \d+ · /.test(e)).map(e=>`<div>${I('CheckCheck')}${esc(e)}</div>`).join('')}</div>
-     ${show?`<div class="prose reply-prose">${rich(answer)}</div>`:''}
+     ${show?`<div class="prose reply-prose">${rich(answer)}
+       ${['personal','project','paired','offline'].includes(j.capabilityGuide)?
+          `<p><a href="/guide/${j.capabilityGuide}" target="_blank" rel="noopener">Open capability guide</a></p>`:''}</div>`:''}
      ${imageEditResult(j)}
      ${artifactCard(j)}${j.state==='done'?outputCard(j):''}
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}

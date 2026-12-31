@@ -25,7 +25,7 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
 from starlette.requests import Request
-from starlette.responses import Response, JSONResponse, StreamingResponse
+from starlette.responses import Response, JSONResponse, StreamingResponse, HTMLResponse
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from desk import APPS, Desk, SIZES, check
@@ -428,6 +428,8 @@ class Relay:
             meta=json.loads(r.pop("context"))
             if (meta.get("capabilities") or meta.get("capabilityOverview")) and session and r["actor"]==session["id"]:
                 r["capabilityHelp"]=True
+                if meta.get("capabilityRevision"):
+                    r["capabilityGuide"]=meta.get("capabilityOverview")
             if meta.get("visualRevision"):
                 r["renderScene"], r["prompt"] = r["prompt"], meta["visualRevision"]
             if r["mode"]=="code":
@@ -2529,10 +2531,12 @@ class Relay:
         if name=="submit":
             if "skillAuto" in d:
                 check(pc and named,"Use this skill selector from an authorized project chat.")
+            if pc and named:
                 selected=skill_catalog.named_select(self,session,project,d)
                 if selected:
                     return selected
-                d={key:value for key,value in d.items() if key!="skillAuto"}
+                if "skillAuto" in d:
+                    d={key:value for key,value in d.items() if key!="skillAuto"}
             if "autoRoute" in d or "allowDesktopOnce" in d:
                 check(pc,"Use the PC prompt.")
                 return orchestrator.submit(self,session,d)
@@ -3117,6 +3121,12 @@ def make_app(core, request_restart=None):
                 return JSONResponse({"error": "Relay is restarting. Reload in a moment."}, 503)
             if core.offline:
                 check(secure_scope(r)=="desktop",OFFLINE_LIMIT)
+            if path.startswith("/guide/") and r.method=="GET":
+                guide_scope = path.removeprefix("/guide/")
+                allowed = (("offline",) if core.offline else ("personal", "project")) if (
+                    secure_scope(r) == "desktop") else ("paired",)
+                guide = relay_commands.capability_guide_html(guide_scope) if guide_scope in allowed else None
+                return HTMLResponse(guide) if guide is not None else Response(status_code=404)
             if path=="/samples/print-log.csv" and r.method=="GET":
                 sample=ROOT/"docs"/"samples"/"print-log.csv"
                 if sample.is_file():

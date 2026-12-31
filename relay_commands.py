@@ -2,7 +2,7 @@
 import re
 from hashlib import sha256
 from time import perf_counter
-from html import unescape
+from html import escape, unescape
 from pathlib import Path
 from typing import NamedTuple
 
@@ -204,16 +204,33 @@ OVERVIEW_HEADINGS = {
 }
 
 
+def _overview_section(scope, root):
+    root = Path(__file__).resolve().parent if root is None else root
+    return next(_guide_sections(root, CAPABILITY_GUIDE, (OVERVIEW_HEADINGS[scope],)), None)
+
+
 def capability_overview(scope, *, root=None):
     """Return the bundled scope's overview and a fingerprint of the rendered source."""
-    root = Path(__file__).resolve().parent if root is None else root
-    heading = OVERVIEW_HEADINGS[scope]
-    section = next(_guide_sections(root, CAPABILITY_GUIDE, (heading,)), None)
+    section = _overview_section(scope, root)
     if section is None:
         return ("The capability overview for this workspace is unavailable. Open the bundled "
                 "`README.md` or `START_HERE.html` for local guidance."), ""
     revision = sha256(section.text.encode("utf-8")).hexdigest()[:12]
-    return f"**What Relay can do**\n\n{section.text}\n\nSource: `{section.source}` · {heading} · {revision}", revision
+    return f"**What Relay can do**\n\n{section.text}\n\nSource: `{section.source}` · {section.heading} · {revision}", revision
+
+
+def capability_guide_html(scope):
+    """Render only the selected public overview from the bundled user guide."""
+    if scope not in OVERVIEW_HEADINGS or (section := _overview_section(scope, None)) is None:
+        return None
+    heading = escape(section.heading)
+    rows = [line.strip().removeprefix("- ").replace("**", "")
+            for line in section.text.splitlines() if line.strip()]
+    body = "".join(f"<li>{escape(line)}</li>" for line in rows)
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{heading} · Relay guide</title><link rel="stylesheet" href="/style.css">'
+            f'<main class="screen prose"><h1>{heading}</h1><ul>{body}</ul></main></html>')
 
 
 def help_sections(prompt, *, root=None, timings=None):

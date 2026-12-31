@@ -194,13 +194,22 @@ def routed(core,session,project,tool,arguments,data,request_id,routed_key=None):
 
 
 def named_select(core,session,project,data):
-    """Only enter a named project's extra selector when it has an enabled skill."""
-    if core.offline or data.get("mode","chat")!="chat" or data.get("skillAuto") is not True:
+    """Select a project skill or answer a scope question on a plain turn."""
+    if core.offline or data.get("mode","chat")!="chat":
         return None
-    check(not any(data.get(key) for key in ("draft","branch","due","targets","links","window","saveCopy","option","assistantProfile")),
-          "Use an ordinary project chat to select a skill.")
-    enabled=catalog(core,session,project)
-    if not enabled:
+    submitted_at = time()
+    wants_skill = data.get("skillAuto") is True
+    if any(data.get(key) for key in ("draft","branch","due","targets","links","window","saveCopy","option","assistantProfile")):
+        check(not wants_skill, "Use an ordinary project chat to select a skill.")
+        return None
+    from relay_commands import help_overview_request
+
+    prompt = data.get("prompt")
+    if isinstance(prompt, str) and help_overview_request(prompt):
+        return None  # Explicit Help follows the fast path in Relay.submit.
+    enabled=catalog(core,session,project) if wants_skill else {}
+    names=(*enabled, *(("help_overview","snippet_vault") if not data.get("files") else ()))
+    if not names:
         return None
     from checked_planning import select_tools
     from model import Studio
@@ -215,15 +224,26 @@ def named_select(core,session,project,data):
     try:
         with core.gpu.reserve(secrets.token_hex(12),"chat",cancelled=core.stopping.is_set,timeout=10) as lease:
             client=core.studio
-            raw=select_tools(prompt,json.dumps([Path(name).suffix.lower() for name in files]),
+            context = "Named Project Space. No file is attached."
+            if files:
+                context = json.dumps([Path(name).suffix.lower() for name in files])
+            raw=select_tools(prompt,context,
                 lambda rules,inputs,schema:client.classify_tool_intent(client.primary_model,(),rules,inputs,schema,
                     lease.cancelled,monotonic()+10,max_tokens=40),
-                names=tuple(enabled),additional=enabled,route_pass=1,max_steps=2)
+                names=names,additional=enabled,route_pass=1,max_steps=2,scoped_catalog=True)
     except (OSError,ValueError,Busy,Cancelled):
         return None
-    if raw and len(raw[0])==1 and raw[0][0]["tool"] in enabled:
+    if raw and len(raw[0])==1:
         step=raw[0][0]
-        return routed(core,session,project,step["tool"],step["arguments"],data,data.get("requestId"))
+        if step["tool"] in ("help_overview","snippet_vault"):
+            request={key:value for key,value in data.items() if key!="skillAuto"}
+            if step["tool"]=="help_overview" and not step["arguments"]:
+                return core.submit(request,session,help_overview=True,help_submitted_at=submitted_at)
+            if step["tool"]=="snippet_vault":
+                return core.submit(request,session,skill_message=(
+                    "Snippet Vault is available in Personal on this PC. Switch to Personal to use a saved template."))
+        if step["tool"] in enabled:
+            return routed(core,session,project,step["tool"],step["arguments"],data,data.get("requestId"))
     return None
 
 
