@@ -614,6 +614,68 @@ class Jobs(TestCase):
         select.assert_not_called()
         self.web.assert_not_called()
 
+    def test_semantic_refinement_rewrites_the_literal_draft_with_no_tools(self):
+        draft = "Compare three fictional bins under $20 each. Use supplied pricing only. Do not browse."
+        prompt = "Help me refine this prompt without running it: " + draft
+        from orchestrator import UtilityRouting
+
+        selection = UtilityRouting((
+            dict(tool="refine_prompt", arguments={"text": "Compare three bins."}),
+            dict(tool="service_probe", arguments={}),
+        ))
+        rewritten = "Compare three fictional bins under $20 each using only supplied pricing. Do not browse."
+        with (mock.patch("orchestrator._utility_steps", return_value=selection),
+              mock.patch("api_workbench.probe_local_endpoint") as probe):
+            row = self.finish(self.submit(prompt), "**Rewritten Prompt:**\n\n" + rewritten)
+        probe.assert_not_called()
+        self.assertEqual(row["answer"], rewritten)
+        self.assertFalse(row["output"])
+        messages, tools = self.studio.requests[-1]
+        self.assertFalse(tools)
+        self.assertEqual(draft, json.loads(messages[1]["content"])["draft"])
+        self.assertEqual(len(self.studio.requests), 1)
+        self.web.assert_not_called()
+
+    def test_natural_connection_status_uses_saved_checks_instead_of_help(self):
+        from connections import _device_pref
+        from orchestrator import UtilityRouting
+
+        self.core.persist(_device_pref("comfyui"), json.dumps({
+            "status": "connected", "checked": time.time(),
+            "details": {"address": "http://hidden.invalid", "activity": "private-job"},
+        }))
+        step = dict(tool="device_connection_status", arguments={})
+        with (mock.patch("orchestrator._utility_steps", return_value=UtilityRouting((step,))) as select,
+              mock.patch("relay_commands.help_sections", side_effect=AssertionError("Status should skip help"))):
+            row = self.utility_result(self.submit(
+                "What's connected to Relay right now? Give connection status only."), "device_connection_status")
+        self.assertIn("device_connection_status", select.call_args.args[4])
+        self.assertIn("ComfyUI · last test passed", row["answer"])
+        self.assertIn("needs setup", row["answer"])
+        self.assertNotIn("hidden.invalid", row["answer"])
+        self.assertNotIn("private-job", row["answer"])
+        self.assertFalse(self.studio.requests)
+        self.web.assert_not_called()
+
+    def test_paired_natural_connection_status_returns_only_saved_state(self):
+        from model import Studio
+        from orchestrator import UtilityRouting
+
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        ticket = self.core.dispatch("submit", {"prompt": "What's connected to Relay right now?"}, scope, phone)
+        self.core.studio = Studio()
+        step = dict(tool="device_connection_status", arguments={})
+        with (mock.patch("orchestrator._route_utility", return_value=UtilityRouting((step,))) as select,
+              mock.patch("connections.device_cards", return_value=[dict(name="ComfyUI", status="offline")]) as cards):
+            self.assertTrue(self.core.process_one())
+        row = self.core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        self.assertIn("ComfyUI · last test failed", row["answer"])
+        self.assertEqual(select.call_args.args[4], ("help_overview", "device_connection_status"))
+        cards.assert_called_once_with(self.core)
+
     def test_explicit_text_plans_skip_utility_routing(self):
         prompts = (
             "help me plan a small weekend yard sale. i have saturday morning to set up and only 40 bucks. "

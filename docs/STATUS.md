@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Prompt refinement and connection status
+
+Prompt refinement returns text ready to copy. Natural connection questions read the same saved checks as the Connections screen, including setup status.
+
 ### Folder scan and duplicate cleanup
 
 Personal Chat uses the requested minimum file size in the folder scan report. A cleanup preview can retain a named original, list its exact duplicates and estimate potential space savings without changing the folder.

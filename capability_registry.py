@@ -218,7 +218,8 @@ TOOLS = {
     "service_probe": _tool("Check whether an explicitly named local service is responding, such as LM Studio or ComfyUI.", url=_URL,
         output="A plain-English summary of the local service response and its HTTP status when available.", scope="Probes an explicitly supplied local service.",
         downstream=()),
-    "refine_prompt": _tool("Clarify a complex or underspecified request and turn it into an actionable prompt.", text=_TEXT,
+    "refine_prompt": _tool("Rewrite a draft prompt into copy-ready instructions without carrying it out.",
+        text=("string", "The draft prompt to revise, preserving the user's constraints."),
         output="An actionable revised prompt.", scope="Rewrites the supplied request without executing it.",
         downstream=()),
     "stl_cad_generator": _tool("Build a new downloadable STL from a measured solid shape or render an attached "
@@ -345,7 +346,8 @@ TOOLS = {
                    scene=("string", "Scene or action to show."), seconds=("integer", "1, 5 or 10 seconds."),
         output="A generated short video artifact.", scope="Requires a configured local video service and an allowed duration.",
         downstream=('revise_media',)),
-    "device_connection_status": _tool("Report the most recent verified status of configured device connections.",
+    "device_connection_status": _tool("Report current saved device connection status in Relay, including which connections need setup. "
+        "Use the last verified checks, without probing devices or giving setup instructions.",
         output="Connection state without addresses, credentials or device activity.", scope="Read-only Personal or paired Chat status.",
         downstream=()),
     "generate_image": _tool("Synthesize a new still image from a visual description.", scene=_TEXT,
