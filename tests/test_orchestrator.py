@@ -3794,6 +3794,57 @@ class Jobs(TestCase):
         self.pages.assert_not_called()
         self.web.assert_not_called()
 
+    def test_workbook_followups_reopen_the_adjacent_source_and_reject_a_stale_revision(self):
+        from openpyxl import Workbook
+        from orchestrator import UtilityRouting
+
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Report"
+        sheet["C2"] = 7
+        sheet["C4"] = "=SUM(C2:C3)"
+        with io.BytesIO() as stream:
+            book.save(stream)
+            raw = stream.getvalue()
+        book.close()
+        name = self.core.upload("audit.xlsx", raw, "owner")
+        other = self.core.upload("other.xlsx", raw, "owner")
+        self.finish(self.submit("Inspect the stored cells in this workbook.", files=[other]), "Other audit.")
+        first = self.finish(self.submit("Inspect the stored cells in this workbook.", files=[name]), "First audit.")
+        topic = first["topic"]
+
+        def route_workbook(core, model, prompt, context, names, stopped, **options):
+            self.assertIn("file", names)
+            self.assertIn("audit.xlsx", context)
+            self.assertNotIn("other.xlsx", context)
+            return UtilityRouting(({"tool": "file", "arguments": {}},))
+
+        with mock.patch("orchestrator._utility_steps", side_effect=route_workbook):
+            for prompt in ("And what number was actually saved for C4 in that workbook?",
+                           "What is the material cost per gram? Use only that workbook."):
+                row = self.finish(self.submit(prompt, topic=topic), "Checked Report from audit.xlsx.")
+                self.assertEqual(row["files"], [name])
+                messages = self.studio.requests[-1][0]
+                self.assertIn("cite the inspected worksheet", messages[0]["content"])
+                self.assertIn("does not identify who or what wrote it", messages[0]["content"])
+                material = messages[-1]["content"]
+                self.assertIn("audit.xlsx", material)
+                self.assertIn("=SUM(C2:C3)", material)
+                self.assertIn("uncached", material)
+                self.assertNotIn("other.xlsx", material)
+            (self.core.desk.root / "Files" / name).write_bytes(raw + b"changed")
+            with self.assertRaisesRegex(ValueError, "attachment changed"):
+                self.submit("Check the stored number in that workbook again.", topic=topic)
+        with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(
+                ({"tool": "workbook_cell_audit", "arguments": {"file": other, "cells": ["C4"]}},))):
+            other_topic = self.finish(self.submit("Inspect this workbook.", files=[other]), "Other audit.")["topic"]
+            row = self.utility_result(self.submit("Was a number saved for C4?", topic=other_topic),
+                                      "workbook_cell_audit")
+            self.assertEqual(row["files"], [other])
+            self.assertIn("Report!C4", row["answer"])
+            self.assertIn("Uncached. No stored result to verify.", row["answer"])
+        self.web.assert_not_called()
+
     def test_conversation_followups_do_not_pick_an_old_file_over_a_new_answer(self):
         self.core.desk.store("notes.txt",b"A note.",upload=True)
         old=self.submit("Read notes.txt")

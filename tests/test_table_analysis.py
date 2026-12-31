@@ -134,6 +134,21 @@ class TableTests(TestCase):
         with self.assertRaisesRegex(ValueError, "A5"):
             self.analyze(packed(source), TOTAL)
 
+    def test_workbook_cell_audit_distinguishes_cache_formula_and_blank(self):
+        source = book()
+        source.active.append(("Total", "=SUM(B2:B4)", "=SUM(C2:C4)"))
+        raw = cached(packed(source), "C5", 700)
+        selected = {"cells": ["B5", "C5", "D5"], "worksheet": "log.xlsx"}
+        response = tables.audit_workbook_cells("log.xlsx", raw, selected, "Inspect B5, C5 and D5.",
+                                               expected_sha256=digest(raw))
+        self.assertIn("Report!B5** · Stored formula: `=SUM(B2:B4)`. Uncached.", response)
+        self.assertIn("Report!C5** · Stored formula: `=SUM(C2:C4)`. Cached value: 700.", response)
+        self.assertIn("Report!D5** · Empty cell.", response)
+        self.assertNotIn("690", response)
+        with self.assertRaisesRegex(ValueError, "from the request"):
+            tables.audit_workbook_cells("log.xlsx", raw, selected, "Look at B5 and C5.",
+                                        expected_sha256=digest(raw))
+
     def test_exact_sum_is_recomputed_for_missing_and_matching_caches(self):
         source = book()
         source.active.append(("Total", "=sum( $B$2 : $B$4 )", "=SUM(C2:C4)"))

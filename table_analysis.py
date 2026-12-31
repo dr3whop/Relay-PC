@@ -216,6 +216,53 @@ def _source(name, raw, expected):
             book.close()
 
 
+def audit_workbook_cells(name, raw, selection, question, *, expected_sha256):
+    """Report stored cell data without evaluating formulas or attributing cached values."""
+    _check(Path(name).suffix.lower() == ".xlsx", "Choose one XLSX workbook.")
+    references = selection.get("cells")
+    _check(isinstance(references, list) and 0 < len(references) <= 24, "Choose up to 24 individual workbook cells.")
+    addresses = []
+    for token in references:
+        _check(isinstance(token, str) and len(token) <= 12, "Use exact workbook cell addresses.")
+        address = token.replace("$", "").upper()
+        col, row = _cell_ref(address)
+        _check(re.search(rf"(?<![\w$])\$?{letter(col)}\$?{row}(?![\w$])", question, re.I),
+               "Use exact cell addresses from the request.")
+        if address not in addresses:
+            addresses.append(address)
+    sheet_name = selection.get("worksheet")
+    with _source(name, raw, expected_sha256) as (_, tables):
+        if (isinstance(sheet_name, str) and sheet_name and sheet_name.casefold() != name.casefold()
+                and sheet_name.casefold() in question.casefold()):
+            matches = [table for title, table in tables.items() if title.casefold() == sheet_name.casefold()]
+        else:
+            matches = list(tables.values())
+        _check(len(matches) == 1, "Name the visible worksheet you want to audit.")
+        table = matches[0]
+        lines = [f"**Workbook · {name} · Worksheet {table.name}**"]
+        for address in addresses:
+            col, row = _cell_ref(address)
+            if any(_overlap((col, row, col, row), block) for block in table.excluded):
+                lines.append(f"- **{table.name}!{address}** · Stored data could not be verified in a hidden or merged range.")
+                continue
+            cache, stored_formula, kind = table.cells.get(address, (None, None, None))
+            cell = table.sheet[address]
+            if stored_formula is None:
+                detail = "Empty cell." if cell.value is None else f"Stored literal value: {str(cell.value)[:200]}."
+            else:
+                formula = cell.value if isinstance(cell.value, str) else getattr(cell.value, "text", None)
+                detail = f"Stored formula: `{formula}`." if formula else "Formula present. Formula text unavailable."
+                if cache is None or cache == "":
+                    detail += " Uncached. No stored result to verify."
+                elif kind in ("n", "str", "e") or kind == "b" and cache in ("0", "1"):
+                    value = {"0": "FALSE", "1": "TRUE"}[cache] if kind == "b" else cache
+                    detail += f" Cached value: {value}."
+                else:
+                    detail += " A cache entry exists. Its value could not be verified."
+            lines.append(f"- **{table.name}!{address}** · {detail}")
+        return "\n\n".join((lines[0], "\n".join(lines[1:])))
+
+
 def catalog(name, raw):
     """Offer actual stored extents for visible sheets, never an automatic selection."""
     with _source(name, raw, None) as (digest, tables):

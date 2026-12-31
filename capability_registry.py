@@ -216,6 +216,15 @@ TOOLS = {
         text=_TEXT,
         output="File-specific validation findings for the supplied attachments. One input can produce a formatted download.", scope="Reads supplied configuration without applying it.",
         downstream=()),
+    "workbook_cell_audit": _tool(
+        "Inspect the stored formula, cached result, literal value or blank state of explicitly named Excel cells. "
+        "Use for stored value and formula-cache questions with cell addresses. For general workbook questions use file.",
+        file=_FILE,
+        cells=("array", "List of 1 to 24 explicitly requested individual Excel cell addresses as strings."),
+        worksheet=("string", "Exact requested visible worksheet name. Omit for a workbook with one visible worksheet."),
+        output="Cell citations with separate stored formulas, cached results and literal values.",
+        scope="Read-only inspection of one XLSX attachment in Personal PC Chat.",
+        downstream=()),
     "print_log_totals": _tool(
         "Calculate checked planned, used and overage totals for retained print-log rows. Use this for named row "
         "inclusions or exclusions, including requests for the results of the remaining parts. "
@@ -342,6 +351,7 @@ TOOLS = {
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
     "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
+        "Reopen the current workbook for follow-up requests about stored values, formula caches or missing information. "
         "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),
@@ -401,6 +411,9 @@ DOMAIN_SUB_ACTIONS = {
 for field in ("include", "exclude"):
     TOOLS["print_log_totals"]["parameters"]["properties"][field].update(
         items={"type": "string", "maxLength": 120}, minItems=1, maxItems=32)
+
+TOOLS["workbook_cell_audit"]["parameters"]["properties"]["cells"].update(
+    items={"type": "string", "maxLength": 12}, minItems=1, maxItems=24)
 
 DEVELOPER_CHAT_TOOLS = frozenset({"dataset_curator", "prompt_ab_tester"})
 COMPATIBILITY_TOOLS = {tool:domain for domain, actions in DOMAIN_SUB_ACTIONS.items() for tool in actions.values()}
@@ -468,6 +481,7 @@ _INPUTS = {
     "pdf_markdown": (("file",),),
     "validate_config": (("file", "text"),),
     "print_log_totals": (("include", "exclude"),),
+    "workbook_cell_audit": (("cells",),),
     "refine_prompt": (("text",),),
     "stl_cad_generator": (("file", "part"),),
     "nozzle_advisor": (("material",),),

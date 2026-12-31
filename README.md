@@ -88,7 +88,7 @@ Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay 
 
 ## Check a spreadsheet
 
-Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Briefings from a small, complete literal print log use each part’s own planned weight for its percentage. For filtered totals, name the parts to include or exclude. Chat reports the combined planned, used and overage amounts with the retained source rows. Ask **“Which part used the most extra filament? Show the cells and the math.”**
+Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Briefings from a small, complete literal print log use each part’s own planned weight for its percentage. For a workbook audit, attach the file in Personal Auto Chat and ask for the formula and stored value separately. In the same chat, ask follow-up questions about that workbook. Replies cite the inspected sheet and cells, including where values could not be verified. For filtered totals, name the parts to include or exclude. Chat reports the combined planned, used and overage amounts with the retained source rows. Ask **“Which part used the most extra filament? Show the cells and the math.”**
 
 The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
 
@@ -407,6 +407,7 @@ Use these tools with an attachment, a topic or a media request.
 | `web` | Public research findings with source references. Requires online access and uses public sources. | — |
 | `music` | A generated audio artifact. Uses the configured ACE Music workflow for original audio. | audio_mastering |
 | `library` | Relevant passages from the local index. Searches the user's indexed Library scope. | — |
+| `workbook_cell_audit` | Cell citations with separate stored formulas, cached results and literal values. Read-only inspection of one XLSX attachment in Personal PC Chat. | — |
 | `print_log_totals` | Retained print-log rows and their checked combined planned, used and overage totals. Read-only calculation from one attached CSV or XLSX in Personal PC Chat. | — |
 
 ### Mesh satellites

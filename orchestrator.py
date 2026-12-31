@@ -947,7 +947,7 @@ def help_context(prompt, *, timings=None):
 _BASE_UTILITIES = (
     "device_connection_status",
     "maker", "vectorize", "folder_scan", "folder_plan", "pc_health", "diagram",
-    "video_transcript", "pdf_markdown", "validate_config", "service_probe", "print_log_totals",
+    "video_transcript", "pdf_markdown", "validate_config", "service_probe", "print_log_totals", "workbook_cell_audit",
 )
 _BRIDGE_GUIDE_HEADINGS = frozenset({
     "Smart Home and Google Home", "Bambu Lab P1S, AMS and slicer inspection",
@@ -969,7 +969,7 @@ _SELF_UTILITIES = frozenset({"self_routing_audit", "self_test_runner", "self_vra
 _PC_UTILITIES = frozenset({"folder_scan", "folder_plan", "filament_tracker", "backup_packager",
                            "network_scanner", "snippet_vault", "webhook_bridge", "bambu_print_studio",
                            "mesh_repair", "barcode", "quick_action_deck", "clipboard_history", "media_gallery",
-                           "print_log_totals", "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", "feature_packs_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
+                           "print_log_totals", "workbook_cell_audit", "event_reflexes", "episodic_recall", "mesh_satellite_status", "shadow_eval_status", "feature_packs_status", *_SELF_UTILITIES, *_LOCAL_BRIDGES})
 _MODEL_UTILITIES = frozenset({"bench_mode", "prompt_ab_tester", "refine_prompt"})
 
 
@@ -1318,6 +1318,21 @@ def _media_revision_source(core, actor, topic, previous, pending):
         return source
 
 
+def _previous_workbook(core, previous):
+    """Find a single workbook attachment on the immediately preceding completed reply."""
+    if not previous or previous["state"] != "done" or previous["mode"] != "chat":
+        return None
+    sources = previous["context"].get("tableSources", [])
+    if len(sources) != 1:
+        return None
+    source = sources[0]
+    name = source["name"]
+    if (Path(name).suffix.lower() != ".xlsx" or json.loads(previous["files"]) != [name]
+            or core.one("SELECT output FROM jobs WHERE id=?", previous["id"])["output"]):
+        return None
+    return source
+
+
 def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if (core.offline or data.get("mode", "chat") != "chat"
             or any(data.get(key) for key in ("assistantProfile", "draft", "links", "targets", "due",
@@ -1334,6 +1349,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
         topic = data.get("topic", "")
         previous = _previous_turn(core, actor["id"], topic, None, immediate=True)
+        workbook = (_previous_workbook(core, previous)
+                    if not files and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I) else None)
         pending = None
         media = ""
         media_source = None
@@ -1368,6 +1385,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if print_log:
         context += "\n[Print log part labels, data only] " + json.dumps(
             [row["part"] for row in print_log["parts"]], ensure_ascii=False)
+    if workbook and not pending:
+        context += "\n[Current workbook available to reopen for a source question] " + json.dumps(workbook["name"])
     if previous and previous["state"] == "done":
         context += "\nEarlier request for reference only: " + routing_excerpt(" ".join(previous["prompt"].split()), 520)
     dimensions = None
@@ -1388,11 +1407,15 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     names = (*_eligible_utilities(), *additional, "video", "weather", "library", "xlsx")
     if not print_log:
         names = tuple(name for name in names if name != "print_log_totals")
+    if not (workbook and not pending or len(files) == 1 and Path(files[0]).suffix.lower() == ".xlsx"):
+        names = tuple(name for name in names if name != "workbook_cell_audit")
     if inputs:
         if any(Path(name).suffix.lower() not in (".stl", ".3mf") for name, _ in inputs):
             names += ("file",)
         if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
             names += ("image-question",)
+    elif workbook and not pending:
+        names += ("file",)
     if media:
         names += ("revise_media",)
     if not files:
@@ -1482,8 +1505,12 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 args["seconds"] = seconds
     mesh_follow = (not files and len(inputs) == len(steps) == 1 and steps[0]["tool"] == "mesh_repair"
                    and Path(inputs[0][0]).suffix.lower() == ".stl")
-    inherited = tuple(name for name, _ in inputs) if follow or mesh_follow else ()
-    prior = previous["id"] if follow or mesh_follow else ""
+    workbook_follow = (workbook and not pending and len(steps) == 1
+                       and steps[0]["tool"] in ("file", "workbook_cell_audit")
+                       and steps[0]["arguments"].get("file") in (None, workbook["name"]))
+    inherited = (tuple(name for name, _ in inputs) if follow or mesh_follow else
+                 (workbook["name"],) if workbook_follow else ())
+    prior = previous["id"] if follow or mesh_follow or workbook_follow else ""
     if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original, additional=additional):
         return Decision("utility", prompt, prior=prior, utility=step, inherited_files=inherited)
     plan = _utility_plan(steps)
@@ -3025,6 +3052,18 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             detail = result["error"] or ("Service responded." if result["ok"] else "Service reported an error.")
             lines.append(f"{name}: {status}. {detail}")
         return "\n".join(lines), None
+    if kind == "workbook_cell_audit":
+        from model import Stopped
+        from table_analysis import audit_workbook_cells
+
+        check(not paired and job["project"] == projects.OWNER, "Audit an attached workbook in Personal on this PC.")
+        name, raw = _utility_input(core, job, {".xlsx"}, "Attach one XLSX workbook.", arguments)
+        snapshot = next((source for source in job["context"].get("tableSources", ())
+                         if source["name"] == name), None)
+        check(snapshot, "Attach the workbook again to verify its revision.")
+        if cancelled():
+            raise Stopped()
+        return audit_workbook_cells(name, raw, arguments, prompt, expected_sha256=snapshot["sha256"]), None
     if kind == "print_log_totals":
         from evidence import filtered_totals
         from model import Stopped
@@ -3275,6 +3314,13 @@ def launch(core,session,prompt,guide=False,topic="",routed_key=None):
             core.desktop.choices.pop(token,None)
 
 
+def _verify_table_source(core, snapshot):
+    name = snapshot["name"]
+    revision = core.one("SELECT id,revision FROM artifacts WHERE normalized=?", name.casefold())
+    check(revision == snapshot["artifact"], "The referenced table changed. Attach the current file.")
+    projects.ProjectDesk(core, projects.OWNER, inputs=[snapshot]).read(name)
+
+
 def source_files(core,topic,prompt,kind,supplied,*,actor=None):
     if supplied or kind not in ("file","animate"):
         return supplied
@@ -3305,12 +3351,8 @@ def source_files(core,topic,prompt,kind,supplied,*,actor=None):
                   "A source from the referenced turn is no longer available. Attach the current file.")
             check(len(candidates)==1,"Which file from this conversation should I use? Name it or attach it again.")
             for snapshot in json.loads(row["table_sources"] or "[]"):
-                name=snapshot["name"]
-                if name not in candidates:
-                    continue
-                revision=core.one("SELECT id,revision FROM artifacts WHERE normalized=?",name.casefold())
-                check(revision==snapshot["artifact"],"The referenced table changed. Attach the current file.")
-                projects.ProjectDesk(core,projects.OWNER,inputs=[snapshot]).read(name)
+                if snapshot["name"] in candidates:
+                    _verify_table_source(core, snapshot)
             return candidates
     if kind=="file":
         check(False,"Which file should I use? Name a file in Relay Files or attach it here.")
@@ -4301,10 +4343,15 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
     prompt,topic=d["prompt"],d.get("topic","")
     kind,request=decision.kind,decision.request
     revision_request = prompt if decision.parameters and "revised_prompt" in decision.parameters else ""
-    if decision.prior and (kind == "utility" or decision.parameters is not None or kind == "web"):
+    if decision.prior and (kind == "utility" or decision.parameters is not None or kind == "web"
+                           or decision.inherited_files):
         latest = _previous_turn(core,session["id"],topic,anchor,immediate=True)
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
     if decision.inherited_files and not d.get("files"):
+        worksheet_audit = isinstance(decision.utility, dict) and decision.utility.get("tool") == "workbook_cell_audit"
+        if (kind == "file" or worksheet_audit) and decision.prior and (snapshot := _previous_workbook(core, latest)):
+            check(decision.inherited_files == (snapshot["name"],), "The referenced workbook changed. Ask again.")
+            _verify_table_source(core, snapshot)
         d["files"] = list(decision.inherited_files)
     if kind == "skill":
         from skill_catalog import routed
@@ -4356,7 +4403,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
         check(prior, "Please research the topic in this conversation first.")
     meta=prior["context"] if prior else {}
     previous=bool(prior and prior["state"]=="done" and meta.get("webEvidence") and meta.get("webQuery"))
-    if decision.prior:
+    if decision.prior and not (kind == "file" and decision.inherited_files):
         check(prior and prior["id"]==decision.prior,"The conversation changed. Ask again.")
     if searched:
         check(anchor is None and decision.question and decision.question==_last_question(prior,searched=True),
