@@ -2885,17 +2885,24 @@ def _saved_route_measurements(core, job, arguments):
     check(source in ("shadow", "performance_lab", "both"), "Choose Shadow replay, Performance Lab or both.")
     result = {}
     if source in ("shadow", "both"):
-        latest = core.shadow_eval.view()["report"]
+        state = core.shadow_eval.view()
+        latest = state["report"]
         result["Shadow replay"] = (dict(model=latest["model"], completed=captured(latest["completed"]),
             matched=latest["passed"], cases=latest["total"], p95_ms=latest["p95Milliseconds"])
             if latest else "No saved shadow replay.")
+        if source == "shadow":
+            result.update(state=state["state"], message=state["message"], automatic=state["automatic"])
+            if latest:
+                result.update(completed_chains=latest.get("completedChains"), chains=latest.get("chains"),
+                              selector_results=latest["cases"])
     if source in ("performance_lab", "both"):
         latest = next((run for run in core.performance_lab.read()["runs"] if run["scenario"]=="routes"),None)
         result["Performance Lab"] = (dict(model=latest["model"], completed=captured(latest["completed"]),
             matched=latest["metrics"]["passed"], cases=latest["metrics"]["total"],
             p95_ms=latest["metrics"]["p95Ms"], revision=latest.get("revision","Not recorded"))
             if latest else "No saved route benchmark.")
-    return tool_result_markdown(result,job["prompt"],title="Saved routing measurements"),None
+    title = "Shadow replay status" if source == "shadow" else "Saved routing measurements"
+    return tool_result_markdown(result,job["prompt"],title=title),None
 
 
 _STANDALONE_UTILITIES = {
@@ -3977,7 +3984,8 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
-    read_only = kind == "chat" and not files and bool(_NO_ACTION.search(text))
+    read_only = (kind == "chat" and not files and bool(_NO_ACTION.search(text))
+                 and not _MOVIE_WORDS.search(text))
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)
                                         or "://" in _subject(request)))

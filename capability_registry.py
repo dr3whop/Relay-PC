@@ -47,7 +47,7 @@ TOOLS = {
     "shadow_eval_status": _tool(
         "Read saved Shadow replay and Performance Lab routing measurements. Keep their separate workloads and times distinct.",
         source=("string", "Use shadow for Shadow replay, performance_lab for a saved Lab benchmark, or both."),
-        output="Measured timestamps, model, matched counts, denominators and p95; a revision only when saved.",
+        output="Measured timestamps, model, matched counts, denominators and p95. Reports the revision when saved.",
         scope="Personal on the PC only. Replays and patch approvals are managed in Improve Relay.",
         downstream=("self_routing_audit", "self_test_runner")),
     "self_routing_audit": _tool(
