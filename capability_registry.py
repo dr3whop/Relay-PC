@@ -319,7 +319,8 @@ TOOLS = {
         downstream=()),
     "xlsx": _tool("Create a native downloadable Excel .xlsx workbook, including tables, formulas or summaries, "
                   "from user-provided data or a requested blank template.", file=_FILE,
-        output="A downloadable native Excel workbook.", scope="Uses supplied data or requested template and writes a new file.",
+        output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
+        scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
     "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",

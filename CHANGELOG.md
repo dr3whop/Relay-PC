@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Workbook handoffs.** Reuse an authorized conversation attachment, verify a filtered print log with four native totals, and distinguish uncached formulas from empty cells.
+
 - **Teach Relay.** Save a read-only print-log skill from a verified Project Space workbook copy.
 
 - **Windows sign-in.** Open **Show connection code** from the Relay system tray and copy the current PC code into the browser, including when the launcher is minimized.

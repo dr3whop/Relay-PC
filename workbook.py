@@ -7,6 +7,7 @@ import csv
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import hashlib
+from math import isclose
 from io import BytesIO, StringIO
 import re
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -225,7 +226,7 @@ def percentage_answer(question, raw, ext):
         return f"{answer}\n\n{evidence} {extra} g ÷ {base} g × 100 = {percent}%."
 
 
-def _xlsx_bytes(book):
+def _xlsx_bytes(book, *, formula_cache=None):
     """Omit volatile metadata so a retry with the same runtime has the same digest."""
     book.properties.creator = "Relay"
     source, result = BytesIO(), BytesIO()
@@ -239,8 +240,92 @@ def _xlsx_bytes(book):
                     for node in root.findall("{http://purl.org/dc/terms/}" + tag):
                         root.remove(node)
                 data = etree.tostring(root)
+            if formula_cache and name == "xl/worksheets/sheet1.xml":
+                root = etree.fromstring(data)
+                ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+                for cell in root.iter(ns+"c"):
+                    if cell.get("r") not in formula_cache:
+                        continue
+                    value = formula_cache[cell.get("r")]
+                    stored = cell.find(ns+"v")
+                    stored.text = None if value is None else str(value)
+                    if value is None:
+                        cell.set("t","str")
+                data = etree.tostring(root)
             stable.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
     return result.getvalue()
+
+
+def write_formula_copy(report):
+    """Build and reopen a filtered print log with only our own formulas."""
+    check(report == compute_differences(report.rows), "The print log changed before export.")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Report"
+    sheet.freeze_panes = "A2"
+    headers = (*HEADERS, "Excess_g", "Pct_over_plan")
+    sheet.append(headers)
+    formulas = {}
+    cache = {}
+
+    def metric(address, formula, result, percent=False):
+        sheet[address] = formula
+        if percent:
+            sheet[address].number_format = "0.00%"
+        formulas[address] = formula
+        cache[address] = result
+
+    with localcontext() as ctx:
+        ctx.prec = 32
+        for index,(row,extra) in enumerate(zip(report.rows,report.differences),2):
+            sheet.append((row.part,row.planned,row.used))
+            sheet[f"A{index}"].data_type = "s"
+            metric(f"D{index}",f"=C{index}-B{index}",extra)
+            metric(f"E{index}",f'=IF(B{index}=0,"",D{index}/B{index})',
+                   extra/row.planned if row.planned else None,True)
+        end = sheet.max_row
+        total = end+1
+        sheet.cell(total,1,"Total")
+        metric(f"B{total}",f"=SUM(B2:B{end})",report.planned)
+        metric(f"C{total}",f"=SUM(C2:C{end})",report.used)
+        metric(f"D{total}",f"=C{total}-B{total}",report.total)
+        metric(f"E{total}",f'=IF(B{total}=0,"",D{total}/B{total})',
+               report.total/report.planned if report.planned else None,True)
+    sheet.auto_filter.ref = f"A1:E{end}"
+    for col in "ABCDE":
+        sheet.column_dimensions[col].width = 24
+    for index in (1,total):
+        for cell in sheet[index]:
+            cell.font = Font(bold=True)
+
+    raw = _xlsx_bytes(book,formula_cache=cache)
+    verify_zip(raw)
+    expected_rows = [(row.part,float(row.planned),float(row.used)) for row in report.rows]
+    for data_only in (False,True):
+        reopened = load_workbook(BytesIO(raw),read_only=True,data_only=data_only,keep_links=False)
+        try:
+            ws = reopened["Report"]
+            check(reopened.sheetnames == ["Report"] and ws.max_row==total and ws.max_column==5
+                  and tuple(cell.value for cell in ws[1])==headers and ws[f"A{total}"].value=="Total",
+                  "The generated workbook does not contain the complete report.")
+            rows = list(ws.iter_rows(min_row=2,max_row=end,max_col=3))
+            check([(label.value,float(p.value),float(u.value)) for label,p,u in rows]==expected_rows
+                  and all(label.data_type=="s" for label,_,_ in rows),
+                  "The exported input rows changed.")
+            for address,formula in formulas.items():
+                cell = ws[address]
+                value = cell.value
+                if data_only:
+                    expected = cache[address]
+                    valid = (value is None if expected is None else
+                             type(value) in (float,int) and isclose(value,float(expected),rel_tol=1e-14,abs_tol=1e-15))
+                else:
+                    valid = cell.data_type=="f" and value==formula
+                check(valid and (not address.startswith("E") or cell.number_format=="0.00%"),
+                      f"Workbook metric {address} failed verification.")
+        finally:
+            reopened.close()
+    return raw
 
 
 def project_summary(report, rate):

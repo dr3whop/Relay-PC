@@ -1,10 +1,11 @@
 """Reopen in-memory XLSX exports and check both the visible sheet and the package."""
 from datetime import date
 from io import BytesIO
+import json
 from unittest import TestCase
 from zipfile import ZipFile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, LineChart
 
 import desk
@@ -32,6 +33,47 @@ class SpreadsheetExportTests(TestCase):
         self.assertEqual(list(sheet.values), [("Item", "Count"), ("Peel tray", 4), ("Seed cup", 7)])
         with self.assertRaisesRegex(ValueError, "same number of comma-separated cells"):
             check_workbook_draft("Here is the spreadsheet.\nItem,Count\nPeel tray,4")
+
+    def test_checked_print_workbook_has_four_formulas_and_independent_cached_totals(self):
+        from spreadsheet_export import VERIFIED_PRINT_LOG
+
+        for source, totals in (
+            ("Spool adapter,160,172\nCable guides,200,212", (360,384,24,24/360)),
+            ("=not a formula,4,8\nKiln cover,16,18", (20,26,6,6/20)),
+            ("Zero,0,2\nAlso zero,0,4", (0,6,6,None)),
+        ):
+            with self.subTest(source=source):
+                raw,sheet=self.export(VERIFIED_PRINT_LOG+"Part,Planned_g,Used_g\n"+source)
+                self.assertEqual([sheet.cell(4,j).data_type for j in range(2,6)],["f"]*4)
+                self.assertEqual([sheet.cell(4,j).value for j in range(2,5)],
+                                 ["=SUM(B2:B3)","=SUM(C2:C3)","=C4-B4"])
+                self.assertEqual(sheet["E4"].value,'=IF(B4=0,"",D4/B4)')
+                self.assertEqual(sheet["E4"].number_format,"0.00%")
+                self.assertEqual(sheet["A2"].data_type,"s")
+                self.assertEqual(sheet.auto_filter.ref,"A1:E3")
+                cached=load_workbook(BytesIO(raw),data_only=True)
+                self.assertEqual(tuple(cached.active.cell(4,j).value for j in range(2,5)),totals[:3])
+                if totals[3] is None:
+                    self.assertIsNone(cached.active["E4"].value)
+                else:
+                    self.assertAlmostEqual(cached.active["E4"].value,totals[3])
+                cached.close()
+        with self.assertRaises(ValueError):
+            desk.make_file("bad.xlsx",VERIFIED_PRINT_LOG+"Part,Planned_g,Used_g\nA,2,=SUM(C4)")
+
+    def test_formula_preview_distinguishes_uncached_sum_from_empty_cells(self):
+        book=Workbook()
+        sheet=book.active
+        sheet.append(("Part","Planned","Used","Excess","Percent"))
+        sheet.append(("Spool",160,172))
+        sheet.append(("Cable",200,212))
+        sheet["A4"]="Total"
+        sheet["C4"]="=SUM(C2:C3)"
+        with BytesIO() as stream:
+            book.save(stream)
+            result=desk.sheet_preview(stream.getvalue(),10000)
+        total=json.loads(result["preview"].splitlines()[3])
+        self.assertEqual(total,{"A4":"Total","C4":{"formula":"=SUM(C2:C3)","cached_value":None,"status":"uncached"}})
 
     def test_requested_sum_is_a_native_same_sheet_formula_outside_the_table(self):
         content = ("# relay-title: Marigold Count\n# relay-sum: Count\n"

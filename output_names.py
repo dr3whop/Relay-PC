@@ -22,6 +22,23 @@ _PRIVATE = re.compile(
     r"\b(?:\d[- .()]?){8,}\d\b)", re.I)
 _MAX_NUMBER = 10000
 
+# Bind an explicit filename only after the request has selected Excel export.
+_WORKBOOK_DESTINATION = re.compile(
+    r"(?:(?:name|call)\s+(?:this |the )?(?:new |output |separate )?(?:workbook|spreadsheet|output|copy|file)\s+"
+    r"|(?:new|separate|output)\s+(?:Excel\s+)?(?:workbook|spreadsheet|copy|file)\s+(?:named|called|as)\s+"
+    r"|save\s+(?:it |this |the )?(?:new |output )?(?:(?:workbook|spreadsheet|copy|file)\s+)?as\s+)"
+    r"(?:[\"'\x60](?P<quoted>[^\"'\x60\\/\r\n]{1,115}\.xlsx)[\"'\x60]|(?P<bare>[\w.-]{1,115}\.xlsx))(?![\w-]|\.[\w.])", re.I)
+
+
+def workbook_destination(prompt):
+    matches = list(_WORKBOOK_DESTINATION.finditer(prompt))
+    if not matches:
+        return "", prompt
+    names = {match.group("quoted") or match.group("bare") for match in matches}
+    check(len(names) == 1, "Name one destination for the new workbook.")
+    name = safe_name(names.pop(), {".xlsx"})
+    return name, _WORKBOOK_DESTINATION.sub("", prompt)
+
 
 def descriptive_name(text, extension, fallback):
     """Take a short subject from the first heading or request, never a directory or file type."""

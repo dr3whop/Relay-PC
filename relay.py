@@ -838,6 +838,7 @@ class Relay:
             document=documents.prepare(self,d,actor,project,origin)
             if document and routed_key:
                 document["digest"]=request_hash
+            table_sources=[]
             if named:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
@@ -851,6 +852,9 @@ class Relay:
                     files=orchestrator.source_files(self,topic,prompt,"animate",[])
                 for name in files:
                     raw=projects.read(self,name,project)
+                    if origin=="desktop" and project==projects.OWNER and Path(name).suffix.lower() in (".csv",".xlsx"):
+                        revision=self.one("SELECT id,revision FROM artifacts WHERE normalized=?",name.casefold())
+                        table_sources.append({"name":name,"sha256":hashlib.sha256(raw).hexdigest(),"artifact":revision})
                     if movie:
                         hashes[name]=hashlib.sha256(raw).hexdigest()
                     if image_edit:
@@ -885,6 +889,8 @@ class Relay:
             private=(origin=="desktop" and memory_command) or any(self.pc_only(t) for t in [topic,*links])
             check(session or not private,"This chat is available only on the PC.")
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
+            if table_sources:
+                meta["tableSources"]=table_sources
             if isinstance(session,local_api_gateway.GatewayActor):
                 meta["gatewayHistory"]=session.history
                 meta["gatewayInstructions"]=session.instructions
@@ -2041,7 +2047,8 @@ class Relay:
                     if "_assistant" in job:
                         check(assistant_profiles.context(self,job)==job["_assistant"],
                               "Profile changed. Check references before sending again.")
-                    if plan and plan["kind"]=="write_file" and work and not job["context"].get("draftOnly"):
+                    if (plan and plan["kind"]=="write_file" and work and not plan.get("workbookSource")
+                            and not job["context"].get("draftOnly")):
                         saved=work.autosave(plan)
                         if saved:
                             status,filename=saved
@@ -2658,6 +2665,10 @@ class Relay:
                 if "printLogReport" in job["context"]:
                     check(pc and session["id"]==job["actor"],"Approve this report in the original PC session.")
                     self._print_log_source(job)
+                if source:=job["plan"].get("workbookSource"):
+                    check(pc and project==projects.OWNER and session["id"]==job["actor"]
+                          and job["mode"]=="xlsx" and job["files"]==[source["name"]],
+                          "Approve the workbook in the original PC session.")
                 kind=job["plan"]["kind"]
                 check(not self.offline or kind in ("write_file","pc_write"),OFFLINE_LIMIT)
                 if kind=="comfy":
@@ -2679,6 +2690,11 @@ class Relay:
                         status,filename=grant.apply(job["plan"])
                 else:
                     with self.lock:
+                        if source:
+                            current=self.one("SELECT id,revision FROM artifacts WHERE normalized=?",source["name"].casefold())
+                            check("artifact" not in source or current==source["artifact"],
+                                  "The source changed after review. Attach the current file.")
+                            projects.ProjectDesk(self,projects.OWNER,inputs=[source]).read(source["name"])
                         status,filename=self.desk.perform(job["plan"])
                         if filename:
                             self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())

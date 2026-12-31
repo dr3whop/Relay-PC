@@ -24,6 +24,7 @@ _DATE = re.compile(r"(?:^| )(?:date|due|deadline)$")
 _ACCENT = "006E68"
 _INK = "152D3B"
 _MIN_WIDTH, _MAX_WIDTH = 14, 56
+VERIFIED_PRINT_LOG = "# relay-verified-print-log\n"
 
 
 def _read(body):
@@ -236,6 +237,12 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
+    if body.startswith(VERIFIED_PRINT_LOG):
+        from workbook import compute_differences, inspect_log, write_formula_copy
+
+        report = compute_differences(inspect_log(body.removeprefix(VERIFIED_PRINT_LOG).encode(),".csv"))
+        stream.write(write_formula_copy(report))
+        return
     data, kind, insights, _, sum_column = _read_with_insights(body)
     table = _can_table(data)
     check(not kind or table, "Use distinct headers and a complete rectangular table for a chart.")

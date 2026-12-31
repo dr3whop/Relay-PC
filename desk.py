@@ -344,22 +344,36 @@ def table_summary(raw, ext):
 
 
 def sheet_preview(raw, limit):
-    """Label actual nonempty cells on the first sheet, retaining physical row numbers."""
+    """Label stored cells in the first sheet and distinguish formulas from blanks."""
+    from contextlib import closing
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
-    wb=load_workbook(io.BytesIO(raw),read_only=True,data_only=True,keep_links=False)
-    try:
-        check(wb.worksheets,"No worksheet found.")
-        sheet=wb.worksheets[0]
+
+    with (closing(load_workbook(io.BytesIO(raw),read_only=True,data_only=False,keep_links=False)) as formulas,
+          closing(load_workbook(io.BytesIO(raw),read_only=True,data_only=True,keep_links=False)) as cached):
+        check(formulas.worksheets,"No worksheet found.")
+        sheet=formulas.worksheets[0]
         values=[]
         used=0
+        width=min(50,sheet.max_column or 50)
         clipped=bool((sheet.max_column or 0)>50)
-        for i,row in enumerate(sheet.iter_rows(values_only=True,max_col=min(50,sheet.max_column or 50)),1):
+        source_rows=sheet.iter_rows(max_col=width)
+        cached_rows=cached.worksheets[0].iter_rows(max_col=width,values_only=True)
+        for i,(row,cache) in enumerate(zip(source_rows,cached_rows),1):
             if i>10001:
                 clipped=True
                 break
-            cells={get_column_letter(j)+str(i):cell_str(value)
-                   for j,value in enumerate(row,1) if value is not None}
+            cells={}
+            for j,(cell,value) in enumerate(zip(row,cache),1):
+                if cell.value is None:
+                    continue
+                address=get_column_letter(j)+str(i)
+                if cell.data_type=="f":
+                    formula=cell.value if isinstance(cell.value,str) else getattr(cell.value,"text",None)
+                    cells[address]={"formula":formula,"cached_value":cell_str(value) if value is not None else None,
+                                    "status":"cached" if value is not None else "uncached"}
+                else:
+                    cells[address]=cell_str(cell.value)
             if not cells:
                 continue
             line=json.dumps(cells,ensure_ascii=False)
@@ -369,8 +383,6 @@ def sheet_preview(raw, limit):
             values.append(line)
             used+=len(line)+1
         return dict(worksheet=sheet.title,preview="\n".join(values),preview_clipped=clipped)
-    finally:
-        wb.close()
 
 
 def extract(raw, ext, cap=80000):

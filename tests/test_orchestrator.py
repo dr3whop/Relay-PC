@@ -2644,6 +2644,32 @@ class Jobs(TestCase):
                 self.core.dispatch("submit",dict(mode="chat",autoRoute=True,prompt=prompt,topic=topic),"desktop",actor)
         self.web.assert_not_called()
 
+    def test_workbook_destination_keeps_only_the_authorized_preceding_source(self):
+        first=self.core.desk.store("previous.csv",b"Part,Planned_g,Used_g\nA,2,3",upload=True)
+        previous=self.submit("Read the attached table",files=[first])
+        self.finish(previous,"One row.")
+        prompt=("Create a separate Excel workbook using the previous attachment. "
+                "Name the new workbook Review_Copy.xlsx.")
+        queued=self.submit(prompt,topic=previous["topic"])
+        item=self.core.job(queued["id"])
+        self.assertEqual((item["mode"],item["files"]),("xlsx",[first]))
+        self.core.update(queued["id"],state="failed")
+        with self.assertRaisesRegex(ValueError,"couldn't find"):
+            self.submit("Create a separate Excel workbook from unknown.csv. Name the new workbook Review_Copy.xlsx.",
+                        topic=previous["topic"])
+        second=self.core.desk.store("other.csv",b"Name,Amount\nB,12",upload=True)
+        ambiguous=self.submit("Read both attachments",files=[first,second])
+        self.finish(ambiguous,"Two tables.")
+        with self.assertRaisesRegex(ValueError,"Which file"):
+            self.submit(prompt,topic=ambiguous["topic"])
+        hidden=self.core.desk.store("private.csv",b"Name,Amount\nC,9",upload=True)
+        self.core.register_artifact(hidden,"paired-fixture",sha256(self.core.desk.read(hidden)).hexdigest())
+        with self.assertRaisesRegex(ValueError,"couldn't find"):
+            self.submit("Create a separate Excel workbook from private.csv. Name the new workbook Review_Copy.xlsx.")
+        (self.core.desk.files / first).unlink()
+        with self.assertRaisesRegex(ValueError,"no longer available"):
+            self.submit(prompt,topic=previous["topic"])
+
     def test_local_decision_and_named_file_keep_the_requested_office_output(self):
         question = ("Which supplier should I choose for 240 labels? North charges a $36 setup fee plus $0.12 per label. "
                     "South charges $12 plus $0.24 per label. Work out both totals, find the break-even quantity, "
