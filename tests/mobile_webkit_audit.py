@@ -1044,6 +1044,53 @@ def exercise_phone(page, base, paired, core):
     print("Paired camera chooser and four file upload/download round trips passed",flush=True)
 
 
+def exercise_jump_latest(page, topic):
+    page.evaluate("(topic) => navigate('chat',topic)",topic)
+    page.get_by_text("Jump fixture paragraph 60",exact=True).wait_for(state="attached")
+    chat = page.locator("#page")
+    jump = page.get_by_role("button",name="Jump to latest message",exact=True)
+    at_bottom = """() => {
+      const chat = document.getElementById('page');
+      return Math.abs(chat.scrollHeight-chat.clientHeight-chat.scrollTop) <= 1;
+    }"""
+    wait_js(page,at_bottom)
+    assert jump.is_hidden(), "Jump control is visible at the latest message"
+
+    chat.evaluate("(chat) => chat.scrollTop=0")
+    jump.wait_for(state="visible")
+    chevron = jump.locator("svg path")
+    assert chevron.count()==1 and chevron.get_attribute("d")=="m6 9 6 6 6-6"
+    assert jump.locator("svg").is_visible()
+
+    def check_position():
+        button = jump.bounding_box()
+        viewport = chat.bounding_box()
+        composer = page.locator("#dock #box").bounding_box()
+        bottom = button["y"]+button["height"]
+        assert 44 <= button["width"] <= 48 and 44 <= button["height"] <= 48, button
+        assert button["x"] >= viewport["x"] and button["y"] >= viewport["y"], button
+        assert button["x"]+button["width"] <= viewport["x"]+viewport["width"], button
+        assert bottom <= viewport["y"]+viewport["height"]-6, (button,viewport)
+        assert bottom <= composer["y"]-6, (button,composer)
+        assert jump.evaluate("""button => {
+          const {x,y,width,height}=button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(x+width/2,y+height/2));
+        }"""), "Jump control is covered by another element"
+        return composer
+
+    composer = check_position()
+    page.locator("#prompt").fill("\n".join(["Composer resize fixture"]*8))
+    assert check_position()["y"] < composer["y"], "Composer did not expand"
+    jump.tap()
+    wait_js(page,at_bottom)
+    assert jump.is_hidden(), "Jump control stayed visible after returning to the latest message"
+    page.locator("#prompt").fill("")
+    chat.evaluate("(chat) => chat.scrollTop=0")
+    jump.wait_for(state="visible")
+    page.evaluate("navigate('today')")
+    assert jump.is_hidden(), "Jump control is visible outside Chat"
+
+
 def run(options, base, pin, core):
     headers = {"Content-Type":"application/json","X-Relay":"1","Origin":base}
     headers["Authorization"] = "Bearer "+api(base, headers, "login", {"code":pin})["token"]
@@ -1080,6 +1127,10 @@ def run(options, base, pin, core):
                     exercise_personal_identity(page,core,base,headers)
                     exercise_evidence_cards(page,core,base,headers)
                     exercise_performance_lab(page,core,base,headers)
+            if core:
+                job = api(base,paired,"submit",{"mode":"chat","prompt":"Jump control fixture"})
+                core.update(job["id"],state="done",answer="\n\n".join(
+                    f"Jump fixture paragraph {i}" for i in range(1,61)))
             for owner,auth in ((True,headers),(False,paired)):
                 for scheme in ("light","dark"):
                     for width,height in SIZES:
@@ -1122,6 +1173,8 @@ def run(options, base, pin, core):
                             assert ms<1000, f"SSE reconnect took {ms:.0f} ms"
                             print(f"{width}x{height} {scheme} {'PC' if owner else 'paired'} "
                                   f"{len(measurements)} surfaces, dock {dock:.0f}px, reconnect {ms:.0f}ms",flush=True)
+                            if core and not owner:
+                                exercise_jump_latest(page,job["topic"])
                             if core and width in (390,402):
                                 exercise_connections(page,manage=owner)
                             if core and width==402 and not owner and scheme=="dark":

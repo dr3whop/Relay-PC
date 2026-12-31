@@ -2,6 +2,8 @@
 
 ## Development
 
+- **iPhone Chat.** Jump to the latest message with a down-chevron above the composer when you have scrolled back.
+
 - **Verified workbook copies.** Save a separate checked report in a named Project Space. A restart verifies and reopens the original registered copy after an interrupted publication.
 
 - **Capability Help.** Read a scoped, revision-backed overview immediately after request selection. Detailed Help streams a bounded answer from the local guides.

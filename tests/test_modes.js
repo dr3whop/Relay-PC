@@ -114,7 +114,7 @@ test('Jump to latest only appears when the chat is scrolled away from the end',a
   el('dock').offsetHeight=105;
   el('page').onscroll();
   assert.equal(el('jumpLatest').hidden,false);
-  assert.equal(el('jumpLatest').style.bottom,'117px');
+  assert.equal(el('jumpLatest').style['--jump-bottom'],'117px');
   el('jumpLatest').onclick();
   assert.equal(el('page').scrollTop,1800);
   assert.equal(el('jumpLatest').hidden,true);
@@ -220,7 +220,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   function el(id) {
     return elements[id] ??= {
       id, isConnected:true, selectionStart:0, selectionEnd:0, maxLength:id==='steerText'?2000:12000,
-      style:{},open:false,remove(){this.isConnected=false},
+      style:id==='jumpLatest'?{setProperty(name,value){this[name]=value}}:{},open:false,remove(){this.isConnected=false},
       dataset:{},closest(selector){return selector==='.voice-picker'?el('voicePicker'):null},
       setPointerCapture(value){this.pointer=value},
       matches(selector){return selector===':focus-within'&&this.focusWithin},

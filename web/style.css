@@ -123,6 +123,7 @@ textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 .quick-tools button:hover{background:var(--soft)}
 #quickSearch{width:100%;min-height:38px;margin-top:4px;padding:7px 10px;border:1px solid var(--line);
   border-radius:9px;background:var(--side);color:var(--ink);font-size:16px}
+#jumpLatestAnchor{display:contents}
 #jumpLatest{position:absolute;z-index:2;right:16px;bottom:var(--jump-bottom,155px);width:42px;height:42px;
   border:1px solid var(--line);border-radius:50%;color:var(--ink);background:var(--glass);box-shadow:var(--elevation)}
 #jumpLatest:focus-visible,#quickSearch:focus-visible{outline:2px solid var(--green);outline-offset:2px}
@@ -564,7 +565,6 @@ html #dock #box:not(.file-drop){
   #dock .tool-drawer{padding-top:4px}
   #dock .tool-drawer summary{padding-block:3px}
   #dock .access-footer{margin-block:2px}
-  #jumpLatest{--jump-bottom:108px;right:10px}
 }
 html #shell #box:focus-within{
   border-color:var(--green);
