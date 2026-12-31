@@ -68,6 +68,51 @@ class PackageTests(TestCase):
 
 
 class CodeWorkerTests(TestCase):
+    def test_patch_runner_requires_success_in_every_selected_suite(self):
+        first = """from unittest import TestCase
+
+class First(TestCase):
+    def test_first(self):
+        self.assertEqual(1, 1)
+"""
+        second = """from unittest import TestCase, skip
+
+class Second(TestCase):
+    @skip('synthetic dependency unavailable')
+    def test_second(self):
+        self.assertEqual(2, 2)
+"""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = root / "candidate"
+            (package / "tests").mkdir(parents=True)
+            (root / "scratch").mkdir()
+            for path, content in (
+                ("example_one.py", "value = 1"),
+                ("example_two.py", "value = 2"),
+                ("tests/test_first.py", first),
+                ("tests/test_second.py", second),
+            ):
+                (package / path).write_text(content, encoding="utf-8")
+            command = [sys.executable, "-I", "-B", "-c", worker._TEST_RUNNER]
+            payload = b'[["example_one.py", "example_two.py"], ["test_first", "test_second"]]'
+            for unavailable in (
+                second, "from unittest import TestCase\n", second.replace("skip", "expectedFailure")
+                .replace("@expectedFailure('synthetic dependency unavailable')", "@expectedFailure")
+                .replace("assertEqual(2, 2)", "assertEqual(2, 3)"),
+            ):
+                (package / "tests/test_second.py").write_text(unavailable, encoding="utf-8")
+                run = subprocess.run(command, cwd=folder, input=payload, capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, 1, run.stdout)
+                self.assertIn(b"No successful tests in required suites: test_second", run.stderr)
+            (package / "tests/test_second.py").write_text(
+                second.replace("    @skip('synthetic dependency unavailable')\n", ""), encoding="utf-8",
+            )
+            run = subprocess.run(command, cwd=folder, input=payload, capture_output=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn(b"Relay sandbox unit checks passed.", run.stdout)
+
+
     def test_copied_values_and_source_are_data_in_a_bounded_pipe(self):
         values = [12, 66, 12]
         with mock.patch.object(worker, "_isolated", return_value=(0, b"ok 90\r\n")) as run:

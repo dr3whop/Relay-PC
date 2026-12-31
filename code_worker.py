@@ -264,9 +264,33 @@ os.chdir(root)
 for name in changed:
     compile((root / name).read_bytes(), name, "exec", dont_inherit=True)
 sys.path[:0] = [str(root), str(root / "tests")]
-suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
-result = unittest.TextTestRunner(verbosity=1).run(suite)
-if not result.wasSuccessful() or result.testsRun <= len(result.skipped):
+class RequiredResult(unittest.TextTestResult):
+    successes = 0
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.successes += 1
+
+class RequiredSuite(unittest.TestSuite):
+    def __init__(self, name, suite):
+        super().__init__([suite])
+        self.name = name
+        self.successes = 0
+
+    def run(self, result, debug=False):
+        before = result.successes
+        super().run(result, debug)
+        self.successes = result.successes - before
+        return result
+
+loader = unittest.defaultTestLoader
+required = [RequiredSuite(name, loader.loadTestsFromName(name)) for name in modules]
+suite = unittest.TestSuite(required)
+result = unittest.TextTestRunner(verbosity=1, resultclass=RequiredResult).run(suite)
+missing = [group.name for group in required if not group.successes]
+if missing:
+    print("No successful tests in required suites: " + ", ".join(missing), file=sys.stderr)
+if not result.wasSuccessful() or not required or missing:
     sys.exit(1)
 print("Relay sandbox unit checks passed.")
 """

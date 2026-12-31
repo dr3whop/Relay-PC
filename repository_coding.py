@@ -1,11 +1,13 @@
 """One owner-selected Python edit. Git, scope, tests and publication stay outside the model."""
 import ast
+from difflib import SequenceMatcher
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import re
 import sys
-from textwrap import dedent, indent
+import tokenize
 
 from approved_code import repository_checkpoint
 from code_worker import preview_patch
@@ -77,6 +79,21 @@ def _read(root, path, *, create=False):
         return raw
 
 
+def _initializer_status(root, paths):
+    """Inspect only initializer metadata for the selected paths' ancestor packages."""
+    status = {}
+    for path in repository_worker.package_initializers(paths):
+        *parents, name = path.split("/")
+        with fs._folder(root, parents, allow_drive=False) as parent:
+            try:
+                info = (parent / name).lstat()
+            except FileNotFoundError:
+                status[path] = "absent"
+            else:
+                status[path] = "present" if fs._regular(info) else "invalid"
+    return status
+
+
 def _snapshot(root, spec):
     """Read only explicit files. Bind both the repository directory and the current working bytes."""
     with fs._folder(root, allow_drive=False) as base:
@@ -88,9 +105,15 @@ def _snapshot(root, spec):
         if spec["test"]:
             paths.append(spec["test"])
         files = {p: _read(root, p, create=p == spec["path"]) for p in paths}
+        initializers = _initializer_status(root, paths)
         hashes = {p: sha256(raw).hexdigest() if raw is not None else "" for p, raw in files.items()}
-        stamp = dict(directory=[info.st_dev, info.st_ino], hashes=hashes)
+        stamp = dict(directory=[info.st_dev, info.st_ino], hashes=hashes, initializers=initializers)
         check("stamp" not in spec or spec["stamp"] == stamp, _CHANGED)
+        if spec["save"]:
+            for path, status in initializers.items():
+                check(status != "invalid", "Choose a regular package initializer for automatic saving: " + path)
+                check(status == "absent" or path in files,
+                      "Select the package initializer " + path + " as support, or use review before saving.")
         return stamp, files
 
 
@@ -106,10 +129,45 @@ def _lines(text):
     return re.findall(r"[^\n]*\n|[^\n]+$", text)
 
 
+def _literal_lines(text):
+    """Return zero-based lines whose leading bytes are inside a literal."""
+    literal_lines = set()
+    fstrings = []
+    try:
+        for token in tokenize.generate_tokens(StringIO(text).readline):
+            kind = tokenize.tok_name[token.type]
+            if kind == "FSTRING_START":
+                fstrings.append(token.start[0])
+            elif kind == "FSTRING_END":
+                literal_lines.update(range(fstrings.pop(), token.end[0]))
+            elif kind == "STRING":
+                literal_lines.update(range(token.start[0], token.end[0]))
+    except (tokenize.TokenError, SyntaxError):
+        raise ValueError("Return a valid Python definition with its indentation and string literals intact.") from None
+
+    return literal_lines
+
+
+def _shift_indent(text, whitespace, *, remove=False, literal_lines=None):
+    """Shift code indentation while keeping multiline literal contents verbatim."""
+    if not whitespace:
+        return text
+    if literal_lines is None:
+        literal_lines = _literal_lines(text)
+    lines = _lines(text)
+    for index, line in enumerate(lines):
+        if index not in literal_lines:
+            if remove:
+                lines[index] = line.removeprefix(whitespace)
+            elif line.strip():
+                lines[index] = whitespace + line
+    return "".join(lines)
+
+
 def _focus(source, symbol):
     """Return an editable excerpt and exact prefix/suffix, keeping existing newline bytes outside it."""
     if not symbol:
-        return "", source, "", ""
+        return "", source, "", None
     node = _parse(source)
     for name in symbol.split("."):
         matches = [child for child in node.body if isinstance(child, _DEFS) and child.name == name]
@@ -118,7 +176,8 @@ def _focus(source, symbol):
     first = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
     lines = _lines(source)
     whitespace = re.match(r"[ \t]*", lines[first])[0]
-    return ("".join(lines[:first]), dedent("".join(lines[first:node.end_lineno])),
+    excerpt = "".join(lines[first:node.end_lineno]).replace("\r\n", "\n")
+    return ("".join(lines[:first]), _shift_indent(excerpt, whitespace, remove=True),
             "".join(lines[node.end_lineno:]), whitespace)
 
 
@@ -198,31 +257,81 @@ def _replacement(reply, reason, symbol, excerpt):
         block = re.fullmatch(_FENCE + r"(?:python|py|diff)?[ \t]*\n(.*?)\n" + _FENCE, text.strip(), re.I | re.S)
         check(block and _FENCE not in block[1], "Return exactly one Python code block, without commentary.")
         text = block[1]
+    hunk = None
     if "<<<<<<<" in text or ">>>>>>>" in text:
         match = _PATCH.fullmatch(text)
         check(match and match[1].strip() and "<<<<<<<" not in match[2] and ">>>>>>>" not in match[2],
               "Return one SEARCH/REPLACE block or the complete replacement.")
-        source = "\n" + excerpt.replace("\r\n", "\n").rstrip("\n") + "\n"
+        source = excerpt.replace("\r\n", "\n")
+        source = "\n" + (source.removesuffix("\n") if symbol else source.rstrip("\n")) + "\n"
         search = "\n" + match[1] + "\n"
-        check(source.find(search) >= 0 and source.find(search) == source.rfind(search),
+        offset = source.find(search)
+        check(offset >= 0 and offset == source.rfind(search),
               "The original lines must match exactly once, including indentation. Try the complete replacement.")
-        text = source.replace(search, "\n" + match[2] + "\n", 1)[1:-1]
+        start = source.count("\n", 0, offset)
+        old_count = match[1].count("\n") + 1
+        changed = match[2].split("\n") if match[2] or not symbol else []
+        lines = source[1:-1].split("\n")
+        lines[start:start + old_count] = changed
+        text = "\n".join(lines)
+        hunk = (start, old_count, len(changed))
     check(text.strip() and len(text) <= _FOCUS and not re.search(r"[\ud800-\udfff]", text),
           "Return a nonempty Python replacement of up to 12,000 characters.")
-    text = text.rstrip("\n")
     _encoding(text)
     if symbol:
+        if hunk is None:
+            first = next((line for line in _lines(text) if line.strip() and not line.lstrip().startswith("#")), "")
+            text = _shift_indent(text, re.match(r"[ \t]*", first)[0], remove=True)
         # A model may repeat existing imports or invent surrounding helpers.
         # Discard all of that before the trial as well as before publication.
-        text = _focus(dedent(text), symbol.split(".")[-1])[1].rstrip("\n")
-    return text
+        selected = _focus(text, symbol.split(".")[-1])[1].removesuffix("\n")
+        check(hunk is None or selected == text, "Keep the search and replacement inside the selected definition.")
+        text = selected
+    return text, hunk
 
 
 def _candidate(original, focus, replacement):
     before, prior, after, whitespace = focus
+    text, hunk = replacement
     newline = "\r\n" if "\r\n" in original else "\n"
-    ending = prior[len(prior.rstrip("\r\n")):] if prior else newline
-    return before + indent(replacement, whitespace).replace("\n", newline) + ending + after
+    if whitespace is None:
+        ending = original[len(original.rstrip("\r\n")):] if original else newline
+        return text.rstrip("\n").replace("\n", newline) + ending
+
+    # Limit alignment to the mapped hunk so duplicate lines elsewhere cannot steal a match.
+    original_scope = original[len(before):len(original) - len(after)]
+    original_lines = _lines(original_scope)
+    old = prior.replace("\r\n", "\n").removesuffix("\n").split("\n") if prior else []
+    new = text.split("\n")
+    if hunk is None:
+        start, old_count, new_count = 0, len(old), len(new)
+    else:
+        start, old_count, new_count = hunk
+    unchanged = {line: line for line in range(start)}
+    unchanged.update({line + new_count - old_count: line for line in range(start + old_count, len(old))})
+    edited = {}
+    matcher = SequenceMatcher(None, old[start:start + old_count], new[start:start + new_count], autojunk=False)
+    for operation, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if operation in ("equal", "replace"):
+            aligned = unchanged if operation == "equal" else edited
+            aligned.update({start + new_index: start + old_index for new_index, old_index in
+                            zip(range(new_start, new_end), range(old_start, old_end))})
+
+    old_literals = _literal_lines(prior) if whitespace else set()
+    new_literals = _literal_lines(text) if whitespace else set()
+    shifted = _shift_indent(text, whitespace, literal_lines=new_literals).split("\n")
+    for index, line in enumerate(shifted):
+        trailing = index < len(shifted) - 1 or not original_scope or original_scope.endswith("\n")
+        old_index = unchanged.get(index, edited.get(index))
+        ending = newline
+        if old_index is not None:
+            raw = original_lines[old_index]
+            content = raw.rstrip("\r\n")
+            ending = raw[len(content):] or newline
+            if index in unchanged and (old_index in old_literals) == (index in new_literals):
+                line = content
+        shifted[index] = line + ending if trailing else line
+    return before + "".join(shifted) + after
 
 
 def _save(core, job, plan, answer, *, cancelled=None):
@@ -294,29 +403,43 @@ def execute(core, job, stage, log, cancelled):
             return _authorize(core, job)
 
     with core.lock:
-        _, raw = _snapshot(guard(), spec)
+        stamp, raw = _snapshot(guard(), spec)
+    present = [name for name, status in stamp["initializers"].items() if status != "absent"]
+    required = tuple(name for name in present if name in raw)
+    omitted = [name for name in present if name not in raw]
     created = raw[path] is None
     original = (raw.pop(path) or b"").decode("utf-8-sig")
     files = {name: data.decode("utf-8-sig") for name, data in raw.items()}
-    focus = _focus(original, spec["symbol"])
+    draft = original
+    focus = _focus(draft, spec["symbol"])
     excerpt = focus[1]
     feedback = ""
     log(f"{spec['branch']} · {spec['commit'][:12]} · {path}")
 
-    def trial(source):
+    def trial(source, *, expected=None, expected_evidence=None):
         guard()
         try:
-            result = repository_worker.check_candidate(path, source, files, test, cancelled=cancelled)
+            result = repository_worker.check_candidate(
+                path, source, files, test, cancelled=cancelled, required_initializers=required,
+                collect_case_evidence=bool(test), expected_case_digest=expected,
+                expected_case_evidence=expected_evidence,
+            )
         except TimeoutError:
             raise ValueError("The isolated Python trial timed out. No change was saved.") from None
         guard()
         return result
 
     baseline_count = 0
+    baseline_digest = None
+    baseline_evidence = None
+    baseline_passed = False
     if test and not created:
         stage("Checking the original against " + test)
         baseline = trial(original)
         baseline_count = baseline["count"]
+        baseline_digest = baseline.get("case_digest")
+        baseline_evidence = baseline.get("case_evidence")
+        baseline_passed = baseline["passed"]
         feedback = baseline["output"]
         log("Original · " + ("passed" if baseline["passed"] else "failed") + f" · {baseline['count']} tests")
 
@@ -333,22 +456,38 @@ def execute(core, job, stage, log, cancelled):
         guard()
         try:
             replacement = _replacement(reply, reason, spec["symbol"], excerpt)
-            candidate = _candidate(original, focus, replacement)
+            candidate = _candidate(draft, focus, replacement)
             check(candidate != original, "The proposal was identical. Return the requested change.")
         except ValueError as exc:
             feedback = str(exc)
             log(label + " · " + feedback)
             continue
         stage(label + " · " + ("Running " + test if test else "Checking syntax"))
-        result = trial(candidate)
+        result = trial(candidate, expected=baseline_digest, expected_evidence=baseline_evidence)
+        expanded = bool(baseline_evidence and result.get("additional_subtests"))
+        if result["passed"] and baseline_digest and result.get("case_digest") != baseline_digest and not expanded:
+            result = dict(result, passed=False, output="The executed test cases differ from the baseline.")
         if not result["passed"] or result["count"] < baseline_count:
-            excerpt = replacement
+            try:
+                focus = _focus(candidate, spec["symbol"])
+            except ValueError:
+                pass
+            else:
+                draft, excerpt = candidate, focus[1]
             feedback = (result["output"] if not result["passed"]
                         else "Fewer tests ran than on the original. Keep every existing case running.")
             log(label + " · Check failed · " + feedback.strip()[-180:])
             continue
-        detail = (f"{result['count']} tests passed in {test}." if test
+        detail = (f"{result['count']} tests passed in the isolated trial for {test}." if test
                   else "Python syntax passed. No behavior tests ran.")
+        if test and omitted:
+            detail += " The trial used empty placeholders for unselected package initializers: " + ", ".join(omitted) + "."
+        if expanded:
+            detail += " The trial reached additional subtests. Review the change before saving."
+        elif spec["save"] and baseline_passed:
+            detail += " Review before saving. The original already passed the selected tests."
+        elif spec["save"] and not baseline_digest:
+            detail += " Review before saving. Matching baseline test identities were unavailable."
         log(label + " · " + detail)
         before = {} if created else {path: original.encode("utf-8")}
         preview = preview_patch(before, {path: candidate.encode("utf-8")})
@@ -358,7 +497,7 @@ def execute(core, job, stage, log, cancelled):
                   f"{detail} {label}. Risk: {preview['risk']}.")
         with core.lock:
             root = guard()
-            if spec["save"] and test and result["count"] > 0:
+            if spec["save"] and baseline_digest and not baseline_passed and not expanded and result["count"] > 0:
                 _save(core, job, plan, answer, cancelled=cancelled)
             else:
                 _snapshot(root, spec)
