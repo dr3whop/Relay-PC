@@ -1153,7 +1153,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         guide=_QUESTION_PLAN if question_deck else GUIDE
         rules=rules.replace(FORMATS["pptx"],guide)
     if slide_count and structured:
-        rules+=f"\nInclude exactly {slide_count} slides in total."
+        rules+=(f"\nReturn exactly {slide_count} slide objects in total, including any cover. "
+                "Keep source citations within those slides.")
     elif slide_count:
         rules+=f"\nWrite exactly {slide_count} slides with {slide_count-1} lines containing only --- between them. No closing marker."
     profile=job.get("_assistant")
@@ -1519,7 +1520,8 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     model = job["model"]
     catalog = None
     meta = job["context"]
-    planning=not (images or compact_answer) and reasoning_pass(job)
+    cited_slide_plan = bool(structured and slide_count and sources and studio.primary_model == ORA)
+    planning=not (images or compact_answer or cited_slide_plan) and reasoning_pass(job)
     requested=_requested_outputs(job["prompt"], roots) if agent and permissions["auto"] else ()
     checklist=None
     if requested and any(t["function"]["name"]=="write_file" for t in tools):
@@ -1591,7 +1593,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         elif recovery=="prices":
             directive+=f" Start with the corrected result. Check the totals and savings. Correct arithmetic: {correction}."
         elif recovery=="slides":
-            directive+=(f" Return exactly {slide_count} slides now. Start each with a unique title. "
+            directive+=(f" Return exactly {slide_count} slides now, including any cover. Start each with a unique title. "
                         "Use two short bullets and a brief presenter note per slide.")
             if not structured:
                 directive+=" Put --- on a separate line between slides and preserve numbered source references in the notes."
@@ -1637,8 +1639,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             stage("Using tool results" if step else "Processing your request")
         if isinstance(studio,Studio):
             studio.stage=stage
-            studio.fast=((fast or bool(compact_answer)) and not meta.get("handoff")) or bool(
-                recovery or continuations or final)
+            # Formatting established evidence into a fixed-size schema should spend the
+            # output budget on the slide plan, even when a writing handoff normally reasons.
+            studio.fast=(cited_slide_plan and structured or
+                         (fast or bool(compact_answer)) and not meta.get("handoff") or
+                         bool(recovery or continuations or final))
             studio.budget=8192 if mode in ("docx","xlsx","pptx","agent") else 4096
             if compact_answer and not (recovery or continuations or final):
                 studio.budget=compact_answer

@@ -3175,7 +3175,7 @@ class Jobs(TestCase):
             brief=self.submit("Write a Word document from that research with citations.",topic=topic)
             word=self.finish(brief,"# Mars overview\n\nMars is red [1][2].")
             self.assertTrue(word["output"].endswith(".docx"))
-            slides=self.submit("Make exactly five PowerPoint slides from the Mars sources we read. Include presenter notes.",topic=topic)
+            slides=self.submit("Make exactly five PowerPoint slides using the same Mars research. Include presenter notes and link only the pages already read.",topic=topic)
             self.assertEqual(self.core.job(slides["id"])["context"]["researchFrom"],brief["id"])
             draft="\n---\n".join(f"Mars {i}\n- Dust on Mars [1].\nNotes: Review the second source [2]."
                                        for i in range(5))

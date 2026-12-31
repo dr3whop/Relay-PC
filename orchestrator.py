@@ -166,9 +166,9 @@ _RESEARCH_REFERENCE = re.compile(
     r"|\b(?:about|on|from|using|based on|of|summari[sz]ing) (?:"+_PRIOR_RESULT+r"|it|that|this|them)"
     r"(?:,? with (?:presenter|speaker) notes)?[.?!]*$",re.I)
 _SAVED_RESEARCH = re.compile(
-    r"\b(?:from|using|based on) (?:our|this|that|the) (?:[\w-]+ )?research\b"
+    r"\b(?:from|using|based on|use) (?:our|this|that|the) (?:same )?(?:[\w-]+ )?research\b"
     r"|\b(?:previously|already) read (?:sources|pages)\b"
-    r"|\b(?:sources|pages) (?:we|you) (?:(?:previously|already) )?read\b", re.I,
+    r"|\b(?:sources|pages) (?:(?:we|you) (?:(?:previously|already) )?|(?:previously|already) )read\b", re.I,
 )
 _LOCAL = re.compile(r"\b(?:my (?:files?|documents?|notes?|account|password|email|inbox)|this (?:file|attachment|document)|the attached|(?:last|previous) (?:chat|conversation))\b|\.(?:pdf|docx|xlsx|pptx|csv|txt|jpg|png)\b",re.I)
 _PERSONAL = re.compile(r"\b(?:i|my|our|we|mine|us here|you (?:said|told)|clipboard|inbox|calendar appointment|contact list|chat history|this (?:conversation|screen|desktop|computer|chat)|on screen|offline|attached|attachments?|files?|folders?|directories|saved|invoice|payroll)\b",re.I)

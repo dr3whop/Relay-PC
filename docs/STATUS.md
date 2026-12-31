@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Cited PowerPoint follow-ups
+
+A fixed-count PowerPoint request can reuse public pages already read in the same chat. The constrained slide writer preserves the requested total and the exporter verifies native tables, presenter notes and clickable evidence.
+
 ### Extrusion thickness and forecast follow-ups
 
 Personal Auto uses an explicitly stated millimeter thickness for image-to-STL extrusion. A forecast follow-up can keep the confirmed city and display the requested units and provider time zone.

@@ -185,6 +185,69 @@ class PowerPointTests(TestCase):
             with self.assertRaises(ValueError):
                 from_plan(json.dumps(dict(slides=[rows[0]|bad])),1,0)
 
+    def test_fixed_count_cited_deck_uses_direct_structured_writing_and_reopens(self):
+        from model import ORA, Studio
+
+        studio = Studio()
+        core = Relay(self.enterContext(TemporaryDirectory()), studio)
+        self.addCleanup(core.close)
+        actor = core.auth("desktop", core.login("desktop", core.pin)["token"])
+        core.persist("model", ORA)
+        core.persist("response_speed", "default")
+        sources = [
+            dict(title="Reading one", url="https://www.nasa.gov/one", kind="page", accessed="2026-12-31",
+                 snippet="The reference weight for Alpha is 7 grams."),
+            dict(title="Reading two", url="https://www.usgs.gov/two", kind="page", accessed="2026-12-31",
+                 snippet="The reference weight for Beta is 9 grams."),
+        ]
+        first = core.submit(dict(mode="chat", prompt="Read the two source pages."), actor)
+        prior = core.job(first["id"])["context"]
+        prior.update(webQuery="https://www.nasa.gov/one", webEvidence=sources)
+        core.update(first["id"], state="done", answer="Alpha weighs 7 g [1]. Beta weighs 9 g [2].",
+                    context=json.dumps(prior))
+        prompt = ("Make exactly five PowerPoint slides using the same research. Include an editable table "
+                  "and presenter notes, then save a separate PowerPoint deck with clickable sources.")
+        ticket = core.dispatch("submit", dict(prompt=prompt, mode="chat", autoRoute=True, topic=first["topic"]),
+                               "desktop", actor)
+        prepared = core.job(ticket["id"])
+        self.assertEqual(prepared["context"]["researchFrom"], first["id"])
+        slides = [
+            dict(title="Reference measurements", layout="text", points=["Two measured weights"], exhibit=[],
+                 notes="Compare the recorded weights in the two readings [1][2]."),
+            dict(title="Alpha", layout="text", points=["7 grams"], exhibit=[], notes="The first reading records Alpha [1]."),
+            dict(title="Beta", layout="text", points=["9 grams"], exhibit=[], notes="The second reading records Beta [2]."),
+            dict(title="Compare the weights", layout="table", points=[], exhibit=["Sample | Weight", "Alpha | 7 g", "Beta | 9 g"],
+                 notes="The table compares the weights independently recorded in the two readings [1][2]."),
+            dict(title="Takeaway", layout="text", points=["Beta is heavier"], exhibit=[],
+                 notes="The measurements use the same units and differ by two grams [1][2]."),
+        ]
+
+        def generate(model, messages, tools, progress, cancelled, *, response_format, **kwargs):
+            self.assertTrue(studio.fast)
+            self.assertFalse(tools)
+            schema = response_format["json_schema"]["schema"]["properties"]["slides"]
+            self.assertEqual((schema["minItems"], schema["maxItems"]), (5, 5))
+            self.assertIn("including any cover", messages[0]["content"])
+            return {"content": json.dumps({"slides": slides})}, "stop"
+
+        with (mock.patch.object(studio, "generate", side_effect=generate) as write,
+              mock.patch("web_research.complete_deck_sources", return_value=sources)):
+            self.assertTrue(core.process_one())
+        write.assert_called_once()
+        row = core.job(ticket["id"])
+        self.assertEqual(row["state"], "done", row["error"])
+        deck = Presentation(BytesIO(core.desk.read(row["output"])))
+        self.assertEqual(len(deck.slides), 5)
+        self.assertTrue(all(slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip()
+                            for slide in deck.slides))
+        tables = [shape.table for slide in deck.slides for shape in slide.shapes if shape.has_table]
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(tables[0].cell(2, 1).text, "9 g")
+        links = {run.hyperlink.address for slide in deck.slides for shape in slide.shapes
+                 if shape.name == "Sources" for para in shape.text_frame.paragraphs for run in para.runs
+                 if run.hyperlink.address}
+        self.assertEqual(links, {source["url"] for source in sources})
+
     def test_rejected_structured_output_retries_without_tools_or_partial_file(self):
         from model import Studio
         studio=Studio()
