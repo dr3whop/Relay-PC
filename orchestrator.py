@@ -1728,6 +1728,53 @@ def _utility_input(core, job, extensions, message, arguments=None):
     return name, projects.read(core, name, job["project"])
 
 
+def _config_utility(core, job, arguments, cancelled):
+    from api_workbench import validate_and_format_structured_text
+    from model import Stopped
+
+    formats = {".json": "json", ".yaml": "yaml", ".yml": "yaml"}
+    selected = arguments.get("file")
+    matches = list(dict.fromkeys(name for name in job["files"] if Path(name).suffix.lower() in formats))
+    if selected == "all":
+        check(matches, "Attach at least one JSON or YAML file.")
+    elif selected:
+        matches = [name for name in matches if name == selected]
+        check(matches, "Choose an attached JSON or YAML file.")
+    names = matches
+    comparison = len(names) > 1
+    reports = []
+    for name in names or [None]:
+        if cancelled():
+            raise Stopped()
+        hint = None
+        if name:
+            name = safe_name(name, formats)
+            data = projects.read(core, name, job["project"])
+            hint = formats[Path(name).suffix.lower()]
+            try:
+                raw = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                reports.append(f"- {name} · This file is not UTF-8 text.")
+                continue
+        else:
+            raw = arguments.get("text") or _utility_payload(job["prompt"])
+            check(raw, "Paste JSON or YAML after a colon or in a code block, or attach a config file.")
+        result = validate_and_format_structured_text(raw, format_hint=hint, allow_repair=not comparison)
+        if not result["ok"]:
+            location = f" (line {result['line']}, column {result['column']})" if result["line"] else ""
+            label = result["error"] + location
+        else:
+            label = f"Valid {result['format'].upper()}."
+            if result["repaired"]:
+                label = "JSON can be parsed after removing trailing commas. The original input was left intact."
+            if not comparison:
+                suffix = result["format"]
+                answer = f"{name} · {label}" if name else label
+                return answer, (f"Relay-formatted.{suffix}", result["formatted_text"].encode("utf-8"))
+        reports.append(f"- {name} · {label}" if name else label)
+    return "\n".join(reports), None
+
+
 def _utility_payload(prompt):
     fenced = re.search(r"```(?:json|yaml|yml)?[ \t]*\r?\n(.*?)```", prompt, re.I | re.S)
     if fenced:
@@ -2872,23 +2919,7 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             lines.append(f"{name}: {status}. {detail}")
         return "\n".join(lines), None
     if kind == "validate_config":
-        from api_workbench import validate_and_format_structured_text
-        if arguments.get("file") or any(Path(name).suffix.lower() in {".json", ".yaml", ".yml"}
-                                        for name in job["files"]):
-            _, raw_bytes = _utility_input(core, job, {".json", ".yaml", ".yml"}, "Attach one JSON or YAML file.", arguments)
-            raw = raw_bytes.decode("utf-8-sig")
-        else:
-            raw = arguments.get("text") or _utility_payload(prompt)
-        check(raw, "Paste JSON or YAML after a colon or in a code block, or attach a config file.")
-        result = validate_and_format_structured_text(raw)
-        if not result["ok"]:
-            location = f" (line {result['line']}, column {result['column']})" if result["line"] else ""
-            return result["error"] + location, None
-        label = f"Valid {result['format'].upper()}."
-        if result["repaired"]:
-            label = "JSON can be parsed after removing trailing commas. The original input was left intact."
-        suffix = result["format"]
-        return label, (f"Relay-formatted.{suffix}", result["formatted_text"].encode("utf-8"))
+        return _config_utility(core, job, arguments, cancelled)
     if kind == "video_transcript":
         from media_ingest import extract_video_transcript
         check(not core.offline and not core.desk.offline and os.getenv("RELAY_OFFLINE", "0") == "0"

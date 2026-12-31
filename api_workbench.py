@@ -257,7 +257,7 @@ def _check_depth(data, depth=0):
             _check_depth(value, depth + 1)
 
 
-def _load_text(raw_text, format_hint=None):
+def _load_text(raw_text, format_hint=None, *, allow_repair=True):
     if not isinstance(raw_text, str):
         raise _WorkbenchError("Provide structured text as a string.")
     if len(raw_text) > _MAX_BYTES or len(raw_text.encode("utf-8")) > _MAX_BYTES:
@@ -270,7 +270,7 @@ def _load_text(raw_text, format_hint=None):
             return "json", _parse_json(text), False
         except json.JSONDecodeError as error:
             if format_hint == "json" or text.lstrip().startswith(("{", "[")):
-                repaired = _TRAILING_COMMA.sub(_repair_comma, text)
+                repaired = _TRAILING_COMMA.sub(_repair_comma, text) if allow_repair else text
                 if repaired != text:
                     try:
                         return "json", _parse_json(repaired), True
@@ -287,13 +287,13 @@ def _dump_text(data, text_format, *, sort_keys=False):
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=sort_keys)
 
 
-def _format_text(raw_text, format_hint=None):
+def _format_text(raw_text, format_hint=None, *, allow_repair=True):
     result = {
         "ok": False, "format": None, "formatted_text": None, "repaired": False,
         "error": None, "line": None, "column": None,
     }
     try:
-        text_format, data, repaired = _load_text(raw_text, format_hint)
+        text_format, data, repaired = _load_text(raw_text, format_hint, allow_repair=allow_repair)
         result["formatted_text"] = _dump_text(data, text_format)
         result.update(ok=True, format=text_format, repaired=repaired)
     except _WorkbenchError as error:
@@ -303,15 +303,16 @@ def _format_text(raw_text, format_hint=None):
     return result
 
 
-def validate_and_format_structured_text(raw_text):
+def validate_and_format_structured_text(raw_text, *, format_hint=None, allow_repair=True):
     """Return formatted text or a diagnostic with one-based line and column.
 
     The only automatic repair removes trailing commas in JSON. The caller
     decides whether to apply the returned text. YAML comments and styling
     are discarded. Start a brace- or bracket-led YAML config with '---' on
-    its own line to distinguish it from JSON.
+    its own line to distinguish it from JSON, or supply a known format.
+    Set allow_repair=False to check whether the supplied text loads as-is.
     """
-    return _format_text(raw_text)
+    return _format_text(raw_text, format_hint, allow_repair=allow_repair)
 
 
 def diff_structured_configs(before_text, after_text):

@@ -758,6 +758,20 @@ class Jobs(TestCase):
             plan = plan_turn(self.core, self.owner, data)
         self.assertEqual(plan.kind, "image")
 
+    def test_config_comparison_reports_each_original_and_preserves_attachments(self):
+        originals = {"ready.json": b'{"enabled": true}', "invalid.json": b'{"enabled": true,}'}
+        names = [self.core.upload(name, raw, "owner") for name, raw in originals.items()]
+        self.select_utility(("validate_config", {"file": "all"}))
+        row = self.utility_result(
+            self.submit("Which of these configs can load as supplied, and where does the other break?",
+                        files=names), "validate_config")
+        self.assertIn("ready.json · Valid JSON", row["answer"])
+        self.assertIn("invalid.json · Expecting property name", row["answer"])
+        self.assertIn("line 1, column 18", row["answer"])
+        self.assertFalse(row["output"])
+        for name, raw in originals.items():
+            self.assertEqual(projects.read(self.core, name, "owner"), raw)
+
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
         self.select_utility(("vectorize", {"format": "svg"}), "validate_config", "refine_prompt", "pc_health")

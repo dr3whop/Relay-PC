@@ -282,6 +282,17 @@ def diagnose_printer_alert(kind, code=None):
     return f"{message} P1S code {code:08X}." if code else message
 
 
+def _missing_file_summary(trace):
+    message = trace.message[:512]
+    target = re.fullmatch(r"(?:\[Errno 2\] )?No such file or directory: (.+)", message)
+    detail = f"Python could not open {target[1]}." if target else "Python could not find the requested file."
+    if trace.frames:
+        frame = trace.frames[-1]
+        filename = PureWindowsPath(frame.path).name[:160]
+        detail += f" The traceback points to {filename}, line {frame.line}."
+    return detail + " First check that the file exists at the expected path and that the working directory is correct for a relative path."
+
+
 def diagnose_log(log):
     """Return structured evidence, environment observations and suggested commands."""
     clean_log = ANSI.sub("", log)
@@ -334,6 +345,8 @@ def diagnose_log(log):
         summary = "Review the last Python exception and its frames." if traces else "No recognized failure signature was found."
         if traces and traces[-1].exception_type == "ZeroDivisionError":
             summary = "Python attempted division by zero. Check the divisor before dividing or taking a remainder."
+        if traces and traces[-1].exception_type == "FileNotFoundError":
+            summary = _missing_file_summary(traces[-1])
         evidence = traces[-1].message if traces else ""
         findings.append(Finding(kind, summary, evidence))
     return Diagnosis(env.python, traces, findings)
