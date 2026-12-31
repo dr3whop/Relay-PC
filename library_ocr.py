@@ -49,6 +49,56 @@ def _clean_ocr_text(text):
     return re.sub(r"\n{3,}", "\n\n", text.replace("\u00ad", "")).strip()
 
 
+def chat_pdf_pages(raw, budget, cancelled, stage):
+    """Read physical page evidence without adding anything to the Library."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from model import Stopped
+
+    pdf = PdfReader(BytesIO(raw))
+    check(not pdf.is_encrypted, "Password protected PDF.")
+    total = len(pdf.pages)
+    pages = []
+    missing = []
+    clipped = []
+    ocr_count = 0
+    for number, page in enumerate(pdf.pages[:40], 1):
+        if cancelled():
+            raise Stopped()
+        if budget <= 0:
+            break
+        body = clean(page.extract_text() or "").strip()
+        source = "text layer"
+        if not body:
+            if ocr_count >= 4 or total > ocr_worker.MAX_PAGE:
+                missing.append(number)
+                continue
+            ocr_count += 1
+            source = "Windows OCR estimate"
+            stage(f"Reading PDF page {number} with Windows OCR")
+            try:
+                body = _clean_ocr_text(ocr_worker.recognize_page(raw, number, cancelled=cancelled))
+            except InterruptedError:
+                raise Stopped() from None
+            except TimeoutError:
+                missing.append(number)
+                break
+            except ValueError:
+                missing.append(number)
+                continue
+        if len(body) > budget:
+            clipped.append(number)
+        pages.append({"page": number, "source": source, "text": body[:budget]})
+        budget -= len(body)
+    if cancelled():
+        raise Stopped()
+    check(pages, "No readable PDF text was found. Try a clearer scan or use Library to check individual pages with Windows OCR.")
+    return {"pages": pages, "total_pages": total, "unread_pages": missing,
+            "clipped_pages": clipped, "complete": len(pages) == total and not clipped}
+
+
 def screenshot_text(raw, extension, cancelled):
     """Use the existing isolated Windows OCR worker on one authorized image."""
     from io import BytesIO

@@ -1349,6 +1349,11 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
                 elif pending and not pending.get("render_source"):
                     saved_files = json.loads(previous["files"])
                     inputs = [(name, projects.read(core, name, projects.OWNER)) for name in saved_files]
+                elif isinstance(step, dict) and step.get("tool") in ("mesh_repair", "bambu_print_studio"):
+                    saved_files = json.loads(previous["files"])
+                    if (len(saved_files) == 1 and Path(saved_files[0]).suffix.lower() == ".stl"
+                            and projects.can_read(core, saved_files[0], projects.OWNER)):
+                        inputs = [(saved_files[0], projects.read(core, saved_files[0], projects.OWNER))]
             if pending and pending.get("render_source"):
                 pending = None
     if kind in ("animate", "movie") and not media:
@@ -1373,7 +1378,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     additional = (bridge.catalog() if bridge and not inputs else {}) | skills
     names = (*_eligible_utilities(), *additional, "video", "weather", "library", "xlsx")
     if inputs:
-        names += ("file",)
+        if any(Path(name).suffix.lower() not in (".stl", ".3mf") for name, _ in inputs):
+            names += ("file",)
         if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
             names += ("image-question",)
     if media:
@@ -1463,8 +1469,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
             args.pop("seconds", None)
             if seconds is not None:
                 args["seconds"] = seconds
-    inherited = tuple(name for name, _ in inputs) if follow else ()
-    prior = previous["id"] if follow else ""
+    mesh_follow = (not files and len(inputs) == len(steps) == 1 and steps[0]["tool"] == "mesh_repair"
+                   and Path(inputs[0][0]).suffix.lower() == ".stl")
+    inherited = tuple(name for name, _ in inputs) if follow or mesh_follow else ()
+    prior = previous["id"] if follow or mesh_follow else ""
     if step := _clarify_utility(steps, attached=bool(files or inherited), prompt=original, additional=additional):
         return Decision("utility", prompt, prior=prior, utility=step, inherited_files=inherited)
     plan = _utility_plan(steps)
@@ -2144,7 +2152,7 @@ def _barcode_utility(core, job, arguments):
 def _mesh_utility(core, job, arguments):
     try:
         from bambu_print_studio import describe_mesh_preflight, preflight_mesh
-        from mesh_repair import inspect_or_repair, scale_stl
+        from mesh_repair import inspect_mesh, inspect_or_repair, scale_stl
     except ImportError as error:
         raise ValueError("Start Relay with Start.cmd to install its local mesh packages.") from error
 
@@ -2154,14 +2162,18 @@ def _mesh_utility(core, job, arguments):
     if isinstance(step, dict) and (expected_sha := step.get("_photo_mesh_sha")):
         check(sha256(raw).hexdigest() == expected_sha, "The saved STL changed. Attach it explicitly.")
     action = arguments.get("action", "inspect").casefold()
-    check(action in ("inspect", "repair", "scale"), "Choose whether to inspect, repair or scale the mesh.")
+    check(action in ("inspect", "repair", "scale", "scale_fit"), "Choose whether to inspect, repair or scale the mesh.")
     extension = Path(name).suffix.lower()
     output_format = arguments.get("format", "3mf").casefold()
-    if action == "scale":
-        check(extension == ".stl" and arguments.get("format","stl").casefold() == "stl",
-              "Attach one STL to save a scaled STL copy.")
+    if action in ("scale", "scale_fit"):
+        check(extension == ".stl", "Attach one STL to check or save a scaled STL.")
+        if action == "scale":
+            check(arguments.get("format", "stl").casefold() == "stl", "Choose STL for a scaled copy.")
         output_format = "stl"
-        report, repaired = scale_stl(raw, factor=arguments.get("scale_factor"), width_mm=arguments.get("width_mm"))
+        factor = arguments.get("scale_factor")
+        # The selector may also echo a source dimension in width_mm for a multiplier request.
+        width = arguments.get("width_mm") if factor is None else None
+        report, repaired = scale_stl(raw, factor=factor, width_mm=width)
     else:
         report, repaired = inspect_or_repair(raw, extension, repair=action == "repair", output_format=output_format)
     checked = preflight_mesh(repaired if repaired is not None else raw,
@@ -2170,6 +2182,14 @@ def _mesh_utility(core, job, arguments):
     if job.get("_photo_mesh_input"):
         check(not any(issue["code"] == "mesh_topology" for issue in checked["issues"]),
               "The traced image did not produce a closed mesh. Try a simpler high-contrast image.")
+    if action in ("scale", "scale_fit"):
+        original = inspect_mesh(raw, extension)
+        bounds = " × ".join(f"{value:g}" for value in original["dimensions"])
+        report = f"Original bounds: {bounds} mm.\n\nScaled geometry:\n\n{report}"
+        fit = "fit" if checked["fits_build_volume"] else "exceed"
+        report += f"\n\nThe scaled dimensions {fit} the nominal 256 mm P1S build volume as oriented."
+        if action == "scale_fit":
+            return report, None
     report += "\n\n" + describe_mesh_preflight(checked)
     if repaired is None:
         return report, None

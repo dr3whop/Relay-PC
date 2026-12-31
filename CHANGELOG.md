@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Scanned PDFs and STL fit.** Use Windows OCR for scanned PDF attachments in PC Chat with physical page references. Report hypothetical STL fit and save a separate verified copy on request.
+
 - **Prompt refinement and connection status.** Return a copy-ready prompt and show the last saved connection checks in response to natural status questions.
 
 - **Folder organizer.** Honor a requested minimum size and preserve the named original in a read-only duplicate cleanup preview.

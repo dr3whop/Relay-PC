@@ -1227,13 +1227,27 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 job["_verification"]=checked
                 log(checked.event)
                 return checked.answer,None
+        n=18000//max(1,len(job["files"]))
+        if ext == ".pdf" and mode == "chat" and job.get("origin") == "desktop" and not job["context"].get("offline"):
+            from library_ocr import chat_pdf_pages
+
+            pdf = chat_pdf_pages(raw, n, cancelled, stage)
+            snippets.append({"file": name, **pdf})
+            text = "\n".join(f"Page {page['page']} · {page['source']}\n{page['text']}" for page in pdf["pages"])
+            files[name] = (raw, ext, text)
+            messages[0]["content"] += (
+                "\nPDF evidence uses physical page numbers. Cite the filename and exact page for each fact. "
+                "Mark OCR-derived facts as OCR estimates and say uncertain readings need checking. "
+                "When coverage is incomplete, explicitly limit any totals to the pages and rows actually read. "
+                "Never invent missing text, page numbers or amounts.")
+            log("Read " + name)
+            continue
         if job.get("origin") == "desktop" and not job["context"].get("offline"):
             from operations import read_document
             text, markdown=read_document(raw,ext)
         else:
             text, markdown=extract(raw,ext), False
         files[name]=(raw,ext,text)
-        n=18000//max(1,len(job["files"]))
         snippets.append({"file":name,"preview":text[:n],"preview_clipped":len(text)>n})
         if ext==".xlsx" and not markdown:
             from desk import sheet_preview
