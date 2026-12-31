@@ -353,10 +353,10 @@ TOOLS = {
         output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
-    "docx": _tool("Convert the immediately preceding local source or briefing into an editable Word "
-                  "document when the user asks for the actual file.",
-        output="An editable Word document based on the adjacent local sources.",
-        scope="Reuses verified attachments from the preceding turn in Personal. Existing file review applies.",
+    "docx": _tool("Write or revise an editable Word document from current attachments or an adjacent local "
+                  "briefing or Word handoff when the user requests the actual file.",
+        output="A separate editable Word document based on authorized local sources.",
+        scope="Uses current or verified adjacent attachments in Personal. Existing file review applies.",
         downstream=()),
     "pptx": _tool("Convert the immediately preceding local source or briefing into an editable PowerPoint "
                   "deck when the user asks for the actual presentation. Do not select it for slide advice.",

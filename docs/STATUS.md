@@ -19,7 +19,7 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ### Local attachment follow-ups
 
-Personal Auto can reuse verified attachments from the preceding turn for a requested Word document or PowerPoint deck. Eligible HTTPS links copied from local material are labeled as supplied links. Ambiguous CSV selection can ask which attachment to read.
+Personal Auto can reuse verified attachments from the preceding turn for a requested Word document or PowerPoint deck. A Word revision can use the preceding handoff's sources or the handoff and sources attached in a new chat. Relay saves a separate file. Eligible HTTPS links copied from local material are labeled as supplied links. Ambiguous CSV selection can ask which attachment to read.
 
 ### Vault answers during Library refresh
 

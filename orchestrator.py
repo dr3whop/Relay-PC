@@ -1351,7 +1351,7 @@ def _previous_csv_source(previous, prompt):
 
 
 def _previous_office_inputs(previous):
-    if not previous or previous["state"] != "done" or previous["mode"] != "chat":
+    if not previous or previous["state"] != "done" or previous["mode"] not in ("chat", "docx"):
         return ()
     sources = previous["context"].get("officeSourceInputs", ())
     if sources and [source["name"] for source in sources] == json.loads(previous["files"]):
@@ -1456,8 +1456,13 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
             names += ("image-question",)
     elif previous_table and not pending:
         names += ("file",)
-    if office_inputs and not pending and not media:
-        names += ("docx", "pptx")
+    attached_word_inputs = bool(files) and all(
+        Path(name).suffix.lower() in document_operations.OFFICE_SOURCE_TYPES for name in files)
+    if not pending and not media:
+        if office_inputs or attached_word_inputs:
+            names += ("docx",)
+        if office_inputs and previous["mode"] == "chat":
+            names += ("pptx",)
     if media:
         names += ("revise_media",)
     if not files:
@@ -1511,10 +1516,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
-    if office_inputs and len(selected.steps) == 1:
+    if (office_inputs or attached_word_inputs) and len(selected.steps) == 1:
         step = selected.steps[0]
         if step["tool"] in ("docx", "pptx") and step["tool"] in names and not step["arguments"]:
-            return Decision(step["tool"], prompt, prior=previous["id"], preview=_draft(prompt),
+            return Decision(step["tool"], prompt, prior=previous["id"] if office_inputs else "", preview=_draft(prompt),
                             inherited_files=tuple(source["name"] for source in office_inputs),
                             route_pass=selected.pass_number)
     steps = _coalesce_contract_checks(_refinement_only(selected.steps))
