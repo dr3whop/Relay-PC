@@ -1359,6 +1359,26 @@ def _previous_office_inputs(previous):
     return ()
 
 
+def _previous_diagram_source(core, previous, inputs):
+    if not previous or previous["state"] != "done" or previous["mode"] != "chat":
+        return ""
+    if inputs:
+        snapshots = _previous_office_inputs(previous)
+        if len(snapshots) != len(inputs) or any(
+                source["sha256"] != sha256(raw).hexdigest() for source, (_, raw) in zip(snapshots, inputs)):
+            return ""
+    reply = core.one("SELECT answer FROM jobs WHERE id=?", previous["id"])["answer"]
+    blocks = re.findall(r"^ *```mermaid[^\S\n]*\n(.*?)^ *```[^\S\n]*$", reply, re.I | re.M | re.S)
+    if len(blocks) != 1:
+        return ""
+    from diagram_export import normalize_mermaid_source
+
+    try:
+        return normalize_mermaid_source(blocks[0])
+    except ValueError:
+        return ""
+
+
 _READ_ONLY_STATUS = ("mesh_satellite_status", "quick_action_deck", "shadow_eval_status", "device_connection_status")
 
 
@@ -1378,6 +1398,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         inputs = [(name, projects.read(core, name, projects.OWNER)) for name in files]
         topic = data.get("topic", "")
         previous = _previous_turn(core, actor["id"], topic, None, immediate=True)
+        diagram_source = _previous_diagram_source(core, previous, inputs)
         workbook = (_previous_workbook(core, previous)
                     if not files and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I) else None)
         csv_source = _previous_csv_source(previous, prompt) if not files and not workbook else None
@@ -1414,6 +1435,9 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
     if office_inputs:
         context += ("\n[Prior local attachments] Available for a requested Word or PowerPoint handoff: "
                     + json.dumps([item["name"] for item in office_inputs], ensure_ascii=False))
+    if diagram_source:
+        context += ("\nThe immediately preceding reply contains one Mermaid draft available for export. "
+                    "To download this draft as-is, select diagram with source=previous.")
     print_log = None
     if (len(files) == len(inputs) == 1 and not pending
             and (ext := Path(inputs[0][0]).suffix.lower()) in (".csv", ".xlsx")):
@@ -1516,6 +1540,15 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
+    if len(selected.steps) == 1:
+        step = selected.steps[0]
+        if step["tool"] == "diagram" and step["arguments"].get("source") == "previous":
+            if not diagram_source or pending:
+                return Decision("utility", prompt, utility=_route_message(
+                    "No single Mermaid draft is available from the preceding reply with these sources. Paste the Mermaid code to export."))
+            return Decision("utility", prompt, prior=previous["id"],
+                            utility={"tool": "diagram", "arguments": {"source": diagram_source}},
+                            route_pass=selected.pass_number)
     if (office_inputs or attached_word_inputs) and len(selected.steps) == 1:
         step = selected.steps[0]
         if step["tool"] in ("docx", "pptx") and step["tool"] in names and not step["arguments"]:

@@ -87,7 +87,7 @@ Personal Chat uses the requested minimum file size in the folder scan report. A 
 
 ### Diagrams and local print preflight
 
-Diagram exports preserve separate directed arrow lines, including branches and cycles. A local STL preflight reports measured geometry, nominal P1S fit and material guidance.
+Diagram exports preserve separate directed arrow lines, including branches and cycles. Personal Auto can download a single Mermaid draft from the preceding Chat reply. A local STL preflight reports measured geometry, nominal P1S fit and material guidance.
 
 ### Local file diagnostics
 

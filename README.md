@@ -272,7 +272,7 @@ For English speech recognition, put [ggml-small.en-q5_1.bin](https://huggingface
 
 ## Canvas and reusable artifacts
 
-Open **Canvas** below a completed reply to edit a code block, Markdown draft, or returned HTML, Mermaid or OpenSCAD file. HTML and diagrams preview beside their source. Highlight text and choose **Rewrite selection** to change just that span with the local model. Use **Save as reusable artifact** to put a copy in the current workspace for later attachment. See the [Canvas guide](docs/WORKSPACE.md#canvas-and-reusable-artifacts).
+Open **Canvas** below a completed reply to edit a code block, Markdown draft, or returned HTML, Mermaid or OpenSCAD file. HTML and diagrams preview beside their source. In Personal Auto, ask to download the Mermaid draft from the preceding reply as an HTML preview. Highlight text and choose **Rewrite selection** to change just that span with the local model. Use **Save as reusable artifact** to put a copy in the current workspace for later attachment. See the [Canvas guide](docs/WORKSPACE.md#canvas-and-reusable-artifacts).
 
 ## Use the Windows command bar
 
