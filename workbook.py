@@ -5,6 +5,7 @@ before publishing, and owns any file operations. Never open a source path here.
 """
 import csv
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import hashlib
 from math import isclose
@@ -17,10 +18,12 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
 from desk import CONTROL, SIZES, check, verify_zip
-from spreadsheet_export import add_difference_chart, verify_difference_chart
+from spreadsheet_export import (add_difference_chart, add_used_by_date_chart,
+                                verify_difference_chart, verify_used_by_date_chart)
 
 
 HEADERS = ("Part", "Planned_g", "Used_g")
+DATED_HEADERS = ("Date", *HEADERS)
 OUTPUT_HEADERS = (*HEADERS, "Extra_g")
 MAX_ROWS = 10_000
 # Eight integer digits plus three decimals allow summing all 10,000 rows
@@ -120,6 +123,26 @@ def inspect_log(raw, ext=".xlsx", *, expected_sha256=None):
     check(lines and lines[0] == HEADERS, "Use the headers Part, Planned_g and Used_g in that order.")
     return _parts(lines[1:])
 
+
+def inspect_dated_log(raw):
+    """Read a CSV with an ISO date and the standard three print-log columns."""
+    check(isinstance(raw, bytes) and 0 < len(raw) <= SIZES, "Use a nonempty print log up to 8 MB.")
+    try:
+        reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        check(tuple(next(reader, ())) == DATED_HEADERS, "Use Date, Part, Planned_g and Used_g.")
+        dates, rows = [], []
+        for line in reader:
+            check(len(rows) < MAX_ROWS and len(line) == 4, "Check the dated print-log rows.")
+            stamp = line[0]
+            check(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", stamp),
+                  "Use an ISO date in each dated print-log row.")
+            value = date.fromisoformat(stamp)
+            check(value.year >= 1900, "Use dates from 1900 onward.")
+            dates.append(value)
+            rows.append(line[1:])
+    except (csv.Error, UnicodeError):
+        raise ValueError("Use a UTF-8 CSV file with valid quoting.") from None
+    return _parts(rows), tuple(dates)
 
 def project_input(raw, ext):
     """Read the standard format or the exact Maker layout for a reviewed project report."""
@@ -289,14 +312,16 @@ def _xlsx_bytes(book, *, formula_cache=None):
     return result.getvalue()
 
 
-def write_formula_copy(report):
+def write_formula_copy(report, *, dates=()):
     """Build and reopen a filtered print log with only our own formulas."""
     check(report == compute_differences(report.rows), "The print log changed before export.")
     book = Workbook()
     sheet = book.active
     sheet.title = "Report"
     sheet.freeze_panes = "A2"
-    headers = (*HEADERS, "Excess_g", "Pct_over_plan")
+    check(not dates or (len(dates) == len(report.rows) and len(dates) >= 2),
+          "A chart needs at least two dated rows.")
+    headers = (*HEADERS, "Excess_g", "Pct_over_plan", *(("Date",) if dates else ()))
     sheet.append(headers)
     formulas = {}
     cache = {}
@@ -313,6 +338,10 @@ def write_formula_copy(report):
         for index,(row,extra) in enumerate(zip(report.rows,report.differences),2):
             sheet.append((row.part,row.planned,row.used))
             sheet[f"A{index}"].data_type = "s"
+            if dates:
+                cell = sheet[f"F{index}"]
+                cell.value = dates[index - 2]
+                cell.number_format = "yyyy-mm-dd"
             metric(f"D{index}",f"=C{index}-B{index}",extra)
             metric(f"E{index}",f'=IF(B{index}=0,"",D{index}/B{index})',
                    extra/row.planned if row.planned else None,True)
@@ -324,8 +353,11 @@ def write_formula_copy(report):
         metric(f"D{total}",f"=C{total}-B{total}",report.total)
         metric(f"E{total}",f'=IF(B{total}=0,"",D{total}/B{total})',
                report.total/report.planned if report.planned else None,True)
-    sheet.auto_filter.ref = f"A1:E{end}"
-    for col in "ABCDE":
+    last_column = "F" if dates else "E"
+    sheet.auto_filter.ref = f"A1:{last_column}{end}"
+    if dates:
+        add_used_by_date_chart(sheet, end)
+    for col in ("ABCDEF" if dates else "ABCDE"):
         sheet.column_dimensions[col].width = 24
     for index in (1,total):
         for cell in sheet[index]:
@@ -338,7 +370,7 @@ def write_formula_copy(report):
         reopened = load_workbook(BytesIO(raw),read_only=True,data_only=data_only,keep_links=False)
         try:
             ws = reopened["Report"]
-            check(reopened.sheetnames == ["Report"] and ws.max_row==total and ws.max_column==5
+            check(reopened.sheetnames == ["Report"] and ws.max_row==total and ws.max_column==len(headers)
                   and tuple(cell.value for cell in ws[1])==headers and ws[f"A{total}"].value=="Total",
                   "The generated workbook does not contain the complete report.")
             rows = list(ws.iter_rows(min_row=2,max_row=end,max_col=3))
@@ -356,6 +388,18 @@ def write_formula_copy(report):
                     valid = cell.data_type=="f" and value==formula
                 check(valid and (not address.startswith("E") or cell.number_format=="0.00%"),
                       f"Workbook metric {address} failed verification.")
+        finally:
+            reopened.close()
+    if dates:
+        reopened = load_workbook(BytesIO(raw), keep_links=False)
+        try:
+            ws = reopened["Report"]
+            check(ws.freeze_panes == "A2" and ws.auto_filter.ref == f"A1:F{end}"
+                  and all(isinstance(ws[f"F{i}"].value, datetime)
+                          and ws[f"F{i}"].value.date() == stamp
+                          for i, stamp in enumerate(dates, 2)),
+                  "The saved workbook lost its dates, filter, or frozen header.")
+            verify_used_by_date_chart(ws, end)
         finally:
             reopened.close()
     return raw

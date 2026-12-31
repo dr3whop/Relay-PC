@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Dated print-log workbooks
+
+Personal Auto can prepare a reviewed Excel copy of a dated print log with native dates, checked variance formulas and a line chart of used grams by date.
+
 ### Cited PowerPoint follow-ups
 
 A fixed-count PowerPoint request can reuse public pages already read in the same chat. The constrained slide writer preserves the requested total and the exporter verifies native tables, presenter notes and clickable evidence.
