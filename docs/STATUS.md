@@ -75,7 +75,7 @@ Print-log briefings use checked row differences and each part’s own denominato
 
 ### Scanned PDFs and scaled STL fit
 
-PC Chat reads scanned PDF pages through local Windows OCR and cites physical pages. STL fit questions compare the scaled bounds as oriented. A save request produces a separate verified artifact.
+PC Chat and Word exports from the same scoped scan read PDF pages through local Windows OCR and cite physical pages. STL fit questions compare the scaled bounds as oriented. A save request produces a separate verified artifact.
 
 ### Prompt refinement and connection status
 
