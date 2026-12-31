@@ -156,7 +156,7 @@ def begin_request(core, session, headers, name):
         require_current(core, session, project, int(revision))
         if project != projects.OWNER:
             check(name in {"submit","thread","conversations","link_candidates","progress","steer","action",
-                           "remove_topic","memory","edit_note","remove_note","upload","download","thumbnail",
+                           "remove_topic","memory","edit_note","remove_note","upload","download","thumbnail","media_gallery",
                            "remove_file","evidence_cells","temporary_chat","canvas_rewrite","reply_style","format_dictation",
                            "transcribe","speak","models","configure","restore_model","gpu","library","learning",
                            "assistant_profiles","services/wake","mesh-preview","assistant-center","watch-plan","goal-report",

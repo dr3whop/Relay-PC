@@ -203,6 +203,7 @@
 !/tests/test_reporting.py
 !/tests/test_evaluate.py
 !/tests/test_workbook.py
+!/tests/test_print_log_row_summary.py
 !/tests/test_offline_assets.py
 !/tests/test_offline_runtime.py
 !/tests/test_operations.py

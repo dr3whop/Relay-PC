@@ -1262,6 +1262,15 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             log("Calculated "+str(summary["rows"])+" rows in "+name)
         else:
             log("Read "+name)
+    if any("checked_print_log" in summary for summary in summaries.values()):
+        messages[0]["content"] += (
+            "\nUse checked_print_log for any reported print-log differences and percentages. "
+            "Match each percentage to its source row and own planned grams. "
+            "Use the total's percentage only for the combined total. "
+            "A null percentage means no percentage is defined because planned grams are zero. "
+            "For a brief print-log summary, give the checked figures and omit additional numerical comparisons "
+            "unless the user asks for one. Report current task status only when a task record is available. "
+            "If asked about tasks without task evidence, say task status could not be verified.")
     q=job["prompt"]
     if "_clipboardText" in job:
         snippets.append({"source": "Windows clipboard", "text": job["_clipboardText"]})

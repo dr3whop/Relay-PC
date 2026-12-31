@@ -38,6 +38,7 @@ class MediaFilesTests(TestCase):
                                   "desktop",self.owner)
 
     def test_gallery_lists_only_media_in_the_current_pc_project(self):
+        import project_spaces
         import space_files
 
         (self.core.desk.files / "job_repaired.3mf").write_bytes(b"fixture mesh")
@@ -52,9 +53,17 @@ class MediaFilesTests(TestCase):
             self.core.dispatch("media_gallery", {}, "paired", {"id": "phone"})
         selected = self.core.dispatch("spaces", {"op": "create", "version": 0, "name": "Studio"},
                                       "desktop", self.owner)
-        actor = dict(self.owner, _space=selected["project"], _version=selected["version"])
-        space_files.upload(self.core, actor, selected["project"], selected["version"], "studio.png", PNG)
-        response = self.core.dispatch("media_gallery", {}, "desktop", actor)
+        actor = dict(self.owner)
+        headers = {"x-relay-project": selected["project"], "x-relay-version": str(selected["version"])}
+        request_actor = project_spaces.begin_request(self.core, actor, headers, "media_gallery")
+        try:
+            space_files.upload(self.core, actor, selected["project"], selected["version"], "studio.png", PNG)
+            response = self.core.dispatch("media_gallery", {}, "desktop", actor)
+        finally:
+            project_spaces.end_request(self.core, request_actor)
+        with self.assertRaisesRegex(ValueError, "project changed"):
+            project_spaces.begin_request(self.core, self.owner,
+                                         {"x-relay-project": "owner", "x-relay-version": "0"}, "media_gallery")
         self.assertEqual(response["project"]["name"], "Studio")
         self.assertEqual([f["name"] for f in response["items"]], ["studio.png"])
         with self.assertRaises(ValueError):

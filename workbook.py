@@ -164,6 +164,39 @@ def compute_differences(rows):
         return Report(rows, differences, planned, used, total)
 
 
+def print_log_row_summary(raw, ext):
+    """Small complete literal print log: supply checked row arithmetic to chat.
+
+    Only complete, supported logs supply these values. Other sources use
+    the ordinary column summary.
+    """
+    try:
+        rows = inspect_log(raw, ext)
+        if len(rows) > 32:
+            return None
+        report = compute_differences(rows)
+    except ValueError:
+        return None
+
+    def percent(extra, plan):
+        if not plan:
+            return None
+        with localcontext() as ctx:
+            ctx.prec = 32
+            return str((extra * 100 / plan).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+    return {
+        "scope": "Complete literal print log. Percentage values use each row's own plan and are rounded to one decimal place. Null means zero planned grams.",
+        "parts": [dict(source_row=row.row, part=row.part, planned_g=str(row.planned),
+                       used_g=str(row.used), difference_g=str(extra),
+                       percent_over_own_plan=percent(extra, row.planned))
+                  for row, extra in zip(report.rows, report.differences)],
+        "total": dict(planned_g=str(report.planned), used_g=str(report.used),
+                      difference_g=str(report.total),
+                      percent_over_total_plan=percent(report.total, report.planned)),
+    }
+
+
 # Only answer a single unambiguous question about an attached three-column log.
 # Keep these read-only calculations separate from the write and launch path.
 _PART = r"(?:the )?(?P<part>[\w][\w '.&()-]{0,119}?)"
