@@ -354,7 +354,7 @@ TOOLS = {
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
     "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
-        "Reopen the current workbook for follow-up requests about stored values, formula caches or missing information. "
+        "Reopen the current workbook for stored values or formula caches, or the adjacent authorized CSV for a read-only source follow-up. "
         "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),

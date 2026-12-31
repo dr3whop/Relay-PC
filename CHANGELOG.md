@@ -2,6 +2,8 @@
 
 ## Development
 
+- **CSV follow-ups.** Reopen a verified adjacent CSV for source questions after Excel export or an exact filename clarification.
+
 - **Scoped Help.** Link the capability overview to its bundled guide section. Use the project overview in named workspaces and explain where to access Snippet Vault.
 
 - **Local verification.** Bind signed ping fields from the request, return the handler's own result, and suppress redundant standalone checks already covered by a declared sandbox chain. Clarify the developer benchmarking and workflow-inspection surfaces.

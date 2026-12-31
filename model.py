@@ -1279,6 +1279,13 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                 "or whether it is current. Never calculate a formula to fill a missing stored value. An absent "
                 "cell in the unclipped preview is empty on the listed worksheet. With a clipped preview or "
                 "multiple worksheets, limit absence claims to the inspected evidence. Do not estimate missing values.")
+        if ext == ".csv":
+            snapshot = next((row for row in job["context"].get("tableSources", ()) if row["name"] == name), None)
+            check(snapshot is None or hashlib.sha256(raw).hexdigest() == snapshot["sha256"],
+                  "The CSV changed before it could be read. Attach the current file.")
+            messages[0]["content"] += (
+                "\nFor questions about this CSV, use its current rows and checked summaries before earlier replies. "
+                "Identify the source filename when citing figures and state when a requested value is absent.")
         if ext in {".csv",".tsv",".xlsx"} and not markdown:
             summaries[name]=summary=table_summary(raw,ext)
             snippets[-1]["numeric_summary"]=summary
