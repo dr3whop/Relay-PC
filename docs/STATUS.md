@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Verified diagnostic readbacks
+
+Read-only status selection remains available when a request rules out changes. Saved route measurements show their source and time, and local documentation lookup can search saved merge subjects.
+
 ### Dated print-log workbooks
 
 Personal Auto can prepare a reviewed Excel copy of a dated print log with native dates, checked variance formulas and a line chart of used grams by date.

@@ -1334,7 +1334,10 @@ def _previous_workbook(core, previous):
     return source
 
 
-def _semantic_utility(core, actor, data, cancelled, *, kind=None):
+_READ_ONLY_STATUS = ("mesh_satellite_status", "quick_action_deck", "shadow_eval_status", "device_connection_status")
+
+
+def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=False):
     if (core.offline or data.get("mode", "chat") != "chat"
             or any(data.get(key) for key in ("assistantProfile", "draft", "links", "targets", "due",
                                              "option", "branch", "saveCopy"))
@@ -1433,9 +1436,14 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         options["previous_dimensions"] = True
     if additional:
         options["additional"] = additional
-    if kind == "capabilities":
+    if read_only:
+        names, options = _READ_ONLY_STATUS, {}
+    elif kind == "capabilities":
         names, options = _HELP_INTENTS, {}
     selected = _utility_steps(core, model, prompt, context, names, stop, **options)
+    if read_only and (not isinstance(selected, UtilityRouting) or len(selected.steps) != 1
+                      or selected.steps[0]["tool"] not in _READ_ONLY_STATUS):
+        return None
     if not isinstance(selected, UtilityRouting):
         plan = _utility_plan(_refinement_only(selected))
         return Decision("utility", prompt, utility=plan) if plan else None
@@ -2853,7 +2861,8 @@ def _self_utility(core, job, kind, arguments, cancelled):
     project_spaces.require_current(core, actor, projects.OWNER, actor["_version"])
     if kind == "self_routing_audit":
         from self_routing_audit import report
-        result = report(core, actor, arguments.get("action", "status"))
+        action = "propose" if arguments.get("action") == "propose" else "status"
+        result = report(core, actor, action)
     elif kind == "self_test_runner":
         from self_test_runner import run
         result = run(arguments.get("capability"), arguments.get("downstream_tool"), cancelled=cancelled)
@@ -2862,8 +2871,38 @@ def _self_utility(core, job, kind, arguments, cancelled):
         result = report(core, job, arguments.get("action", "status"), cancelled=cancelled)
     else:
         from self_doc_sync import report
-        result = report(arguments.get("capability"))
+        result = report(arguments.get("capability"), arguments.get("search"))
     return tool_result_markdown(result, job["prompt"], title="Tool results"), None
+
+
+def _saved_route_measurements(core, job, arguments):
+    from datetime import datetime, timezone
+
+    def captured(stamp):
+        return datetime.fromtimestamp(stamp,timezone.utc).isoformat(timespec="seconds")
+
+    source = arguments.get("source", "shadow")
+    check(source in ("shadow", "performance_lab", "both"), "Choose Shadow replay, Performance Lab or both.")
+    result = {}
+    if source in ("shadow", "both"):
+        state = core.shadow_eval.view()
+        latest = state["report"]
+        result["Shadow replay"] = (dict(model=latest["model"], completed=captured(latest["completed"]),
+            matched=latest["passed"], cases=latest["total"], p95_ms=latest["p95Milliseconds"])
+            if latest else "No saved shadow replay.")
+        if source == "shadow":
+            result.update(state=state["state"], message=state["message"], automatic=state["automatic"])
+            if latest:
+                result.update(completed_chains=latest.get("completedChains"), chains=latest.get("chains"),
+                              selector_results=latest["cases"])
+    if source in ("performance_lab", "both"):
+        latest = next((run for run in core.performance_lab.read()["runs"] if run["scenario"]=="routes"),None)
+        result["Performance Lab"] = (dict(model=latest["model"], completed=captured(latest["completed"]),
+            matched=latest["metrics"]["passed"], cases=latest["metrics"]["total"],
+            p95_ms=latest["metrics"]["p95Ms"], revision=latest.get("revision","Not recorded"))
+            if latest else "No saved route benchmark.")
+    title = "Shadow replay status" if source == "shadow" else "Saved routing measurements"
+    return tool_result_markdown(result,job["prompt"],title=title),None
 
 
 _STANDALONE_UTILITIES = {
@@ -2872,8 +2911,7 @@ _STANDALONE_UTILITIES = {
     "watch_draft": _watch_draft,
     "episodic_recall": _episodic_recall,
     "mesh_satellite_status": _mesh_satellite_status,
-    "shadow_eval_status": lambda core, job, arguments: (
-        tool_result_markdown(core.shadow_eval.view(), title="Shadow replay status"), None),
+    "shadow_eval_status": _saved_route_measurements,
     "media_gallery": _media_gallery_utility,
     "quick_action_deck": _quick_action_deck,
     "clipboard_history": _clipboard_history,
@@ -3856,7 +3894,7 @@ def _explicit_readonly_utility(text):
         return dict(tool="folder_scan", arguments={})
     if not _STATUS_REQUEST.match(text):
         return None
-    if re.search(r"\b(?:CPU|GPU|VRAM)\b", text, re.I) and re.search(r"\b(?:usage|temperature|thermals)\b", text, re.I):
+    if re.search(r"\b(?:CPU|GPU)\b", text, re.I) and re.search(r"\b(?:usage|temperature|thermals)\b", text, re.I):
         return dict(tool="pc_health", arguments={})
     if re.search(r"\bbriefing\b", text, re.I) and re.search(r"\b(?:configured|scheduled|status)\b", text, re.I):
         return dict(tool="scheduled_briefing", arguments={"action": "status"})
@@ -3946,13 +3984,16 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and (calculations.parse_question(prompt) or calculations.report_question(prompt)
                  or projects.workbook_request(data,prompt,files) is not None)):
         return direct
+    read_only = (kind == "chat" and not files and bool(_NO_ACTION.search(text))
+                 and not _MOVIE_WORDS.search(text))
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)
                                         or "://" in _subject(request)))
             and (kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
                  or (kind in ("animate", "movie") and data.get("topic")))
-            and not (_CHAT_ONLY.search(text) or _NO_ACTION.search(text))):
-        if selected := _semantic_utility(core, actor, data, cancelled, kind=kind):
+            and not _CHAT_ONLY.search(text) and (read_only or not _NO_ACTION.search(text))):
+        options = {"read_only": True} if read_only else {}
+        if selected := _semantic_utility(core, actor, data, cancelled, kind=kind, **options):
             if selected.kind != "chat":
                 # Preserve the native image routes if utility selection failed.
                 if (kind in ("image", "image-question") and isinstance(selected.utility, dict)
