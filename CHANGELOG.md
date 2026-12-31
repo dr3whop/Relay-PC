@@ -28,7 +28,7 @@
 
 - **Attachment follow-ups.** Ask for a CSV selection when several attachments leave routing unclear. Reuse verified local sources for Word or PowerPoint conversion and label the literal HTTPS links the user asked to include.
 
-- **PowerPoint links.** Trim sentence punctuation from supplied HTTPS link targets and preserve explicitly delimited addresses.
+- **PowerPoint links.** Trim sentence punctuation and surrounding prose brackets from supplied HTTPS link targets. Preserve balanced path punctuation and exact angle-bracketed addresses.
 
 - **Knowledge Vault.** Keep pending answers and citations mounted during a same-project Library inventory refresh.
 

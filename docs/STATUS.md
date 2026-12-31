@@ -221,7 +221,7 @@ A daily briefing can recover after a failed build and a Relay restart. The worke
 
 The Connections shortcut preserves pending composer input on the PC and paired browsers. The seeded WebKit campaign also exercises Send, Stop, a network reconnect and project isolation before opening randomized views.
 
-PowerPoint follow-ups can carry verified research through a Canvas diagram and a cited Word brief. Reopened decks expose clickable citations in slide footers and presenter notes. Eligible HTTPS addresses supplied in a local brief keep their target when followed by sentence punctuation. [Build and verification](BUILD.md#cited-slide-handoffs)
+PowerPoint follow-ups can carry verified research through a Canvas diagram and a cited Word brief. Reopened decks expose clickable citations in slide footers and presenter notes. Eligible HTTPS addresses supplied in a local brief keep their target when followed by sentence punctuation or surrounded by parentheses or brackets. [Build and verification](BUILD.md#cited-slide-handoffs)
 
 Bambu status now identifies missing setup and unreachable LAN without exposing device connection errors. The Windows suite passed 2,645 Python and 521 Node tests. Nineteen standalone worker and read-only bridge smoke checks passed. The academic thread reached editable Mermaid in Canvas. See the [release verification evidence](RELEASE_CANDIDATE.md#windows-release-verification-after-pr-304) for Office handoff coverage.
 

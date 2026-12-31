@@ -70,6 +70,37 @@ _LITERAL_LINK_REQUEST = re.compile(
 _HTTPS_LITERAL = re.compile(r"""(?<![^\s(<\[])https://[^\s<>"'`]+""", re.I)
 
 
+_PROSE_CLOSERS = {"(": ")", "[": "]"}
+
+
+def _literal_target(line, match):
+    url = match[0]
+    start, end = match.span()
+    # Angle brackets delimit an exact URL, including punctuation in its path.
+    if line[start-1:start] == "<" and line[end:end+1] == ">":
+        return url
+
+    url = url.rstrip(".,;!?")
+    opener_start = start
+    while opener_start and line[opener_start-1] in _PROSE_CLOSERS:
+        opener_start -= 1
+    if opener_start == start:
+        return url
+
+    # Match outside wrappers first, leaving balanced URL delimiters intact.
+    # Count literal characters without interpreting percent escapes.
+    excess = {closer: url.count(closer) - url.count(opener)
+              for opener, closer in _PROSE_CLOSERS.items()}
+    end = len(url)
+    for opener in line[opener_start:start]:
+        closer = _PROSE_CLOSERS[opener]
+        if url[end-1] != closer or excess[closer] <= 0:
+            break
+        end -= 1
+        excess[closer] -= 1
+    return url[:end]
+
+
 def literal_links(core, job):
     """Copy safe HTTPS literals supplied by the owner. Never retrieve them."""
     if (job["mode"] != "pptx" or job["origin"] != "desktop" or job["project"] != projects.OWNER
@@ -93,12 +124,7 @@ def literal_links(core, job):
     result = []
     for line in text:
         for match in _HTTPS_LITERAL.finditer(line):
-            url = match[0]
-            # Angle brackets delimit an exact URL, including punctuation in its path.
-            delimited = (line[match.start()-1:match.start()] == "<"
-                         and line[match.end():match.end()+1] == ">")
-            if not delimited:
-                url = url.rstrip(".,;!?")
+            url = _literal_target(line, match)
             if allowed(url) and url not in result:
                 result.append(url)
                 if len(result) == 4:
