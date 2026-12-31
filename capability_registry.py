@@ -366,8 +366,10 @@ TOOLS = {
         downstream=()),
     "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
         "Reopen the current workbook for stored values or formula caches, or the adjacent authorized CSV for a read-only source follow-up. "
+        "Use file=previous to read all sources in an available preceding group. "
         "Use an attached expense CSV for a read-only reconciliation of one calendar month and currency. "
-        "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,
+        "Configuration syntax checks and formatted JSON or YAML copies use validate_config.",
+        file=("string", "Name of an available source, or previous for the verified preceding group."),
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE,

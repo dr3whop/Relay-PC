@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Attachment groups.** A read-only follow-up can reuse all verified sources from the preceding reply in Personal Auto.
+
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
 
 - **Expense reconciliation.** Count identical receipts once, preserve signed currency amounts, and separate excluded or incomplete rows in a reviewed Excel copy.
