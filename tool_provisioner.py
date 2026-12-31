@@ -22,7 +22,7 @@ PACKS = {
     "voice": ("Voice & Document OCR", "About 1.2–2.5 GB",
               ("pywhispercpp>=1.5.1,<2", "faster-whisper==1.2.1", "rapidocr>=3,<4",
                "onnxruntime>=1.20,<2", "playwright==1.66.1"),
-              "Whisper and Chromium are installed here. Add a supported Kokoro or Qwen3-TTS runtime and Tesseract separately if needed."),
+              "Pack setup can install Whisper and Chromium. Optional voice runtimes have separate setup."),
     "media": ("Media Studio", "About 40–75 GB with external models", ("av>=16,<20",),
               "Install ComfyUI and the LTX or Wan weights, and set up ACE Music separately."),
     "desktop": ("Desktop Vision & Smart-Home", "About 50 MB", (),
@@ -174,10 +174,12 @@ _SERVICES = {
 }
 
 
-def probe_services():
+def probe_services(names=None):
     opener = build_opener(ProxyHandler({}), _NoRedirect())
     rows = []
     for name, (port, path, key, shape, hint) in _SERVICES.items():
+        if names is not None and name not in names:
+            continue
         try:
             with opener.open(f"http://127.0.0.1:{port}{path}", timeout=1) as reply:
                 payload = reply.read(512_001)
@@ -196,6 +198,56 @@ def probe_services():
     return rows
 
 
+def pack_readiness(core, selected):
+    """Collect evidence without installing packages, starting services or running jobs."""
+    from connections import _package_status, device_cards
+    from speech import MODEL
+
+    def packages(label, modules):
+        missing, unknown = [], []
+        for module in modules:
+            found = _package_status(module, module)["installed"]
+            if found is None:
+                unknown.append(module)
+            elif not found:
+                missing.append(module)
+        if missing:
+            detail = "Missing from the active environment: " + ", ".join(missing)
+        elif unknown:
+            detail = "Detection inconclusive for " + ", ".join(unknown)
+        else:
+            detail = "Packages detected"
+        return dict(label=label, detail=detail)
+
+    cards = {row["id"]: row for row in device_cards(core)}
+    saved = {"connected": "Last saved check passed", "offline": "Last saved check failed",
+             "needs_setup": "Needs setup"}
+    def device(provider, label):
+        return dict(label=label, detail=saved.get(cards.get(provider, {}).get("status"), "No verified check"))
+
+    windows = os.name == "nt"
+    media = [packages("Media processing", ("av",))]
+    if "media" in selected and not (core.offline or os.getenv("RELAY_OFFLINE") == "1"):
+        for service in probe_services(("ComfyUI", "ACE Music")):
+            detail = ("Compatible local API responded. Models and jobs were not tested" if service["ready"]
+                      else "Compatible local API did not respond")
+            media.append(dict(label=service["name"], detail=detail))
+    else:
+        media.extend(dict(label=name, detail="Not checked") for name in ("ComfyUI", "ACE Music"))
+    return {
+        "maker": [packages("Local mesh tools", ("trimesh", "networkx", "shapely")), device("bambu", "Bambu printer")],
+        "voice": [packages("Dictation packages", ("pywhispercpp",)),
+                  dict(label="Whisper model file", detail="Detected" if MODEL.is_file() else "Missing"),
+                  dict(label="Windows PDF OCR", detail="Windows detected. OCR language and worker not tested"
+                       if windows else "Requires Windows"),
+                  packages("Browser support", ("playwright",))],
+        "media": media,
+        "desktop": [dict(label="Desktop tools", detail="Windows detected. Desktop permissions not tested"
+                         if windows else "Requires Windows"),
+                    device("home-assistant", "Home Assistant")],
+    }
+
+
 class FeaturePacks:
     def __init__(self, core):
         self.core = core
@@ -209,11 +261,13 @@ class FeaturePacks:
 
     def status(self):
         selected = enabled(self.core)
+        readiness = pack_readiness(self.core, selected)
         rows = []
         for pack, (name, size, requirements, hint) in PACKS.items():
             job = self.jobs.get(pack)
             error = job.exception() if job and job.done() and not job.cancelled() else None
             rows.append(dict(id=pack, name=name, size=size, hint=hint, enabled=pack in selected,
+                             readiness=readiness[pack],
                              installable=bool(requirements),
                              installed=bool(provisioned_python(pack)) and (
                                  pack != "voice" or (ROOT / "AI Model/ggml-small.en-q5_1.bin").is_file()),
@@ -235,9 +289,10 @@ class FeaturePacks:
 
     def describe(self):
         rows = self.status()["packs"]
-        return ["Core Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools are always enabled.",
-                *[f'{row["name"]} · {"Enabled" if row["enabled"] else "Disabled"}. {row["hint"]}' for row in rows],
-                "Open Settings → Feature Packs to enable, install or disable a pack."]
+        return ["Feature Packs",
+                *[f'**{row["name"]} · {"Enabled" if row["enabled"] else "Disabled"}**\n' +
+                  "\n".join(f'- {item["label"]} · {item["detail"]}.' for item in row["readiness"])
+                  for row in rows]]
 
     def close(self):
         self.worker.shutdown(wait=False, cancel_futures=True)
@@ -258,16 +313,16 @@ class FeaturePacks:
                 check(set(data) <= {"op"}, "Open Feature Packs.")
                 if op == "finish":
                     self.core.persist(WIZARD_DONE, "1")
-                return self.status()
-            pack = data.get("pack")
-            check(set(data) == {"op", "pack"} and isinstance(pack, str) and pack in PACKS
-                  and op in ("enable", "disable", "install"), "Choose an available feature pack.")
-            job = self.jobs.get(pack)
-            check(not job or job.done(), "Wait for this pack setup to finish.")
-            if op == "install":
-                check(bool(PACKS[pack][2]), "Follow the external setup directions for this pack.")
-                check(not self.core.stopping.is_set(), "Relay is closing.")
-                self.jobs[pack] = self.worker.submit(self._install, pack)
             else:
-                self._set(pack, op == "enable")
-            return self.status()
+                pack = data.get("pack")
+                check(set(data) == {"op", "pack"} and isinstance(pack, str) and pack in PACKS
+                      and op in ("enable", "disable", "install"), "Choose an available feature pack.")
+                job = self.jobs.get(pack)
+                check(not job or job.done(), "Wait for this pack setup to finish.")
+                if op == "install":
+                    check(bool(PACKS[pack][2]), "Follow the external setup directions for this pack.")
+                    check(not self.core.stopping.is_set(), "Relay is closing.")
+                    self.jobs[pack] = self.worker.submit(self._install, pack)
+                else:
+                    self._set(pack, op == "enable")
+        return self.status()

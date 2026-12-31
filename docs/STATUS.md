@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### YAML and Feature Packs readiness
+
+Normal startup and Core Base setup install the YAML parser. Feature Packs and Personal Chat share read-only package, local API and saved device checks.
+
 ### Print-log briefings and Media Gallery
 
 Print-log briefings use checked row differences and each part’s own denominator. Media Gallery opens in named PC projects and lists that project’s files.

@@ -4345,6 +4345,8 @@ function packRows(state){
       ?btn('packChange','Install & Enable','Download','secondary mini','install:'+pack.id):'';
     return `<li class="stack"><div class="split"><strong>${esc(pack.name)}</strong><span class="small">${esc(pack.size)}</span></div>
       <p class="small">${pack.enabled?'Enabled':'Disabled'} · ${esc(pack.hint)}</p>
+      ${pack.readiness?.length?'<ul class="small">'+pack.readiness.map(item=>
+        `<li><strong>${esc(item.label)}</strong> · ${esc(item.detail)}</li>`).join('')+'</ul>':''}
       ${pack.error?`<p class="small" role="alert">${esc(pack.error)}</p>`:''}
       <div class="row">${toggle}${install}</div></li>`;
   }).join('');

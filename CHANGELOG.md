@@ -2,6 +2,8 @@
 
 ## Development
 
+- **YAML and Feature Packs.** Include YAML validation in normal setup and show measured readiness alongside pack enablement.
+
 - **Briefings and Media Gallery.** Ground print-log briefings in checked per-row percentages. Open Media Gallery in the selected PC project.
 
 - **Scanned PDFs and STL fit.** Use Windows OCR for scanned PDF attachments in PC Chat with physical page references. Report hypothetical STL fit and save a separate verified copy on request.
