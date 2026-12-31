@@ -34,7 +34,7 @@ _TEXT = ("string", "Text supplied by the user.")
 _URL = ("string", "User-supplied URL.")
 TOOLS = {
     "help_overview": _tool(
-        "Describe the assistant's overall capabilities across categories in the current workspace. "
+        "Describe the assistant's overall capabilities in the current workspace, including an overview of how it works with files. "
         "Use individual guidance for a specific workflow and an action tool when work is requested.",
         output="Concise, revision-backed capability overview for the current scope.",
         scope="Reads the bundled guide only. Uses the current PC workspace or paired session.",
@@ -340,7 +340,7 @@ TOOLS = {
         downstream=()),
     "snippet_vault": _tool("Find and fill reusable saved snippets or templates by their subject.", query=_TEXT,
                            variables=("object", "Values for named template variables."),
-        output="Matching saved snippets or a filled template.", scope="Reads saved templates and applies supplied variables.",
+        output="Matching saved snippets or a filled template.", scope="Reads saved templates and applies supplied variables in Personal on the PC.",
         downstream=()),
     "webhook_bridge": _tool("Validate a signed Relay ping webhook and return a receipt. Attach the exact signed webhook JSON bytes.",
                             file=_FILE,

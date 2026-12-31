@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Scoped Help and Snippet Vault
+
+Help overviews open the bundled guide for the current workspace. A named Project Space can answer a broad capability question with its own overview. Snippet Vault templates are accessed through Personal on the PC.
+
 ### Local verification contracts
 
 Personal Auto keeps signed ping receipts tied to the original attachment and labeled delivery fields. Sandbox reviews run a requested chain once. Developer A/B measurement and API workflow inspection remain local Python workflows.

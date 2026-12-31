@@ -276,7 +276,7 @@ def captured_dimensions_preflight(prompt, classify):
 
 
 def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_steps=4,
-                 route_pass=0, evidence=(), pending=None, additional=None, blocked=frozenset()):
+                 route_pass=0, evidence=(), pending=None, additional=None, blocked=frozenset(), scoped_catalog=False):
     """Select from a caller-authorized catalog. Return () for a rejected plan."""
     import json
 
@@ -289,10 +289,11 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
     if route_pass:
         scoped_aliases = {name for name in options if name in COMPATIBILITY_TOOLS
                           and COMPATIBILITY_TOOLS[name] not in options}
-        scoped = PAIRED_CHAT_TOOLS & set(options)
+        paired = PAIRED_CHAT_TOOLS & set(options)
+        scoped = scoped_catalog or bool(paired)
         advertised = (set(options) if scoped else DISCOVERABLE_TOOLS | additional.keys() | scoped_aliases) - blocked
         rules = _ROUTE_INSTRUCTIONS
-        if scoped:
+        if paired:
             rules += (" A requested new synthetic image uses generate_image. A requested existing public "
                       "photograph uses public_photo. Conversational feedback without a requested action is chat.")
         if route_pass == 1:
@@ -308,7 +309,7 @@ def select_tools(prompt, context, classify, *, embed=None, names=None, k=5, max_
         if scoped:
             rules += "\n" + "\n".join(
                 f"{name}: {TOOLS[name]['purpose']} | {','.join(TOOLS[name]['parameters']['properties'])}"
-                for name in sorted(scoped))
+                for name in sorted(advertised & TOOLS.keys()))
         if scoped_aliases and route_pass != 1:
             rules += "\n" + "\n".join(f"{name}: {TOOLS[name]['purpose']}" for name in sorted(scoped_aliases))
         step = {

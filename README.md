@@ -63,12 +63,16 @@ Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay 
 
 ## Capability overviews
 
+Select **Help** in Chat or ask what Relay can do in the current workspace. The overview includes a link to the matching bundled guide section.
+
 ### Personal capability overview
 
 - **Chat and Talk.** Ask questions, dictate, or read replies aloud with a configured local model.
 - **Library and research.** Work with your files or check a spreadsheet. Public research needs a connection, and the local writer can turn sources into Office drafts.
 - **Windows and devices.** Use a granted folder, review a Desktop task, or propose local Git edits in Code with Relay. Device integrations need setup and may require approval.
 - **Media.** Use ComfyUI and other configured local services to make images, clips or audio.
+
+Select **Help** in Chat or ask what Relay can do in the current workspace. The overview includes a link to the matching bundled guide section.
 
 ### Paired capability overview
 
@@ -78,7 +82,7 @@ Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay 
 ### Project capability overview
 
 - Chat about the files and sources in this Project Space. Use its Library to find saved passages.
-- Keep project work and reply preferences together. Switch to Personal for PC controls.
+- Keep project work and reply preferences together. Switch to Personal on the PC for Snippet Vault and PC controls.
 
 ### Offline capability overview
 
@@ -390,7 +394,7 @@ Use these tools to check or prepare local inputs and review the results.
 | `mesh_repair` | Mesh and P1S preflight findings plus a verified copy for a repair or STL scale. Reads an attached mesh or consumes an STL just created by image tracing. Geometry edits preserve the input. | bambu_print_studio |
 | `log_doctor` | Likely exception cause and first check, with the missing file and traceback frame when present. Reads the supplied log without executing commands. | — |
 | `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
-| `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
+| `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables in Personal on the PC. | — |
 | `webhook_bridge` | A receipt for a valid signed Relay ping. Attach the original JSON bytes in Personal Auto and supply the labeled timestamp and signature. | — |
 
 ### Chat, research and media

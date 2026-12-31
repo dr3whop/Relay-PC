@@ -2559,6 +2559,43 @@ class Jobs(TestCase):
         self.assertNotIn("Desktop task", row["answer"])
         self.assertFalse(self.studio.requests)
 
+    def test_named_project_semantic_overview_uses_only_the_project_guide(self):
+        from model import Studio
+        from starlette.testclient import TestClient
+        from relay import LOCAL, make_app
+
+        project = self.core.dispatch("spaces", {"op":"create", "version":0, "name":"Scoped Help"},
+                                     "desktop", self.owner)
+        session = {**self.owner, "_space":project["project"], "_version":project["version"]}
+        prompt = "What can you do with my files?"
+        with (mock.patch.object(self.core, "studio", mock.Mock(spec=Studio, primary_model="test-model")),
+              mock.patch("comfy_runtime.resume_model", return_value=nullcontext()),
+              mock.patch("checked_planning.select_tools",
+                         return_value=([{"tool":"help_overview", "arguments":{}}], False)) as select):
+            ticket = self.core.dispatch("submit", {"prompt":prompt}, "desktop", session)
+        self.assertEqual(select.call_args.kwargs["names"], ("help_overview", "snippet_vault"))
+        row = self.core.job(ticket["id"])
+        self.assertEqual((row["state"], row["project"]), ("done", project["project"]))
+        self.assertEqual(row["context"]["capabilityOverview"], "project")
+        self.assertNotIn("Code with Relay", row["answer"])
+        self.assertEqual(self.core.thread_data(row["topic"], session, project["project"])[0]["capabilityGuide"], "project")
+        with TestClient(make_app(self.core), base_url=LOCAL) as client:
+            guide = client.get("/guide/project")
+            self.assertEqual(guide.status_code, 200)
+            self.assertIn("Project capability overview", guide.text)
+            self.assertNotIn("Code with Relay", guide.text)
+            self.assertEqual(client.get("/guide/unknown").status_code, 404)
+            self.assertEqual(client.get("/guide/paired").status_code, 404)
+
+        with (mock.patch.object(self.core, "studio", mock.Mock(spec=Studio, primary_model="test-model")),
+              mock.patch("comfy_runtime.resume_model", return_value=nullcontext()),
+              mock.patch("checked_planning.select_tools",
+                         return_value=([{"tool":"snippet_vault", "arguments":{"query":"test"}}], False))):
+            blocked = self.core.dispatch("submit", {"prompt":"Fill my saved template."}, "desktop", session)
+        job = self.core.job(blocked["id"])
+        self.assertIn("Snippet Vault is available in Personal", job["context"]["relaySkillMessage"])
+        self.assertNotIn("chatUtility", job["context"])
+
     def test_missing_overview_does_not_offer_another_scopes_capabilities(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
