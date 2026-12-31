@@ -58,7 +58,8 @@ class PatchPreviewTests(TestCase):
             (root / "draft.py").write_bytes(b"x = 1\n")
             git("add", "draft.py")
             before = git("status", "--porcelain")
-            checkpoint = approved_code.repository_checkpoint(root, commit)
+            branch = git("branch", "--show-current")
+            checkpoint = approved_code.repository_checkpoint(root, commit, branch=branch)
             self.assertRegex(checkpoint["tag"], r"^relay-checkpoint-\d{8}T\d{6}Z-[0-9a-f]{8}$")
             self.assertEqual(checkpoint["commit"], commit)
             self.assertEqual(git("rev-parse", "refs/tags/" + checkpoint["tag"]), commit)
@@ -66,7 +67,10 @@ class PatchPreviewTests(TestCase):
             self.assertEqual(git("status", "--porcelain"), before)
             self.assertEqual((root / "draft.py").read_bytes(), b"x = 1\n")
             with self.assertRaises(ValueError):
-                approved_code.repository_checkpoint(root, "0" * len(commit))
+                approved_code.repository_checkpoint(root, "0" * len(commit), branch=branch)
+            git("switch", "-qc", "same-base")
+            with self.assertRaises(ValueError):
+                approved_code.repository_checkpoint(root, commit, branch=branch)
             self.assertEqual(git("tag", "--list"), checkpoint["tag"])
 
     def test_repository_save_records_checkpoint_and_exact_file_backup(self):
@@ -75,7 +79,7 @@ class PatchPreviewTests(TestCase):
         core.desk.root = Path("profile")
         path = "module.py"
         commit = "a" * 40
-        job = dict(id="job", context={"repository": dict(path=path, commit=commit, test="")})
+        job = dict(id="job", context={"repository": dict(path=path, commit=commit, branch="main", test="")})
         preview = preview_patch({path: b"old\n"}, {path: b"new\n"})
         plan = dict(kind="repository", path=path, test="", content="new\n",
                     diff=preview.pop("diff"), patchSummary=preview)
@@ -87,13 +91,15 @@ class PatchPreviewTests(TestCase):
               mock.patch.object(repository_coding.fs, "commit", return_value="backup.py") as save,
               mock.patch.object(repository_coding.fs, "read", return_value=b"new\n")):
             repository_coding._save(core, job, plan, "Reviewed")
-        tag.assert_called_once_with(root, commit)
-        save.assert_called_once_with(root, path, b"new\n", "old-hash", core.desk.root / "Backups")
+        tag.assert_called_once_with(root, commit, branch="main")
+        self.assertEqual(save.call_args.args, (root, path, b"new\n", "old-hash", core.desk.root / "Backups"))
+        self.assertTrue(callable(save.call_args.kwargs["before_replace"]))
         finished = core.update.call_args.kwargs
         record = json.loads(finished["context"])
         self.assertEqual(finished["state"], "done")
         self.assertEqual(record["codePatchSummary"], preview)
-        self.assertEqual(record["codeRestore"], dict(checkpoint, path=path, backup="backup.py", created=False))
+        self.assertEqual(record["codeRestore"],
+                         dict(checkpoint, path=path, backup="backup.py", created=False, status="verified"))
 
 
 class SourceImprovementTests(TestCase):

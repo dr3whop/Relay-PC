@@ -223,8 +223,12 @@ def _backup(backup_root, name, original):
 
 
 @_errors
-def commit(root: str, rel: str, raw: bytes, expected: str, backup_root: Path) -> str:
-    """Create only when absent, or replace a reviewed revision with a backup."""
+def commit(root: str, rel: str, raw: bytes, expected: str, backup_root: Path, *, before_replace=None) -> str:
+    """Create only when absent, or replace a reviewed revision with a backup.
+
+    The optional before_replace hook receives the backup basename (empty on create).
+    Raising from the hook stops publication and keeps any completed backup.
+    """
     *parts, name = _parts(rel)
     check(isinstance(raw, bytes) and len(raw) <= SIZES, "Save a file no larger than 8 MB.")
     check(isinstance(expected, str) and (not expected or re.fullmatch("[0-9a-f]{64}", expected)),
@@ -241,6 +245,8 @@ def commit(root: str, rel: str, raw: bytes, expected: str, backup_root: Path) ->
             with stage:
                 _write(stage, raw)
             if not expected:
+                if before_replace is not None:
+                    before_replace("")
                 # os.replace would clobber a file created since review.
                 if os.name == "nt":
                     os.rename(temp, target)
@@ -250,6 +256,8 @@ def commit(root: str, rel: str, raw: bytes, expected: str, backup_root: Path) ->
             original, _ = _read(target, SIZES, full=True)
             check(sha256(original).hexdigest() == expected, _changed)
             backup = _backup(backup_root, name, original)
+            if before_replace is not None:
+                before_replace(backup)
             check(_read(target, SIZES, full=True)[0] == original, _changed)
             if os.name == "nt":
                 # Preserve the original Windows permissions and named streams.

@@ -5,6 +5,7 @@ from unittest import TestCase, mock
 
 from model import Studio
 from relay import Relay, key
+import repository_coding
 from tests.test_access import ScriptedStudio
 
 
@@ -256,6 +257,86 @@ class CodingTests(TestCase):
         self.assertEqual(self.source.read_bytes(), b"# unsaved user change")
         self.assertFalse((self.profile / "Backups").exists())
 
+    def test_switch_to_same_commit_before_checkpoint_blocks_approval(self):
+        job = self.submit()
+        self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        self.ref.with_name("other").write_bytes(self.ref.read_bytes())
+        checkpoint = repository_coding.repository_checkpoint
+
+        def switch(*args, **kwargs):
+            self.head.write_text("ref: refs/heads/other\n")
+            return checkpoint(*args, **kwargs)
+
+        with mock.patch.object(repository_coding, "repository_checkpoint", side_effect=switch):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.call("action", action="approve", id=job["id"])
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+        self.assertFalse((self.profile / "Backups").exists())
+        self.assertFalse(list(self.head.parent.glob("refs/tags/relay-checkpoint-*")))
+
+    def test_switch_after_checkpoint_blocks_replacement(self):
+        job = self.submit(save=True)
+        self.ref.with_name("other").write_bytes(self.ref.read_bytes())
+        checkpoint = repository_coding.repository_checkpoint
+
+        def switch(*args, **kwargs):
+            result = checkpoint(*args, **kwargs)
+            self.head.write_text("ref: refs/heads/other\n")
+            return result
+
+        with mock.patch.object(repository_coding, "repository_checkpoint", side_effect=switch):
+            result = self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("changed", result["error"])
+        receipt = result["context"]["codeRestore"]
+        self.assertEqual((self.profile / "Backups" / receipt["backup"]).read_bytes(), ORIGINAL)
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_cancel_before_replacement_leaves_backup_receipt(self):
+        job = self.submit(save=True)
+        backup = repository_coding.fs._backup
+
+        def stop(*args):
+            result = backup(*args)
+            self.core.stopping.set()
+            return result
+
+        with mock.patch("workspace_files._backup", side_effect=stop):
+            result = self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        self.assertEqual(result["state"], "cancelled")
+        self.assertIsNone(result["plan"])
+        receipt = result["context"]["codeRestore"]
+        self.assertEqual((self.profile / "Backups" / receipt["backup"]).read_bytes(), ORIGINAL)
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_error_during_commit_keeps_receipt_and_blocks_replay(self):
+        job = self.submit()
+        self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        commit = repository_coding.fs.commit
+
+        def fail(*args, **kwargs):
+            backup = commit(*args, **kwargs)
+            applying = self.core.job(job["id"])
+            self.assertEqual(applying["state"], "applying")
+            self.assertIsNone(applying["plan"])
+            self.assertEqual(applying["context"]["codeRestore"]["backup"], backup)
+            raise OSError("internal path")
+
+        with mock.patch("workspace_files.commit", side_effect=fail) as save:
+            with self.assertRaises(OSError):
+                self.call("action", action="approve", id=job["id"])
+            for action in ("approve", "retry"):
+                with self.assertRaises(ValueError):
+                    self.call("action", action=action, id=job["id"])
+        save.assert_called_once()
+        result = self.core.job(job["id"])
+        self.assertEqual(result["state"], "failed")
+        self.assertNotIn("internal path", result["error"])
+        receipt = result["context"]["codeRestore"]
+        self.assertTrue((self.head.parent / "refs/tags" / receipt["tag"]).is_file())
+        self.assertEqual((self.profile / "Backups" / receipt["backup"]).read_bytes(), ORIGINAL)
+        self.assertEqual(self.source.read_bytes(), CORRECT)
+
     def test_support_is_fixed_and_missing_worker_fails_closed(self):
         helper = self.folder / "helper.py"
         helper.write_bytes(b"example = 123")
@@ -276,12 +357,59 @@ class CodingTests(TestCase):
 
     def test_ambiguous_save_is_never_replayed_on_delivery_or_retry(self):
         job = self.submit(save=True)
-        with mock.patch("workspace_files.read", return_value=b"different"):
+
+        def mismatch(*args):
+            applying = self.core.job(job["id"])
+            self.assertEqual(applying["state"], "applying")
+            self.assertIsNone(applying["plan"])
+            self.assertEqual(applying["context"]["codeRestore"]["status"], "pending_verification")
+            self.assertTrue(applying["context"]["codeRestore"]["backup"])
+            return b"different"
+
+        with mock.patch("workspace_files.read", side_effect=mismatch):
             result = self.process(job, [CORRECT.decode()], [FAIL, PASS])
-        self.assertEqual(result["state"], "failed")
-        self.assertIn("Backups", result["error"])
+        self.assert_recovery(job, result, self.source, created=False)
         self.assertEqual(self.submit(save=True), job)
         with self.assertRaises(ValueError):
             self.call("action", action="retry", id=job["id"])
         self.assertFalse(self.core.process_one())
         self.assertEqual(self.source.read_bytes(), CORRECT)
+
+    def test_manual_new_file_readback_failure_keeps_receipt(self):
+        target = self.folder / "new.py"
+        job = self.submit(path=target.name, test="")
+        self.process(job, ["answer = 42"], [dict(PASS, count=0)])
+        with mock.patch("workspace_files.read", side_effect=OSError("internal path")):
+            with self.assertRaisesRegex(ValueError, "Save could not be verified"):
+                self.call("action", action="approve", id=job["id"])
+        result = self.core.job(job["id"])
+        self.assert_recovery(job, result, target, created=True)
+        self.assertNotIn("internal path", result["error"])
+        for action in ("approve", "retry"):
+            with self.assertRaises(ValueError):
+                self.call("action", action=action, id=job["id"])
+        self.assertEqual(self.submit(path=target.name, test=""), job)
+        self.assertFalse(self.core.process_one())
+        self.assertEqual(target.read_bytes(), b"answer = 42\n")
+
+    def assert_recovery(self, job, result, target, *, created):
+        self.assertEqual(result["state"], "failed")
+        self.assertIsNone(result["plan"])
+        self.assertIn("Save could not be verified", result["error"])
+        tags = list(self.head.parent.glob("refs/tags/relay-checkpoint-*"))
+        tag, = tags
+        self.assertEqual(tag.read_bytes(), self.ref.read_text().strip().encode() + b"\n")
+        backups = list((self.profile / "Backups").glob("*"))
+        if created:
+            self.assertEqual(backups, [])
+        else:
+            self.assertEqual([backup.read_bytes() for backup in backups], [ORIGINAL])
+        receipt = dict(status="pending_verification", path=target.name, commit="a" * 40,
+                       tag=tag.name, backup="" if created else backups[0].name, created=created)
+        self.assertEqual(result["context"].get("codeRestore"), receipt)
+        own, = self.call("thread", topic=job["topic"])["messages"]
+        self.assertEqual(own.get("codeRestore"), receipt)
+        self.assertIn(tag.name, own["error"])
+        other, = self.core.thread_data(job["topic"], self.login())
+        self.assertNotIn("codeRestore", other)
+        self.assertNotIn(tag.name, other["error"])

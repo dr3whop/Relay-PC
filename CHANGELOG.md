@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
+
 - **Expense reconciliation.** Count identical receipts once, preserve signed currency amounts, and separate excluded or incomplete rows in a reviewed Excel copy.
 
 - **Diagram previews.** Download the Mermaid draft from the preceding Chat reply as an HTML preview after reviewing its edges.

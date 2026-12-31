@@ -437,6 +437,12 @@ class Relay:
                     r["plan"]=None
                 elif r["state"]=="done":
                     r["codeDiff"]=meta.get("codeDiff","")
+                elif r["state"] in ("failed", "cancelled") and (restore := meta.get("codeRestore")):
+                    r["codeRestore"]=restore
+                    receipt=f"Recovery for {restore['path']}. Git checkpoint {restore['tag']}."
+                    if restore["backup"]:
+                        receipt+=f" Original in Relay Backups as {restore['backup']}."
+                    r["error"]=" ".join(filter(None,(r["error"],receipt)))
             if r["state"] == "done" and meta.get("toolResult"):
                 r["toolResult"] = meta["toolResult"]
             if meta.get("removedMedia"):
