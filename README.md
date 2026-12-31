@@ -1,27 +1,63 @@
-# Relay PC v1.1.0
+# Relay PC
 
-Relay is a Windows assistant that uses AI models running on your PC through LM Studio. Ask a question, check a spreadsheet or turn research into a Word document without leaving the conversation.
+![Relay PC mountain mark over a forest-green ridgeline](docs/previews/relay-readme-hero.svg)
+
+**Chat with a model on your Windows PC, check the evidence in your files, and turn the results into editable Word, Excel, or PowerPoint files.** Relay uses LM Studio for local inference and keeps work organized in browser-based workspaces.
+
+[**Download Windows installer (v1.0.0)**](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) · [Windows quick start](#first-run-on-windows) · [Try the sample](#check-a-spreadsheet) · [All guides](docs/README.md) · [Changelog](CHANGELOG.md)
+
+> **Release status** · v1.0.0 is the published installer. This README also documents v1.1.0 development on `main`. See the [current checkpoint](docs/STATUS.md#implementation-checkpoint) for merged changes and their verification.
 
 <a id="first-run-on-windows"></a>
 
 ## First run on Windows · Setup
 
-Run **Relay-Setup-v1.1.0.exe** as your regular Windows user. The self-contained build includes 64-bit Python and the wheel cache, so a fresh installation needs no system Python or PyPI access. See the [build and verification steps](docs/BUILD.md#self-contained-windows-setup) for the current installer artifact and its checksum. The [published v1.0.0 installer](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0) uses installed Python and PyPI. LM Studio and Qwen4 35B Ora are installed separately.
+- **Published v1.0.0.** On 64-bit Windows 10 or 11, install 64-bit Python 3.11 or newer. Download `Relay-Setup-v1.0.0.exe` from the [release page](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0), verify it against the supplied SHA-256 file, and run Setup as a regular user. Setup uses PyPI. The installer is unsigned.
+- **Development (`main`).** Follow the [source checkout guide](docs/RELEASES.md#start-from-the-repository) and use 64-bit Python 3.11 or newer. The [v1.1.0 installer build recipe](docs/BUILD.md#self-contained-windows-setup) bundles Python and the wheel cache for fresh installs.
 
-For development, run `git clone https://github.com/dr3whop/Relay-PC.git` and follow the [source checkout guide](docs/RELEASES.md#start-from-the-repository).
+1. **Load a local model.** Install [LM Studio](https://lmstudio.ai/download?os=windows), load [a model that fits your PC](docs/RESOURCES.md#first-session), and start its local server at `127.0.0.1:1234` with network sharing off. Model weights are a separate download.
+2. **Launch and unlock.** Open the **Relay** shortcut or double-click **Start Relay.cmd**. On `main`, use **Show connection code** from the Relay system tray or Spotlight and paste the code into the browser. On v1.0.0, follow the launcher’s connection-code prompt. If the browser does not open, visit [Relay on this PC](http://127.0.0.1:8765/).
+3. **Try Chat.** Keep **Auto** on and send a question. For a fresh Core Base checkout, run [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) and choose **Start setup** after unlocking. If Qwen4 35B Ora is already downloaded, **Start with Qwen.cmd** can start LM Studio’s local server and load it.
 
-**Already set up?** Open the **Relay** shortcut or double-click **Start Relay.cmd**. Choose **Show connection code** from the Relay system tray and enter the code, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start Relay with Qwen** can load it for you.
+To switch models on `main`, open **Settings → Advanced → Models & Reasoning**, pick a loaded model, and choose **Calibrate & Verify Model**.
 
-[Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [iPhone compatibility](docs/MOBILE_COMPATIBILITY.md) · [Change history](CHANGELOG.md)
+Before upgrading, finish any jobs, stop Relay, and [back up the app and private data](docs/RELEASES.md#back-up-and-recover). Multiple copies use the same Windows profile. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Setup and troubleshooting](START_HERE.html)
 
-Once the files and model are ready, open Relay, enter the code and start chatting. Initial package and model downloads take additional time.
+![Relay Today with the desktop navigation, prompt composer, and activity cards](docs/previews/relay-dev-today.png)
 
-1. **Get Relay.** Use the [Windows installer](docs/BUILD.md#self-contained-windows-setup). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
-2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
-3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep Relay running. Find the Relay logo in the Windows system tray or its overflow (^). Right-click it and choose **Show connection code**, then select **Copy code** and paste it into the browser. You can also open Spotlight and choose **Show connection code** there. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
-4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.
+*The Today page in Edge on Windows, captured from development build `b064b40` in a clean test profile.*
 
-Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio. It starts the local server if needed, loads Ora and releases idle extra models. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Windows setup and troubleshooting](START_HERE.html)
+## Capabilities at a glance
+
+| Workflow on `main` | What you can do and what it needs |
+| --- | --- |
+| **Chat and Library** | Ask a loaded LM Studio model about an attachment or search indexed passages. Semantic Library search needs optional local dependencies. |
+| **Research and Office** | Review source excerpts and export cited Word briefs, PowerPoint decks, and checked Excel workbooks. Public lookups need network access. Review sources and approve saves where requested. |
+| **Windows desktop and code** | Review a desktop task or propose an edit to a Python file in a local Git project. Use Personal on the PC, grant access, and review actions and diffs. [Desktop guide](docs/LIVE_DESKTOP.md) |
+| **Phone Quick-Remote** | Pair a browser with its own chats and files. Keep Relay running on the PC and configure private Tailscale. The Safari matrix covers emulated devices. Full physical iPhone acceptance remains pending. [Pair an iPhone](START_HERE.html#pair-an-iphone) · [Compatibility](docs/MOBILE_COMPATIBILITY.md) |
+| **Maker, voice, and media** | Inspect 3D files, use local speech or OCR, or create stills, clips, and original audio. Enable the relevant [Feature Pack](#core-base-and-feature-packs) and install the required runtimes and models. The live ComfyUI and ACE Music retest requires compatible services. [Known issues](docs/KNOWN_ISSUES_V1.md) |
+
+Model inference runs on the PC. Public research, updates, and optional setup can use the network. A [restricted offline profile](docs/OFFLINE.md) uses a separately staged and checked kit. [Permissions and integrations](docs/APPS.md)
+
+## Check a spreadsheet
+
+![Workflow diagram showing the sample workbook attached in Personal Auto Chat, Report cells B3 and C3 compared, and the 66 gram result](docs/previews/relay-print-log-workflow.svg)
+
+*Workflow diagram using the bundled sample data.*
+
+Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**
+
+The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
+
+![Relay shows the checked print-log calculation in Canvas beside a Word document download](docs/previews/relay-dev-print-log-word.png)
+
+*Relay exported a Word report from the bundled sample in Edge on development build `b064b40`. The report shows 90 g extra at $20/kg, or $1.80.*
+
+For a workbook audit, ask for the formula and stored value separately. Replies cite the inspected sheet and cells, including where values could not be verified. Briefings from a small, complete literal print log use each part’s own planned weight for its percentage. In the same chat, ask follow-up questions about that workbook or an adjacent CSV by name for read-only checks. Ask for the original CSV when checking a saved workbook copy against it. For filtered totals, name the parts to include or exclude. Chat reports the combined planned, used and overage amounts with the retained source rows.
+
+For a dated usage chart, attach one CSV with `Date,Part,Planned_g,Used_g` and ISO dates in Personal Auto. Ask for planned versus used totals, difference formulas, and a line chart of used grams by date. Review the separate workbook before saving.
+
+To save a checked copy, make sure **Verified workbook copies** is enabled under **Settings → Advanced → Privacy & Connections**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Workspace → Files**. Check for **12 g, 66 g, and 12 g**. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
 
 ## What Relay can do
 
@@ -90,16 +126,6 @@ Select **Help** in Chat or ask what Relay can do in the current workspace. The o
 - Check the offline setup guide for supported local workflows and required assets.
 
 
-## Check a spreadsheet
-
-Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Briefings from a small, complete literal print log use each part’s own planned weight for its percentage. For a workbook audit, attach the file in Personal Auto Chat and ask for the formula and stored value separately. In the same chat, ask follow-up questions about that workbook. Replies cite the inspected sheet and cells, including where values could not be verified. For read-only follow-ups about a CSV, Relay can reopen its adjacent source by name. Ask for the original CSV when checking a saved workbook copy against it. For filtered totals, name the parts to include or exclude. Chat reports the combined planned, used and overage amounts with the retained source rows. Ask **“Which part used the most extra filament? Show the cells and the math.”**
-
-The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
-
-For a dated usage chart, attach one CSV with `Date,Part,Planned_g,Used_g` and ISO dates in Personal Auto. Ask for planned versus used totals, difference formulas, and a line chart of used grams by date. Review the separate workbook before saving.
-
-To save a checked copy, make sure **Verified workbook copies** is enabled under **Settings → Advanced → Privacy & Connections**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Workspace → Files**. Check for **12 g, 66 g, and 12 g**. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
-
 ## Domain tools in Chat
 
 Use Bambu Print Studio for slicer reports, CAD parts, filament checks, layouts and nozzle settings. ComfyUI and ACE Studio handles workflow review, audio mastering and combined productions. PC health handles telemetry, workbench photos and checks for an explicitly named private LAN device.
@@ -110,7 +136,7 @@ Relay detects hardware automatically. Open **Settings → Advanced → Models & 
 
 ## Preview a Media Studio movie
 
-For a Media Studio movie, choose **Play 15-second storyboard** when it appears. Follow the shot counter while Relay checks the full footage. The final export includes the selected audio once its local workers finish.
+For a Media Studio movie, choose **Play 15-second storyboard** when it appears. Follow the shot counter while Relay checks the full footage. Use the production receipt to check which audio stages completed and whether the MP4 contains generated music or narration.
 
 ## Choose a local model
 
@@ -152,7 +178,7 @@ Open a Project Space, choose **Library → What Relay knows**, and ask a questio
 
 - **Multi-step planning and self-critique.** Load a reasoning-capable model in LM Studio, then choose it in Settings or use automatic selection. In Personal Auto, give Relay a goal with constraints and ask for a checked plan. Relay can plan, critique and revise complex replies. Automation checks the result of each step and can retry a safe correction. Review assumptions and completed actions before sending another request.
 - **Smart LM Studio auto-tuner.** Refresh the model list after loading a model. Use automatic model selection to let Relay weigh the available model capabilities, context and reply headroom. Choose and save a model explicitly when you need a fixed role. Long conversations can compact older context. Inspect the activity log for the model that actually ran.
-- **Single-model utility routing.** Qwen4 35B Ora handles Pass 1 and any escalation. Routine requests exit after the first confident decision. Relay asks for missing inputs in the same conversation and uses bounded later passes to recover or explain blockers. The reference RTX 5070 Ti 16 GB setup reports about 4.68 GiB of model VRAM and under two seconds for KV-cached Pass 1.
+- **Single-model utility routing.** Qwen4 35B Ora handles Pass 1 and any escalation. Routine requests exit after the first confident decision. Relay asks for missing inputs in the same conversation and uses bounded later passes to recover or explain blockers.
 - **Grounded Self-Reasoning.** Ask “How do I hand a question to the local writer?” in Personal Chat or Auto. Relay retrieves relevant bundled guide sections and asks the local model to answer from them. It can show the excerpts directly if the model cannot supply a usable answer. Ask separately when you want Relay to perform the task.
 - **Cross-session memory and semantic Library search.** Use Memory to review what Relay has retained across chats in the same workspace. Use **Link chats** when you want excerpts from specific conversations. Add trusted documents to the Library and index them. With optional ChromaDB ready, search by meaning as well as by words. Heading-aware chunks keep PDF text and OCR results grouped by section where headings can be detected. Select multiple documents and ask for a cited comparison or synthesis. Reopen the passages to check what each source supports.
 
@@ -326,7 +352,7 @@ For a single silent shot, **Text to video** and **Image to video** default to fi
 
 ## Code with Relay
 
-In **Personal → Auto → Code with Relay**, select a trusted local Git folder and grant access for the chat. Choose **Inspect Git** to check the branch before editing. Pick a Python file, optionally name a function or method, and describe the change.
+In **Personal → Auto → Code with Relay**, select a trusted local Git folder and grant access for the chat. Choose **Inspect Git** to check the branch before editing. Pick one UTF-8 Python file to create or edit, optionally name a function or method, and describe the change. You can select a separate unittest file and supporting modules to check the proposed change.
 
 Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
 
@@ -346,7 +372,7 @@ In **Workspace → Memory → Improve Relay**, choose **Find an improvement** or
 
 Normal setup, public searches, online images and optional downloads can use the network. For the restricted profile, [prepare a private kit](docs/OFFLINE.md), run `.\Start.cmd --check-offline` and proceed with `.\Start.cmd --offline` only after it passes. Standalone Talk and online services are unavailable there. The [disconnected Windows trial](docs/DISCONNECTED.md) recorded no external connection attempts from the isolated processes. Its scope excluded the browser and interactive desktop.
 
-Run `Check.cmd` after setup with Node.js available. Keep `local-reports`, private files, credentials and weights out of this public repository. [Measure a real model](docs/MEASURE.md) separately. The [release candidate](docs/RELEASE_CANDIDATE.md) identifies the exact revision tested. See the [v1.0.0 stabilization log](docs/KNOWN_ISSUES_V1.md) for outstanding Windows, browser and model checks.
+In a source checkout, run `Check.cmd` after setup with Node.js available. Keep `local-reports`, private files, credentials and weights out of this public repository. [Measure a real model](docs/MEASURE.md) separately. The [release candidate](docs/RELEASE_CANDIDATE.md) identifies the exact revision tested. See the [v1.0.0 stabilization log](docs/KNOWN_ISSUES_V1.md) for outstanding Windows, browser and model checks.
 
 ## Personal Auto capability reference
 

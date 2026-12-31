@@ -43,7 +43,7 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <body>
 <main>
 <header><div class="brand"><img src="web/logo.svg" width="34" height="34" alt="">Relay PC<span>Windows</span></div><button type="button" onclick="window.print()">Print or save PDF</button></header>
-<div class="hero"><div class="key">First session</div><h1>Start with one model</h1><p>Already set up? Double-click <strong>Start Relay.cmd</strong>, enter the code from the Relay window and ask a question in <strong>Chat</strong> with <strong>Auto</strong> on. Use <strong>Start with Qwen.cmd</strong> to start with a downloaded Qwen4 35B Ora model.</p></div>
+<div class="hero"><div class="key">First session</div><h1>Start with one model</h1><p>Already set up? Double-click <strong>Start Relay.cmd</strong>, enter the connection code and ask a question in <strong>Chat</strong> with <strong>Auto</strong> on. Use the launcher window code on v1.0.0 or <strong>Show connection code</strong> in the tray or Spotlight on <code>main</code>. Use <strong>Start with Qwen.cmd</strong> to start with a downloaded Qwen4 35B Ora model.</p></div>
 <div class="grid">
 <section aria-label="Checklist">
 <div class="progress"><h2>At your desktop</h2><span class="key" id="status" aria-live="polite">0 of 6</span></div><progress max="6" value="0" aria-label="Completed steps"></progress>
@@ -52,9 +52,10 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <div class="step"><input id="two" type="checkbox"><div><label for="two">Start the model download</label>
 <p>Use LM Studio Discover to get Qwen4 35B Ora or use the smaller Qwen3.5 9B model and matching vision file linked here. Reuse matching files you already have. Close games and pause ComfyUI for the test. Start with just one model.</p></div></div>
 <div class="step"><input id="three" type="checkbox"><div><label for="three">Check the working folder</label>
-<p>If you already cloned Relay-PC, use that folder. Otherwise, sign in to GitHub Desktop, select <strong>File → Clone Repository</strong> and choose <strong>Relay-PC</strong> when it is available. Pick a new empty folder. An extracted archive also works for testing. Look for <code>Start Relay.cmd</code> and <code>Check.cmd</code> together.</p></div></div>
+<p>For the source setup, use your existing clone, clone into a new empty folder with GitHub Desktop, or extract a source ZIP. Look for <code>Start Relay.cmd</code> and <code>Check.cmd</code> together. If you plan to use Setup, follow the installer instructions in <a href="START_HERE.html">the Windows setup guide</a>.</p></div></div>
 <div class="step"><input id="four" type="checkbox"><div><label for="four">Start Relay and collect the first report</label>
-<p>With Python 3.11+ installed, double-click <code>Start Relay.cmd</code> as a regular user. For a fresh Core Base install, use <a href="tools/installer/Setup%20Relay.cmd">Setup Relay.cmd</a> as your launcher. Keep the window open. First launch needs internet for packages. Enter its code in <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Relay</a>. If Relay offers the setup wizard, choose <strong>Start setup</strong>. Run <code>Check.cmd</code> with Node.js available for the JavaScript tests. Check the newest file in <code>local-reports</code>.</p></div></div>
+<p>For source on <code>main</code>, install 64-bit Python 3.11 or newer and use <code>Start Relay.cmd</code>. For a fresh Core Base source setup, use <a href="tools/installer/Setup%20Relay.cmd">Setup Relay.cmd</a> and choose <strong>Start setup</strong> after unlocking. Fresh online source setup and the published v1.0.0 installer use PyPI. The <a href="docs/BUILD.md#self-contained-windows-setup">self-contained v1.1.0 candidate</a> bundles Python and wheels for installation without system Python or PyPI access.</p>
+<p>Keep the launcher window open and enter the connection code in <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Relay</a>. Use the launcher window on v1.0.0 or <strong>Show connection code</strong> in the tray or Spotlight on current development builds. In a source checkout, run <code>Check.cmd</code> with Node.js available for the JavaScript tests. Check the newest file in <code>local-reports</code>.</p></div></div>
 <div class="step"><input id="five" type="checkbox"><div><label for="five">Check chat and the approval step</label>
 <p>In LM Studio, try 8,192 context tokens with automatic GPU offload. Under <strong>Developer</strong>, start the local server on <strong>1234</strong>. Leave network sharing off. To use a different loaded model, open <strong>Settings → Advanced → Models &amp; Reasoning</strong>, choose it under <strong>Loaded model</strong> and select <strong>Calibrate &amp; Verify Model</strong>. In <strong>Chat</strong>, leave <strong>Auto</strong> on and send a question. Select <strong>Run a PC task → Calculator</strong> and decline. It should stay closed.</p></div></div>
 <div class="step"><input id="six" type="checkbox"><div><label for="six">Test the images and record your result</label>
@@ -63,7 +64,7 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <aside>
 <section><h3>Windows downloads</h3>
 <ul><li><a target="_blank" rel="noopener" href="https://lmstudio.ai/download?os=windows">LM Studio</a><span>Local model host</span></li>
-<li><a target="_blank" rel="noopener" href="https://www.python.org/downloads/windows/">Python for Windows</a><span>64-bit · 3.11 or newer</span></li>
+<li><a target="_blank" rel="noopener" href="https://www.python.org/downloads/windows/">Python for Windows</a><span>64-bit · 3.11 or newer for v1.0.0 and source</span></li>
 <li><a target="_blank" rel="noopener" href="https://github.com/apps/desktop">GitHub Desktop</a><span>Optional source control</span></li></ul></section>
 <section class="plain"><h3>Qwen3.5 9B · 6.55 GB</h3>
 <ul><li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf">Q4_K_M model</a><span>5.63 GB</span></li>

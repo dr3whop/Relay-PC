@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="410" viewBox="0 0 760 410" role="img" aria-labelledby="title description">
+  <title id="title">How Relay checks the bundled print log</title>
+  <desc id="description">Attach the sample workbook, compare the Parts tray cells B3 and C3, then review the 66 gram difference.</desc>
+  <rect x="1" y="1" width="758" height="408" rx="23" fill="#fcf8ee" stroke="#b8c9ba" stroke-width="2"/>
+  <g font-family="Segoe UI, system-ui, sans-serif">
+    <text x="36" y="53" fill="#123f37" font-size="23" font-weight="700" letter-spacing="1">SAMPLE PRINT LOG</text>
+    <path d="M62 125v209" stroke="#8eb5a5" stroke-width="3"/>
+    <g fill="#fffdf7" stroke="#c6d5ca">
+      <rect x="99" y="76" width="625" height="87" rx="13"/>
+      <rect x="99" y="175" width="625" height="111" rx="13"/>
+    </g>
+    <rect x="99" y="298" width="625" height="79" rx="13" fill="#123f37"/>
+    <g fill="#123f37">
+      <circle cx="62" cy="119" r="22"/>
+      <circle cx="62" cy="230" r="22"/>
+      <circle cx="62" cy="337" r="22"/>
+    </g>
+    <g fill="#fff9df" text-anchor="middle" font-size="22" font-weight="700">
+      <text x="62" y="127">1</text><text x="62" y="238">2</text><text x="62" y="345">3</text>
+    </g>
+    <g fill="#123f37" font-size="25" font-weight="700">
+      <text x="125" y="112">Attach the sample workbook</text>
+      <text x="125" y="212">Compare the Parts tray cells</text>
+    </g>
+    <g fill="#3a554c" font-size="21">
+      <text x="125" y="141">Open a new Chat in Personal with Auto enabled.</text>
+      <text x="125" y="246">Report!B3 · Planned 240 g</text>
+      <text x="125" y="272">Report!C3 · Used 306 g</text>
+    </g>
+    <text x="125" y="347" fill="#fff9df" font-size="25" font-weight="700">Review the difference</text>
+    <text x="697" y="347" text-anchor="end" fill="#ffca91" font-size="25" font-weight="700">+66 g</text>
+  </g>
+</svg>

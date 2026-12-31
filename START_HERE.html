@@ -18,8 +18,8 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <header><img src="web/logo.svg" alt=""><h1>Relay v1.1.0</h1><strong>Windows setup guide</strong></header>
 <section>
 <h2>Quick start on this PC</h2>
-<p><a href="docs/BUILD.md#self-contained-windows-setup"><b>Relay-Setup-v1.1.0.exe</b></a> bundles 64-bit Python and Python packages. Verify its SHA-256 checksum before running Setup. The <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0">published v1.0.0 installer</a> is also available.</p>
-<p><b>Already installed?</b> Double-click <b>Start Relay.cmd</b>, enter the code from the Relay window in your browser, and type a question in <b>Chat</b> with <b>Auto</b> on. Keep the Relay window open.</p>
+<p>The <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0"><b>published v1.0.0 installer</b></a> needs 64-bit Python 3.11 or newer and PyPI access. The <a href="docs/BUILD.md#self-contained-windows-setup">v1.1.0 candidate build recipe</a> produces a self-contained installer with its own Python and wheels. Verify the installer’s SHA-256 checksum before running Setup.</p>
+<p><b>Already installed?</b> Double-click <b>Start Relay.cmd</b>, enter the connection code in your browser, and type a question in <b>Chat</b> with <b>Auto</b> on. Use the launcher window code on v1.0.0 or <b>Show connection code</b> in the tray or Spotlight on <code>main</code>. Keep the Relay window open.</p>
 <p><b>First run or upgrade?</b> Follow <a href="FIRST_SESSION.html">the checklist</a>. Before upgrading, stop Relay and back up the app and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All versions use that same data folder. Start only one copy at a time.</p>
 <p>Once configured, double-click <b>Start with Qwen.cmd</b> or a desktop shortcut to that file. The launcher checks LM Studio and loads Qwen if needed, then opens <a href="http://127.0.0.1:8765/">Relay</a> in your browser. Keep the Relay window running. Right-click the Relay logo in the Windows system tray or its overflow (^) and choose <b>Show connection code</b>. In Spotlight, the same button opens the code dialog.</p>
 <p>Use <b>Qwen4 35B Ora</b> as the single resident local model. Relay uses it to choose tools, ask for missing details and plan multi-step requests.</p>
@@ -28,11 +28,17 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 </section>
 <section>
 <h2>1 &nbsp; Start on your PC</h2>
+<p>Both installers require x64-compatible Windows build 19041 or newer, including Windows 11.</p>
 <ol>
-<li>Install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> 3.11 or newer. Python 3.12 is the tested release setup. If you use the Python Install Manager, install a runtime too.</li>
-<li>Run <b>Relay-Setup-v1.1.0.exe</b> as your regular Windows user. Use the default <code>%LOCALAPPDATA%\Programs\Relay-PC</code> or choose a separate installation folder. The self-contained installer uses its own Python and wheels. Setup built without the offline cache uses installed Python and downloads packages from PyPI.</li>
+<li>Choose a setup path.
+<ul>
+<li><b>Published v1.0.0.</b> On 64-bit Windows 10 or 11, install <a href="https://www.python.org/downloads/windows/">64-bit Python</a> 3.11 or newer. Python 3.12 is the tested release setup. If you use the Python Install Manager, install a runtime too. Download <b>Relay-Setup-v1.0.0.exe</b> and its SHA-256 file from the <a href="https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0">release page</a>, verify the file, and run Setup as a regular user with PyPI access.</li>
+<li><b>Source checkout on <code>main</code>.</b> Use 64-bit Python 3.11 or newer and follow the <a href="docs/RELEASES.md#start-from-the-repository">source checkout guide</a>. A fresh online setup uses PyPI.</li>
+<li><b>Self-contained v1.1.0 candidate.</b> Follow the <a href="docs/BUILD.md#self-contained-windows-setup">build and verification recipe</a>. Verify the checksum and run <b>Relay-Setup-v1.1.0.exe</b> as a regular user. This variant installs from bundled Python and wheels without system Python or PyPI access.</li>
+</ul></li>
+<li>For an installer, use the default <code>%LOCALAPPDATA%\Programs\Relay-PC</code> or choose a separate installation folder.</li>
 <li>Open <b>Relay</b> from the Desktop or Start menu. The <b>Start Relay with Qwen</b> and <b>Pair Phone</b> shortcuts are also available. For source downloads, extract the ZIP and use <b>Start Relay.cmd</b>.</li>
-<li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC and choose <b>Show connection code</b> from the Relay tray menu. Select <b>Copy code</b> and paste it into the sign-in form. Each PC launch gets a new code. Keep it private.</li>
+<li>Your default browser should open. If it doesn’t, go to <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on this PC. On v1.0.0, use the code in the Relay launcher window. On <code>main</code> or the v1.1.0 candidate, choose <b>Show connection code</b> in the Relay tray menu or Spotlight, then select <b>Copy code</b>. Enter the code in the sign-in form. Each PC launch gets a new code. Keep it private.</li>
 </ol>
 <p class="tip"><b>Try it without Qwen.</b> Select <b>Run a PC task → Calculator</b>. The task should stop at Review. Choose <b>Approve &amp; open</b> to launch Calculator on your PC, or decline to leave it closed.</p>
 </section>
@@ -282,7 +288,7 @@ code{border-radius:5px;font:14px Consolas,monospace;background:#eff3ee;padding:3
 <p><b>Missing Python or packages.</b> Check <code>py -3 --version</code> in PowerShell. Use a standard, 64-bit Python installation with pip. If you move the app, extract a fresh copy and launch again to rebuild its private environment. No administrator rights are needed for Relay.</p>
 <p><b>Model unavailable.</b> Verify a local prompt in LM Studio. Check that the server is on and the selected model is available. Check <b>Settings → Advanced → Models &amp; Reasoning</b>. A failed job can be retried in a new chat. Shorten a document or turn down reasoning if you reach output or context limits.</p>
 <p><b>Port already in use.</b> Check for an existing Relay window. Use only one copy. The PC interface is fixed to <code>127.0.0.1:8765</code>. Advanced settings use the environment variables <code>RELAY_LM_PORT</code>, <code>LM_API_TOKEN</code> and <code>RELAY_COMFY_PORT</code>.</p>
-<p><b>Application checks.</b> After setup, run <code>Check.cmd</code> with Node.js available for the JavaScript tests. Inspect the private report in <code>local-reports</code>. Run <a href="docs/MEASURE.md">live model trials</a> separately. See <a href="docs/WINDOWS_BUILD.md">the Windows build notes</a> for coverage and recovery.</p>
+<p><b>Application checks.</b> After setup, open Relay and confirm that you reach the browser sign-in. For the developer test suite, use a source checkout and run <code>Check.cmd</code> with Node.js available. Inspect the private report in <code>local-reports</code>. Run <a href="docs/MEASURE.md">live model trials</a> separately. See <a href="docs/WINDOWS_BUILD.md">the Windows build notes</a> for coverage and recovery.</p>
 <p class="links"><a href="https://lmstudio.ai/docs/developer/core/server">LM Studio local server</a><a href="https://lmstudio.ai/docs/developer/openai-compat/tools">Tool calling</a><a href="https://docs.comfy.org/development/comfyui-server/comms_routes">ComfyUI queue</a></p>
 </section><small>Relay • Local Windows assistant • Lucide icon license included</small>
 </main></body></html>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="420" viewBox="0 0 1120 420" role="img" aria-labelledby="title">
+  <title id="title">Relay PC mountain mark over an illustrated forest-green ridgeline</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#0e2823"/>
+      <stop offset="1" stop-color="#235348"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#fdb979" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#fdb979" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="frame"><rect width="1120" height="420" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="420" fill="url(#sky)"/>
+    <circle cx="897" cy="163" r="181" fill="url(#glow)"/>
+    <g fill="none" stroke="#a0cdac" opacity=".18">
+      <circle cx="897" cy="163" r="78"/>
+      <circle cx="897" cy="163" r="103"/>
+      <circle cx="897" cy="163" r="133"/>
+      <path d="M662 163h470M897 0v300" stroke-dasharray="3 8"/>
+    </g>
+    <circle cx="897" cy="163" r="45" fill="#ffb060"/>
+    <path d="M360 420 605 264l78 32 140-102 85 68 75-37 137 75v120Z" fill="#387162"/>
+    <path d="m421 420 173-97 68 21 99-47 132 32 122-65 105 58v98Z" fill="#24554b"/>
+    <path d="m316 420 226-59 111 21 124-31 111 24 114-26 118 14v57Z" fill="#163e35"/>
+    <path d="M590 357c108-21 216 25 308 6s135-31 222-17M509 388c170-20 281 32 405 4s149-28 206-25" fill="none" stroke="#86b49b" stroke-opacity=".31"/>
+    <g transform="translate(94 90) scale(1.5)">
+      <rect width="48" height="48" rx="15" fill="#123f37" stroke="#77a795" stroke-width=".75"/>
+      <circle cx="32.5" cy="13.8" r="5.4" fill="#ffb060"/>
+      <path d="m5.5 33 13-22 5.1 8.5L15.7 33Zm14.9 0 8-13.5L36.8 33Z" fill="#fff9df"/>
+      <path d="m29 33 6.5-10 6.3 10Z" fill="#92c8ac"/>
+    </g>
+    <text x="89" y="268" fill="#fff9df" font-family="Segoe UI, system-ui, sans-serif" font-size="96" font-weight="700" letter-spacing="-4">Relay PC</text>
+    <text x="96" y="321" fill="#bae0cc" font-family="Segoe UI, system-ui, sans-serif" font-size="31">Local AI assistant for Windows</text>
+  </g>
+</svg>
