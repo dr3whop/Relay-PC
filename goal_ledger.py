@@ -162,14 +162,19 @@ def report_values(rows, report):
             "used": f"{used:f}", "difference": f"{used - planned:f}"}
 
 
+def verified_copy_receipt(core, identifier, project):
+    saved = core.one("SELECT * FROM report_goal_exports WHERE goal=?", identifier)
+    check(saved, "The checked copy has no saved receipt.")
+    raw = space_files.read_published_report(core, project, saved["name"], saved["file_id"])
+    check(_digest(raw) == saved["sha256"], "The checked copy changed after publication.")
+    return saved
+
+
 def _finish_copy(core, goal, source):
     """Finish a registered copy exactly once. Caller owns the database transaction."""
     identifier = goal["id"]
     _read(core, goal, source)
-    saved = core.one("SELECT * FROM report_goal_exports WHERE goal=?", identifier)
-    check(saved, "The checked copy has no saved receipt.")
-    raw = space_files.read_published_report(core, goal["project"], saved["name"], saved["file_id"])
-    check(_digest(raw) == saved["sha256"], "The checked copy changed after publication.")
+    saved = verified_copy_receipt(core, identifier, goal["project"])
     _phase(core, identifier, 3, saved["sha256"])
     changed = core.sql("""UPDATE jobs SET state='done',answer=?,output=?,modified=?
                           WHERE id=? AND state='running'""",

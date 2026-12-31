@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Teach Relay from checked workbooks
+
+A completed checked workbook can seed a read-only print-log skill. Relay verifies the original project artifact and its publication receipt before saving the draft.
+
 ### Windows sign-in
 
 The Relay tray offers **Show connection code** and **Copy code** for the current PC launch. The browser gives local sign-in instructions and continues to show separate pairing instructions on a phone.

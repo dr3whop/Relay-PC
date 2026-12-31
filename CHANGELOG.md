@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Teach Relay.** Save a read-only print-log skill from a verified Project Space workbook copy.
+
 - **Windows sign-in.** Open **Show connection code** from the Relay system tray and copy the current PC code into the browser, including when the launcher is minimized.
 
 - **iPhone Chat.** Jump to the latest message with a down-chevron above the composer when you have scrolled back.

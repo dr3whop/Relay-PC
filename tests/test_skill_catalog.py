@@ -1,8 +1,10 @@
 """Receipt capture, scope, revision history and device grants."""
 from hashlib import sha256
+from io import BytesIO
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from openpyxl import Workbook
 from starlette.testclient import TestClient
 
 import relay
@@ -75,6 +77,37 @@ class SkillCatalogTests(SkillFixture,TestCase):
         self.assertEqual([item["revision"] for item in history["versions"]],[2,1])
         restored=self.request("restore",id=row["id"],revision=2,previous=1)
         self.assertEqual((restored["current"],restored["name"],restored["state"]),(3,row["name"],"draft"))
+
+    def test_checked_workbook_receipt_requires_the_original_verified_copy(self):
+        created = self.client.post("/api/spaces",headers=self.headers,
+                                   json={"op":"create","version":0,"name":"Maker"}).json()
+        self.headers |= {"X-Relay-Project":created["project"],"X-Relay-Version":str(created["version"])}
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "Print log"
+        worksheet.append(["Part", "Planned grams", "Actual grams"])
+        worksheet.append(["Tray", 10, 13])
+        worksheet.append(["Material rate USD/g", .02, None])
+        with BytesIO() as stream:
+            workbook.save(stream)
+            source = stream.getvalue()
+        upload = self.client.post("/api/upload?name=maker.xlsx",headers=self.headers,content=source)
+        name = upload.json()["name"]
+        report = self.client.post("/api/goal-report",headers=self.headers,
+                                  json={"name":name,"requestId":"a"*32,"saveCopy":True})
+        self.assertTrue(report.is_success,report.text)
+        job = report.json()["id"]
+        self.assertTrue(self.core.process_one())
+        saved = self.core.job(job)
+        self.assertEqual(saved["state"],"done",saved["error"])
+        args = {"job":job,"description":"Verify a project workbook"}
+        row = self.request("capture",**args,name="Checked project log")
+        self.assertEqual((row["recipe"],row["state"]),("print","draft"))
+        self.core.sql("UPDATE jobs SET answer=? WHERE id=?","Changed answer",job)
+        self.request("capture",**args,name="Changed reply",status=400)
+        self.core.sql("UPDATE jobs SET answer=? WHERE id=?",saved["answer"],job)
+        self.core.sql("UPDATE report_goal_exports SET sha256=? WHERE goal=?","0"*64,job)
+        self.request("capture",**args,name="Changed copy receipt",status=400)
 
     def test_uncorroborated_task_cannot_become_a_skill(self):
         job=self.receipt()
