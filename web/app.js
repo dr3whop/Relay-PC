@@ -112,7 +112,7 @@ function preference(key,value){
 }
 let ticket=preference(authKey)||'', data=null, current='', view='new', mode='chat', option='', files=[], due=0, busy=false, topicData=[], version='', filter='All', toastTimer, polling=false, liveDialog='', lastGood=0, lastCheck=0, online=null, forcedBottom=true, isUploading=false;
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',I(el.dataset.icon)));
-$('gateHelp').textContent=localRelay?'Enter the PC unlock code shown in the Relay window.':'Open Pair phone in Relay on your PC, then scan its QR or enter the temporary code here.';
+if(!localRelay)$('gateHelp').textContent='Open Pair phone in Relay on your PC, then scan its QR or enter the temporary code here.';
 const voice=setupDictation();
 const gameTalk=typeof setupGameTalk==='function'?setupGameTalk():null;
 const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;

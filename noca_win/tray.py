@@ -104,8 +104,9 @@ class _WinTray:
             if not self.shell.Shell_NotifyIconW(0, ctypes.byref(icon)):
                 return
             added = True
-            modifiers, key = _HOTKEYS[self.hotkey]
-            self.registered = bool(user.RegisterHotKey(hwnd, 1, modifiers | 0x4000, key))
+            if self.hotkey:
+                modifiers, key = _HOTKEYS[self.hotkey]
+                self.registered = bool(user.RegisterHotKey(hwnd, 1, modifiers | 0x4000, key))
             self.window = hwnd
             self.ready.set()
             msg = wintypes.MSG()
@@ -142,7 +143,66 @@ class _WinTray:
         self.worker.join(2)
 
 
-def _run(endpoint, drafts, stopping, change_server, hotkey):
+def _connection_dialog(root, read_code):
+    from tkinter import Button, Frame, Label, StringVar, TclError, Toplevel
+
+    dialog = None
+
+    def close(*_):
+        nonlocal dialog
+        dialog.destroy()
+        dialog = None
+
+    def show():
+        nonlocal dialog
+        if dialog:
+            dialog.deiconify()
+            dialog.lift()
+            dialog.focus_force()
+            return
+        code = read_code()
+        dialog = Toplevel(root)
+        dialog.withdraw()
+        dialog.title('Relay connection code')
+        dialog.resizable(False, False)
+        dialog.attributes('-topmost', True)
+        dialog.protocol('WM_DELETE_WINDOW', close)
+        dialog.bind('<Escape>', close)
+        body = Frame(dialog, padx=20, pady=16)
+        body.pack(fill='both', expand=True)
+        Label(body, text='PC unlock code', font=('Segoe UI Semibold', 14)).pack(anchor='w')
+        status = StringVar(dialog)
+        if code:
+            Label(body, text=code, font=('Consolas', 24)).pack(anchor='w', pady=(6, 4))
+            Label(body, text='Use this code in Relay on this PC. Keep it private.').pack(anchor='w')
+        else:
+            status.set('The code is unavailable. Close this dialog and try again.')
+        Label(body, textvariable=status).pack(anchor='w')
+        controls = Frame(body)
+        controls.pack(anchor='w', pady=(8, 0))
+
+        def copy():
+            try:
+                dialog.clipboard_clear()
+                dialog.clipboard_append(code)
+            except TclError:
+                status.set('Could not copy the code. Try again or enter it manually.')
+            else:
+                status.set('Copied to clipboard.')
+
+        primary = Button(controls, text='Copy code', command=copy, padx=12) if code else None
+        if primary:
+            primary.pack(side='left', padx=(0, 8))
+        dismiss = Button(controls, text='Close', command=close, padx=12)
+        dismiss.pack(side='left')
+        dialog.deiconify()
+        dialog.lift()
+        (primary or dismiss).focus_force()
+
+    return show
+
+
+def _run(endpoint, drafts, stopping, change_server, hotkey, read_code, mode='full'):
     from tkinter import Button, Entry, Frame, Label, Menu, StringVar, TclError, Tk
     import window_control as windows
 
@@ -150,6 +210,7 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
     root = Tk(className='RelayCommandBar')
     root.withdraw()
     root.title('Relay Spotlight')
+    show_connection_code = _connection_dialog(root, read_code)
     root.attributes('-topmost', True)
     body = Frame(root, bg='#172132', padx=18, pady=16)
     body.pack(fill='both', expand=True)
@@ -313,29 +374,47 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
             status.set(message)
 
     menu = Menu(root, tearoff=False)
-    menu.add_command(label='Status', command=show_status)
     menu.add_command(label='Open Relay', command=open_relay)
-    menu.add_separator()
-    menu.add_command(label='Restart Relay', command=lambda: change(True))
-    menu.add_command(label='Quit', command=lambda: change(False))
+    menu.add_command(label='Show connection code', command=show_connection_code)
+    if mode == 'full':
+        menu.insert_command(0, label='Status', command=show_status)
+        menu.add_separator()
+        menu.add_command(label='Restart Relay', command=lambda: change(True))
+        menu.add_command(label='Quit', command=lambda: change(False))
     tray = None
     try:
-        tray = _WinTray(root, hotkey)
+        if mode != 'window':
+            try:
+                tray = _WinTray(root, hotkey if mode == 'full' else None)
+            except OSError:
+                pass
+        if tray is None:
+            # Keep a taskbar entry for sign-in if the notification icon is disabled or unavailable.
+            root.title('Relay sign-in')
+            body.destroy()
+            root.unbind('<Return>')
+            root.unbind('<Escape>')
+            root.protocol('WM_DELETE_WINDOW', root.iconify)
+            root.attributes('-topmost', False)
+            Button(root, text='Show connection code', command=show_connection_code,
+                   padx=22, pady=12).pack(padx=18, pady=16)
+            root.deiconify()
 
         def poll():
             if stopping.is_set():
                 root.quit()
-            else:
+                return
+            if tray:
                 try:
                     kind, *point = tray.events.get_nowait()
                 except Empty:
                     pass
                 else:
                     if kind == 'summon':
-                        summon()
+                        (summon if mode == 'full' else show_connection_code)()
                     else:
                         menu_at(*point)
-                root.after(75, poll)
+            root.after(75, poll)
 
         root.after(75, poll)
         root.mainloop()
@@ -345,11 +424,12 @@ def _run(endpoint, drafts, stopping, change_server, hotkey):
         root.destroy()
 
 
-def start(endpoint, drafts, stopping, change_server, hotkey):
+def start(endpoint, drafts, stopping, change_server, hotkey, read_code, *, mode='full'):
     """Keep native UI faults outside the process that owns chats and model jobs."""
     def run():
         try:
-            with subprocess.Popen([sys.executable, '-E', '-s', '-B', '-u', '-m', 'noca_win.tray', endpoint, hotkey],
+            with subprocess.Popen([sys.executable, '-E', '-s', '-B', '-u', '-m', 'noca_win.tray',
+                                   endpoint, hotkey, mode],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW) as child:
                 pipe_lock = Lock()
@@ -369,20 +449,26 @@ def start(endpoint, drafts, stopping, change_server, hotkey):
                         break
                     if not isinstance(message, dict) or stopping.is_set():
                         break
+                    request_id = message.get('id')
+                    if type(request_id) is not int:
+                        break
                     operation = message.get('operation')
-                    if operation == 'draft' and isinstance(message.get('draft'), str) and len(message['draft']) <= 7000:
+                    if operation == 'connection_code' and message.keys() == {'id', 'operation'}:
+                        answer = read_code()
+                    elif (mode == 'full' and operation == 'draft' and isinstance(message.get('draft'), str)
+                          and len(message['draft']) <= 7000):
                         try:
                             answer = drafts.add(message['draft'], spotlight.capture_bytes(message.get('capture', '')))
                         except ValueError:
                             answer = ''
-                    elif operation in ('restart', 'quit'):
+                    elif mode == 'full' and operation in ('restart', 'quit'):
                         answer = change_server(operation == 'restart')
                     else:
                         break
                     with pipe_lock:
                         if child.stdin.closed:
                             break
-                        child.stdin.write(json.dumps(answer) + '\n')
+                        child.stdin.write(json.dumps({'id': request_id, 'answer': answer}) + '\n')
                         child.stdin.flush()
                 with pipe_lock:
                     child.stdin.close()
@@ -404,6 +490,7 @@ class _TrayLink:
     def __init__(self, stopping):
         self.stopping = stopping
         self.responses = SimpleQueue()
+        self.request_id = 0
         Thread(target=self._read, name='Relay tray replies', daemon=True).start()
 
     def _read(self):
@@ -416,14 +503,24 @@ class _TrayLink:
     def request(self, operation, **data):
         if self.stopping.is_set():
             return ''
-        print(json.dumps(dict(operation=operation, **data), ensure_ascii=False), flush=True)
-        try:
-            return self.responses.get(timeout=2)
-        except Empty:
-            return ''
+        self.request_id += 1
+        print(json.dumps(dict(id=self.request_id, operation=operation, **data), ensure_ascii=False), flush=True)
+        deadline = monotonic() + 2
+        while (remaining := deadline - monotonic()) > 0:
+            try:
+                response = self.responses.get(timeout=remaining)
+            except Empty:
+                break
+            if isinstance(response, dict) and response.get('id') == self.request_id:
+                return response.get('answer', '')
+        return ''
 
     def add(self, draft, capture=b""):
         return self.request('draft', draft=draft, capture=spotlight.capture_message(capture))
+
+    def connection_code(self):
+        code = self.request('connection_code')
+        return code if isinstance(code, str) and len(code) == 10 and code.isascii() and code.isdecimal() else ''
 
     def change_server(self, restart):
         return self.request('restart' if restart else 'quit')
@@ -434,4 +531,4 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     stopping = Event()
     link = _TrayLink(stopping)
-    _run(sys.argv[1], link, stopping, link.change_server, sys.argv[2])
+    _run(sys.argv[1], link, stopping, link.change_server, sys.argv[2], link.connection_code, sys.argv[3])

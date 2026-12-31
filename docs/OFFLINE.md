@@ -59,7 +59,7 @@ $env:RELAY_PYTHON = 'C:\Python312\python.exe'
 .\Start.cmd --check-offline
 ```
 
-Read the result and check `$LASTEXITCODE`. A nonzero result stops before installation. Restore the named components from a reviewed source and repeat the check. Once it passes, close any existing Relay instance after active tasks finish. Start the local model service on `127.0.0.1:1234` with sharing disabled, then run `.\Start.cmd --offline`. The bootstrap leaves browser launch to you. Open [Relay](http://127.0.0.1:8765/) locally and use the code printed privately on the PC.
+Read the result and check `$LASTEXITCODE`. A nonzero result stops before installation. Restore the named components from a reviewed source and repeat the check. Once it passes, close any existing Relay instance after active tasks finish. Start the local model service on `127.0.0.1:1234` with sharing disabled, then run `.\Start.cmd --offline`. The bootstrap leaves browser launch to you. Open [Relay](http://127.0.0.1:8765/) locally and choose **Show connection code** from the Relay tray menu. The offline tray provides sign-in and browser access without enabling Spotlight or phone pairing.
 
 Each launch rechecks the kit. The bootstrap uses a separate `.venv-offline` folder keyed by Python, platform and the lock. It checks installed versions and runs `pip check`. If installation is necessary, only reviewed binary wheels from the kit are eligible. The launcher passes `RELAY_OFFLINE=1` to the app. For rollback, stop the offline instance and use the prior working launcher with `RELAY_OFFLINE` unset. Both launch modes use the same private app data. Follow the [backup procedure](RELEASES.md#back-up-and-recover) before an upgrade.
 

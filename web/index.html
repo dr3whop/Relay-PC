@@ -82,9 +82,9 @@
   <div class="gatebody">
    <div class="brand"><img src="/logo.svg" alt="">Relay</div>
    <h1>Connect to your PC</h1>
-   <p id="gateHelp">Enter the code from the Relay window on your PC.</p>
+   <p id="gateHelp">On this PC, right-click the Relay icon in the Windows system tray and choose Show connection code. If the icon is hidden, open the tray overflow (^) first. If Relay opened a sign-in window instead, use the same button there.</p>
    <label for="code">Connection code</label>
-   <input type="text" id="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="18" placeholder="00000 00000" required>
+   <input type="text" id="code" aria-describedby="gateHelp" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="18" placeholder="00000 00000" required>
    <button id="connect" class="primary" type="submit">Connect</button>
    <p id="gateError" role="alert"></p>
   </div>

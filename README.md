@@ -10,7 +10,7 @@ Run **Relay-Setup-v1.1.0.exe** as your regular Windows user. The self-contained 
 
 For development, run `git clone https://github.com/dr3whop/Relay-PC.git` and follow the [source checkout guide](docs/RELEASES.md#start-from-the-repository).
 
-**Already set up?** Open the **Relay** shortcut or double-click **Start Relay.cmd**. Enter the code shown in the Relay window, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start Relay with Qwen** can load it for you.
+**Already set up?** Open the **Relay** shortcut or double-click **Start Relay.cmd**. Choose **Show connection code** from the Relay system tray and enter the code, then open **Chat** and type your question. If you use Qwen4 35B Ora, **Start Relay with Qwen** can load it for you.
 
 [Windows setup](#first-run-on-windows) · [Try a sample](#check-a-spreadsheet) · [Feature Packs](#core-base-and-feature-packs) · [Use your phone](START_HERE.html#pair-an-iphone) · [iPhone compatibility](docs/MOBILE_COMPATIBILITY.md) · [Change history](CHANGELOG.md)
 
@@ -18,7 +18,7 @@ Once the files and model are ready, open Relay, enter the code and start chattin
 
 1. **Get Relay.** Use the [Windows installer](docs/BUILD.md#self-contained-windows-setup). For source setup, [clone with GitHub Desktop](docs/RELEASES.md#start-from-the-repository) or download and extract the source ZIP. If upgrading, finish your jobs, stop Relay and [back up the app and private data](docs/RELEASES.md#back-up-and-recover) first. Both copies use the same Windows profile.
 2. **Get a local model.** Install 64-bit Python 3.11 or newer and [LM Studio](https://lmstudio.ai/download?os=windows). Load [one model](docs/RESOURCES.md#first-session) in LM Studio and start its local server at `127.0.0.1:1234` with network sharing off. Model files are a separate download.
-3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep the launcher window open and enter its code in the browser. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
+3. **Launch and unlock.** Double-click **Start Relay.cmd** as a regular Windows user. For a fresh Core Base installation, double-click [Setup Relay.cmd](tools/installer/Setup%20Relay.cmd) from the extracted folder, then choose **Start setup** after unlocking. Keep Relay running. Right-click the Relay icon in the Windows system tray, choose **Show connection code**, then select **Copy code** and paste it into the browser. Open the tray overflow (^) if the icon is hidden. If the browser does not open, go to [Relay on this PC](http://127.0.0.1:8765/).
 4. **Try Chat.** Keep the default **Auto** routing and ask a question. To use a different loaded model, open **Settings → Advanced → Models & Reasoning**, select it under **Loaded model** and choose **Calibrate & Verify Model**.
 
 Use **Start with Qwen.cmd** if Qwen4 35B Ora is already downloaded in LM Studio. It starts the local server if needed, loads Ora and releases idle extra models. [First-session checklist (FIRST_SESSION.html)](FIRST_SESSION.html) · [Windows setup and troubleshooting](START_HERE.html)
@@ -268,7 +268,7 @@ Open **Canvas** below a completed reply to edit a code block, Markdown draft, or
 
 ## Use the Windows command bar
 
-On the regular Windows profile, press **Alt+Space** or click the Relay icon in the notification area. Use Spotlight to stage a message, active-window capture, clipboard text, or a Bambu or Google Home status request. Choose **Open in Relay** to review the draft in Personal. Press **Esc** to dismiss Spotlight. Right-click the tray icon for **Status**, **Open Relay**, **Restart Relay**, and **Quit**. See the [Windows command bar guide](docs/LIVE_DESKTOP.md#use-the-windows-command-bar) for the alternate shortcut.
+On the regular Windows profile, press **Alt+Space** or click the Relay icon in the notification area. Use Spotlight to stage a message, active-window capture, clipboard text, or a Bambu or Google Home status request. Choose **Open in Relay** to review the draft in Personal. Press **Esc** to dismiss Spotlight. Right-click the tray icon for **Status**, **Open Relay**, **Show connection code**, **Restart Relay**, and **Quit**. See the [Windows command bar guide](docs/LIVE_DESKTOP.md#use-the-windows-command-bar) for the alternate shortcut.
 
 ## Guide or control the desktop
 
