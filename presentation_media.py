@@ -92,7 +92,13 @@ def literal_links(core, job):
         text.append(extract(desk.read(name), Path(name).suffix.lower())[:50000])
     result = []
     for line in text:
-        for url in _HTTPS_LITERAL.findall(line):
+        for match in _HTTPS_LITERAL.finditer(line):
+            url = match[0]
+            # Angle brackets delimit an exact URL, including punctuation in its path.
+            delimited = (line[match.start()-1:match.start()] == "<"
+                         and line[match.end():match.end()+1] == ">")
+            if not delimited:
+                url = url.rstrip(".,;!?")
             if allowed(url) and url not in result:
                 result.append(url)
                 if len(result) == 4:
