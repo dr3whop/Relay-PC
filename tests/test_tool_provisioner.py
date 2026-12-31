@@ -40,6 +40,33 @@ class FeaturePacksTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Enable 3D Printing"):
                 packs.require(core, "maker")
 
+    def test_readiness_distinguishes_enablement_packages_and_saved_checks(self):
+        prefs = {packs.PREF: '["maker", "voice", "media"]'}
+        core = SimpleNamespace(pref=lambda name: prefs.get(name, ""), lock=RLock(), offline=False)
+        def detect(module, _label):
+            return {"installed": module not in {"av", "playwright"}}
+        with (patch.object(packs, "activate"), patch("connections._package_status", side_effect=detect),
+              patch("connections.device_cards", return_value=[
+                  {"id": "bambu", "status": "connected"}, {"id": "home-assistant", "status": "needs_setup"}]),
+              patch.object(packs, "probe_services", return_value=[
+                  {"name": "ComfyUI", "ready": True}, {"name": "ACE Music", "ready": False}]) as probe):
+            feature = packs.FeaturePacks(core)
+            self.addCleanup(feature.close)
+            state = {row["id"]: row for row in feature.status()["packs"]}
+            probe.assert_called_once_with(("ComfyUI", "ACE Music"))
+            self.assertTrue(state["media"]["enabled"])
+            self.assertFalse(state["desktop"]["enabled"])
+            self.assertIn("Missing", state["media"]["readiness"][0]["detail"])
+            self.assertIn("Compatible local API responded", state["media"]["readiness"][1]["detail"])
+            self.assertIn("not tested", state["media"]["readiness"][1]["detail"])
+            self.assertIn("did not respond", state["media"]["readiness"][2]["detail"])
+            self.assertEqual(state["maker"]["readiness"][1]["detail"], "Last saved check passed")
+            self.assertIn("Home Assistant · Needs setup", "\n".join(feature.describe()))
+            prefs[packs.PREF] = "[]"
+            probe.reset_mock()
+            feature.status()
+            probe.assert_not_called()
+
     def test_pass_one_schema_and_prefix_follow_enabled_packs(self):
         disabled = blocked_pack_tools({"maker", "voice", "desktop"})
         parts = []

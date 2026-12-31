@@ -171,6 +171,16 @@ class StructuredTextTests(unittest.TestCase):
         flow = workbench.validate_and_format_structured_text("---\n{ports: [8188]}")
         self.assertTrue(flow["ok"], flow)
 
+    def test_yaml_malformed_flow_reports_parser_location(self):
+        from api_workbench import validate_and_format_structured_text
+
+        result = validate_and_format_structured_text(
+            "name: fixture\nversion: 3\nlabels: [alpha, beta\n", format_hint="yaml", allow_repair=False)
+        self.assertFalse(result["ok"])
+        self.assertIn("expected", result["error"])
+        self.assertIn("starts on line 3", result["error"])
+        self.assertEqual((result["line"], result["column"]), (4, 1))
+
     def test_yaml_rejects_unsafe_or_ambiguous_constructs(self):
         for text in (
             "config: !!python/object:example.Name {}", "a: 1\na: 2",

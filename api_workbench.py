@@ -1,6 +1,6 @@
 """Read-only HTTP health checks and in-memory JSON/YAML configuration tools.
 
-JSON uses the standard library. Install PyYAML in the caller's environment
+JSON uses the standard library. Relay installs PyYAML in its environment
 for YAML support. Probe results contain untrusted data from the endpoint.
 """
 
@@ -237,10 +237,14 @@ def _parse_yaml(text):
         data = yaml.load(text, Loader=_ConfigLoader)
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
-        raise _WorkbenchError(
-            "Invalid or unsupported YAML.",
-            mark.line + 1 if mark else None, mark.column + 1 if mark else None,
-        ) from None
+        message = "Invalid or unsupported YAML."
+        if isinstance(error, yaml.parser.ParserError) and error.problem:
+            message = "Invalid YAML: " + " ".join(error.problem.split())[:160]
+            if start := error.context_mark:
+                if mark and start.line != mark.line:
+                    message += f" (structure starts on line {start.line + 1})"
+        raise _WorkbenchError(message, mark.line + 1 if mark else None,
+                              mark.column + 1 if mark else None) from None
     if not isinstance(data, (dict, list)):
         raise _WorkbenchError("A YAML config must contain a mapping or sequence.")
     return data

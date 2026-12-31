@@ -856,6 +856,22 @@ class Jobs(TestCase):
         for name, raw in originals.items():
             self.assertEqual(projects.read(self.core, name, "owner"), raw)
 
+    def test_yaml_attachment_can_be_validated_and_downloaded_as_a_separate_copy(self):
+        from operations import read_document
+        import yaml
+
+        raw = b"enabled: true\nports: [8080, 8081]\n"
+        name = self.core.upload("example.yml", raw, "owner")
+        self.assertEqual(read_document(raw, ".yml"), (raw.decode(), False))
+        self.select_utility(("validate_config", {"file": name}))
+        row = self.utility_result(
+            self.submit("Validate the attached YAML and give me a formatted copy.", files=[name]),
+            "validate_config")
+        self.assertIn("example.yml · Valid YAML", row["answer"])
+        self.assertEqual(row["output"], "Relay-formatted.yaml")
+        self.assertEqual(yaml.safe_load(projects.read(self.core, row["output"], "owner")), yaml.safe_load(raw))
+        self.assertEqual(projects.read(self.core, name, "owner"), raw)
+
     def test_diagram_preserves_independent_edges_from_semantic_selection(self):
         source = "Start -> Inspect\nInspect -> Approve\nInspect -> Recheck\nRecheck -> Inspect"
         self.select_utility(("diagram", {"source": source}))

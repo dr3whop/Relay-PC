@@ -40,8 +40,8 @@ TOOLS = {
         scope="Reads the bundled guide only. Uses the current PC workspace or paired session.",
         downstream=()),
     "feature_packs_status": _tool(
-        "Explain which modular feature packs are enabled and where to enable, install or disable them.",
-        output="Enabled feature packs and setup directions.",
+        "Report enabled Feature Packs and observed status of dependencies, local APIs and saved device checks.",
+        output="Pack readiness and enabled state.",
         scope="Read only in Personal on the PC. Change packs in Settings → Feature Packs.",
         downstream=("pc_health",)),
     "shadow_eval_status": _tool(
@@ -209,8 +209,9 @@ TOOLS = {
         output="Markdown extracted from the PDF text layer.", scope="Image-only pages require OCR outside this tool.",
         downstream=()),
     "validate_config": _tool(
-        "Validate JSON or YAML syntax. Report parse errors and compare which attached config files load as supplied. "
-        "Use file=all for multiple attachments.",
+        "Check whether JSON or YAML configuration inputs parse and can be loaded as supplied. Report syntax errors "
+        "with locations, compare validation results, or produce a separate formatted JSON or YAML download. "
+        "Use file=all to validate multiple attached configuration files.",
         file=("string", "Exact attached filename for one config, or all to validate attached configs together."),
         text=_TEXT,
         output="File-specific validation findings for the supplied attachments. One input can produce a formatted download.", scope="Reads supplied configuration without applying it.",
@@ -331,7 +332,8 @@ TOOLS = {
         output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
-    "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook.", file=_FILE,
+    "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
+        "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE,

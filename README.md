@@ -196,7 +196,7 @@ On the signed-in PC, open **Settings → Connections → Advanced · Connect oth
 
 ## Core Base and Feature Packs
 
-For a fresh Windows checkout, run [the core setup launcher](tools/installer/Setup%20Relay.cmd). Unlock Relay and choose **Start setup**. Core Base includes Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools. Allow about 2–4 GB before model weights. On the PC, open **Settings → Feature Packs** when you want to add something. **3D Printing & Maker** adds print and slicer tools. **Voice & Document OCR** adds speech and scanned-text tools. **Media Studio** adds local image, video and music tools. **Desktop Vision & Smart-Home** adds screen and connected-device tools. An existing checkout starts with all packs enabled and uses its usual launcher.
+For a fresh Windows checkout, run [the core setup launcher](tools/installer/Setup%20Relay.cmd). Unlock Relay and choose **Start setup**. Core Base includes Chat, Research, Office exports, Library, Memory, Schedules and Self-Tools. Allow about 2–4 GB before model weights. On the PC, open **Settings → Feature Packs** when you want to add something. **3D Printing & Maker** adds print and slicer tools. **Voice & Document OCR** adds speech and scanned-text tools. **Media Studio** adds local image, video and music tools. **Desktop Vision & Smart-Home** adds screen and connected-device tools. An existing checkout starts with all packs enabled and uses its usual launcher. Settings and Personal Chat report detected packages, saved device checks and compatible local APIs. A responding API leaves workflow and model readiness unverified.
 
 Use these GPU memory ranges to decide what to try first. The model, system RAM and free GPU memory affect what will fit. Packs are optional at every tier.
 
@@ -430,7 +430,7 @@ Check which optional packs are enabled on the PC.
 
 | Tool | Output and scope | Chains |
 | --- | --- | --- |
-| `feature_packs_status` | Enabled feature packs and setup directions. Read only in Personal on the PC. Change packs in Settings → Feature Packs. | pc_health |
+| `feature_packs_status` | Pack readiness and enabled state. Read only in Personal on the PC. Change packs in Settings → Feature Packs. | pc_health |
 
 ### Relay self-diagnostics
 

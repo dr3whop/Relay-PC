@@ -398,7 +398,7 @@ def sheet_preview(raw, limit):
 
 
 def extract(raw, ext, cap=80000):
-    if ext in TEXT:
+    if ext in TEXT or ext in (".yaml", ".yml"):
         return clean(as_text(raw))[:cap]
     if ext == ".pdf":
         from pypdf import PdfReader
