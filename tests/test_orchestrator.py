@@ -934,7 +934,8 @@ class Jobs(TestCase):
 
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
-        self.select_utility(("vectorize", {"format": "svg"}), "validate_config", "refine_prompt", "pc_health")
+        self.select_utility(("vectorize", {"format": "svg"}), ("validate_config", {"action": "format"}),
+                            "refine_prompt", "pc_health")
         from PIL import Image, ImageDraw
 
         image = Image.new("RGB", (32, 32), "white")
@@ -961,7 +962,8 @@ class Jobs(TestCase):
         self.assertIn(b"flowchart TD", preview)
         self.assertIn(b"LM Studio", preview)
 
-        row = self.utility_result(self.submit("Validate this JSON: {\"port\": 8188,}"), "validate_config")
+        row = self.utility_result(
+            self.submit("Validate this JSON and save a formatted copy: {\"port\": 8188,}"), "validate_config")
         self.assertIn("trailing commas", row["answer"])
         self.assertIn(b'"port": 8188', projects.read(self.core, row["output"], "owner"))
 
