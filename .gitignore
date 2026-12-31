@@ -33,8 +33,10 @@
 !/tests/test_capability_knowledge.py
 !/paper_export.py
 !/spreadsheet_export.py
+!/expense_reconciliation.py
 !/workbook_analysis.py
 !/tests/test_spreadsheet_export.py
+!/tests/test_expense_reconciliation.py
 !/output_names.py
 !/tests/test_output_names.py
 !/presentation_media.py
