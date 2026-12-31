@@ -405,7 +405,7 @@ Use these tools with an attachment, a topic or a media request.
 
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
-| `xlsx` | A new Excel workbook. A checked print log includes native formulas and verified totals. Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval. | file |
+| `xlsx` | A new Excel workbook. Checked print and expense reports include native formulas and verified totals. Uses an authorized workspace source or a requested template. Checked workbooks wait for PC approval. | file |
 | `docx` | A separate editable Word document based on authorized local sources. Uses current or verified adjacent attachments in Personal. Existing file review applies. | — |
 | `pptx` | An editable PowerPoint deck with the requested slides and presenter notes. Reuses verified attachments from the preceding turn in Personal. Existing file review applies. | — |
 | `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |

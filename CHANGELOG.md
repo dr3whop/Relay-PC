@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Expense reconciliation.** Count identical receipts once, preserve signed currency amounts, and separate excluded or incomplete rows in a reviewed Excel copy.
+
 - **Diagram previews.** Download the Mermaid draft from the preceding Chat reply as an HTML preview after reviewing its edges.
 
 - **Config validation.** Report parser findings in Chat and save a formatted copy only when requested.

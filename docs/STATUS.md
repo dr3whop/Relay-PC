@@ -29,6 +29,8 @@ Changing the current Library inventory preserves an in-flight Vault answer for t
 
 Personal Auto can reopen its adjacent authorized CSV after a read-only semantic selection, including after saving a separate workbook. An explicit filename distinguishes two CSV attachments in the preceding turn.
 
+Personal can reconcile a single receipt CSV by calendar month and currency. Identical receipts count once, signed amounts stay exact, exclusions are listed, and conflicting rows require clarification. An approved Excel copy includes typed dates, amounts and the verified SUM.
+
 ### Scoped Help and Snippet Vault
 
 Help overviews open the bundled guide for the current workspace. A named Project Space can answer a broad capability question with its own overview. Snippet Vault templates are accessed through Personal on the PC.

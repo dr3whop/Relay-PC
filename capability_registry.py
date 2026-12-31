@@ -350,9 +350,9 @@ TOOLS = {
         output="A receipt for a valid signed Relay ping.", scope="Attach the original JSON bytes in Personal Auto and supply the labeled timestamp and signature.",
         downstream=()),
     "xlsx": _tool("Create a native downloadable Excel .xlsx workbook, including tables, formulas or summaries, "
-                  "from user-provided data or a requested blank template.", file=_FILE,
-        output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
-        scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
+                  "from user-provided data or a requested blank template. An expense CSV can yield a checked monthly reconciliation.", file=_FILE,
+        output="A new Excel workbook. Checked print and expense reports include native formulas and verified totals.",
+        scope="Uses an authorized workspace source or a requested template. Checked workbooks wait for PC approval.",
         downstream=('file',)),
     "docx": _tool("Write or revise an editable Word document from current attachments or an adjacent local "
                   "briefing or Word handoff when the user requests the actual file.",
@@ -366,6 +366,7 @@ TOOLS = {
         downstream=()),
     "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
         "Reopen the current workbook for stored values or formula caches, or the adjacent authorized CSV for a read-only source follow-up. "
+        "Use an attached expense CSV for a read-only reconciliation of one calendar month and currency. "
         "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),

@@ -266,6 +266,15 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
+    from expense_reconciliation import VERIFIED_EXPENSES
+
+    if body.startswith(VERIFIED_EXPENSES):
+        import json
+        from expense_reconciliation import write_expenses
+
+        source = json.loads(body.removeprefix(VERIFIED_EXPENSES))
+        stream.write(write_expenses(source["csv"].encode("utf-8"), source["month"], source["currency"]))
+        return
     if body.startswith(VERIFIED_DATED_LOG):
         from workbook import compute_differences, inspect_dated_log, write_formula_copy
 

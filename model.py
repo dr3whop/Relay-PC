@@ -1069,6 +1069,72 @@ def _checked_print_workbook(studio,desk,job,name,raw,ext,cancelled,stage):
     return answer,plan
 
 
+def _checked_expense_report(studio, desk, job, name, raw, history, cancelled, stage):
+    from expense_reconciliation import VERIFIED_EXPENSES, recognizes, reconcile, summary
+    from output_names import descriptive_name, workbook_destination
+
+    if not recognizes(raw):
+        return None
+    properties = {"intent": {"type": "string", "enum": ["reconcile", "other"]},
+                  "month": {"type": "string"}, "currency": {"type": "string"}}
+    schema = {"type": "json_schema", "json_schema": {"name": "expense_scope", "strict": True, "schema": {
+        "type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}}}
+    rules = (
+        "Select reconcile only for a requested expense total or Excel reconciliation for one calendar month "
+        "and one currency where identical duplicate receipt IDs count once. Amounts are signed and unrecorded "
+        "amounts are excluded and disclosed. Return the requested month in YYYY-MM format and the currency's "
+        "three-letter code. Do not infer either from the attachment. When the current request explicitly "
+        "continues the preceding reconciliation, retain its month, currency and identical-duplicate policy "
+        "unless the current request changes them. Use other for unrelated questions, raw copies, other filters "
+        "or additional calculations. Use reconcile with a blank field if the requested month or currency "
+        "is unclear. The CSV columns are Receipt, Date, Merchant, Currency and Amount."
+    )
+    stage("Checking the requested expense scope")
+    request = {"request":job["prompt"]}
+    if history:
+        request["preceding_request"] = history[-1][0]
+    messages = [{"role": "system", "content": rules},
+                {"role": "user", "content": json.dumps(request, ensure_ascii=False)}]
+    previous = (studio.fast, studio.budget)
+    studio.fast, studio.budget = True, 256
+    try:
+        reply, ending = studio.generate(job["model"], messages, [], lambda *_:None, cancelled, response_format=schema)
+    finally:
+        studio.fast, studio.budget = previous
+    if cancelled():
+        raise Stopped()
+    check(ending=="stop", "The expense scope check did not complete. No reconciliation was prepared.")
+    try:
+        scope = json.loads(visible(reply["content"]))
+    except (TypeError, ValueError, KeyError):
+        raise ValueError("I couldn't verify the requested expense scope. No reconciliation was prepared.") from None
+    check(isinstance(scope, dict) and scope.keys()==properties.keys() and scope["intent"] in ("reconcile","other"),
+          "I couldn't verify the requested expense scope. No reconciliation was prepared.")
+    if scope["intent"]=="other":
+        return None
+    month, currency = scope["month"], scope["currency"]
+    if isinstance(currency, str):
+        currency = currency.upper()
+    included, excluded = reconcile(raw, month, currency)
+    check(desk.read(name)==raw, "The expense CSV changed while checking totals. Attach the current file.")
+    answer = summary(name, month, currency, included, excluded)
+    if job["mode"]=="chat":
+        return answer, None
+    stage("Reopening the expense workbook and checking totals")
+    from desk import make_file
+
+    body = VERIFIED_EXPENSES + json.dumps(
+        {"csv":raw.decode("utf-8-sig"), "month":month, "currency":currency}, ensure_ascii=False)
+    requested, _ = workbook_destination(job["prompt"])
+    filename = requested or descriptive_name(job["prompt"], "xlsx", "Expense reconciliation")
+    make_file(filename, body)
+    plan = desk.proposal("write_file", {"name":filename, "content":body})
+    plan["workbookSource"] = next((row for row in job["context"].get("tableSources", ()) if row["name"]==name),
+                                  {"name":name, "sha256":hashlib.sha256(raw).hexdigest()})
+    check(plan["workbookSource"]["sha256"]==hashlib.sha256(raw).hexdigest(), "The attached expense CSV changed.")
+    return answer + "\n\nReview the separate workbook before saving.", plan
+
+
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
     from capability_registry import (attachment_context, compact_capability_manifest,
                                      small_capability_manifest)
@@ -1219,6 +1285,13 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         if ext in IMAGE_TYPES:
             picture(name,raw,ext)
             continue
+        if (ext==".csv" and mode in ("chat","xlsx") and len(job["files"])==1
+                and job.get("origin")=="desktop" and job.get("project")=="owner"
+                and isinstance(studio, Studio) and not studio.offline and not linked
+                and not job["context"].get("links") and not job["context"].get("targets")):
+            expense = _checked_expense_report(studio, desk, job, name, raw, history, cancelled, stage)
+            if expense is not None:
+                return expense
         if (mode=="xlsx" and len(job["files"])==1 and ext in (".csv",".xlsx")
                 and job.get("origin")=="desktop" and job.get("project")=="owner"
                 and isinstance(studio,Studio) and not studio.offline and not job["context"].get("document")):
