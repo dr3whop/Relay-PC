@@ -4,6 +4,14 @@
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Repository coding save and recovery
+
+`repository_coding._save` handles automatic saves and manual approval. It passes the reviewed branch and commit to `approved_code.repository_checkpoint`, then records the local tag and clears the approval before calling `workspace_files.commit`. The optional `before_replace` hook receives the completed backup basename, or an empty value for a new file. The hook records the backup, rechecks the selected files and Git snapshot, and validates authorization and cancellation before publication. Git metadata checks and filesystem publication are separate operations.
+
+After publication returns, the job records pending verification before reopening the target. A failed readback keeps the target's relative path, tag and backup basename for the original PC session. An interrupted commit can also leave a receipt if the backup was recorded before failure. Inspect the working file and compare the exact backup before starting a fresh coding task. New files have no original backup. Existing restart handling fails interrupted jobs without resubmitting them.
+
+Run `python -m unittest tests.test_repository_coding tests.test_approved_code tests.test_workspace_files` with Relay's dependencies. The tests use temporary repositories and synthetic branch switches, readback failures and cancellation. Revert the save, checkpoint, filesystem hook and thread projection together to roll back. Existing jobs require no schema migration.
+
 ## Windows landing and setup guides
 
 Keep the first-run steps in README.md, START_HERE.html and FIRST_SESSION.html aligned with `web/app.js`, `Start Relay.cmd`, `Start with Qwen.cmd`, `Phone.cmd` and the core installer. Show how to open Relay, unlock it and try Chat on a prepared PC. Describe the fresh-install prerequisites and optional packs separately. The GPU table is a starting guide, while `system_watchdog.hardware_profile` determines the runtime tier from the machine.

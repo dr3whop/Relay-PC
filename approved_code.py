@@ -52,12 +52,12 @@ def verify_patch(files, changes, cancelled, *, approved_tools=()):
     return report, failure
 
 
-def repository_checkpoint(root, commit):
+def repository_checkpoint(root, commit, *, branch):
     """Tag the reviewed repository base without touching HEAD or the index."""
     from git_connection import _inspect, _read as read_ref
 
     current = _inspect(root)
-    check(current["branch"] and current["commit"] == commit, _STALE)
+    check(current["branch"] and current["branch"] == branch and current["commit"] == commit, _STALE)
     timestamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     tag = "relay-checkpoint-" + timestamp + "-" + secrets.token_hex(4)
     try:

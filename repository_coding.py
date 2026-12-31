@@ -22,6 +22,7 @@ _FIELDS = {"root", "topic", "draft", "branch", "commit", "prompt", "path", "symb
            "test", "support", "save", "requestId"}
 _CHANGED = "The repository, branch or a selected file changed. Inspect Git and start a new coding task."
 _ACCESS = "Reconnect a writable repository in Personal on the original PC."
+_UNVERIFIED = "Save could not be verified. Check the working file and Backups."
 _LIMIT = 256 * 1024
 _FOCUS = 12000
 _ATTEMPTS = 3
@@ -224,7 +225,7 @@ def _candidate(original, focus, replacement):
     return before + indent(replacement, whitespace).replace("\n", newline) + ending + after
 
 
-def _save(core, job, plan, answer):
+def _save(core, job, plan, answer, *, cancelled=None):
     """The same locked, single-publication path handles approval and explicit test-and-save."""
     spec = job["context"]["repository"]
     root = _authorize(core, job)
@@ -235,17 +236,39 @@ def _save(core, job, plan, answer):
     raw = plan["content"].encode("utf-8")
     if (files[path] or b"").startswith(b"\xef\xbb\xbf"):
         raw = b"\xef\xbb\xbf" + raw
-    checkpoint = repository_checkpoint(root, spec["commit"])
-    core.update(job["id"], state="applying", plan=None)
-    backup = fs.commit(root, path, raw, expected, core.desk.root / "Backups")
-    check(fs.read(root, path) == raw, "Save could not be verified. Check the working file and Backups.")
+    checkpoint = repository_checkpoint(root, spec["commit"], branch=spec["branch"])
+    restore = dict(checkpoint, path=path, backup="", created=files[path] is None, status="applying")
+    meta = dict(job["context"], codeRestore=restore)
+    core.update(job["id"], state="applying", plan=None, context=json.dumps(meta))
+
+    def before_replace(backup):
+        # Commit can fail after it makes a backup. Record the exact name while it is known.
+        if backup:
+            restore["backup"] = backup
+            core.update(job["id"], context=json.dumps(meta))
+        _snapshot(root, spec)
+        if cancelled is not None and cancelled():
+            raise Stopped()
+        check(_authorize(core, job) == root, _CHANGED)
+
+    try:
+        backup = fs.commit(root, path, raw, expected, core.desk.root / "Backups", before_replace=before_replace)
+    except Stopped:
+        core.update(job["id"], state="cancelled", plan=None)
+        raise
+    restore.update(backup=backup, status="pending_verification")
+    core.update(job["id"], context=json.dumps(meta))
+    try:
+        saved = fs.read(root, path)
+    except (OSError, ValueError):
+        raise ValueError(_UNVERIFIED) from None
+    check(saved == raw, _UNVERIFIED)
     answer += "\n\nSaved and reopened " + path + "."
     if backup:
         answer += "\nOriginal saved in Relay Backups as " + backup
     answer += "\nGit checkpoint " + checkpoint["tag"] + "."
-    restore = dict(checkpoint, path=path, backup=backup, created=files[path] is None)
-    meta = dict(job["context"], codeDiff=plan["diff"],
-                codePatchSummary=plan.get("patchSummary"), codeRestore=restore)
+    restore["status"] = "verified"
+    meta.update(codeDiff=plan["diff"], codePatchSummary=plan.get("patchSummary"))
     core.update(job["id"], state="done", answer=answer, context=json.dumps(meta), plan=None)
 
 
@@ -253,9 +276,10 @@ def approve(core, job):
     """Called under Relay's action lock. Never replay a failed or uncertain publication."""
     try:
         _save(core, job, job["plan"], job["answer"])
-    except Exception:
-        core.update(job["id"], state="failed", plan=None,
-                    error="Could not confirm the save. Check access, branch, working file and Backups.")
+    except Exception as exc:
+        error = (str(exc)[:520] if isinstance(exc, ValueError)
+                 else "Could not confirm the save. Check access, branch, working file and Backups.")
+        core.update(job["id"], state="failed", plan=None, error=error)
         raise
 
 
@@ -335,7 +359,7 @@ def execute(core, job, stage, log, cancelled):
         with core.lock:
             root = guard()
             if spec["save"] and test and result["count"] > 0:
-                _save(core, job, plan, answer)
+                _save(core, job, plan, answer, cancelled=cancelled)
             else:
                 _snapshot(root, spec)
                 core.update(job["id"], state="review", answer=answer, plan=json.dumps(plan))
