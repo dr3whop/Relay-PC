@@ -38,6 +38,12 @@ test('mobile dock keeps the current task controls in sync across progress and na
   sync({id:'second',state:'running',can_steer:true});
   assert.match(bar.innerHTML,/data-do="steer" data-id="second">Steer/);
   assert.match(bar.innerHTML,/data-do="cancel" data-id="second">Stop/);
+  sync({id:'second',state:'running'},'pending');
+  assert.match(bar.innerHTML,/Sending Stop/);
+  assert.doesNotMatch(bar.innerHTML,/data-do="cancel"/);
+  sync({id:'second',state:'running'},'accepted');
+  assert.match(bar.innerHTML,/data-do="checkTaskStatus" data-id="second">Check status/);
+  assert.doesNotMatch(bar.innerHTML,/data-do="cancel"/);
   sync({id:'second',state:'cancelled'});
   assert.equal(bar,null);
 

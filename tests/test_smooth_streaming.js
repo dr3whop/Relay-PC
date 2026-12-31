@@ -17,6 +17,7 @@ function fixture({answer=''}={}){
     $:()=>element, streaming:job=>job?.state==='running',
     view:'chat',current:'topic',topicData:[job],ticket:'ticket',busy:false,
     talkPanel:null,gameTalk:null,liveDialog:null,relayConnection(){},
+    currentWork:()=>job,homeTaskChanged:()=>false,
     formatMessage:text=>text
   });
   vm.runInContext(streamingSource+progressSource+`

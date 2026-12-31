@@ -12,6 +12,8 @@
 
 - **Coding review.** Keep the proposed indentation when lines cross a literal boundary, and require review for green baselines or repairs that reach additional subtests.
 
+- **Browser task recovery.** Name the folder in Git picker actions, keep coding decisions locked during reconciliation, and preserve drafts during Chat Retry.
+
 - **Expense reconciliation.** Count identical receipts once, preserve signed currency amounts, and separate excluded or incomplete rows in a reviewed Excel copy.
 
 - **Diagram previews.** Download the Mermaid draft from the preceding Chat reply as an HTML preview after reviewing its edges.

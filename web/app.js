@@ -151,6 +151,7 @@ const cropper=typeof setupCrop==='function'?setupCrop({
 }):null;
 const chatLinks=setupLinks(saveDraft), pcFiles=setupAccess();
 let editingDraft=false,pageGeneration=0;
+const repositoryReviewActions=new Map(),taskActions=new Map();
 let branchDraft=null;
 const conversations=typeof setupConversations==='function'?setupConversations({startDraft}):null;
 const workPanel=typeof setupWorkPanel==='function'?setupWorkPanel({exportCopy,canvas:{
@@ -347,6 +348,8 @@ function clearWorkspace(){
   closePop();
   $('dock').appendChild($('compose'));$('compose').hidden=true;
   $('page').replaceChildren();topicData=[];
+  repositoryReviewActions.clear();taskActions.clear();
+  syncRepositoryJobStatus();
   syncMobileRunActions();
   clearLiveAnswer();
   for(const id of ['nav','recent','foot','chips','dialogbody','title','model','snack'])$(id).replaceChildren();
@@ -728,10 +731,11 @@ function workspaceLinks(){
     data?.pc&&data.workspace&&!data.offline?btn('episodicOpen','Project memory','NotebookText','secondary'):'',
     analysis&&data?.pc&&!namedProject()?btn('analysis','Analyze a file','FileSpreadsheet','secondary'):''].join('');
 }
+const taskCountText=count=>count?count+' active '+(count===1?'task':'tasks')+'.':'No active tasks.';
 function activityMenu(){
   const running=data.items.filter(j=>active(j.state)).length;
   const manage=data.pc&&!data.offline&&!namedProject();
-  popup('Activity',`<p>${running?running+' active '+(running===1?'task':'tasks')+'.':'No active tasks.'}</p>
+  popup('Activity',`<p id="activityTaskCount" role="status">${taskCountText(running)}</p>
     <div class="stack">${btn('tasks','Tasks','ListChecks','secondary')}${btn('memory','Memory','NotebookText','secondary')}
     ${recurrences&&data.pc&&!namedProject()?btn('recurrences','Schedules','CalendarClock','secondary'):''}
     ${manage?btn('reflexSettings','Event reflexes','Bell','secondary'):''}
@@ -827,6 +831,10 @@ function renderSidebar(){
   </details>`;
   const status=$('workspaceStatus');
   if(status){status.hidden=false;status.textContent=activeJobs?'Activity · '+activeJobs:'Activity';}
+  if(liveDialog==='workspaceStatus'){
+    const count=$('activityTaskCount'),text=taskCountText(activeJobs);
+    if(count&&count.textContent!==text)count.textContent=text;
+  }
   const tools=[
     data.pc&&data.workspace?btn('mediaGallery','Media gallery','Layers3',''):'',
     canStartTalk()?`<button type="button" data-do="talk" title="Start or show the microphone conversation">${$('mic').innerHTML}Talk with Relay</button>`:'',
@@ -2916,18 +2924,76 @@ function bindDesktopStep(job){
   allow.onclick=()=>approve('window');
   entire.onclick=()=>approve('entire');
 }
+function repositoryReviewState(id){
+  if(repositoryReviewActions.has(id))return repositoryReviewActions.get(id);
+  try{return globalThis.sessionStorage?.getItem('relay.repositoryReview.'+id)?'uncertain':''}
+  catch{return ''}
+}
+function setRepositoryReviewState(id,state){
+  if(state)repositoryReviewActions.set(id,state);
+  else repositoryReviewActions.delete(id);
+  try{
+    const key='relay.repositoryReview.'+id;
+    if(state)globalThis.sessionStorage?.setItem(key,'1');
+    else globalThis.sessionStorage?.removeItem(key);
+  }catch{}
+}
+async function actOnRepositoryReview(id,action,button){
+  const job=topicData.find(j=>j.id===id&&j.mode==='code');
+  if(!data?.pc||data.offline||namedProject()||view!=='chat'||!current||job?.state!=='review'||job.plan?.kind!=='repository')return;
+  const state=repositoryReviewState(id);
+  if(action?state:state!=='uncertain')return;
+
+  const session=ticket,topic=current,page=pageGeneration;
+  const visible=()=>session===ticket&&topic===current&&page===pageGeneration&&view==='chat';
+  if(document.activeElement===button)$('page').focus({preventScroll:true});
+  setRepositoryReviewState(id,action||'checking');
+  renderChat();
+  if(action){
+    try{await api('action',{action,allowChat:false,id})}
+    catch{/* Keep decisions locked until the task outcome is known. */}
+  }
+  if(session!==ticket)return;
+  setRepositoryReviewState(id,'checking');
+  if(visible()){
+    renderChat();
+    try{await updateChat(true,true)}
+    catch{/* A missing readback leaves the task in an uncertain state. */}
+  }
+  if(session!==ticket)return;
+  if(repositoryReviewState(id))setRepositoryReviewState(id,'uncertain');
+  if(visible())renderChat();
+  tick(0);
+}
+function syncRepositoryJobStatus(job){
+  const status=$('repositoryJobStatus');
+  if(!status)return;
+  const message=job?.mode!=='code'||!data?.pc?'':
+    job.state==='failed'?'Code task failed.'+(job.error?' '+job.error:''):
+    job.state==='cancelled'?'Code task stopped.':
+    job.state==='done'?'Code changes saved.':
+    job.state==='applying'?'Saving code changes.':
+    job.state==='review'?'Code changes ready for review.':'';
+  if(status.textContent!==message)status.textContent=message;
+}
 function review(j){
   if(j.mode==='desktop')return desktopStep(j);
   if(j.mode==='code'){
     const p=j.plan;
     if(!data.pc||p?.kind!=='repository')return '<p class="hint">Review this change in the original PC session.</p>';
+    const state=repositoryReviewState(j.id),pending=state==='approve'||state==='decline';
     return `<section class="approval card stack pc-review" aria-label="Review code change">
       <div class="row">${I('Code2')}<h3>${p.operation==='Edit'?'Edit':'Create'} <bdi>${esc(p.path)}</bdi>?</h3></div>
       <p class="small">${p.test?'Tested with <bdi>'+esc(p.test)+'</bdi>.':'Only syntax was checked. Review the behavior before using this code.'}
         ${p.operation==='Edit'?'Relay backs up the original before saving.':''}</p>
       <pre tabindex="0" aria-label="Proposed changes" dir="ltr">${esc(p.diff)}</pre>
       <details><summary>Proposed file</summary><pre tabindex="0" dir="ltr">${esc(p.content)}</pre></details>
-      <div class="row wrap">${btn('approve','Save changes','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div>
+      ${state?'<p class="small" role="status">'+(state==='uncertain'?
+        'The review outcome is unconfirmed. Check the task status before starting another coding request.':
+        state==='approve'?'Saving changes…':state==='decline'?'Declining changes…':'Checking the task status…')+'</p>':''}
+      ${!state||pending?`<fieldset class="row wrap" aria-label="Review decisions"${pending?' disabled':''}>
+        ${btn('repositoryApprove','Save changes','Check','primary',j.id)}${btn('repositoryDecline','Decline changes','','secondary',j.id)}
+      </fieldset>`:state==='uncertain'?btn('repositoryReviewStatus','Check task status','RefreshCw','secondary',j.id):''}
     </section>`;
   }
   const p=j.plan;if(!p)return '';
@@ -2983,7 +3049,8 @@ function talkStatus(job){
   </div>`;
 }
 function nextDictation(job){
-  if(!liveAvailable()||!liveJob(job)||job!==topicData.at(-1))return '';
+  if(!liveAvailable()||!liveJob(job)||job!==topicData.at(-1)||
+    (active(job.state)&&taskActionState('cancel',job.id)))return '';
   const label=active(job.state)?'Stop & dictate':'Dictate next';
   return `<button type="button" class="secondary mini" data-do="liveDictate" data-id="${esc(job.id)}"
     title="Dictate a new instruction on this PC. Review it before starting another task.">${$('mic').innerHTML}${esc(label)}</button>`;
@@ -2995,8 +3062,11 @@ async function dictateNextLive(id){
   if(active(job.state)){
     // A physical click can cancel the job before Relay receives the request.
     // Re-read even after a lost response. A server-confirmed end must precede recording.
-    try{await api('action',{action:'cancel',id})}catch{ /* checked below */ }
-    await refresh(true);
+    if(streaming(job))await actOnTask('cancel',id,undefined,{dictate:true});
+    else{
+      try{await api('action',{action:'cancel',id})}catch{ /* checked below */ }
+      await refresh(true);
+    }
   }
   const latest=topicData.at(-1);
   if(page!==pageGeneration||!liveAvailable()||document.hidden||busy||!liveJob(latest)||latest.id!==id)return;
@@ -3008,26 +3078,111 @@ async function dictateNextLive(id){
   renderComposer();
   await voice.start($('prompt'),$('promptTools'));
 }
+function taskActionState(action,id){
+  const state=taskActions.get(action+':'+id);
+  if(state||action!=='retry')return state;
+  try{if(globalThis.sessionStorage?.getItem('relay.taskRetry.'+id))return {phase:'uncertain'}}
+  catch{}
+}
+function rememberRetry(id,pending){
+  try{
+    const store=globalThis.sessionStorage,key='relay.taskRetry.'+id;
+    if(pending)store?.setItem(key,'1');
+    else store?.removeItem(key);
+  }catch{}
+}
+function homeTaskChanged(job){
+  return streaming(job)&&data?.items.some(item=>item.id===job.id&&item.topic===current&&
+    item.modified>=job.modified&&!streaming(item));
+}
+function stopTaskState(job){
+  if(!streaming(job))return '';
+  return homeTaskChanged(job)?'refreshing':taskActionState('cancel',job.id)?.phase||'';
+}
+function stopTaskButton(job,classes){
+  const state=stopTaskState(job);
+  if(!state)return btn('cancel','Stop','CircleStop',classes,job.id);
+  const notice=state==='pending'?'Sending Stop…':state==='accepted'?'Stop accepted. Checking task status…':
+    state==='refreshing'?'Task status changed. Refreshing details…':'Stop unconfirmed. Checking task status…';
+  return '<span role="status">'+esc(notice)+'</span>'+
+    (state==='pending'?'':btn('checkTaskStatus','Check task status','RefreshCw',
+      classes.includes('docked-action')?'secondary mini docked-action':'secondary mini',job.id));
+}
+function reconcileTaskActions(jobs,read){
+  for(const job of jobs){
+    const retry=taskActionState('retry',job.id);
+    if(retry&&retry.phase!=='pending'&&(streaming(job)||job.state==='done'||
+      (retry.phase==='accepted'&&!retry.topic&&job.modified>retry.modified))){
+      taskActions.delete('retry:'+job.id);
+      rememberRetry(job.id,false);
+    }
+    const stop=taskActionState('cancel',job.id);
+    if(stop&&stop.phase!=='pending'&&(!active(job.state)||
+      (read>stop.readAfter&&streaming(job)&&(stop.phase==='uncertain'||stop.dictate))))
+      taskActions.delete('cancel:'+job.id);
+  }
+}
+async function actOnTask(action,id,button,{dictate=false}={}){
+  const job=topicData.find(item=>item.id===id);
+  if(!job||view!=='chat'||taskActionState(action,id))return;
+  if(action==='retry'?!['failed','cancelled'].includes(job.state):!streaming(job)||homeTaskChanged(job))return;
+
+  const session=ticket,topic=current,page=pageGeneration;
+  const visible=()=>session===ticket&&topic===current&&page===pageGeneration&&view==='chat';
+  const canFollow=()=>visible()&&!$('prompt').value.trim()&&!files.length&&
+    !chatLinks.ids().length&&!(pcFiles.request().targets||[]).length&&!branchDraft&&!due;
+  const state={phase:'pending',modified:job.modified,dictate};
+  taskActions.set(action+':'+id,state);
+  if(action==='retry')rememberRetry(id,true);
+  else{
+    flushLiveAnswer(id);
+    if(id===gameTalk?.id)gameTalk.stop();
+  }
+  if(button&&document.activeElement===button)$('page').focus({preventScroll:true});
+  renderChat();
+
+  let result;
+  const request=button?{action,allowChat:false,id}:{action,id};
+  try{result=await api('action',request)}
+  catch(error){state.error=error.message}
+  if(session!==ticket)return;
+  state.phase=result?'accepted':'uncertain';
+  state.topic=result?.topic;
+  state.readAfter=threadRequest;
+  if(result&&action==='retry')rememberRetry(id,false);
+  if(visible()){
+    renderChat();
+    try{await refresh(true,Boolean(result?.topic&&canFollow()))}
+    catch{/* Preserve the action outcome when task readback is unavailable. */}
+    if(result?.topic&&canFollow())await navigate('chat',result.topic);
+    else if(visible()&&action==='cancel'&&!result&&!taskActionState('cancel',id)&&
+      topicData.at(-1)?.id===id&&streaming(topicData.at(-1)))
+      notify('Stop was not confirmed. The task is still active.');
+  }
+  tick(0);
+}
 let mobileRunActions=null;
-function syncMobileRunActions(job){
+function syncMobileRunActions(job,stop=''){
   if(!streaming(job)){
     mobileRunActions?.bar.remove();
     mobileRunActions=null;
     return;
   }
-  if(mobileRunActions?.id!==job.id){
+  if(mobileRunActions?.id!==job.id||mobileRunActions.stop!==stop){
     mobileRunActions?.bar.remove();
     const bar=document.createElement('div');
     bar.id='mobileRunActions';
     bar.role='group';
     bar.ariaLabel='Current task actions';
     bar.innerHTML=`<span class="cut" id="mobileRunStage" aria-hidden="true"></span><button type="button" class="secondary mini" id="mobileSteerJob" data-do="steer" data-id="${esc(job.id)}">${I('SlidersHorizontal')}Steer</button>`+
-      btn('cancel','Stop','CircleStop','secondary mini danger',job.id);
+      (stop==='pending'?'<span>Sending Stop…</span>':stop?
+        btn('checkTaskStatus','Check status','RefreshCw','secondary mini',job.id):
+        btn('cancel','Stop','CircleStop','secondary mini danger',job.id));
     $('dock').appendChild(bar);
-    mobileRunActions={id:job.id,bar};
+    mobileRunActions={id:job.id,stop,bar};
   }
   $('mobileSteerJob').hidden=!canSteer(job);
-  $('mobileRunStage').textContent=stage(job);
+  $('mobileRunStage').textContent=stop==='refreshing'?'Refreshing task details…':stage(job);
 }
 function movieProgress(job){
   const shot=job.shotProgress;
@@ -3053,8 +3208,8 @@ function runningResponse(job){
         <div class="run-actions">
           <button type="button" class="secondary mini docked-action" id="steerJob" data-do="steer" data-id="${esc(job.id)}" ${canSteer(job)?'':'hidden'}>${I('SlidersHorizontal')}Steer</button>
           ${desktop&&!liveJob(job)?`<button type="button" class="secondary mini" id="desktopResume" data-do="desktopResume" data-id="${esc(job.id)}" ${desktopPaused(job)?'':'hidden'}>${I('Play')}Resume task</button>`:''}
-          ${nextDictation(job)}
-          ${btn('cancel','Stop','CircleStop','secondary mini danger docked-action',job.id)}
+          ${stopTaskState(job)?'':nextDictation(job)}
+          ${stopTaskButton(job,'secondary mini danger docked-action')}
         </div>
       </div>
       ${desktop?`<div id="desktopPart" class="small" ${part?'':'hidden'}>${esc(part)}</div>
@@ -3106,7 +3261,7 @@ function showProgress(job,update){
   text('lastEvent',event);
   $('runEvent').hidden=!event;
   $('steerJob').hidden=!canSteer(job);
-  syncMobileRunActions(job);
+  syncMobileRunActions(job,stopTaskState(job));
   if(bottom)page.scrollTop=page.scrollHeight;
 }
 function steerJob(id){
@@ -3174,6 +3329,13 @@ function retryButton(job,last){
   if(['desktop','code'].includes(job.mode)||job.branched||job.recurring||job.profileTurn||job.comfyReceipt||
      !['failed','cancelled'].includes(job.state))return '';
   if(job.removedMedia||(job.imageEdit&&job!==last))return '';
+  const state=taskActionState('retry',job.id);
+  if(state){
+    const message=state.phase==='pending'?'Requesting retry…':state.phase==='accepted'?
+      'Retry accepted. Open Tasks to see its status.':'Retry unconfirmed. Check Tasks before starting another run.';
+    return '<span role="status">'+esc(message+(state.error?' '+state.error:''))+'</span>'+
+      (state.phase==='pending'?'':btn('checkTaskStatus','Check task status','RefreshCw','secondary mini',job.id));
+  }
   if(job.mode==='music')return personalPC()&&job.canRetryMusic?btn('retry','Retry music','RefreshCw','secondary mini',job.id):'';
   if(job.mode==='comfy'&&job.option==='auto-movie')
     return personalPC()?btn('retry','Resume movie','RefreshCw','secondary mini',job.id):'';
@@ -3538,6 +3700,11 @@ function responseNextSteps(job){
 function renderChat(){
   const page=$('page'),bottom=page.scrollHeight-page.scrollTop-page.clientHeight<110;
   const last=topicData.at(-1);
+  for(const job of topicData){
+    if(job.mode==='code'&&['done','failed','cancelled'].includes(job.state)&&repositoryReviewState(job.id))
+      setRepositoryReviewState(job.id,'');
+  }
+  syncRepositoryJobStatus(last);
   $('title').textContent=data.topics.find(t=>t.topic===current)?.title||topicData[0]?.prompt||'Chat';
   const rows=topicData.map(j=>{
     const show=j.answer&&j.answer!==j.plan?.content,running=j===last&&streaming(j);
@@ -3551,7 +3718,7 @@ function renderChat(){
     const secondary=(!running?conversations?.actions(j)||'':'');
     const next=responseNextSteps(j);
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
-     <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
+     <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(homeTaskChanged(j)?'Task status changed. Refreshing details…':stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${pipelineTimeline(j)}
@@ -3570,7 +3737,7 @@ function renderChat(){
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
-     <div class="actions">${j.comfyReceipt&&streaming(j)?btn('cancel','Stop','CircleStop','secondary mini danger',j.id):''}${j.state==='done'?'':outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.state==='done'&&j.toolResult==='watch_draft'?btn('watchDraft','Review watch','CalendarClock','secondary mini',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
+     <div class="actions">${j.comfyReceipt&&streaming(j)?stopTaskButton(j,'secondary mini danger'):''}${j.state==='done'?'':outputButton(j)}${j.answer&&j.state!=='running'&&j.state!=='review'?mini('copy','Copy','Copy answer',j.id):''}${j.mode!=='desktop'&&j.state==='review'&&j.plan?mini('copy','Copy','Copy preview',j.id):''}${j.state==='done'&&j.toolResult==='watch_draft'?btn('watchDraft','Review watch','CalendarClock','secondary mini',j.id):''}${retryButton(j,last)}${next?'':readAloud?.button(j)||''}${workPanel?.button(j,{canvasAction:!next})||''}</div>${next}`}
      ${responseDetails(j)}
      ${secondary?actionDisclosure('More response actions',secondary):''}</div>`;
     return {id:j.id,html};
@@ -3590,7 +3757,7 @@ function renderChat(){
   readAloud?.sync();
   workPanel?.sync();workPanel?.observe(last);
   $('compose').hidden=last&&active(last.state);
-  syncMobileRunActions(last);
+  syncMobileRunActions(last,stopTaskState(last));
   if(last?.state==='review'&&last.plan?.kind==='desktop')bindDesktopStep(last);
   else desktopReview=null;
   showPreviews();
@@ -3651,10 +3818,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
     }
     if(gameTalk?.id&&gameTalk.id===currentWork()?.id){
       event.preventDefault();
-      const id=gameTalk.id;
-      flushLiveAnswer(id);
-      gameTalk.stop();
-      api('action',{action:'cancel',id}).catch(()=>{}).finally(()=>tick(0));
+      void actOnTask('cancel',gameTalk.id);
       return;
     }
   }
@@ -3668,8 +3832,7 @@ globalThis.window?.addEventListener?.('keydown',event=>{
     const job=topicData.at(-1);
     if(view==='chat'&&streaming(job)&&!['desktop','code'].includes(job.mode)){
       event.preventDefault();
-      flushLiveAnswer(job.id);
-      api('action',{action:'cancel',id:job.id}).catch(e=>notify(e.message)).finally(()=>tick(0));
+      void actOnTask('cancel',job.id);
       return;
     }
   }
@@ -3719,6 +3882,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(view==='chat'||view==='new')$('page').replaceChildren();
   clearLiveAnswer();
   view=v;current=topic;topicData=[];version='';forcedBottom=true;
+  syncRepositoryJobStatus();
   syncMobileRunActions();
   if(!preserve){chatLinks.reset();pcFiles.reset()}
   $('page').scrollTop=0;
@@ -3767,6 +3931,7 @@ async function updateChat(force=false,preserve=false){
   pcFiles.restore(result.access);
   restoreDesktopAccess(result.desktopAccess);
   topicData=result.messages;version=stamp;
+  reconcileTaskActions(topicData,seq);
   if(automaticRender()&&['auto-animate','auto-movie'].includes(option))renderComposer();
   if(!talkPanel)gameTalk?.sync(topicData.at(-1));
   renderChat()
@@ -4204,6 +4369,15 @@ function currentWork(){
   if(view==='chat'&&streaming(job)&&(job.state==='running'||job.due<=Date.now()/1000+1))return job;
 }
 async function pollProgress(job){
+  if(job!==currentWork())return;
+  if(homeTaskChanged(job)){
+    try{await updateChat(true,true)}
+    catch(error){
+      if(job===currentWork())renderChat();
+      throw error;
+    }
+    return;
+  }
   let update;
   try{update=await api('progress',{id:job.id})}
   catch(error){
@@ -4264,7 +4438,8 @@ function tick(delay){
   clearTimeout(pollTimer);
   if(delay===undefined){
     const background=data?.items.some(j=>j.state==='running'||j.state==='queued'&&j.due<Date.now()/1000+2);
-    delay=currentWork()?300:background?1100:3900;
+    const job=currentWork();
+    delay=job?(homeTaskChanged(job)?1500:300):background?1100:3900;
     const tail=topicData.at(-1);
     if(tail?.state==='queued')delay=Math.min(delay,Math.max(300,tail.due*1000-Date.now()-900));
   }
@@ -5613,9 +5788,15 @@ async function handleActionClick(ev){
       if(!val||val<Date.now())throw Error('Select a time in the future.');
       due=Math.floor(val/1000);closePop();renderComposer()
     }
-    if(['approve','allowChat','decline','cancel','retry'].includes(a)){
-      if(a==='cancel')flushLiveAnswer(id);
-      if(a==='cancel'&&id&&id===gameTalk?.id)gameTalk.stop();
+    if(['repositoryApprove','repositoryDecline','repositoryReviewStatus'].includes(a)){
+      return await actOnRepositoryReview(id,a==='repositoryApprove'?'approve':a==='repositoryDecline'?'decline':'',el);
+    }
+    if(a==='retry'||a==='cancel')return await actOnTask(a,id,el);
+    if(a==='checkTaskStatus'){
+      if(view==='chat'&&topicData.some(job=>job.id===id))await refresh(true);
+      return;
+    }
+    if(['approve','allowChat','decline'].includes(a)){
       el.disabled=true;
       let result=await api('action',{action:a==='allowChat'?'approve':a,allowChat:a==='allowChat',id});
       await refresh(true,!!result.topic);

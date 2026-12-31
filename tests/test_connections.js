@@ -39,15 +39,25 @@ function panel(){
     pcFiles:{auto:false,request:()=>({draft}),restore:value=>{server.access=value}},
     showRepositoryJob:job=>{server.followed=job},
     $:id=>nodes[id], I:name=>'<svg>'+name+'</svg>',
-    esc:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
+    esc:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
     when:t=>'time '+t,
     btn:(op,label)=>'<button data-do="'+op+'">'+label+'</button>',
     popup(title,content,id){
       if(nodes.connectionPanel)nodes.connectionPanel.isConnected=false;
       ctx.liveDialog=id;
       nodes.dialog.open=true;
-      nodes.connectionPanel={isConnected:true,innerHTML:'',focus(){},contains:button=>!!button,
+      nodes.connectionPanel={isConnected:true,innerHTML:'',attributes:{},controls:[],focus(){nodes.focus='panel'},
+        contains:button=>!!button,setAttribute(name,value){this.attributes[name]=value},
+        querySelectorAll(selector){
+          assert.equal(selector,'button[data-connection]:enabled');
+          return this.controls.filter(button=>!button.disabled);
+        },
+        querySelector(selector){
+          assert.equal(selector,'button[data-connection="git"]');
+          return this.innerHTML.includes('Retry Git inspection')?{focus(){nodes.focus='retry'}}:null;
+        },
         addEventListener(type,handler){this[type]=handler}};
+      nodes.connectionGitStatus={textContent:''};
       nodes.connectionFile={value:'',files:[],click(){this.opened=true}};
       nodes.msg.textContent='';
     },
@@ -76,13 +86,14 @@ function panel(){
     }
   };
   const app=vm.runInNewContext(script+'\nsetupConnections()',ctx);
-  const click=(connection,index='')=>nodes.connectionPanel.click({target:{closest:()=>({
-    dataset:{connection,index:String(index)}})}});
+  const button=(connection,index='')=>({disabled:false,dataset:{connection,index:String(index)}});
+  const activate=control=>nodes.connectionPanel.click({target:{closest:()=>control}});
+  const click=(connection,index='')=>activate(button(connection,index));
   function choose(file){
     nodes.connectionFile.files=file?[file]:[];
     return nodes.connectionPanel.change({target:nodes.connectionFile});
   }
-  return {open:app.open,ctx,server,calls,alerts,nodes,click,choose,
+  return {open:app.open,ctx,server,calls,alerts,nodes,click,choose,button,activate,
           changeDraft:value=>{draft=value},html:()=>nodes.connectionPanel.innerHTML};
 }
 
@@ -192,6 +203,83 @@ test('Coding checks inputs and ignores late results after a project or dialog ch
     wait.resolve({id:'job',topic:'new'});
     await running;
     assert.equal(p.server.followed,undefined);
+  }
+});
+
+test('Git controls include the safe displayed folder in their accessible name',async()=>{
+  const p=coding();
+  const path='C:\\Second & "<img onerror=alert(1)>"'+"'";
+  p.server.folders.push({id:'second',full:false,write:true,path});
+  await p.open(true);
+  const gitButtons=[...p.html().matchAll(/<button type="button"[^>]*data-connection="git"[^>]*aria-label="([^"]+)"[^>]*>(.*?)<\/button>/g)];
+  assert.deepEqual(gitButtons.map(([,name])=>name),[
+    'Inspect Git for C:\\&lt;repo&gt;',
+    'Inspect Git for C:\\Second &amp; &quot;&lt;img onerror=alert(1)&gt;&quot;&#39;',
+  ]);
+  assert.ok(gitButtons.every(([, ,label])=>label.endsWith('Inspect Git')));
+  assert.doesNotMatch(p.html(),/<img|aria-label="Inspect Git for second"/);
+  p.server.repository.id='second';
+  await p.click('git',2);
+  const {body}=p.calls.find(c=>c.body.op==='git');
+  assert.deepEqual(body,{op:'git',root:'second',draft:'draft1',topic:''});
+  assert.match(p.html(),/id="repoForm"/);
+});
+
+test('Git inspection blocks repeated and disabled activations, then focuses the selected-folder retry',async()=>{
+  const p=coding();
+  p.server.folders.push({id:'other',full:false,write:true,path:'C:\\Other'});
+  await p.open(true);
+  const panel=p.nodes.connectionPanel,first=p.button('git',1),second=p.button('git',2);
+  panel.controls=[first,second];
+  first.disabled=true;
+  await p.activate(first);
+  assert.equal(p.calls.length,1);
+  first.disabled=false;
+
+  let reject;
+  const waiting=new Promise((resolve,fail)=>{reject=fail});
+  p.server.intercept=()=>waiting;
+  const inspecting=p.activate(first);
+  try{
+    assert.equal(panel.attributes['aria-busy'],'true');
+    assert.equal(first.disabled,true);
+    assert.equal(second.disabled,true);
+    assert.equal(p.nodes.connectionGitStatus.textContent,'Inspecting Git for C:\\<repo>…');
+    await p.activate(second);
+    await p.click('git',2);
+    assert.equal(p.calls.filter(c=>c.body.op==='git').length,1);
+  }finally{
+    reject(Error('Cannot inspect this folder.'));
+    await inspecting;
+  }
+  assert.equal(p.alerts.at(-1),'Cannot inspect this folder.');
+  assert.equal(panel.attributes['aria-busy'],'false');
+  assert.equal(p.nodes.connectionGitStatus.textContent,'');
+  assert.equal(first.disabled,false);
+  assert.equal(second.disabled,false);
+  assert.equal(p.nodes.focus,'retry');
+  assert.match(p.html(),/aria-label="Retry Git inspection for C:\\&lt;repo&gt;"/);
+
+  p.server.intercept=null;
+  await p.click('git',1);
+  assert.equal(p.calls.filter(c=>c.body.op==='git').length,2);
+  assert.equal(p.calls.filter(c=>c.body.op==='git')[1].body.root,'folder');
+  assert.match(p.html(),/id="repoForm"/);
+  assert.equal(p.nodes.focus,'panel');
+});
+
+test('Failed Git inspection labels the return destination in each picker',async()=>{
+  for(const codeOnly of [false,true]){
+    const p=coding();
+    await p.open(codeOnly);
+    p.server.intercept=()=>{throw Error('Fixture Git failure.')};
+    await p.click('git',1);
+    const label=codeOnly?'Folders':'Connections';
+    assert.match(p.html(),new RegExp('data-connection="back"[^>]*>.*'+label+'</button>'));
+    assert.equal(p.calls.filter(c=>c.body.op==='git').length,1);
+    p.server.intercept=null;
+    await p.click('back');
+    assert.match(p.html(),codeOnly?/Writable folders in this chat/:/Mail &amp; calendar/);
   }
 });
 

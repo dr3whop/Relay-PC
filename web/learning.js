@@ -135,8 +135,10 @@ function mountSourceImprovements(anchor,current,watchCount){
     const input=root.querySelector('textarea');
     if(input)input.value=goal;
   }
-  async function run(body){
-    if(closed||controller||!current())return;
+  const editing=()=>root.contains(document.activeElement)||Boolean(root.querySelector('textarea')?.value);
+  async function run(body,passive=false){
+    if(closed||controller||!current()||(passive&&editing()))return;
+    const restoreStatus=!passive&&(body.op!=='status'||root.contains(document.activeElement));
     clearTimeout(timer);
     controller=new AbortController();
     let publish;
@@ -145,7 +147,7 @@ function mountSourceImprovements(anchor,current,watchCount){
       return api('improvements',payload,null,controller.signal);
     };
     root.setAttribute('aria-busy','true');
-    for(const b of root.querySelectorAll('button,textarea'))b.disabled=true;
+    if(!passive)for(const b of root.querySelectorAll('button,textarea'))b.disabled=true;
     try{
       if(body.op==='approve'||body.op==='rollback'){
         const latest=await request({op:'status'});
@@ -162,21 +164,21 @@ function mountSourceImprovements(anchor,current,watchCount){
         }
       }
       const result=await request(body);
-      if(closed||!current())return;
+      if(closed||!current()||(passive&&editing()))return;
       value=validate(result);
       publish?.(value.improvementCount);
       confirm='';
       if(body.op==='propose')goal='';
       render();
-      if(body.op!=='status')focus('status');
+      if(restoreStatus)focus('status');
     }catch(e){
-      if(closed||!current())return;
+      if(closed||!current()||(passive&&editing()))return;
       const restart=['testing','restarting'].includes(value?.state)||['approve','rollback'].includes(body.op);
       value=null;
       confirm='';
       render(actionErrors.has(e?.message)?e.message:restart?'Relay may be restarting. Reload this page to check what was installed.':
         'Could not confirm the latest change. Refresh to check the status before trying again.');
-      focus('status');
+      if(!passive)focus('status');
     }finally{
       controller=null;
       if(!closed&&current()){
@@ -227,8 +229,7 @@ function mountSourceImprovements(anchor,current,watchCount){
     root.remove();
   }
   function sync(){
-    const input=root.querySelector('textarea');
-    if(!confirm&&value&&!busy(value)&&(!input||(!input.value&&document.activeElement!==input)))run({op:'status'});
+    if(!confirm&&value&&!busy(value))run({op:'status'},true);
   }
   return {close,sync};
 }

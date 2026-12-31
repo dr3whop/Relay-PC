@@ -335,9 +335,17 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     else if (path === '/api/configure') {
       Object.assign(home, JSON.parse(options.body));
       body = {};
-    } else if (path === '/api/progress') body = await server.progress;
+    } else if (path === '/api/progress') {
+      if(server.progressError)return {ok:false,status:503,json:async()=>({error:server.progressError})};
+      body=await server.progress;
+    }
     else if (path === '/api/action') {
       const action=JSON.parse(options.body).action;
+      if(server.repositoryAction||server.taskAction){
+        const result=await (server.repositoryAction||server.taskAction)(action);
+        if(result?.error)return {ok:false,status:400,json:async()=>result};
+        return {ok:true,json:async()=>result||{}};
+      }
       if(action==='cancel'&&server.desktopAccess){
         server.desktopAccess=null;
         server.job.state='cancelled';
@@ -364,6 +372,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       if(server.submitError)return {ok:false,json:async()=>({error:server.submitError})};
       body = await server.submissions?.shift()||{ topic: 'one',id:server.job?.id };
     } else if (path === '/api/thread') {
+      if(server.threadError)return {ok:false,status:400,json:async()=>({error:server.threadError})};
       body = { desktopAccess:server.desktopAccess, messages: server.messages||[{ mode:'chat', state:'done', events:[], files:sent.at(-1)?.files||[], created:1000, prompt:'test', ...server.job }] };
     } else throw Error(path);
     return { ok: true, json: async () => structuredClone(body) };
@@ -391,6 +400,11 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
     },
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k),
       get length(){return storage.size},key:i=>[...storage.keys()][i]??null },
+    ...(launch.sessionStore?{sessionStorage:{
+      getItem:key=>launch.sessionStore.get(key),
+      setItem:(key,value)=>launch.sessionStore.set(key,value),
+      removeItem:key=>launch.sessionStore.delete(key),
+    }}:{}),
     location: { href:'http://127.0.0.1:8765/',hash:launch.hash||'', hostname:'127.0.0.1',reload(){server.reloads++} }, history:{replaceState(){}}, matchMedia:query=>query==='(max-width:900px)'?(server.viewport={matches:true,addEventListener(k,fn){this.changed=fn}}):{matches:true},
     window:{addEventListener(name,fn){events['window'+name]=fn}},
     addEventListener(name,fn){events['window'+name]=fn},
@@ -437,6 +451,240 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
   return { el, click, check, sent, home, uploads, thumbs, voice, targets, paste, server, calls, poll, events, timers };
 }
 
+const repoReview=()=>({
+  mode:'code',id:'repo-job',state:'review',answer:'Passed tests',
+  plan:{kind:'repository',operation:'Edit',path:'invoice.py',test:'test_invoice.py',
+        diff:'+return total',content:'return total'}
+});
+const repositoryActionCalls=calls=>calls.filter(c=>c.path==='/api/action').map(c=>c.body.action);
+
+test('Repository decisions are mutually exclusive across a rerender',async()=>{
+  for(const [first,second,result] of [
+    ['repositoryApprove','repositoryDecline','done'],
+    ['repositoryDecline','repositoryApprove','cancelled'],
+  ]){
+    const {el,click,server,calls}=await browser(new Map(),[],false,true,
+      {home:{...projectHome('owner'),repositoryCoding:true}});
+    server.job=repoReview();
+    await click('chat','one');
+    let complete;
+    const held=new Promise(resolve=>{complete=resolve});
+    server.repositoryAction=async()=>{
+      await held;
+      server.job={mode:'code',id:'repo-job',state:result};
+    };
+    const pending=click(first,'repo-job');
+    try{
+      assert.match(el('page').innerHTML,/<fieldset[^>]* disabled>/);
+      await click('chat','other');
+      await click('chat','one');
+      assert.match(el('page').innerHTML,/<fieldset[^>]* disabled>/);
+      await click(second,'repo-job');
+      assert.deepEqual(repositoryActionCalls(calls),[first==='repositoryApprove'?'approve':'decline']);
+    }finally{complete();await pending}
+  }
+});
+
+test('Rejected repository save refetches the job and clears stale review actions',async()=>{
+  const {el,click,server,calls}=await browser(new Map(),[],false,true,
+    {home:{...projectHome('owner'),repositoryCoding:true}});
+  server.job=repoReview();
+  await click('chat','one');
+  server.repositoryAction=()=>{
+    server.job={mode:'code',id:'repo-job',state:'failed',error:'Check the working file and Backups.'};
+    return {error:'Unable to confirm save.'};
+  };
+  const start=calls.length;
+  await click('repositoryApprove','repo-job');
+  assert.deepEqual(calls.slice(start).map(c=>c.path),['/api/action','/api/thread']);
+  assert.doesNotMatch(el('page').innerHTML,/data-do="repositoryApprove"|data-do="repositoryDecline"|data-do="retry"/);
+  assert.match(el('page').innerHTML,/Check the working file and Backups/);
+  assert.match(el('repositoryJobStatus').textContent,/Code task failed.*Backups/);
+});
+
+test('Uncertain repository writes cannot be resubmitted in the same tab',async()=>{
+  const sessionStore=new Map(), launch={sessionStore,home:{...projectHome('owner'),repositoryCoding:true}};
+  const first=await browser(new Map(),[],false,true,launch);
+  first.server.job=repoReview();
+  await first.click('chat','one');
+  first.server.repositoryAction=()=>{
+    first.server.threadError='Readback unavailable.';
+    throw TypeError('Response lost.');
+  };
+  await first.click('repositoryApprove','repo-job');
+  assert.match(first.el('page').innerHTML,/Check task status/);
+  assert.doesNotMatch(first.el('page').innerHTML,/data-do="repositoryApprove"|data-do="repositoryDecline"/);
+  await first.click('repositoryApprove','repo-job');
+  await first.click('repositoryDecline','repo-job');
+  assert.deepEqual(repositoryActionCalls(first.calls),['approve']);
+
+  const reloaded=await browser(new Map(),[],false,true,launch);
+  reloaded.server.job=repoReview();
+  await reloaded.click('chat','one');
+  await reloaded.click('repositoryReviewStatus','repo-job');
+  assert.match(reloaded.el('page').innerHTML,/Check task status/);
+  assert.deepEqual(repositoryActionCalls(reloaded.calls),[]);
+  reloaded.server.job={mode:'code',id:'repo-job',state:'cancelled'};
+  await reloaded.click('repositoryReviewStatus','repo-job');
+  assert.doesNotMatch(reloaded.el('page').innerHTML,/Check task status|data-do="repositoryApprove"/);
+  assert.equal(reloaded.el('repositoryJobStatus').textContent,'Code task stopped.');
+  assert.equal(sessionStore.size,0);
+});
+
+test('Repository terminal transitions use the persistent status without repeating on refresh',async()=>{
+  const {el,click,server,home,poll}=await browser(new Map(),[],false,true,
+    {home:{...projectHome('owner'),repositoryCoding:true}});
+  const html=readFileSync(join(__dirname,'..','web','index.html'),'utf8');
+  assert.match(html,/id="repositoryJobStatus"[^>]*role="status"[^>]*aria-atomic="true"/);
+  const status=el('repositoryJobStatus'), announcements=[];
+  let spoken='';
+  Object.defineProperty(status,'textContent',{
+    get:()=>spoken,set:value=>{spoken=value;announcements.push(value)},
+  });
+  server.job={mode:'code',id:'repo-job',state:'running'};
+  await click('chat','one');
+  server.job={mode:'code',id:'repo-job',state:'failed',error:'Test suite failed.'};
+  server.progress={id:'repo-job',topic:'one',state:'failed'};
+  await poll().run();
+  assert.deepEqual(announcements,['Code task failed. Test suite failed.']);
+  home.items=[{id:'repo-job',topic:'one',state:'failed',mode:'code',modified:2}];
+  await poll().run();
+  assert.deepEqual(announcements,['Code task failed. Test suite failed.']);
+});
+
+
+const failedTask=()=>({id:'failed-task',topic:'one',mode:'chat',state:'failed',
+  due:0,modified:1,prompt:'Retry synthetic task',error:'Synthetic task failure'});
+const runningTask=()=>({id:'running-task',topic:'one',mode:'chat',state:'running',
+  due:0,modified:1,prompt:'Stop synthetic task',events:[]});
+const taskPosts=(calls,action)=>calls.filter(c=>c.path==='/api/action'&&c.body.action===action);
+
+test('a rerender cannot submit the same Retry while its request is pending',async()=>{
+  const {el,click,calls,server}=await browser();
+  server.job=failedTask();
+  await click('chat','one');
+  let release;
+  server.taskAction=()=>new Promise(resolve=>{release=resolve});
+  const retry=click('retry','failed-task');
+  try{
+    await click('tasks');
+    await click('chat','one');
+    assert.match(el('page').innerHTML,/Requesting retry/);
+    assert.doesNotMatch(el('page').innerHTML,/data-do="retry"/);
+    await click('retry','failed-task');
+    assert.equal(taskPosts(calls,'retry').length,1);
+  }finally{release({topic:'retry-chat'});await retry}
+  assert.equal(taskPosts(calls,'retry').length,1);
+});
+
+test('an uncertain Retry refetches without replaying across a same-tab reload',async()=>{
+  const launch={sessionStore:new Map(),home:{...projectHome('owner')}};
+  const first=await browser(new Map(),[],false,true,launch);
+  first.server.job=failedTask();
+  await first.click('chat','one');
+  first.server.taskAction=()=>{
+    first.home.items=[{id:'possible-retry',topic:'retry-chat',state:'queued',mode:'chat',due:0}];
+    throw TypeError('Lost acknowledgement');
+  };
+  const start=first.calls.length;
+  await first.click('retry','failed-task');
+  assert.deepEqual(first.calls.slice(start).map(c=>c.path),['/api/action','/api/home','/api/thread']);
+  assert.match(first.el('page').innerHTML,/Retry unconfirmed/);
+  assert.doesNotMatch(first.el('page').innerHTML,/data-do="retry"/);
+  const next=await browser(new Map(),[],false,true,launch);
+  next.server.job=failedTask();
+  await next.click('chat','one');
+  await next.click('checkTaskStatus','failed-task');
+  await next.click('retry','failed-task');
+  assert.match(next.el('page').innerHTML,/Retry unconfirmed/);
+  assert.equal(taskPosts(next.calls,'retry').length,0);
+  assert.equal(taskPosts(first.calls,'retry').length,1);
+});
+
+test('a late Retry receipt preserves drafts in the same chat and after navigation',async()=>{
+  for(const navigate of [false,true]){
+    const {el,click,calls,server}=await browser(new Map(),[],false,true,{home:{...projectHome('owner')}});
+    server.job=failedTask();
+    await click('chat','one');
+    let release;
+    server.taskAction=()=>new Promise(resolve=>{release=resolve});
+    const retry=click('retry','failed-task');
+    try{
+      if(navigate)await click('new');
+      el('prompt').value='An unrelated draft';
+      el('prompt').oninput();
+    }finally{release({topic:'retry-chat'});await retry}
+    assert.equal(el('prompt').value,'An unrelated draft');
+    assert.ok(!calls.some(c=>c.path==='/api/thread'&&c.body.topic==='retry-chat'));
+  }
+});
+
+test('an acknowledged Stop stays unavailable when readback fails',async()=>{
+  const {el,click,calls,server,home,poll}=await browser();
+  server.job=runningTask();
+  home.items=[server.job];
+  await click('chat','one');
+  server.taskAction=()=>{
+    server.job={...server.job,state:'cancelled',modified:2};
+    home.items=[server.job];
+    server.homeError='Readback unavailable';
+    return {};
+  };
+  await click('cancel','running-task');
+  assert.match(el('page').innerHTML,/Stop accepted\. Checking task status/);
+  assert.doesNotMatch(el('page').innerHTML,/data-do="cancel"/);
+  assert.doesNotMatch(el('talkWidget').innerHTML,/data-do="cancel"/);
+  await click('cancel','running-task');
+  assert.equal(taskPosts(calls,'cancel').length,1);
+  delete server.homeError;
+  server.progress=server.job;
+  await poll().run();
+  assert.match(el('page').innerHTML,/<span class="state cancelled">Stopped<\/span>/);
+  assert.equal(el('compose').hidden,false);
+});
+
+test('an authoritative Home transition reconciles Chat without the Progress endpoint',async()=>{
+  const {el,click,calls,server,home,poll}=await browser(new Map(),[],false,true,
+    {telemetry:true,home:{...projectHome('owner')}});
+  server.job=runningTask();
+  home.items=[server.job];
+  await click('chat','one');
+  server.job={...server.job,state:'done',answer:'The task finished.',modified:2};
+  home.items=[server.job];
+  server.progressError='Progress unavailable';
+  server.threadError='Thread temporarily unavailable';
+  server.clock+=7000;
+  const start=calls.length;
+  await poll().run();
+  assert.ok(calls.slice(start).some(c=>c.path==='/api/home'));
+  assert.ok(calls.slice(start).some(c=>c.path==='/api/thread'));
+  assert.ok(!calls.slice(start).some(c=>c.path==='/api/progress'));
+  assert.match(el('page').innerHTML,/Task status changed\. Refreshing details/);
+  assert.doesNotMatch(el('page').innerHTML,/data-do="cancel"/);
+  delete server.threadError;
+  await poll().run();
+  assert.match(el('page').innerHTML,/The task finished/);
+  assert.equal(el('compose').hidden,false);
+});
+
+test('the open Activity count refreshes in place with navigation',async()=>{
+  const task=runningTask();
+  const {el,click,home,poll}=await browser(new Map(),[],false,true,
+    {home:{...projectHome('owner'),items:[task]}});
+  await click('workspaceStatus');
+  assert.match(el('dialogbody').innerHTML,/<p id="activityTaskCount" role="status">1 active task\.<\/p>/);
+  const dialog=el('dialogbody').innerHTML;
+  home.items=[{...task,state:'done',modified:2}];
+  await poll().run();
+  assert.equal(el('activityTaskCount').textContent,'No active tasks.');
+  assert.equal(el('workspaceStatus').textContent,'Activity');
+  assert.equal(el('dialogbody').innerHTML,dialog);
+  home.items=[{...task,modified:3}];
+  await poll().run();
+  assert.equal(el('activityTaskCount').textContent,'1 active task.');
+  assert.equal(el('workspaceStatus').textContent,'Activity · 1');
+});
+
 const projectId='space-'+'a'.repeat(24);
 test('Code with Relay opens the dedicated connection tool, queues once and preserves the unsent composer',async()=>{
   const {el,click,calls,server,sent}=await browser(new Map(),[],false,true,
@@ -472,18 +720,18 @@ test('Repository review escapes source and diff, offers one save and never enabl
   assert.match(html(),/\+&lt;button/);
   assert.match(html(),/&lt;script&gt;/);
   assert.match(html(),/&lt;file&gt;\.py/);
-  assert.match(html(),/data-do="approve"/);
-  assert.match(html(),/data-do="decline"/);
+  assert.match(html(),/data-do="repositoryApprove"/);
+  assert.match(html(),/data-do="repositoryDecline"/);
   assert.doesNotMatch(html(),/<file>|<script>|<test>|data-do="allowChat"/);
   server.job={mode:'code',id:'job',state:'done',codeDiff:'-<tag>\n+highlight'};
-  await click('approve','job');
+  await click('repositoryApprove','job');
   assert.deepEqual(calls.find(c=>c.path==='/api/action').body,{id:'job',action:'approve',allowChat:false});
   assert.match(html(),/<details><summary>Saved changes<\/summary>/);
   assert.match(html(),/-&lt;tag&gt;/);
   assert.doesNotMatch(html(),/<tag>/);
   server.job={mode:'code',id:'job',state:'review'};
   await click('chat','one');
-  assert.doesNotMatch(html(),/data-do="approve"|Copy preview/);
+  assert.doesNotMatch(html(),/data-do="repositoryApprove"|Copy preview/);
   for(const state of ['failed','cancelled']){
     server.job={mode:'code',id:'job',state};
     await click('chat','one');
