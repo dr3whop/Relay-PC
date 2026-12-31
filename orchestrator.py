@@ -1783,7 +1783,7 @@ def _utility_payload(prompt):
 
 
 def _utility_diagram(prompt):
-    from diagram_export import build_mermaid_diagram, normalize_mermaid_source
+    from diagram_export import arrow_line_graph, build_mermaid_diagram, normalize_mermaid_source
 
     fenced = re.search(r"```mermaid[ \t]*\r?\n(.*?)```", prompt, re.I | re.S)
     try:
@@ -1794,6 +1794,8 @@ def _utility_diagram(prompt):
     request = _request(prompt)
     kind = "architecture" if re.search(r"\barchitecture (?:diagram|map)\b", request, re.I) else "flowchart"
     title = "Architecture diagram" if kind == "architecture" else "Flowchart"
+    if graph := arrow_line_graph(prompt):
+        return build_mermaid_diagram(title, kind, graph)
     payload = _utility_payload(prompt)
     if payload.lstrip().startswith("{"):
         try:
@@ -2645,8 +2647,13 @@ def print_studio_action(core, job, arguments, *, confirmed=False):
 
 
 def _print_studio_utility(core, job, arguments):
-    result, artifact = print_studio_action(core, job, arguments)
     action = arguments.get("action", "inspect")
+    if action == "preflight":
+        # The chat selector may include a slicer hint or name the original AMS explicitly.
+        arguments = {key: value for key, value in arguments.items() if key != "application"}
+        if arguments.get("feed_route") == "ams_original":
+            arguments["feed_route"] = "ams"
+    result, artifact = print_studio_action(core, job, arguments)
     if action == "inspect":
         source = result["file_name"]
         answer = f"Print Studio inspection · {source}"
@@ -2660,6 +2667,15 @@ def _print_studio_utility(core, job, arguments):
         source = result["summary"]["file_name"]
         answer = f"P1S preflight {outcome} for plate {result['plate']}. Source: {source}."
         issues = result["issues"]
+        if mesh := result["summary"].get("mesh_preflight"):
+            from mesh_repair import describe_mesh
+
+            answer += "\n\n" + describe_mesh(mesh["geometry"])
+            if mesh["fits_build_volume"]:
+                answer += "\n\nThe mesh fits the nominal 256 mm P1S build volume in this orientation."
+            if arguments.get("material", "").casefold().strip() == "tpu":
+                answer += ("\n\nCheck the TPU grade and feeder compatibility. "
+                           "Use the external rear spool for standard 95A TPU with a first-generation AMS.")
         stated_material = re.search(r"\b(?:95\s*A\s+TPU|TPU\s+95\s*A)\b", job["prompt"], re.I)
         if (stated_material and re.search(r"\bAMS\b", job["prompt"], re.I)
                 and not any("95A TPU" in issue["message"] for issue in issues)):

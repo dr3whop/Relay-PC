@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Diagrams and Print Studio.** Preserve separate Mermaid branches and cycles. Show measured STL geometry in preflight and keep slicer launch separate.
+
 - **Local diagnostics.** Compare attached configurations by filename, with syntax locations for invalid originals. Identify the missing file and failing frame in Python tracebacks.
 
 - **PC health and Chat.** Include a UTC timestamp and driver-reported free VRAM in PC diagnostics. Keep short replies focused on the requested result.

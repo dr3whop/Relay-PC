@@ -772,6 +772,20 @@ class Jobs(TestCase):
         for name, raw in originals.items():
             self.assertEqual(projects.read(self.core, name, "owner"), raw)
 
+    def test_diagram_preserves_independent_edges_from_semantic_selection(self):
+        source = "Start -> Inspect\nInspect -> Approve\nInspect -> Recheck\nRecheck -> Inspect"
+        self.select_utility(("diagram", {"source": source}))
+        row = self.utility_result(self.submit(
+            "Draw a Mermaid flowchart with these four edges: Start to Inspect; Inspect to Approve; "
+            "Inspect to Recheck; Recheck to Inspect. Save an HTML preview."),
+            "diagram")
+        preview = projects.read(self.core, row["output"], "owner").decode()
+        for alias, label in enumerate(("Start", "Inspect", "Approve", "Recheck"), 1):
+            self.assertIn(f'node{alias}["{label}"]', preview)
+        for start, end in ((1, 2), (2, 3), (2, 4), (4, 2)):
+            self.assertIn(f"node{start} --&gt; node{end}", preview)
+        self.assertEqual(preview.count(" --&gt; "), 4)
+
     def test_chat_utilities_use_direct_tools_and_publish_workspace_artifacts(self):
         self.core.planner = mock.Mock(side_effect=AssertionError("Utility must skip the planner"))
         self.select_utility(("vectorize", {"format": "svg"}), "validate_config", "refine_prompt", "pc_health")
@@ -1471,6 +1485,24 @@ class Jobs(TestCase):
         report = bridge_request(self.core, self.owner, tool, "inspect",
                                 {"action": "preflight", "file": name, "ams_mapping": {"1": "external"}})
         self.assertTrue(report["can_start"])
+
+    def test_mesh_preflight_reports_geometry_with_an_irrelevant_slicer_hint(self):
+        import trimesh
+
+        tool = "bambu_print_studio"
+        raw = trimesh.creation.box(extents=(20, 20, 20)).export(file_type="stl")
+        name = self.core.upload("cube.stl", raw, projects.OWNER)
+        arguments = dict(action="preflight", file=name, application="bambu_p1s",
+                         material="95A TPU", feed_route="ams_original")
+        self.select_utility((tool, arguments))
+        with mock.patch("bambu_print_studio.open_in_slicer") as launch:
+            row = self.utility_result(self.submit(
+                "Does the attached cube fit, and will 95A TPU feed through the original AMS?", files=[name]), tool)
+        launch.assert_not_called()
+        for text in ("20.000 × 20.000 × 20.000 mm", "12 triangles", "Watertight: yes",
+                     "8,000.000 mm³", "fits the nominal 256 mm", "external rear spool"):
+            self.assertIn(text, row["answer"])
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
 
     def test_two_print_studio_preflight_reports_include_their_source_names(self):
         from orchestrator import UtilityRouting
