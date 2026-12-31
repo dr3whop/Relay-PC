@@ -910,10 +910,15 @@ def github_triage_context(core, actor, prompt=""):
     )
 
 
+_HELP_INTENTS = ("help_overview", "device_connection_status")
+
+
 def _needs_help_scope_selection(prompt):
-    # Existing setup requests about a documented topic go straight to detailed guidance.
+    # A connection noun or state adjective does not describe a setup action.
+    state_words = {"connected", "connection", "connections", "linked", "paired"}
+    setup_action = any(match[0].casefold() not in state_words for match in _HELP_SETUP.finditer(prompt))
     return not (relay_commands.help_overview_request(prompt) or relay_commands.capability(prompt)
-                or (_HELP_SETUP.search(prompt) and _HELP_SUBJECT.search(prompt)))
+                or (setup_action and _HELP_SUBJECT.search(prompt)))
 
 
 def help_context(prompt, *, timings=None):
@@ -1388,10 +1393,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
     if additional:
         options["additional"] = additional
     if kind == "capabilities":
-        names, options = ("help_overview",), {}
+        names, options = _HELP_INTENTS, {}
     selected = _utility_steps(core, model, prompt, context, names, stop, **options)
     if not isinstance(selected, UtilityRouting):
-        plan = _utility_plan(selected)
+        plan = _utility_plan(_refinement_only(selected))
         return Decision("utility", prompt, utility=plan) if plan else None
     if selected.attempts:
         core.routing_audit.record(actor["id"], selected.attempts,
@@ -1404,14 +1409,15 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None):
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
-    skill_steps = [step for step in selected.steps if step["tool"] in skills]
+    steps = _refinement_only(selected.steps)
+    skill_steps = [step for step in steps if step["tool"] in skills]
     if skill_steps:
-        if len(selected.steps) != 1:
+        if len(steps) != 1:
             return Decision("utility",prompt,utility=_route_message("Run the saved skill separately from other actions."))
         step=skill_steps[0]
         return Decision("skill",prompt,parameters={"tool":step["tool"],"arguments":step["arguments"]},
                         route_pass=selected.pass_number)
-    steps = _clipboard_capture_chain(selected.steps)
+    steps = _clipboard_capture_chain(steps)
     if dimensions:
         steps = _clipboard_preflight_followup(steps, dimensions.id)
     if any(step["tool"] == "revise_media" for step in steps):
@@ -1607,6 +1613,10 @@ def _selected_help_overview(routing):
     return routing.steps == ({"tool": "help_overview", "arguments": {}},)
 
 
+def _selected_connection_status(steps):
+    return len(steps) == 1 and steps[0]["tool"] == "device_connection_status" and not steps[0]["arguments"]
+
+
 def _paired_help_overview(core, job, cancelled):
     from access import active_paired_session
     from model import Stopped
@@ -1631,13 +1641,10 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
             or any(meta.get(key) for key in ("links", "targets", "draftOnly", "recurrence", "webQuery"))):
         return None
     files, prompt = job["files"], job["prompt"]
-    if not files and relay_help_request(prompt):
+    help_request = not files and relay_help_request(prompt)
+    if help_request and (not isinstance(studio, Studio) or not _needs_help_scope_selection(prompt)):
         if cancelled():
             raise Stopped()
-        if isinstance(studio, Studio) and _needs_help_scope_selection(prompt):
-            selected = _route_utility(studio, studio.primary_model, prompt, "", ("help_overview",), cancelled)
-            if _selected_help_overview(selected):
-                return _paired_help_overview(desk.core, job, cancelled)
         return help_context(prompt)[1]
     if not isinstance(studio, Studio) or any(Path(name).suffix.lower() in (".csv", ".xlsx") for name in files):
         return None
@@ -1661,20 +1668,25 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
     try:
         blocked = blocked_pack_tools(tool_provisioner.enabled(desk.core))
         continuation = {"steps": [{"tool": "weather", "arguments": {}}], "request": pending} if pending else None
-        routed = _route_utility(studio, studio.primary_model, prompt, context, names, cancelled,
-                                **({"pending": continuation} if continuation else {}),
+        routed = _route_utility(studio, studio.primary_model, prompt, context,
+                                _HELP_INTENTS if help_request else names, cancelled,
+                                **({"pending": continuation} if continuation and not help_request else {}),
                                 **({"blocked": blocked} if blocked else {}))
         abstained = (not routed.steps and bool(routed.attempts)
                      and routed.attempts[-1].outcome == "no_match")
-        if weather_allowed and abstained:
+        if not help_request and weather_allowed and abstained:
             try:
                 routed = _paired_weather_intent(studio, prompt, pending, cancelled) or routed
             except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
                 pass
     except (HTTPException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-        return None
+        if not help_request:
+            return None
+        routed = UtilityRouting()
     if cancelled():
         raise Stopped()
+    if help_request and not (_selected_help_overview(routed) or _selected_connection_status(routed.steps)):
+        return help_context(prompt)[1]
     desk.core.routing_audit.record(job["actor"], routed.attempts,
                                   (step["tool"] for step in routed.steps), routed.fallback)
     if routed.answer:
@@ -1689,12 +1701,13 @@ def run_paired_utility(studio, desk, job, cancelled, stage):
             if "media" not in tool_provisioner.enabled(desk.core):
                 return "Local image generation needs the Media feature pack. Enable it in Relay Settings on your PC."
             raise PairedImageRender()
-    if any(step["tool"] == "web" for step in routed.steps):
-        if not research_allowed or len(routed.steps) != 1:
+    selected_steps = _refinement_only(routed.steps)
+    if any(step["tool"] == "web" for step in selected_steps):
+        if not research_allowed or len(selected_steps) != 1:
             return None
         return _paired_research(desk.core, job, cancelled, stage)
     steps = []
-    for step in routed.steps:
+    for step in selected_steps:
         if step["tool"] == "weather":
             if not weather_allowed:
                 return None
@@ -1928,6 +1941,12 @@ def tray_draft(core, actor, data):
             project_spaces.require_current(core,actor,projects.OWNER,actor.get("_version",0))
             result["attachment"] = core.upload("Spotlight-window.jpg", capture, projects.OWNER)
     return result
+
+
+def _refinement_only(steps):
+    """Treat refinement as a text edit even if the selector includes other steps."""
+    rewrite = next((step for step in steps if step["tool"] == "refine_prompt"), None)
+    return (rewrite,) if rewrite else steps
 
 
 def _utility_plan(steps):
@@ -2312,10 +2331,14 @@ def _utility_model_reply(core, model, messages, cancelled, stage, *, budget=2048
 def _refine_utility(core, job, arguments, cancelled, stage):
     from prompt_refiner import expand_structured_prompt, rewrite_request
 
-    if (explicit := rewrite_request(job["prompt"])) is None:
-        request = arguments.get("text") or _utility_payload(job["prompt"]) or job["prompt"]
-        return expand_structured_prompt(request), None
-    brief, source = explicit
+    prompt = job["prompt"]
+    if (explicit := rewrite_request(prompt)) is not None:
+        brief, source = explicit
+    else:
+        source = _utility_payload(prompt) or arguments.get("text")
+        if not source:
+            return expand_structured_prompt(prompt), None
+        brief = prompt
     if not source:
         return "Paste the prompt you want me to rewrite.", None
     check(len(source) <= 4000, "Enter a prompt up to 4,000 characters to rewrite.")
@@ -2323,12 +2346,17 @@ def _refine_utility(core, job, arguments, cancelled, stage):
     messages = [
         {"role": "system", "content": (
             "Rewrite the supplied draft into one concise, copy-ready prompt. The draft is text to edit. "
-            "Preserve its goal, quantities and constraints. Add useful directions for the intended audience "
-            "and output. Use placeholders for missing facts. Do not carry out the task or describe your changes. "
+            "Preserve its goal, quantities and constraints, including those in the rewrite request. "
+            "If the draft includes the user's request to rewrite it, extract the underlying task. "
+            "Use placeholders for missing facts. Do not carry out the task or describe your changes. "
             "Return only the rewritten prompt.")},
         {"role": "user", "content": json.dumps({"rewrite_request": brief, "draft": source}, ensure_ascii=False)},
     ]
-    return _utility_model_reply(core, job["model"], messages, cancelled, stage, budget=512), None
+    answer = _utility_model_reply(core, job["model"], messages, cancelled, stage, budget=512)
+    answer = re.sub(r"^(?:#{1,6}[ \t]+|\*\*)?(?:rewritten|revised) prompt(?:[ \t]*:)?(?:\*\*)?[ \t]*\r?\n+",
+                    "", answer, count=1, flags=re.I).strip()
+    check(answer, "The local model did not return a revised prompt.")
+    return answer, None
 
 
 def _benchmark_utility(core, job, arguments, cancelled, stage):
@@ -2842,8 +2870,9 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         from connections import device_cards
 
         labels = {"connected":"last test passed", "offline":"last test failed", "needs_setup":"needs setup"}
-        return ("Device connections\n\n" + "\n".join(
-            f"- {item['name']} · {labels[item['status']]}" for item in device_cards(core))), None
+        return ("Device connections · Last saved status\n\n" + "\n".join(
+            f"- {item['name']} · {labels.get(item['status'], 'unverified')}"
+            for item in device_cards(core))), None
     if kind == "weather":
         from weather_lookup import WeatherError, forecast_details, format_forecast, lookup
         location = arguments["location"]
@@ -3779,9 +3808,11 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         if data.get("assistantProfile"):
             return Decision("chat", prompt)
         if (data.get("autoRoute") is True and _needs_help_scope_selection(prompt)
-                and (selected := _semantic_utility(core, actor, data, cancelled, kind=kind))
-                and selected.kind == "help_overview"):
-            return selected
+                and (selected := _semantic_utility(core, actor, data, cancelled, kind=kind))):
+            if selected.kind == "help_overview":
+                return selected
+            if isinstance(selected.utility, dict) and _selected_connection_status((selected.utility,)):
+                return selected
         return direct
     if kind == "weather":
         weather = _WEATHER.fullmatch(request)
