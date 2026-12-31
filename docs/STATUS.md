@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Extrusion thickness and forecast follow-ups
+
+Personal Auto uses an explicitly stated millimeter thickness for image-to-STL extrusion. A forecast follow-up can keep the confirmed city and display the requested units and provider time zone.
+
 ### Maker tool checks
 
 Slicer Inspector shows stored nozzle diameter and layer height in Chat. Personal Auto sends spool capacity and nozzle advice to their dedicated tools. The CAD generator accepts a rectangular block as a solid box.

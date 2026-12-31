@@ -149,6 +149,7 @@ class Forecast:
     air_url: str = ""
     alerts: tuple[str, ...] | None = None
     alerts_url: str = ""
+    time_zone: str = ""
 
 
 @dataclass(frozen=True)
@@ -334,7 +335,7 @@ def _open_meteo(place, cancelled):
                                                     hourly.get("weather_code", ()),
                                                     hourly.get("precipitation_probability", ()))
                   if hour >= since)
-    return Forecast(place, conditions, days, "Open-Meteo", url, hours=hours)
+    return Forecast(place, conditions, days, "Open-Meteo", url, hours=hours, time_zone=payload.get("timezone") or "")
 
 
 def _nws_json(url, cancelled):
@@ -421,7 +422,8 @@ def _nws_forecast(place, cancelled, *, hourly=False):
         is_forecast = True
     outlook = tuple(ForecastHour(p["startTime"], _nws_temp(p), p.get("shortForecast") or "Unavailable",
                                  _nws_value(p, "probabilityOfPrecipitation")) for p in hours[:8])
-    return Forecast(place, conditions, tuple(days), "National Weather Service", forecast_url, is_forecast, outlook)
+    return Forecast(place, conditions, tuple(days), "National Weather Service", forecast_url, is_forecast, outlook,
+                    time_zone=point.get("timeZone") or "")
 
 
 def forecast_details(request):
@@ -527,10 +529,12 @@ def lookup(location, *, cancelled=lambda: False, details=frozenset()):
     return RegionalForecast(_STATES[code], forecasts, missing)
 
 
-def _temperature(fahrenheit):
+def _temperature(fahrenheit, unit=""):
     if fahrenheit is None:
         return "unavailable"
-    return f"{round(fahrenheit)}°F ({round((fahrenheit - 32) * 5 / 9)}°C)"
+    degrees_f = f"{round(fahrenheit)}°F"
+    degrees_c = f"{round((fahrenheit - 32) * 5 / 9)}°C"
+    return {"celsius": degrees_c, "fahrenheit": degrees_f}.get(unit, f"{degrees_f} ({degrees_c})")
 
 
 def format_forecast(forecast, request):
@@ -540,6 +544,8 @@ def format_forecast(forecast, request):
         if forecast.missing:
             lead += " Data unavailable for " + ", ".join(forecast.missing) + "."
         return "\n\n".join((lead, *(format_forecast(city, request) for city in forecast.forecasts)))
+    unit = re.search(r"\b(?:in|use) (?:degrees )?(celsius|fahrenheit)\b", request, re.I)
+    unit = unit[1].casefold() if unit else ""
     current = forecast.current
     heading = "Latest hourly forecast" if forecast.current_is_forecast else "Current conditions"
     stamp = current.time.replace("T", " ")
@@ -549,9 +555,11 @@ def format_forecast(forecast, request):
         wind = f"{current.wind_direction} {wind}"
     humidity = "unavailable" if current.humidity_percent is None else f"{current.humidity_percent:.0f}%"
     lines = [f"**Weather for {forecast.location.name}**", "",
-             f"{heading} ({stamp}): {current.condition}, {_temperature(current.temperature_f)}.",
-             f"Feels like {_temperature(current.feels_like_f)}. Wind {wind}.",
+             f"{heading} ({stamp}): {current.condition}, {_temperature(current.temperature_f, unit)}.",
+             f"Feels like {_temperature(current.feels_like_f, unit)}. Wind {wind}.",
              f"Humidity {humidity}."]
+    if re.fullmatch(r"[A-Za-z0-9/_+.-]{1,80}", forecast.time_zone):
+        lines.append(f"Times shown in {forecast.time_zone}.")
     today = forecast.days[0].day
 
     def outlook(title, days):
@@ -561,7 +569,7 @@ def format_forecast(forecast, request):
             rain = f" Precipitation chance {entry.rain_percent:.0f}%." if entry.rain_percent is not None else ""
             uv = f" UV index {entry.uv_index:.1f}." if entry.uv_index is not None else ""
             lines.append(f"- {entry.day:%a, %b %d}: {entry.condition}{night}. "
-                         f"High {_temperature(entry.high_f)}, low {_temperature(entry.low_f)}.{rain}{uv}")
+                         f"High {_temperature(entry.high_f, unit)}, low {_temperature(entry.low_f, unit)}.{rain}{uv}")
         if not days:
             lines.append("Forecast unavailable for these dates.")
 
@@ -579,7 +587,7 @@ def format_forecast(forecast, request):
         for hour in forecast.hours[:8]:
             rain = f". Precipitation chance {hour.rain_percent:.0f}%" if hour.rain_percent is not None else ""
             lines.append(f"- {hour.time.replace('T', ' ')[:16]}: {hour.condition}, "
-                         f"{_temperature(hour.temperature_f)}{rain}.")
+                         f"{_temperature(hour.temperature_f, unit)}{rain}.")
         if not forecast.hours:
             lines.append("Hourly data unavailable.")
     outlook("3-day outlook", forecast.days[:3])

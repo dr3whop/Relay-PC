@@ -3092,7 +3092,7 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
     with TemporaryDirectory(prefix="relay-chat-") as folder:
         folder = Path(folder)
         if kind == "vectorize":
-            from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg
+            from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg, requested_extrusion_height
             name, raw = _utility_input(core, job, IMAGE_TYPES, "Attach one photo or image to convert.", arguments)
             image = folder / ("photo" + Path(name).suffix)
             image.write_bytes(raw)
@@ -3100,7 +3100,7 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             output = folder / ("Relay-print.stl" if stl else "Relay-outline.svg")
             convert = photo_to_3d_stl if stl else photo_to_3d_svg
             try:
-                convert(image, output)
+                convert(image, output, **(requested_extrusion_height(prompt) if stl else {}))
             except ImportError as error:
                 raise ValueError(str(error)) from error
             answer = f"Created a 3D-print {output.suffix[1:].upper()} from the attached image."
@@ -3714,8 +3714,15 @@ def _weather_followup(core, actor, data, anchor, text):
         return None
     reply = text.rstrip(".!?")
     change = re.fullmatch(r"(?:how|what) about (.+)", reply, re.I)
-    location = location_reply(change[1] if change else reply)
-    if not location or not _weather_place(location) or not _standalone_public(text):
+    focus = re.split(r"[?!]", reply, maxsplit=1)[0].strip()
+    focus = re.sub(r"(?:,? in (?:degrees )?(?:Celsius|Fahrenheit))$", "", focus, flags=re.I)
+    timing = re.fullmatch(rf"(?:how|what) about {_WEATHER_TIME}"
+                          r"(?: (?:in|for|at) (?P<place>[\w .'’-]+?)(?: local time)?)?", focus, re.I)
+    location = location_reply(change[1] if change else reply) if not timing else (timing["place"] or "")
+    if timing:
+        if not _public_weather(text, []) or not _standalone_public(focus) or location and not _weather_place(location):
+            return None
+    elif not location or not _weather_place(location) or not _standalone_public(text):
         return None
     with core.lock:
         project_spaces.require_current(core, actor, projects.OWNER, actor.get("_version", 0))
@@ -3724,11 +3731,16 @@ def _weather_followup(core, actor, data, anchor, text):
         return None
     context = previous["context"]
     request = pending_weather_request(context)
-    if change and not request:
-        utility = context.get("chatUtility") or {}
-        if utility.get("tool") == "weather":
-            request = utility["arguments"].get("request")
-    if request:
+    utility = context.get("chatUtility") or {}
+    if timing and isinstance(utility, dict) and utility.get("tool") == "weather":
+        saved = utility["arguments"].get("location", "")
+        if _weather_place(saved):
+            if not location or location.casefold() == saved.split(",")[0].strip().casefold():
+                location = saved
+            return Decision("weather", data["prompt"], prior=previous["id"], parameters={"location": location})
+    if change and not request and isinstance(utility, dict) and utility.get("tool") == "weather":
+        request = utility["arguments"].get("request")
+    if location and request:
         return Decision("weather", request, prior=previous["id"], parameters={"location": location})
     return None
 

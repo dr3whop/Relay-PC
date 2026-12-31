@@ -3,6 +3,7 @@
 from collections import defaultdict
 from math import isfinite
 from pathlib import Path
+import re
 from struct import pack
 from xml.etree.ElementTree import Element, SubElement, tostring
 
@@ -266,6 +267,15 @@ def photo_to_3d_svg(
     output = Path(output_svg_path)
     output.write_bytes(tostring(svg, encoding="utf-8", xml_declaration=True))
     return output
+
+
+def requested_extrusion_height(request):
+    """Read an explicit millimeter extrusion dimension after STL conversion is selected."""
+    match = re.search(r"(?<![\w.])([0-9]+(?:[.][0-9]+)?)\s*mm\s*(?:thick(?:ness)?|extrusion|extruded)\b", request, re.I)
+    if not match:
+        match = re.search(r"\bextrud\w*\b[^.!?]{0,120}\b(?:by|to)\s+([0-9]+(?:[.][0-9]+)?)\s*mm\b(?!\s+(?:wide|long|across|in width)\b)",
+                          request, re.I)
+    return {"extrusion_height_mm": float(match[1])} if match else {}
 
 
 def photo_to_3d_stl(

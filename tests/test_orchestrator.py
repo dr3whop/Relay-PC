@@ -1197,7 +1197,7 @@ class Jobs(TestCase):
         image = self.core.upload("clear.png", sample, projects.OWNER)
         with mock.patch("bambu_print_studio.BambuPrintStudio") as printer:
             task = self.submit(
-                "Turn this image into an extruded 3D-printable STL, scale it and run a Bambu P1S preflight.",
+                "Turn this image into a 3 mm thick extruded STL, scale it and run a Bambu P1S preflight.",
                 files=[image])
             plan = self.core.job(task["id"])["context"]["chatUtility"]
             self.assertEqual([step["tool"] for step in plan], ["vectorize", "mesh_repair"])
@@ -1207,6 +1207,7 @@ class Jobs(TestCase):
             self.assertTrue(first["output"].endswith(".stl"))
             source = projects.read(self.core, first["output"], projects.OWNER)
             self.assertTrue(inspect_mesh(source, ".stl")["volumes"])
+            self.assertEqual(inspect_mesh(source, ".stl")["dimensions"][2], 3)
             self.assertIn("P1S", first["answer"])
             followup = "Make it 20% larger and re-check the P1S bed fit."
             second = self.utility_result(self.submit(followup, topic=task["topic"]), "mesh_repair")
@@ -1453,6 +1454,16 @@ class Jobs(TestCase):
         lookup.assert_called_once_with("45013", cancelled=mock.ANY)
         render.assert_called_once_with(lookup.return_value, "will it rain this weekend?")
         select.assert_called_once()
+        self.web.assert_not_called()
+
+    def test_weather_time_followup_keeps_public_location_and_new_request(self):
+        followup = "What about tomorrow in Seattle local time, in Celsius? Give the expected high and low."
+        with (mock.patch("weather_lookup.lookup") as lookup,
+              mock.patch("weather_lookup.format_forecast", return_value="Forecast") as render):
+            first = self.utility_result(self.submit("Weather in Seattle, Washington?"), "weather")
+            self.utility_result(self.submit(followup, topic=first["topic"]), "weather")
+        self.assertEqual([call.args[0] for call in lookup.call_args_list], ["Seattle, Washington"] * 2)
+        render.assert_called_with(lookup.return_value, followup)
         self.web.assert_not_called()
 
     def test_weather_followup_switches_to_a_qualified_city(self):

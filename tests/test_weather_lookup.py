@@ -197,6 +197,14 @@ class WeatherLookupTests(TestCase):
         for text in ("32°F (0°C)", "23°F (-5°C)", "41°F (5°C)", "10 mph (16 km/h)", "80%", "[Open-Meteo]"):
             self.assertIn(text, answer)
         self.assertEqual(answer.count("\n- "), 3)
+        from dataclasses import replace
+
+        local = weather_lookup.format_forecast(replace(forecast, time_zone="America/New_York"),
+                                               "What about tomorrow in Celsius?")
+        self.assertIn("Times shown in America/New_York.", local)
+        self.assertIn("**Tomorrow**", local)
+        self.assertIn("5°C", local)
+        self.assertNotIn("°F", local)
 
     def test_ohio_city_resolution_and_weekend_dates(self):
         for location in ("Columbus OH", "Oxford, Ohio"):

@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageDraw
 
-from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg
+from svg_vectorizer import photo_to_3d_stl, photo_to_3d_svg, requested_extrusion_height
 
 
 def _rings(path):
@@ -33,6 +33,13 @@ def _area(ring):
 
 
 class SvgVectorizerTests(unittest.TestCase):
+    def test_requested_extrusion_height_does_not_use_footprint_dimensions(self):
+        self.assertEqual(requested_extrusion_height("Make it 80 mm wide and 3 mm thick."),
+                         {"extrusion_height_mm": 3})
+        self.assertEqual(requested_extrusion_height("Extrude the attached icon by 4.5 mm."),
+                         {"extrusion_height_mm": 4.5})
+        self.assertEqual(requested_extrusion_height("Extrude the emblem to 22 mm wide."), {})
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
