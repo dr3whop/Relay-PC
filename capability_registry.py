@@ -211,12 +211,13 @@ TOOLS = {
         output="Markdown extracted from the PDF text layer.", scope="Image-only pages require OCR outside this tool.",
         downstream=()),
     "validate_config": _tool(
-        "Check whether JSON or YAML configuration inputs parse and can be loaded as supplied. Report syntax errors "
-        "with locations, compare validation results, or produce a separate formatted JSON or YAML download. "
-        "Use file=all to validate multiple attached configuration files.",
+        "Check whether JSON or YAML configurations can load as supplied. Report syntax errors and locations. "
+        "Use file=all to compare attached configurations. Include action=format only to create a requested copy.",
         file=("string", "Exact attached filename for one config, or all to validate attached configs together."),
         text=_TEXT,
-        output="File-specific validation findings for the supplied attachments. One input can produce a formatted download.", scope="Reads supplied configuration without applying it.",
+        action=("string", "Omit for a report. Use the exact value format for an explicitly requested single-config download."),
+        output="File-specific validation findings, or a formatted download for one config when requested.",
+        scope="Reads supplied configuration without applying it or changing the original.",
         downstream=()),
     "workbook_cell_audit": _tool(
         "Inspect the stored formula, cached result, literal value or blank state of explicitly named Excel cells. "

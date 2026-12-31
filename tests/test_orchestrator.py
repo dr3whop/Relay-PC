@@ -896,14 +896,20 @@ class Jobs(TestCase):
         for name, raw in originals.items():
             self.assertEqual(projects.read(self.core, name, "owner"), raw)
 
-    def test_yaml_attachment_can_be_validated_and_downloaded_as_a_separate_copy(self):
+    def test_yaml_validation_only_saves_a_copy_for_the_format_action(self):
         from operations import read_document
         import yaml
 
         raw = b"enabled: true\nports: [8080, 8081]\n"
         name = self.core.upload("example.yml", raw, "owner")
         self.assertEqual(read_document(raw, ".yml"), (raw.decode(), False))
-        self.select_utility(("validate_config", {"file": name}))
+        self.select_utility(("validate_config", {"file": name, "action": "check"}),
+                            ("validate_config", {"file": name, "action": "format"}))
+        checked = self.utility_result(
+            self.submit("Will this YAML load? Tell me in chat and leave the files alone.", files=[name]),
+            "validate_config")
+        self.assertIn("example.yml · Valid YAML", checked["answer"])
+        self.assertFalse(checked["output"])
         row = self.utility_result(
             self.submit("Validate the attached YAML and give me a formatted copy.", files=[name]),
             "validate_config")
@@ -1952,7 +1958,7 @@ class Jobs(TestCase):
         from orchestrator import _UtilitySubmission
 
         steps = (dict(tool="diagram", arguments=dict(source="Make a flowchart: A -> B")),
-                 dict(tool="validate_config", arguments=dict(text='{"test": true}')))
+                 dict(tool="validate_config", arguments=dict(text='{"test": true}', action="format")))
         ticket = self.core.submit(_UtilitySubmission(dict(prompt="Create two output files"), steps), self.owner)
         with mock.patch("orchestrator._classify_utility") as reroute:
             self.assertTrue(self.core.process_one())

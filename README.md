@@ -381,7 +381,7 @@ Use these tools to check printers, devices, files and PC status.
 | `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
 | `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
 | `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
-| `validate_config` | File-specific validation findings for the supplied attachments. One input can produce a formatted download. Reads supplied configuration without applying it. | — |
+| `validate_config` | File-specific validation findings, or a formatted download for one config when requested. Reads supplied configuration without applying it or changing the original. | — |
 | `service_probe` | A plain-English summary of the local service response and its HTTP status when available. Probes an explicitly supplied local service. | — |
 
 ### Files, analysis and diagnostics

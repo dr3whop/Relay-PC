@@ -91,7 +91,7 @@ Diagram exports preserve separate directed arrow lines, including branches and c
 
 ### Local file diagnostics
 
-Config comparisons report whether each attached original parses. Single-file formatting still creates a separate download. A Python missing-file traceback identifies the reported target, the last frame and the path to check.
+Config checks report whether each attached original parses. An explicit request to format one config creates a separate download. A Python missing-file traceback identifies the reported target, the last frame and the path to check.
 
 ### PC diagnostics and concise replies
 
