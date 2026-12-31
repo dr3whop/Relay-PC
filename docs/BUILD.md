@@ -24,6 +24,8 @@ Keep headings, setup facts and the complete capability rows readable by `relay_c
 
 Run `tests.test_orchestrator.Jobs.test_slides_inherit_verified_sources_after_canvas_and_word` and `tests.test_presentation_export`. Reopen a five-slide deck from a research thread and inspect both visible slide links and notes links. Revert the router and exporter together to restore the previous handoff.
 
+`presentation_media.literal_links` reads HTTPS addresses from local source prose for the slide exporter. It trims trailing sentence punctuation from plain addresses and preserves the exact contents of angle-bracketed addresses. The existing public-address filter still screens every target. Run `python -m unittest tests.test_presentation_media tests.test_presentation_export` and reopen a deck from a local brief to check the visible link and its exact saved target. Revert the parser change to restore the previous behavior. Decks need to be exported again to update saved links.
+
 ## Domain actions and test layout
 
 `capability_registry.DOMAIN_SUB_ACTIONS` describes grouped Chat operations. The selector exposes Bambu Print Studio, ComfyUI and ACE Studio, and PC health with typed sub-actions. `domain_step` validates the operation before the existing handler authorizes its file or device scope. Domain handlers live in `bambu_print_studio.py`, `comfy_ace_studio.py` and `system_watchdog.py`. Older module names re-export the same implementations, so saved jobs and direct imports still resolve. The internal dataset, prompt comparison and demo helpers live in `tools/`.

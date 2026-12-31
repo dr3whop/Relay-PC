@@ -61,6 +61,19 @@ class PresentationMediaTests(TestCase):
             for mode in ("chat", "docx", "pptx"):
                 self.assertEqual(media.resolve(self.core, dict(job, mode=mode, files=["photo.jpg"], context={})), ())
 
+    def test_literal_links_remove_prose_punctuation_without_rewriting_delimited_urls(self):
+        name = self.core.upload("links.txt", (
+            b"See https://example.com/results. Also check https://example.org/noted; then review "
+            b"<https://example.net/exact.>. Ignore https://example.test/reserved. "
+            b"Ignore https://example.com/report?token=fixture-marker."
+        ), "owner")
+        job = self.deck(name)
+        job["prompt"] = "Make the supplied source URLs clickable without opening them."
+        with mock.patch("socket.getaddrinfo", side_effect=AssertionError("No lookups")):
+            self.assertEqual(media.literal_links(self.core, job), (
+                "https://example.com/results", "https://example.org/noted", "https://example.net/exact.",
+            ))
+
     def test_stale_substituted_or_revoked_pictures_fail_before_export(self):
         name = self.core.upload("first.png", raster(), "owner")
         other = self.core.upload("second.png", raster(), "owner")
