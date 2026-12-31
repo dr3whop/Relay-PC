@@ -45,14 +45,15 @@ TOOLS = {
         scope="Read only in Personal on the PC. Change packs in Settings → Feature Packs.",
         downstream=("pc_health",)),
     "shadow_eval_status": _tool(
-        "Read the latest synthetic shadow replay of routing and ordered chains on the active model.",
-        output="Matched cases, complete chains, p95 Pass 1 timing and recorded selector differences.",
+        "Read saved Shadow replay and Performance Lab routing measurements. Keep their separate workloads and times distinct.",
+        source=("string", "Use shadow for Shadow replay, performance_lab for a saved Lab benchmark, or both."),
+        output="Measured timestamps, model, matched counts, denominators and p95; a revision only when saved.",
         scope="Personal on the PC only. Replays and patch approvals are managed in Improve Relay.",
         downstream=("self_routing_audit", "self_test_runner")),
     "self_routing_audit": _tool(
         "Inspect how Ora selected recent Relay tools or fell back in Personal Auto. "
         "Explain which pass matched, timed out or found no tool. Prepare a review-only registry improvement if explicitly requested.",
-        action=("string", "status for routing evidence or propose for a review-only registry change."),
+        action=("string", "Omit for read-only status, or use the exact value propose only for a requested registry proposal."),
         output="Recent tool IDs, routing passes, outcomes, elapsed times and review status.",
         scope="Current PC session. Stores no prompt text or tool arguments.",
         downstream=("self_test_runner", "self_doc_sync")),
@@ -73,8 +74,9 @@ TOOLS = {
     "self_doc_sync": _tool(
         "Report recently merged Relay pull requests from saved origin/main, installed changelog headings, "
         "shipped guides and the downstream workflows for a Relay capability.",
-        capability=("string", "Optional exact catalog tool identifier for linked workflows."),
-        output="Saved PR history, checkout parity and relevant guide sections.",
+        capability=("string", "Optional exact catalog tool identifier for linked workflows. Omit for user-facing feature names."),
+        search=("string", "Optional short distinctive words from the requested merged PR title."),
+        output="Matching saved PR history, checkout parity and relevant shipped guide sections.",
         scope="Reads the installed Relay checkout. No fetch, source edit or publication.",
         downstream=()),
     "maker": _tool("Quick estimates of print time and material use for a sliced job. For detailed slicer preflight, use slicer_inspector.", file=_FILE,
@@ -167,7 +169,7 @@ TOOLS = {
         scope="The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat.",
         downstream=('audio_mastering', 'image-question', 'bambu_print_studio', 'file')),
     "mesh_satellite_status": _tool(
-        "Describe active satellite node grants and their scoped access counts.",
+        "Read the real current Mesh Satellites key counts and scope counts, including zero when no satellites are configured.",
         output="A read-only count of current mesh keys and each scope.",
         scope="Personal on the PC only. Grant or revoke keys in Connections.",
         downstream=("library", "video", "music")),

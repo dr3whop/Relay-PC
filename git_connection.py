@@ -30,20 +30,31 @@ def _git(root, *args, index=None):
     ).stdout.rstrip(b"\r\n")
 
 
-def merged_pr_summary(root):
+def merged_pr_summary(root, search=""):
     """Read the saved main tracking ref without a network request."""
     tracking = "refs/remotes/origin/main"
     refs = _git(root, "rev-parse", "HEAD", tracking).splitlines()
     if len(refs) != 2:
         raise ValueError("Missing saved Git references.")
     merged = []
-    for line in _git(root, "log", "--first-parent", "-n", "12", "--format=%h%x09%s", tracking).splitlines():
+    terms = {word.casefold() for word in re.findall(r"[A-Za-z0-9]+", search)[:12] if len(word) > 2}
+    limit = "120" if terms else "12"
+    for line in _git(root, "log", "--first-parent", "-n", limit, "--format=%h%x09%s", tracking).splitlines():
         item = re.fullmatch(rb"([0-9a-f]+)\t([^\x00-\x1f]{1,180}) \(#([0-9]{1,8})\)", line)
         if item:
             commit, title, number = item.groups()
             if _CHANGELOG_PRIVATE.search(title) or _SECRET_CONTENT.search(title):
                 continue
             merged.append({"pr": int(number), "commit": commit.decode(), "title": title.decode("utf-8", "replace")})
+    if terms:
+        ranked = []
+        for row in merged:
+            words = set(re.findall(r"[a-z0-9]+", row["title"].casefold()))
+            score = len(words & terms)
+            if score >= min(2, len(terms)):
+                ranked.append((score,row))
+        ranked.sort(key=lambda item: item[0],reverse=True)
+        merged = [row for _,row in ranked]
     return {"matches_saved_main": refs[0] == refs[1], "merged_prs": merged[:5],
             "history_source": "Local origin/main tracking ref. Refresh with the normal GitHub sync."}
 

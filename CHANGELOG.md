@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Diagnostic readbacks.** Ground status questions that rule out changes, report saved route metrics by source, and find relevant merged PRs in the saved local history.
+
 - **Dated print logs.** Add a verified Excel export with native dates, editable variance formulas and a line chart of used grams by date.
 
 - **Cited PowerPoint.** Preserve saved research across same-chat slide requests and use the constrained writer directly for a fixed number of slides.

@@ -438,6 +438,8 @@ Check which optional packs are enabled on the PC.
 
 ### Relay self-diagnostics
 
+Read status even when your prompt rules out changes. Saved Shadow replay and Performance Lab reports show their own timestamps, sample counts, and p95. For local PR history, give a short feature phrase. Relay searches the saved main history without fetching.
+
 In Personal Auto on Windows, ask why Ora used a recent tool, run a sandboxed check of a capability or declared chain, check VRAM and worker status, or ask which Relay PRs are in the saved GitHub checkout. Request a routing proposal explicitly to queue it for manual review under **Memory → Improve Relay**.
 
 | Tool | Result and scope | Common next steps |

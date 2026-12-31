@@ -523,6 +523,33 @@ class Jobs(TestCase):
         self.assertEqual(row["state"], state, row["error"])
         return row
 
+    def test_status_only_guard_keeps_mesh_counts_grounded(self):
+        from orchestrator import UtilityRouting
+
+        with mock.patch("orchestrator._utility_steps",
+                        return_value=UtilityRouting((dict(tool="mesh_satellite_status", arguments={}),))) as select:
+            ticket = self.submit("How many active Mesh Satellite keys are there? Do not make changes.")
+        self.assertIn("mesh_satellite_status", select.call_args.args[4])
+        self.assertNotIn("self_vram_advisor", select.call_args.args[4])
+        self.assertNotIn("webhook_bridge", select.call_args.args[4])
+        row = self.utility_result(ticket, "mesh_satellite_status")
+        self.assertIn("0 active node key", row["answer"])
+
+    def test_saved_route_readbacks_keep_sources_and_timestamps_separate(self):
+        from orchestrator import UtilityRouting
+
+        self.core.persist("shadow.latest", json.dumps(dict(
+            model="synthetic", completed=1798330195, passed=7, total=7, p95Milliseconds=4160, cases=[])))
+        self.core.performance_lab.save("complete", "routes", dict(
+            scenario="routes", model="synthetic", completed=1798607368,
+            metrics=dict(passed=28,total=28,p95Ms=3776)))
+        choice = UtilityRouting((dict(tool="shadow_eval_status", arguments={"source":"both"}),))
+        with mock.patch("orchestrator._utility_steps",return_value=choice):
+            ticket = self.submit("Read the two saved route reports and keep their sample sizes separate.")
+        result = self.utility_result(ticket, "shadow_eval_status")["answer"]
+        for value in ("Shadow replay","Performance Lab","2026-12","4160","3776","Not recorded"):
+            self.assertIn(value, result)
+
     def test_health_result_uses_readable_units_and_supports_explicit_json(self):
         snapshot = {
             "captured_at_utc": "2026-12-30T21:45:00+00:00",
