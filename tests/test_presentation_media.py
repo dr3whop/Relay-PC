@@ -3,6 +3,8 @@ from io import BytesIO
 from random import Random
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from PIL import Image
 
@@ -73,6 +75,46 @@ class PresentationMediaTests(TestCase):
             self.assertEqual(media.literal_links(self.core, job), (
                 "https://example.com/results", "https://example.org/noted", "https://example.net/exact.",
             ))
+
+    def test_wrapped_literal_links_round_trip_exact_slide_and_notes_relationships(self):
+        from pptx import Presentation
+
+        from presentation_export import verify, write_pptx
+
+        note = (
+            b"Ignore https://example.test/reserved. "
+            b"Ignore https://example.com/report?token=fixture-marker.\n"
+            b"Results (https://example.com/part(2)).\n"
+            b"Query [https://example.org/kite%29?mode=wide&view=1].\n"
+            b"Nested ([https://example.net/nested]); "
+            b"and <https://example.net/exact(a).>.\n"
+        )
+        name = self.core.upload("wrapped-links.txt", note, "owner")
+        job = self.deck(name)
+        job["prompt"] = "Make the supplied source URLs clickable without opening them."
+        expected = (
+            "https://example.com/part(2)",
+            "https://example.org/kite%29?mode=wide&view=1",
+            "https://example.net/nested",
+            "https://example.net/exact(a).",
+        )
+        body = "Lab checks\n- Review the linked results\nNotes: Use the supplied references."
+        output = BytesIO()
+        with mock.patch("socket.getaddrinfo", side_effect=AssertionError("No lookups")):
+            links = media.literal_links(self.core, job)
+            self.assertEqual(links, expected)
+            write_pptx(output, body, literal_links=links)
+            verify(Presentation(BytesIO(output.getvalue())), body, literal_links=expected)
+        self.assertEqual(self.core.desk.read(name), note)
+        with ZipFile(output) as package:
+            for part in ("ppt/slides/_rels/slide1.xml.rels", "ppt/notesSlides/_rels/notesSlide1.xml.rels"):
+                raw = package.read(part)
+                self.assertIn(b"mode=wide&amp;view=1", raw)
+                relationships = ElementTree.fromstring(raw)
+                self.assertCountEqual(
+                    [item.attrib["Target"] for item in relationships if item.attrib.get("TargetMode") == "External"],
+                    expected,
+                )
 
     def test_stale_substituted_or_revoked_pictures_fail_before_export(self):
         name = self.core.upload("first.png", raster(), "owner")

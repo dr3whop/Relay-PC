@@ -44,7 +44,7 @@ Keep headings, setup facts and the complete capability rows readable by `relay_c
 
 Run `tests.test_orchestrator.Jobs.test_slides_inherit_verified_sources_after_canvas_and_word` and `tests.test_presentation_export`. Reopen a five-slide deck from a research thread and inspect both visible slide links and notes links. Revert the router and exporter together to restore the previous handoff.
 
-`presentation_media.literal_links` reads HTTPS addresses from local source prose for the slide exporter. It trims trailing sentence punctuation from plain addresses and preserves the exact contents of angle-bracketed addresses. The existing public-address filter still screens every target. Run `python -m unittest tests.test_presentation_media tests.test_presentation_export` and reopen a deck from a local brief to check the visible link and its exact saved target. Revert the parser change to restore the previous behavior. Decks need to be exported again to update saved links.
+`presentation_media.literal_links` reads HTTPS addresses from local source prose for the slide exporter. It trims trailing sentence punctuation. `_literal_target` also removes surplus parentheses or brackets paired with surrounding prose, while retaining balanced URL delimiters and percent escapes. Angle brackets preserve the exact enclosed address. The existing public-address filter screens every target. Run `python -m unittest tests.test_presentation_media tests.test_presentation_export` and reopen a deck from a local brief to check both slide and notes hyperlink relationships. Revert the parser change to restore the previous behavior. Decks need to be exported again to update saved links.
 
 ## Domain actions and test layout
 
