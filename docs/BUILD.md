@@ -26,6 +26,12 @@ Run `python -m unittest tests.test_repository_coding tests.test_approved_code`. 
 
 Run `python -m unittest tests.test_repository_worker tests.test_repository_coding tests.test_approved_code` for the protocol, synthetic subprocess and queue checks. On a Windows host that can create AppContainers, run `python -m tests.test_repository_worker` for the separate AppContainer probe. Revert the worker and caller changes together to restore the previous auto-save policy. No migration is required.
 
+## Browser task actions and recovery
+
+`web/connections.js` labels Git inspection with the granted folder and returns keyboard focus to Retry when inspection fails. In `web/app.js`, repository review actions disable both decisions before submission. A failed or missing response triggers a read of the original job. An unconfirmed review keeps a same-tab marker until the job is terminal. Check task status reads the thread without repeating the decision. Relay's existing authorization and save checks still govern publication.
+
+Chat Retry and Stop reconcile against the original job. Retry follows a returned topic when the composer is empty and keeps an in-progress draft in place. Activity updates its count while open. `web/learning.js` defers passive refreshes while the user is editing or has focus in the improvement form. Run the matching Node tests, then check the real Git picker and review controls in Chrome and Edge using a disposable repo. Verify the exact saved bytes, one backup and one checkpoint after a lost acknowledgement. Roll back the browser handlers, markup and tests together. The same-tab marker requires no server schema change.
+
 ## Windows landing and setup guides
 
 Keep the first-run steps in README.md, START_HERE.html and FIRST_SESSION.html aligned with `web/app.js`, `Start Relay.cmd`, `Start with Qwen.cmd`, `Phone.cmd` and the core installer. Show how to open Relay, unlock it and try Chat on a prepared PC. Describe the fresh-install prerequisites and optional packs separately. The GPU table is a starting guide, while `system_watchdog.hardware_profile` determines the runtime tier from the machine.

@@ -157,6 +157,28 @@ test('learning updates publish only current review counts and protect open confi
   assert.equal(counts.at(-1),0);
 });
 
+test('passive source review refresh preserves a focused control, including a late response',async()=>{
+  const {root,env,ui,calls,posts,showSource}=sourceFixture();
+  await showSource(review());
+  const focused=root.buttons.get('review');
+  env.document.activeElement=focused;
+  ui.sync();
+  assert.equal(posts().length,1);
+  assert.equal(root.buttons.get('review'),focused);
+  calls.findLast(c=>c.route==='learning').finish(status());
+  await tick();
+
+  env.document.activeElement=null;
+  ui.sync();
+  assert.equal(posts().length,2);
+  env.document.activeElement=focused;
+  posts().at(-1).finish(review());
+  calls.findLast(c=>c.route==='learning').finish(status());
+  await tick();
+  assert.equal(root.buttons.get('review'),focused);
+  assert.ok(!focused.disabled);
+});
+
 test('general improvements use only Personal on the PC and send an optional focus or automatic preference',async()=>{
   for(const change of [d=>d.sourceImprovements=false,d=>d.pc=false,d=>d.offline=true,
     d=>d.workspace.project='space-'+'a'.repeat(24)]){

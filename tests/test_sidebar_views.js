@@ -9,6 +9,7 @@ const css=readFileSync(join(__dirname,'..','web','style.css'),'utf8');
 const memoryViews=app.slice(app.indexOf('function memory(){'),app.indexOf('function rich('));
 const pendingTurn=app.slice(app.indexOf('let pendingTurn='),app.indexOf('function responseDetails('));
 const navigate=app.slice(app.indexOf('async function navigate('),app.indexOf('async function updateChat('));
+const repositoryStatus=app.slice(app.indexOf('function syncRepositoryJobStatus('),app.indexOf('function review('));
 
 function sidebar(analysisReady){
   let panels=[];
@@ -23,7 +24,7 @@ function sidebar(analysisReady){
       learningPanel={hidden:false};
     }}}
   };
-  const elements={page,compose:{},dock:{appendChild:noop},composeGuidance:{}};
+  const elements={page,compose:{},dock:{appendChild:noop},composeGuidance:{},repositoryJobStatus:{textContent:'Previous task'}};
   const sandbox={
     $:id=>id==='learningPanel'?learningPanel:elements[id],
     view:'tasks',current:'',mode:'chat',lastHome:Date.now(),pageGeneration:0,
@@ -39,18 +40,20 @@ function sidebar(analysisReady){
     autoRoute:()=>false,clearLiveAnswer:noop,syncMobileRunActions:noop,syncSidebarSelection:noop,tick:noop,
     notify:message=>assert.fail(message)
   };
-  runInNewContext(memoryViews+pendingTurn+navigate,sandbox);
-  return {navigate:sandbox.navigate,visible:()=>[heading,...panels,...(learningPanel?.hidden?[]:improvements)]};
+  runInNewContext(memoryViews+pendingTurn+repositoryStatus+navigate,sandbox);
+  return {navigate:sandbox.navigate,status:()=>elements.repositoryJobStatus.textContent,visible:()=>[heading,...panels,...(learningPanel?.hidden?[]:improvements)]};
 }
 
 test('improvements mount in Analyze & Improve and Memory shows just notes and profiles',async()=>{
   assert.match(css,/\.memory-page\s+:is\(#learningPanel,\.learning-card\)\s*\{\s*display:\s*none\s*!important\s*\}/);
   const views=sidebar();
   await views.navigate('analysis');
+  assert.equal(views.status(),'');
   assert.deepEqual(views.visible(),['Analyze tables','Improve Relay','Idle improvements','What improved']);
   await views.navigate('memory');
   assert.deepEqual(views.visible(),['Memory','Assistant profile']);
   await views.navigate('analysis');
+  assert.equal(views.status(),'');
   assert.deepEqual(views.visible(),['Analyze tables','Improve Relay','Idle improvements','What improved']);
 });
 

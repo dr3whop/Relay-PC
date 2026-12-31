@@ -5,11 +5,13 @@ function setupConnections(ready=()=>true){
   let generation=0;
   const scope=()=>({topic:current||'',draft:current?'':pcFiles.request().draft||''});
   const coding=()=>data?.pc&&!data.offline&&data.repositoryCoding===true&&data.workspace?.project==='owner'&&ready();
-  const action=(op,label,icon,cls='secondary mini',index='')=>
-    `<button type="button" class="${cls}" data-connection="${op}" data-index="${index}">${I(icon)}${esc(label)}</button>`;
+  const action=(op,label,icon,cls='secondary mini',index='',accessibleName='')=>
+    `<button type="button" class="${cls}" data-connection="${op}" data-index="${index}"${accessibleName?` aria-label="${esc(accessibleName)}"`:''}>${I(icon)}${esc(label)}</button>`;
   const stamp=t=>Number.isFinite(t)?esc(when(t)):'Unavailable';
   const count=s=>`${esc(s.count)} ${s.kind==='calendar'?'event':'message'}${s.count===1?'':'s'}${s.truncated?' · Limited preview':''}`;
-  const back=()=>action('back','Connections','ArrowLeft','mini');
+  const back=(codeOnly=false)=>action('back',codeOnly?'Folders':'Connections','ArrowLeft','mini');
+  const inspectGit=(root,index,label='Inspect Git')=>
+    action('git',label,'Code2','secondary mini',index,label+' for '+root.path);
   const disconnect=i=>action('disconnect','Disconnect & clear','Unplug','mini danger',i);
 
   function imports(rows){
@@ -33,7 +35,7 @@ function setupConnections(ready=()=>true){
     const hasChat=context.topic||context.draft;
     const places=rows.map((r,i)=>codeOnly&&(r.full||!r.write)?'':`<div><p><bdi>${esc(r.path)}</bdi></p>
       <div class="row wrap"><small>${r.full?'Entire drive · ':''}${r.write?'Read &amp; write':'Read only'}</small>
-        ${r.full===false?action('git','Inspect Git','Code2','secondary mini',i):''}</div></div>`).join('');
+        ${r.full===false?inspectGit(r,i):''}</div></div>`).join('');
     if(codeOnly)return `<p class="sub">Choose a local Git repository. Relay can write Python, test a copy and try fixes. It leaves changes in the working folder without committing or pushing.</p>
       ${places?`<section class="card stack"><h3>Writable folders in this chat</h3>${places}</section>`:''}
       <section class="card stack">
@@ -114,7 +116,7 @@ function setupConnections(ready=()=>true){
   }
 
   function repository(r,editable,codeOnly){
-    return `<div>${codeOnly?action('back','Folders','ArrowLeft','mini'):back()}</div>
+    return `<div>${back(codeOnly)}</div>
       <div><p><strong>Local Git · <bdi>${esc(r.target)}</bdi></strong></p>
         <p class="small">${editable?'Working files writable':'Read only'} · Checked ${stamp(r.last_access)}</p>
         <p>${r.detached?'Detached HEAD':`Branch · <bdi>${esc(r.branch)}</bdi>`}</p>
@@ -131,8 +133,9 @@ function setupConnections(ready=()=>true){
     const session=ticket, context=scope(), version=data.workspace?.version, project=data.workspace?.project;
     if(codeOnly&&(!coding()||!(context.topic||context.draft)))return;
     const seq=++generation;
-    popup(codeOnly?'Code with Relay':'Connections','<div class="stack" id="connectionPanel" tabindex="-1"></div>','connections');
-    const panel=$('connectionPanel');
+    popup(codeOnly?'Code with Relay':'Connections','<div><div class="hint" id="connectionGitStatus" role="status"></div>'+
+      '<div class="stack" id="connectionPanel" tabindex="-1"></div></div>','connections');
+    const panel=$('connectionPanel'),gitStatus=$('connectionGitStatus');
     let rows=[], roots=[], pending=false, inspected=null, submission=null;
     function sameChat(){
       if(seq!==generation||session!==ticket||!data?.pc||
@@ -315,7 +318,14 @@ function setupConnections(ready=()=>true){
       pending=true;
       inspected=submission=null;
       $('msg').textContent='';
-      show('<p class="sub" role="status">'+(op==='upload'?'Importing snapshot…':'Checking local connections…')+'</p>');
+      const gitButtons=op==='git'?[...(panel.querySelectorAll?.('button[data-connection]:enabled')||[])]:null;
+      let retryGit=false;
+      if(gitButtons){
+        panel.focus({preventScroll:true});
+        for(const button of gitButtons)button.disabled=true;
+        panel.setAttribute('aria-busy','true');
+        gitStatus.textContent='Inspecting Git for '+root.path+'…';
+      }else show('<p class="sub" role="status">'+(op==='upload'?'Importing snapshot…':'Checking local connections…')+'</p>');
       try{
         if(op==='upload'){
           await api('import_snapshot?name='+encodeURIComponent(file.name),{},file);
@@ -323,7 +333,7 @@ function setupConnections(ready=()=>true){
         }else if(op==='git'){
           const result=await api('connections',{op,root:root.id,...context});
           if(!active())return;
-          if(result.id!==root.id)throw Error('Folder access changed. Refresh Connections.');
+          if(result.id!==root.id)throw Error('Folder access changed. Check the '+(codeOnly?'Folders':'Connections')+' list.');
           if(coding()&&root.write===true&&result.branch&&!result.detached&&result.commit)
             inspected={root:root.id,branch:result.branch,commit:result.commit};
           show(repository(result,!!inspected,codeOnly));
@@ -336,16 +346,23 @@ function setupConnections(ready=()=>true){
         }else await list();
       }catch(error){
         if(active()){
-          show(`<div>${back()}</div>`);
-          notify(error.message||'Refresh Connections to check the result.');
+          show(`<div class="row wrap">${back(codeOnly)}${gitButtons?inspectGit(root,index,'Retry Git inspection'):''}</div>`);
+          retryGit=Boolean(gitButtons);
+          notify(error.message||'Could not check the connection. Try again.');
         }
       }finally{
         pending=false;
+        if(gitButtons){
+          for(const button of gitButtons)button.disabled=false;
+          panel.setAttribute('aria-busy','false');
+          gitStatus.textContent='';
+          if(retryGit&&active())panel.querySelector?.('button[data-connection="git"]')?.focus();
+        }
       }
     }
     panel.addEventListener('click',event=>{
       const button=event.target.closest('button[data-connection]');
-      if(button&&panel.contains(button))return run(button.dataset.connection,button.dataset.index);
+      if(button&&!button.disabled&&panel.contains(button))return run(button.dataset.connection,button.dataset.index);
     });
     panel.addEventListener('input',event=>{
       if(!active()||!inspected)return;

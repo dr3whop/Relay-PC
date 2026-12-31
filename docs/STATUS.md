@@ -25,6 +25,10 @@ Focused Python edits preserve untouched source lines and multiline string whites
 
 Automatic saves require a failing baseline assertion, an exact identity match on the passing repair and explicit selection of existing package initializers. Green baselines and repairs that reach additional subtests go to review. Synthetic Python subprocess and queue tests cover the checks. See [repository trial fidelity](BUILD.md#repository-trial-fidelity).
 
+### Browser task recovery
+
+The PC Git picker names the granted folder and returns focus to Retry after an inspection failure. Coding decisions stay locked while a save or decline is pending. If the response is lost, the same tab can read the job status without repeating the decision. Chat Retry preserves a draft and Activity updates while open. See [browser task actions and recovery](BUILD.md#browser-task-actions-and-recovery).
+
 ### Local attachment follow-ups
 
 Personal Auto can reuse the verified attachment group from the preceding completed Chat reply for a read-only follow-up. Relay checks every selected source again before answering. A semantic Chat decision can answer from the preceding reply.
