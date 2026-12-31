@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Workbook audits.** Reopen the referenced attachment for same-chat follow-ups and cite the inspected cells when a stored value is unavailable.
+
 - **Filtered print logs.** Calculate combined planned, used and overage totals after applying named row inclusions or exclusions in Personal Auto Chat.
 
 - **YAML and Feature Packs.** Include YAML validation in normal setup and show measured readiness alongside pack enablement.

@@ -1251,11 +1251,19 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         snippets.append({"file":name,"preview":text[:n],"preview_clipped":len(text)>n})
         if ext==".xlsx" and not markdown:
             from desk import sheet_preview
+            snapshot = next((row for row in job["context"].get("tableSources", ()) if row["name"] == name), None)
+            check(snapshot is None or hashlib.sha256(raw).hexdigest() == snapshot["sha256"],
+                  "The workbook changed before it could be read. Attach the current file.")
             snippets[-1].update(sheet_preview(raw,n))
-            messages[0]["content"]+=("\nUse the supplied worksheet name and physical cell addresses exactly. "
-                "A listed formula with status uncached exists and has no stored result. The cache does not "
-                "show whether or when the formula was ever calculated. An absent cell in the unclipped preview "
-                "is empty. Never infer or execute a workbook formula from an earlier answer.")
+            messages[0]["content"]+=(
+                "\nUse the current workbook evidence before any earlier reply. Cite the exact filename, worksheet "
+                "and physical cells for values and for missing or unverified values. When no exact cell exists, "
+                "cite the inspected worksheet and its first_row_range, or another relevant cell range, to show what was available. "
+                "A listed formula with status uncached exists and has no stored result. A cached result is the "
+                "value stored in the file. The cache does not identify who or what wrote it, when it was written, "
+                "or whether it is current. Never calculate a formula to fill a missing stored value. An absent "
+                "cell in the unclipped preview is empty on the listed worksheet. With a clipped preview or "
+                "multiple worksheets, limit absence claims to the inspected evidence. Do not estimate missing values.")
         if ext in {".csv",".tsv",".xlsx"} and not markdown:
             summaries[name]=summary=table_summary(raw,ext)
             snippets[-1]["numeric_summary"]=summary

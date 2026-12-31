@@ -366,6 +366,7 @@ def sheet_preview(raw, limit):
         check(formulas.worksheets,"No worksheet found.")
         sheet=formulas.worksheets[0]
         values=[]
+        first_row_cells=[]
         used=0
         width=min(50,sheet.max_column or 50)
         clipped=bool((sheet.max_column or 0)>50)
@@ -393,8 +394,12 @@ def sheet_preview(raw, limit):
                 clipped=True
                 break
             values.append(line)
+            if not first_row_cells:
+                first_row_cells = list(cells)
             used+=len(line)+1
-        return dict(worksheet=sheet.title,preview="\n".join(values),preview_clipped=clipped)
+        first_row_range = ":".join((first_row_cells[0], first_row_cells[-1])) if first_row_cells else None
+        return dict(worksheet=sheet.title, worksheet_count=len(formulas.worksheets), first_row_range=first_row_range,
+                    preview="\n".join(values), preview_clipped=clipped)
 
 
 def extract(raw, ext, cap=80000):

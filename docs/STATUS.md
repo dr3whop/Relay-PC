@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Workbook audit follow-ups
+
+Personal Auto Chat can reopen the immediately preceding workbook attachment for an audit question. The reply distinguishes stored formulas, cached values and unavailable evidence with workbook and worksheet references.
+
 ### Filtered print-log totals
 
 Personal Auto Chat calculates combined planned, used and overage values from the named retained rows of one attached print log. The reply cites original cells.
