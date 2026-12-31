@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Scanned PDFs and scaled STL fit
+
+PC Chat reads scanned PDF pages through local Windows OCR and cites physical pages. STL fit questions compare the scaled bounds as oriented. A save request produces a separate verified artifact.
+
 ### Prompt refinement and connection status
 
 Prompt refinement returns text ready to copy. Natural connection questions read the same saved checks as the Connections screen, including setup status.

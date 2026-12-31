@@ -10,6 +10,33 @@ from tests import test_library_routes as routes
 from tools.ocr_probe import _sample
 
 
+class ChatPDFEvidenceTests(TestCase):
+    def test_partial_coverage_keeps_physical_pages_and_stop_interrupts_ocr(self):
+        from io import BytesIO
+
+        from pypdf import PdfWriter
+
+        from model import Stopped
+
+        writer = PdfWriter()
+        for _ in range(3):
+            writer.add_blank_page(width=100, height=100)
+        stream = BytesIO()
+        writer.write(stream)
+        raw = stream.getvalue()
+        stage = mock.Mock()
+        with mock.patch("ocr_worker.recognize_page", side_effect=["First", ValueError("Unreadable"), "Third"]):
+            evidence = library_ocr.chat_pdf_pages(raw, 100, lambda: False, stage)
+        self.assertEqual([1, 3], [page["page"] for page in evidence["pages"]])
+        self.assertEqual([2], evidence["unread_pages"])
+        self.assertEqual(3, evidence["total_pages"])
+        self.assertFalse(evidence["complete"])
+        with mock.patch("ocr_worker.recognize_page", side_effect=InterruptedError) as worker:
+            with self.assertRaises(Stopped):
+                library_ocr.chat_pdf_pages(raw, 100, lambda: False, stage)
+        worker.assert_called_once()
+
+
 class OCRChunkTests(TestCase):
     def test_paragraphs_stay_with_their_headings(self):
         text = (

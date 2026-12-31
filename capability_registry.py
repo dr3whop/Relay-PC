@@ -249,11 +249,12 @@ TOOLS = {
         downstream=()),
     "mesh_repair": _tool("Inspect an uploaded STL or 3MF's actual mesh, including holes, non-manifold edges, "
                          "face winding, watertightness, volume and dimensions. Repair a bounded geometry defect "
-                         "on request, exporting 3MF by default, or uniformly scale an STL. Includes P1S geometry and filament preflight.",
-                         file=_FILE, action=("string", "inspect, repair or uniformly scale an STL; defaults to inspect."),
+                         "on request, exporting 3MF by default. For hypothetical size changes and fit questions, use scale_fit. "
+                         "Use scale when asked to save a separate scaled STL. Both use as-oriented P1S dimensions.",
+                         file=_FILE, action=("string", "inspect, repair, scale (save a copy), or scale_fit (report only)."),
                          scale_factor=("number", "For scaling, a multiplier explicitly supplied by the user or derived from their percentage."),
                          width_mm=("number", "For scaling, the requested X-axis width in millimeters instead of a multiplier."),
-                         format=("string", "Repaired geometry format. Defaults to 3mf. Use stl for an explicitly requested STL export."),
+                         format=("string", "Output file type for a repair or save only. Use stl for scaling. Omit for a fit report."),
                          material=("string", "User-specified filament for P1S preflight."),
                          feed_route=("string", "Explicit P1S feed route: ams or external."),
         output="Mesh and P1S preflight findings plus a verified copy for a repair or STL scale.",
@@ -330,7 +331,7 @@ TOOLS = {
         output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
-    "file": _tool("Read, summarize or calculate from an attached document, CSV table or Excel workbook.", file=_FILE,
+    "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook.", file=_FILE,
         output="An answer, summary or calculation grounded in the attachment.", scope="Reads supplied documents or tables.",
         downstream=('xlsx',)),
     "image-question": _tool("Answer questions about visible details in an attached photo or screenshot.", file=_FILE,

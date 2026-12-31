@@ -1570,6 +1570,57 @@ class Jobs(TestCase):
                                 {"action": "preflight", "file": name, "ams_mapping": {"1": "external"}})
         self.assertTrue(report["can_start"])
 
+    def test_mesh_fit_then_save_inherits_the_same_stl_and_preserves_input(self):
+        import trimesh
+        from mesh_repair import inspect_mesh
+        from orchestrator import UtilityRouting
+
+        raw = trimesh.creation.box(extents=(220, 210, 12)).export(file_type="stl")
+        name = self.core.upload("fixture.stl", raw, projects.OWNER)
+        steps = [
+            dict(tool="mesh_repair", arguments=dict(action="scale_fit", scale_factor=1.2, width_mm=220,
+                                                  format="as-oriented")),
+            dict(tool="mesh_repair", arguments=dict(action="scale", scale_factor=1.2)),
+        ]
+        with mock.patch("orchestrator._utility_steps", side_effect=[
+                UtilityRouting((step,)) for step in steps]) as route:
+            first = self.utility_result(self.submit(
+                "Can I scale this up 20% and keep it on my P1S bed as oriented?", files=[name]), "mesh_repair")
+            self.assertFalse(first["output"])
+            self.assertIn("Original bounds: 220 × 210 × 12 mm", first["answer"])
+            self.assertIn("264.000 × 252.000 × 14.400 mm", first["answer"])
+            self.assertIn("exceed the nominal 256 mm P1S build volume as oriented", first["answer"])
+            self.assertNotIn("file", route.call_args.args[4])
+            second = self.utility_result(self.submit(
+                "Save the 20% larger version separately and check fit again.", topic=first["topic"]), "mesh_repair")
+        self.assertEqual(second["files"], [name])
+        self.assertNotEqual(second["output"], name)
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+        stats = inspect_mesh(projects.read(self.core, second["output"], projects.OWNER), ".stl")
+        self.assertEqual([264, 252, 14.4], [round(x, 1) for x in stats["dimensions"]])
+
+    def test_chat_pdf_passes_physical_page_evidence_without_indexing(self):
+        from pypdf import PdfWriter
+
+        pdf = PdfWriter()
+        for _ in range(2):
+            pdf.add_blank_page(width=400, height=400)
+        payload = io.BytesIO()
+        pdf.write(payload)
+        raw = payload.getvalue()
+        name = self.core.upload("scan.pdf", raw, projects.OWNER)
+        with mock.patch("ocr_worker.recognize_page", side_effect=["Serial SCAN-1", "Serial SCAN-2"]) as ocr:
+            ticket = self.submit("Read the attached PDF and cite the physical pages.", files=[name])
+            row = self.finish(ticket, "SCAN-1 (scan.pdf, page 1). SCAN-2 (scan.pdf, page 2).")
+        self.assertEqual([call.args[:2] for call in ocr.call_args_list], [(raw, 1), (raw, 2)])
+        messages, _ = self.studio.requests[-1]
+        self.assertIn("Windows OCR estimate", messages[-1]["content"])
+        self.assertIn('"page": 2', messages[-1]["content"])
+        self.assertIn("scan.pdf, page 2", row["answer"])
+        self.assertFalse(row["output"])
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+        self.assertEqual([], self.core.many("SELECT id FROM library_sources"))
+
     def test_mesh_preflight_reports_geometry_with_an_irrelevant_slicer_hint(self):
         import trimesh
 
