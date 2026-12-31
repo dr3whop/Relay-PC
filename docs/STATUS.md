@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Vault answers during Library refresh
+
+Changing the current Library inventory preserves an in-flight Vault answer for the same account and project. The answer and citation remain scoped to that project.
+
 ### CSV follow-up sources
 
 Personal Auto can reopen its adjacent authorized CSV after a read-only semantic selection, including after saving a separate workbook. An explicit filename distinguishes two CSV attachments in the preceding turn.

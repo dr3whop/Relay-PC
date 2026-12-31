@@ -26,7 +26,8 @@ function setupLibrary(cache){
   }
   function sync(){
     if(!eligible())return cleanup();
-    if(!mounted||!active(mounted)||signature()!==mounted.signature)return mount();
+    if(!mounted||!active(mounted))return mount();
+    if(signature()!==mounted.signature)return mount($('knowledgeVaultPanel'));
   }
   function status(message,error=''){
     $('libraryStatus').textContent=message;
@@ -237,7 +238,9 @@ function setupLibrary(cache){
       }
     }
   }
-  async function mount(){
+  async function mount(retainedVault=null){
+    // A file-list refresh in the same session and project must not discard a Vault answer.
+    retainedVault?.remove();
     cleanup();
     if(!eligible())return;
     const w=data.workspace,projectName=w.spaces.find(row=>row.id===w.project)?.name;
@@ -264,7 +267,9 @@ function setupLibrary(cache){
       '<p class="small">Add a PDF, Word, PowerPoint, Excel, CSV or text file. Only files you add are indexed.</p>'+
       '<div class="stack" id="librarySources"></div></fieldset>'+
       '<section id="knowledgeVaultPanel" aria-label="Knowledge Vault"></section></div>');
-    if(typeof mountKnowledgeVault==='function')mountKnowledgeVault($('knowledgeVaultPanel'));
+    const vault=$('knowledgeVaultPanel');
+    if(retainedVault&&vault)vault.replaceWith(retainedVault);
+    else if(typeof mountKnowledgeVault==='function')mountKnowledgeVault(vault);
     const s=mounted={session:ticket,project:w.project,version:w.version,root:$('libraryPanel'),
       names,signature:signature(),busy:false,sources:[],hits:[]};
     const choice=$('libraryChoice'),query=$('libraryQuery');

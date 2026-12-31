@@ -23,7 +23,9 @@ function fixture(cache){
         contains(n){return !!n&&nodes[n.id]===n},
         setAttribute(k,v){this.attrs[k]=v},
         focus(){document.activeElement=this},
-        replaceChildren(){this.cleared=true}
+        replaceChildren(){this.cleared=true},
+        remove(){if(nodes[this.id]===this)delete nodes[this.id]},
+        replaceWith(node){nodes[this.id]=node}
       };
     }
   }
@@ -279,6 +281,24 @@ test('sync refreshes changed inventories only and dismisses an old quote on remo
   assert.deepEqual(calls.at(-1),{op:'list'});
   assert.match(env.screenHTML,/No compatible files/);
   assert.equal(nodes.libraryMatches.innerHTML,'');
+});
+
+test('inventory refresh preserves the mounted Vault only in the same session and project',async()=>{
+  const {ui,env,mount,nodes,replies}=fixture();
+  await mount();
+  const original=nodes.knowledgeVaultPanel;
+  original.innerHTML='Pending scoped answer';
+  env.data.files.push({name:'new-source.txt'});
+  replies.push({sources:[row]});
+  await ui.sync();
+  assert.equal(nodes.knowledgeVaultPanel,original);
+  assert.equal(nodes.knowledgeVaultPanel.innerHTML,'Pending scoped answer');
+
+  env.data.workspace.version++;
+  replies.push({sources:[]});
+  await ui.sync();
+  assert.notEqual(nodes.knowledgeVaultPanel,original);
+  assert.equal(nodes.knowledgeVaultPanel.innerHTML,'');
 });
 
 test('a warm Library renders immediately and stays available if its background refresh fails',async()=>{
