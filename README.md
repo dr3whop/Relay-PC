@@ -255,7 +255,7 @@ Tell Relay which file type you need and what you want readers to see. Open the s
 | Word | Headings, lists, page numbers and linked references |
 | PowerPoint | Attached pictures, credited research photos, bullets, editable charts and diagrams, tables, source links and presenter notes |
 
-In Personal Chat, ask for a Word document or PowerPoint deck from the sources used in the preceding turn. Ask for a revised Word copy in the same chat or attach a Word handoff with its sources in a new chat. Relay checks the sources again and preserves the original download. Ask for clickable links from the supplied material to include eligible literal HTTPS links. PowerPoint labels them **Supplied links**, separate from verified research citations.
+In Personal Auto, ask a follow-up about all the attachments used in the preceding reply. Relay checks their revisions before reading them again. You can also ask for a Word document or PowerPoint deck from the preceding sources. Ask for a revised Word copy in the same chat or attach a Word handoff with its sources in a new chat. Relay preserves the original download. Ask for clickable links from the supplied material to include eligible literal HTTPS links. PowerPoint labels them **Supplied links**, separate from verified research citations.
 | Excel | Dates, filters, frozen headings and single-series charts |
 
 New Office files and generated media get readable names. Duplicate names get a number. Relay can reopen supported copies to check their contents. Check the facts and formatting yourself before sharing. [Office examples and checks](docs/BUILD.md#powerpoint-planning-and-verification)

@@ -4082,6 +4082,46 @@ class Jobs(TestCase):
             report = Document(io.BytesIO(projects.read(self.core, revised["output"], projects.OWNER)))
             self.assertIn("Hold pending confirmation", "\n".join(p.text for p in report.paragraphs))
 
+    def test_file_followup_reuses_verified_adjacent_sources_as_a_group(self):
+        from orchestrator import UtilityRouting
+
+        sources = [
+            self.core.upload("north.txt", b"Confirmed north reading 1.85 L.", projects.OWNER),
+            self.core.upload("south.txt", b"Confirmed south reading 1200 mL.", projects.OWNER),
+        ]
+        completed = self.finish(self.submit("Summarize both readings. Reply in chat.", files=sources),
+                                "The confirmed subtotal is 3.05 L.")
+        prompt = "Compare the scenarios using the same two records."
+        routing = UtilityRouting(({"tool":"file","arguments":{"file":"previous"}},))
+        with mock.patch("orchestrator._utility_steps", return_value=routing) as select:
+            ticket = self.submit(prompt, topic=completed["topic"])
+            self.assertIn("file=previous", select.call_args.args[3])
+            self.assertIn("file", select.call_args.args[4])
+            followup = self.finish(ticket, "Both sources kept.")
+            self.assertEqual(followup["files"], sources)
+            self.assertIsNone(followup["output"])
+            (self.core.desk.root / "Files" / sources[1]).write_bytes(b"Changed source")
+            with self.assertRaisesRegex(ValueError, "attachment changed"):
+                self.submit(prompt, topic=completed["topic"])
+
+    def test_semantic_chat_choice_does_not_force_an_adjacent_file_selection(self):
+        from orchestrator import UtilityRouting
+
+        names = [
+            self.core.upload("north-reading.txt", b"North reads 1.85 L.", projects.OWNER),
+            self.core.upload("south-reading.txt", b"South reads 1200 mL. The unit of 900 is unknown.", projects.OWNER),
+        ]
+        completed = self.finish(self.submit("Give the known subtotal. Reply in chat.", files=names),
+                                "The subtotal is 3.05 L. The unit of 900 is unknown.")
+        prompt = ("Please compare two hypotheticals for the 900 reading. What would the delivery total in liters "
+                  "be if its unit were mL, and what would it be if its unit were L?")
+        with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting()):
+            followup = self.submit(prompt, topic=completed["topic"])
+        result = self.finish(followup, "The totals would be 3.95 L and 903.05 L.")
+        self.assertEqual(result["files"], [])
+        self.assertEqual(result["topic"], completed["topic"])
+        self.assertFalse(result["output"])
+
     def test_csv_followups_bind_an_adjacent_original_after_export_and_an_exact_name(self):
         from orchestrator import UtilityRouting
 

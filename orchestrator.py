@@ -1403,6 +1403,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
                     if not files and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I) else None)
         csv_source = _previous_csv_source(previous, prompt) if not files and not workbook else None
         office_inputs = _previous_office_inputs(previous) if not files else ()
+        source_group = office_inputs if len(office_inputs) > 1 and previous["mode"] == "chat" else ()
         pending = None
         media = ""
         media_source = None
@@ -1435,6 +1436,9 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
     if office_inputs:
         context += ("\n[Prior local attachments] Available for a requested Word or PowerPoint handoff: "
                     + json.dumps([item["name"] for item in office_inputs], ensure_ascii=False))
+    if source_group and not pending:
+        context += ("\nThe preceding reply used these local sources together. For a read-only follow-up "
+                    "that needs the whole group, select file with file=previous.")
     if diagram_source:
         context += ("\nThe immediately preceding reply contains one Mermaid draft available for export. "
                     "To download this draft as-is, select diagram with source=previous.")
@@ -1478,7 +1482,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
             names += ("file",)
         if any(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in inputs):
             names += ("image-question",)
-    elif previous_table and not pending:
+    elif (previous_table or source_group) and not pending:
         names += ("file",)
     attached_word_inputs = bool(files) and all(
         Path(name).suffix.lower() in document_operations.OFFICE_SOURCE_TYPES for name in files)
@@ -1537,11 +1541,19 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         return Decision("utility", prompt, prior=previous["id"] if retry else "",
                         utility=_route_message(answer, retry))
     if not selected.steps:
-        return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
+        keep_chat = selected.media_discussion or (kind == "file" and bool(source_group) and not pending)
+        return Decision("chat", prompt, route_pass=selected.pass_number if keep_chat else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
     if len(selected.steps) == 1:
         step = selected.steps[0]
+        if step["tool"] == "file" and step["arguments"].get("file") == "previous":
+            if not source_group or pending:
+                return Decision("utility", prompt, utility=_route_message(
+                    "No group of sources is available from the preceding reply. Attach the files to continue."))
+            return Decision("file", prompt, prior=previous["id"], parameters={"previousSourceGroup": True},
+                            inherited_files=tuple(item["name"] for item in source_group),
+                            route_pass=selected.pass_number)
         if step["tool"] == "diagram" and step["arguments"].get("source") == "previous":
             if not diagram_source or pending:
                 return Decision("utility", prompt, utility=_route_message(
@@ -4535,12 +4547,13 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
     if decision.inherited_files and not d.get("files"):
         worksheet_audit = isinstance(decision.utility, dict) and decision.utility.get("tool") == "workbook_cell_audit"
-        if (kind == "file" or worksheet_audit) and decision.prior:
+        source_group = kind == "file" and (decision.parameters or {}).get("previousSourceGroup")
+        if (kind == "file" or worksheet_audit) and decision.prior and not source_group:
             snapshot = _previous_workbook(core, latest) or _previous_csv_source(latest, prompt)
             if snapshot:
                 check(decision.inherited_files == (snapshot["name"],), "The referenced table changed. Ask again.")
                 _verify_table_source(core, snapshot)
-        if kind in ("docx", "pptx"):
+        if kind in ("docx", "pptx") or source_group:
             snapshots = _previous_office_inputs(latest)
             check(tuple(source["name"] for source in snapshots) == decision.inherited_files,
                   "The preceding document sources changed. Attach the files again.")

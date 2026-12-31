@@ -23,6 +23,8 @@ Repository coding binds saves to the reviewed branch and commit. A failed or int
 
 ### Local attachment follow-ups
 
+Personal Auto can reuse the verified attachment group from the preceding completed Chat reply for a read-only follow-up. Relay checks every selected source again before answering. A semantic Chat decision can answer from the preceding reply.
+
 Personal Auto can reuse verified attachments from the preceding turn for a requested Word document or PowerPoint deck. A Word revision can use the preceding handoff's sources or the handoff and sources attached in a new chat. Relay saves a separate file. Eligible HTTPS links copied from local material are labeled as supplied links. Ambiguous CSV selection can ask which attachment to read.
 
 ### Vault answers during Library refresh
