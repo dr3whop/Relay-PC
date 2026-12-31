@@ -21,6 +21,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 The [README](../README.md) distinguishes published v1.0.0 setup from the v1.1.0 development installer recipe. Screenshots show the Today page and the bundled print-log Word export in Edge on Windows at development revision `b064b40`. The downloaded report was reopened and verified against the sample. Full physical iPhone acceptance remains pending.
 
+### Repository repair journal
+
+The opt-in Windows coding journal keeps proposed changes and recovery details scoped to the original PC session in Personal. The Code with Relay form opens a private receipt for review, reconnect and readback. Windows fixtures check durable approval claims, reconnect replay after restart, backup and checkpoint evidence, and read-only reconciliation. See [repository repair journal](BUILD.md#repository-repair-journal).
+
 ### Repository coding saves
 
 Repository coding binds saves to the reviewed branch and commit. A failed or interrupted save can show the original PC session the recovery tag, relative path and exact backup filename. Windows tests cover synthetic repositories and simulated model responses. See [repository coding save and recovery](BUILD.md#repository-coding-save-and-recovery).

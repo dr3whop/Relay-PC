@@ -258,6 +258,7 @@ function releasePlayback(){
   }
 }
 function popup(title,body,id='popup'){
+  if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -277,6 +278,7 @@ function popup(title,body,id='popup'){
   $('dialog').scrollTop=0;
 }
 function closePop(){
+  if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -296,6 +298,7 @@ function closePop(){
 }
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
+  if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -3733,7 +3736,7 @@ function renderChat(){
      ${j.mode==='code'&&j.state==='done'&&j.codeDiff?`<details><summary>Saved changes</summary><pre tabindex="0" dir="ltr">${esc(j.codeDiff)}</pre></details>`:''}
      ${links}
      ${typeof renderEvidence==='function'?renderEvidence(j):''}
-     ${j.state==='review'?review(j):''}
+     ${j.repairGoal?btn('repositoryJournal','Open repair journal','FileText','secondary mini',j.id):j.state==='review'?review(j):''}
      ${j.state==='applying'?`<div class="pending">${I('LoaderCircle','spin')}${j.mode==='desktop'?'Activate the selected window within 15 seconds to apply this step.':'Applying your approved action'}</div>`:''}
      ${j.error?`<p class="err">${esc(j.error)}</p>`:''}
      ${nextDictation(j)}
@@ -5411,6 +5414,7 @@ async function handleActionClick(ev){
   if(el.dataset.busy)return;
   el.dataset.busy='1';
   try{
+    if(a==='repositoryJournal'&&typeof CodeRepairJournalEntry!=='undefined')return CodeRepairJournalEntry.open(id);
     if(a==='capability')return selectCapability(id);
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);

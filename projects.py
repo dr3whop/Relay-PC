@@ -79,6 +79,9 @@ def migrate(db, desk):
         recurrences.migrate(db)
         image_mask.migrate(db)
         goal_ledger.migrate(db)
+        import code_repair_journal
+
+        code_repair_journal.migrate(db)
         import skill_catalog
 
         skill_catalog.migrate(db)

@@ -314,6 +314,10 @@ class Relay:
         if "context" not in {r["name"] for r in self.many("PRAGMA table_info(jobs)")}:
             self.sql("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
         projects.migrate(self.db,self.desk)
+        import repository_journal
+
+        self.code_repairs = repository_journal.journal(self)
+        self.code_repairs.recover_on_startup()
         self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
                     WHERE mode='desktop' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the window before sending a new Desktop task.",time.time())
@@ -432,7 +436,15 @@ class Relay:
                     r["capabilityGuide"]=meta.get("capabilityOverview")
             if meta.get("visualRevision"):
                 r["renderScene"], r["prompt"] = r["prompt"], meta["visualRevision"]
-            if r["mode"]=="code":
+            if meta.get("repairGoal"):
+                import repository_journal
+
+                r["plan"] = None
+                if repository_journal.can_view(self, session, r["actor"], project):
+                    r["repairGoal"] = meta["repairGoal"]
+                else:
+                    r.update(answer="", events=[], error="")
+            elif r["mode"]=="code":
                 if not session or r["actor"]!=session["id"] or self.offline:
                     r["plan"]=None
                 elif r["state"]=="done":
@@ -1180,9 +1192,16 @@ class Relay:
                                     meta["reviewScope"]=scope
                     if private:
                         self.sql("INSERT OR IGNORE INTO pc_topics VALUES(?)",topic)
+                    if coding is not None and coding.get("journal") is True:
+                        import repository_journal
+
+                        meta["repairGoal"] = repository_journal.register(
+                            self, session, jid, topic, prompt, meta["repository"],
+                        )
                     self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context,
                         project,origin,actor,request_id,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        jid,topic,prompt,json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta),
+                        jid,topic,"Repository repair" if "repairGoal" in meta else prompt,
+                        json.dumps(files),mode,option,now,due,"queued",model,now,json.dumps(meta),
                         project,origin,actor,request_id,request_hash)
                     if help_overview:
                         publication_start = time.perf_counter()
@@ -2101,7 +2120,9 @@ class Relay:
                             self.desktop.revoke(task.choice.owner,job["topic"])
                     if isinstance(e,goal_ledger.Blocked):
                         self.sql("UPDATE report_goals SET resolution='blocked' WHERE id=?",jid)
-                    self.update(jid,state="failed",error=readable(e))
+                    detail = ("Repository repair did not finish. Open the repair journal."
+                              if job["context"].get("repairGoal") else readable(e))
+                    self.update(jid,state="failed",error=detail)
                     learning.command_failed(job)
         finally:
             reservation.close()
@@ -2130,9 +2151,17 @@ class Relay:
                 json_extract(context,'$.desktopLive') AS is_live,
                 json_extract(context,'$.desktopScope') AS desktop_scope,
                 json_extract(context,'$.desktopGuide') AS guide,
-                json_extract(context,'$.vaultCitations') AS vault_citations FROM jobs WHERE id=?""",jid)
+                json_extract(context,'$.vaultCitations') AS vault_citations,
+                json_extract(context,'$.repairGoal') AS repair_goal,actor AS repair_actor
+                FROM jobs WHERE id=?""",jid)
             check(row and (pc or not self.pc_only(row["topic"])),"Open this chat on your PC.")
-            check(projects.allowed(projects.workspace(pc,session),row.pop("project")),"Task unavailable.")
+            project = row.pop("project")
+            check(projects.allowed(projects.workspace(pc,session),project),"Task unavailable.")
+            repair_actor = row.pop("repair_actor")
+            if row.pop("repair_goal"):
+                import repository_journal
+
+                check(pc and repository_journal.can_view(self, session, repair_actor, project), "Task unavailable.")
             owner=row.pop("owner")
             guide=row.pop("guide")
             scope=row.pop("desktop_scope")
@@ -2296,6 +2325,12 @@ class Relay:
             return preferences.dispatch(self,session,project,d)
         if name=="save_crop":
             return crop_sources.save(self,session,project,d.get("source"),d.get("sourceSha256"),d.get("crop"),d.get("name"))
+        if name=="code-repair-journal":
+            check(pc and project == projects.OWNER and session and self.desktop_session(session["id"])
+                  and not self.offline and sys.platform == "win32", "Open the journal in Personal on the Windows PC.")
+            import repository_journal
+
+            return repository_journal.dispatch(self, session, d)
         if name=="repository":
             check(pc and project==projects.OWNER and session and self.desktop_session(session.get("id"))
                   and not self.offline and sys.platform=="win32","Use Code with Relay in Personal on the Windows PC.")
@@ -2577,6 +2612,15 @@ class Relay:
                 check(projects.allowed(project,job["project"]),"Task unavailable.")
                 check(pc or not self.pc_only(job["topic"]),"Manage this task on your PC.")
                 state=job["state"]
+                if job["context"].get("repairGoal"):
+                    check(pc and session and session["id"] == job["actor"] and project == projects.OWNER
+                          and op in ("cancel", "decline") and (state in ("queued", "running", "review")
+                          or (state == "failed" and op == "cancel")), "Review this repair in the journal.")
+                    import repository_journal
+
+                    repository_journal.cancel(self, session, job, decline=op == "decline")
+                    self.cancel_task(jid)
+                    return {}
                 if op=="cancel" or op=="decline":
                     check(state in ("queued","running","review"),"Task has already finished.")
                     self.cancel_task(jid)
@@ -2773,7 +2817,8 @@ STATIC["/recovery-center.js"]="recovery-center.js"
 STATIC.update({"/shell-layout.js":"shell-layout.js","/shell-layout.css":"shell-layout.css"})
 STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
-STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css"})
+STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css",
+               "/code-repair-journal.js":"code-repair-journal.js"})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css","/knowledge-vault.js":"knowledge-vault.js"})

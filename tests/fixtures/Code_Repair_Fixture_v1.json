@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "encoding": "utf-8",
+  "lineEnding": "LF",
+  "goal": {
+    "id": "11111111111111111111111111111111",
+    "actor": "pc-session-a",
+    "workspace": "owner",
+    "text": "Fix maths.add so both arguments are included.",
+    "criteria": [
+      "The two fixed unittest cases pass."
+    ],
+    "clockStartMs": 1000
+  },
+  "scope": {
+    "rootFingerprint": "synthetic-volume:21:113",
+    "branch": "main",
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "target": "maths.py",
+    "symbol": "add",
+    "test": "test_maths.py",
+    "support": []
+  },
+  "sources": {
+    "original": "def add(a, b):\n    return a\n",
+    "firstCandidate": "def add(a, b):\n    return b\n",
+    "acceptedCandidate": "def add(a, b):\n    return a + b\n",
+    "newerTarget": "def add(a, b):\n    return a + b + 1\n",
+    "selectedTest": "import unittest\n\nimport maths\n\n\nclass AddTests(unittest.TestCase):\n    def test_positive(self):\n        self.assertEqual(maths.add(2, 3), 5)\n\n    def test_mixed(self):\n        self.assertEqual(maths.add(-2, 1), -1)\n"
+  },
+  "trialObservations": [
+    {
+      "slot": 0,
+      "source": "original",
+      "checkKind": "isolated_unittest",
+      "outcome": "failed",
+      "caseCount": 2
+    },
+    {
+      "slot": 1,
+      "source": "firstCandidate",
+      "checkKind": "isolated_unittest",
+      "outcome": "failed",
+      "caseCount": 2
+    },
+    {
+      "slot": 2,
+      "source": "acceptedCandidate",
+      "checkKind": "isolated_unittest",
+      "outcome": "passed",
+      "caseCount": 2
+    }
+  ],
+  "expected": {
+    "reviewRevision": 11,
+    "reviewAtMs": 1010,
+    "reviewCandidateSlot": 2,
+    "reviewPublication": "pending_approval",
+    "eventCodes": [
+      "goal_created",
+      "scope_selected",
+      "child_attached",
+      "run_started",
+      "attempt_claimed",
+      "attempt_finished",
+      "attempt_claimed",
+      "attempt_finished",
+      "attempt_claimed",
+      "attempt_finished",
+      "review_ready"
+    ],
+    "stopBeforeWriteCalls": 0,
+    "reconciliationWriteCalls": 0
+  },
+  "privacyCanary": "PRIVATE_FIXTURE_CANARY_5E9",
+  "sourceSha256": {
+    "original": "146a449723e2d65468d3f41d8f9772ca2a377e02f06e0865e233b9f989c453fd",
+    "firstCandidate": "d3acb5dcd205793deb4b0155c5bcc8aa745f708d99bd6fff47751b9ddb7c6d0f",
+    "acceptedCandidate": "ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772",
+    "newerTarget": "9af6d94b08f7884e06460c7bbfa337e773eeac1f4e7eae9da4c69310a8c3a2da",
+    "selectedTest": "4c0a98d05ab75a753621b1abec6b3a262d0f7f8f7bc0587028bcd76f83a1ab9f"
+  },
+  "manifest": {
+    "support": [],
+    "symbol": "add",
+    "target": {
+      "path": "maths.py",
+      "sha256": "146a449723e2d65468d3f41d8f9772ca2a377e02f06e0865e233b9f989c453fd"
+    },
+    "test": {
+      "path": "test_maths.py",
+      "sha256": "4c0a98d05ab75a753621b1abec6b3a262d0f7f8f7bc0587028bcd76f83a1ab9f"
+    }
+  },
+  "manifestCanonicalJson": "{\"support\":[],\"symbol\":\"add\",\"target\":{\"path\":\"maths.py\",\"sha256\":\"146a449723e2d65468d3f41d8f9772ca2a377e02f06e0865e233b9f989c453fd\"},\"test\":{\"path\":\"test_maths.py\",\"sha256\":\"4c0a98d05ab75a753621b1abec6b3a262d0f7f8f7bc0587028bcd76f83a1ab9f\"}}",
+  "manifestSha256": "dd827ef4cf3a80c3617624a431ab5339abcc89fc1549204c0509f070959756a7"
+}

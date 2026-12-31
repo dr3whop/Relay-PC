@@ -67,6 +67,15 @@
 !/tests/test_source_update.py
 !/repository_coding.py
 !/repository_worker.py
+!/code_repair_journal.py
+!/repository_journal.py
+!/tests/test_code_repair_journal.py
+!/tests/test_repository_journal_adapter.py
+!/tests/test_repository_journal_crash.py
+!/tests/test_code_repair_journal_view.js
+!/tests/fixtures/
+!/tests/fixtures/Code_Repair_Fixture_v1.json
+!/web/code-repair-journal.js
 !/tests/test_repository_coding.py
 !/tests/test_repository_worker.py
 !/status.py

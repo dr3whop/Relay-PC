@@ -46,6 +46,8 @@ In Personal on the regular Windows app, open **Auto → Code with Relay**. Choos
 
 Use UTF-8 Python modules up to 256 KiB each with existing parent folders and ordinary Python identifiers. A file or focused definition sent to the model can contain up to 12,000 characters. The copied test environment contains a subset of the standard library and up to four selected supporting modules. It has no installed project packages. A green test means those cases passed in that copy. Check the real application separately before using the change. The local chat retains results and the diff. Keep secrets out of selected code and test output. See [implementation and recovery](BUILD.md#write-and-test-code-in-a-local-repository).
 
+For an opt-in receipt, select **Keep a private repair journal** before **Check & review**. Open **Open repair journal** in the task to review the diff, see each trial and decide whether to save. If a restart cleared the folder grant, open coding folder access from the journal and explicitly grant the original folder again in the same chat. Reopen the journal, choose that folder and reconnect the review. When a save needs reconciliation, **Verify saved file** checks the recorded result without publishing another copy. Return to the original signed-in PC session in Personal to use these controls.
+
 ## Three clear choices
 
 | Mode | What works | What may leave the machine |

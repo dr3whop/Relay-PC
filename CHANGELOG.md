@@ -4,6 +4,8 @@
 
 - **Windows quick start.** Distinguish the published installer from development setup and show the Today page and a checked Word export from the bundled sample.
 
+- **Repository repair journal.** Keep private reviews in Personal, require a fresh reconnect after restart, and verify the saved file and original backup before recording recovered readback.
+
 - **Attachment groups.** A read-only follow-up can reuse all verified sources from the preceding reply in Personal Auto.
 
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
