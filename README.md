@@ -373,7 +373,7 @@ Use these tools to check printers, devices, files and PC status.
 | `diagram` | Exportable Mermaid diagram or flowchart preview. Produces a diagram from the requested source. | — |
 | `video_transcript` | Downloadable Markdown containing available captions. Requires a supported URL with accessible captions. | — |
 | `pdf_markdown` | Markdown extracted from the PDF text layer. Image-only pages require OCR outside this tool. | — |
-| `validate_config` | Compare attached configs by filename and see syntax errors in Chat. A single input can produce a separate formatted download. YAML requires PyYAML. | — |
+| `validate_config` | File-specific validation findings for the supplied attachments. One input can produce a formatted download. Reads supplied configuration without applying it. | — |
 | `service_probe` | A plain-English summary of the local service response and its HTTP status when available. Probes an explicitly supplied local service. | — |
 
 ### Files, analysis and diagnostics
@@ -386,7 +386,7 @@ Use these tools to check or prepare local inputs and review the results.
 | `watch_draft` | Reviewable event and target. Creating or enabling a watch always requires PC approval. Chat can draft a watch. Enable it from signed-in Personal on the PC. | — |
 | `barcode` | A downloadable code image or decoded text. Uses only supplied data and keeps decoded links unopened. | — |
 | `mesh_repair` | Mesh and P1S preflight findings plus a verified copy for a repair or STL scale. Reads an attached mesh or consumes an STL just created by image tracing. Geometry edits preserve the input. | bambu_print_studio |
-| `log_doctor` | Likely exception cause and first check. A missing-file traceback identifies the reported target and failing frame when present. Reads the supplied log without executing commands. | — |
+| `log_doctor` | Likely exception cause and first check, with the missing file and traceback frame when present. Reads the supplied log without executing commands. | — |
 | `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
 | `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
 | `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
