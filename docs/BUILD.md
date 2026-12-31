@@ -78,6 +78,12 @@ Open Personal → Settings → Connections → Integration Studio. Preview, save
 
 Run `python -m unittest tests.test_integration_manifest tests.test_integration_conformance tests.test_mcp_bridge tests.test_connections tests.test_api_workbench`, the Edge/WebKit audits, and `Check.cmd --no-pause`. Test local fixtures with no real device credentials, validate the typed result handoff, and replay the measured 28 route and 8 chain cases on the resident model.
 
+## Verified workbook handoffs
+
+The Excel destination binder in `output_names.workbook_destination` recognizes a named output clause after Excel export has been selected. `orchestrator.source_files` resolves inputs within the PC actor and project. An ambiguous referenced turn requires a named or attached source. For standard print logs, `model._checked_print_workbook` asks Ora for a typed list of retained physical rows and uses the original attachment for all values. `workbook.write_formula_copy` generates native formulas for the two sums, difference and ratio of totals. It reopens both formula and cached-value views before review and at export. The original source is rechecked at approval, and the operation requires one-time review. `desk.sheet_preview` exposes stored formulas and cache state without evaluating user formulas.
+
+Run the orchestrator, spreadsheet export and approved-document regressions, then replay the attached and follow-up Excel cases in Chrome with the source hash and downloaded workbook checked independently. Revert the binder, export and readback changes together. No schema migration is needed.
+
 ## Teach Relay
 
 For a completed checked workbook, `skill_catalog._source` uses `goal_ledger.verified_copy_receipt` to reopen the registered Project Space output by file ID and verify its bytes against the publication hash. Capture also checks the saved answer, output name and final step receipt. Plain print reports use their reply hash. The skill accepts a fresh project-local CSV or XLSX and produces a read-only report. Use the source verification regression in `tests.test_skill_catalog` and replay capture, dry trial, run and disable in the browser. Reverting the change restores the earlier capture policy without a data migration.

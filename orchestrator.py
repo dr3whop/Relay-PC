@@ -3125,7 +3125,7 @@ def launch(core,session,prompt,guide=False,topic="",routed_key=None):
             core.desktop.choices.pop(token,None)
 
 
-def source_files(core,topic,prompt,kind,supplied):
+def source_files(core,topic,prompt,kind,supplied,*,actor=None):
     if supplied or kind not in ("file","animate"):
         return supplied
     names = [item["name"] for item in core.desk.listing()
@@ -3141,14 +3141,27 @@ def source_files(core,topic,prompt,kind,supplied):
         recent=recent_frame(core,topic)
         if recent:
             return recent
-    elif topic:
-        for row in core.many("""SELECT output,files,json_extract(context,'$.removedMedia') removed
-                                FROM jobs WHERE topic=? AND project='owner'
-                                AND state='done' ORDER BY created DESC,rowid DESC LIMIT 8""",topic):
+    elif topic and actor and re.search(
+            r"\b(this|that|it|previous|last|earlier|the image|the file|the attachment)\b",prompt,re.I):
+        for row in core.many("""SELECT output,files,json_extract(context,'$.removedMedia') removed,
+                                json_extract(context,'$.tableSources') table_sources
+                                FROM jobs WHERE topic=? AND actor=? AND origin='desktop' AND project='owner'
+                                AND state='done' ORDER BY created DESC,rowid DESC LIMIT 8""",topic,actor):
             check(not row["removed"],"A file from this turn was deleted. Name or attach the file to use.")
-            for source in [row["output"],*json.loads(row["files"] or "[]")]:
-                if source in names and re.search(r"\b(this|that|it|previous|last|the image|the file)\b",prompt,re.I):
-                    return [source]
+            candidates=list(dict.fromkeys(filter(None,[row["output"],*json.loads(row["files"] or "[]")])))
+            if not candidates:
+                continue
+            check(all(name in names for name in candidates),
+                  "A source from the referenced turn is no longer available. Attach the current file.")
+            check(len(candidates)==1,"Which file from this conversation should I use? Name it or attach it again.")
+            for snapshot in json.loads(row["table_sources"] or "[]"):
+                name=snapshot["name"]
+                if name not in candidates:
+                    continue
+                revision=core.one("SELECT id,revision FROM artifacts WHERE normalized=?",name.casefold())
+                check(revision==snapshot["artifact"],"The referenced table changed. Attach the current file.")
+                projects.ProjectDesk(core,projects.OWNER,inputs=[snapshot]).read(name)
+            return candidates
     if kind=="file":
         check(False,"Which file should I use? Name a file in Relay Files or attach it here.")
     check(not re.search(r"\b(?:(?:this|that|previous|last|my|the) (?:photo|picture|image|file)|(?:animate|turn|from|using|make) (?:it|this|that)\b)",prompt,re.I),
@@ -4371,6 +4384,13 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
                 return {"needsDesktop":True}
             return launch(core,session,request,kind=="guide",topic,routed_key)
     source_kind=kind
+    source_prompt=prompt
+    source_clause=request
+    if kind=="xlsx":
+        from output_names import workbook_destination
+
+        _,source_prompt=workbook_destination(prompt)
+        _,source_clause=workbook_destination(request)
     if kind=="image-question" and not d.get("files"):
         d["files"]=recent_frame(core,topic)
         check(d["files"],"Attach the image or select it in First frame.")
@@ -4378,11 +4398,11 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
         local_comparison = (re.match(r"^(?:compare|calculate)\b",request,re.I)
                             and not _SOURCE.search(_THEN.split(request,maxsplit=1)[0])
                             and not _RESEARCH_REFERENCE.search(request))
-        if (_FILE.match(request) and not local_comparison) or re.search(
-                r"\b(?:this|that|my|last|previous) (?:file|document|spreadsheet|attachment)\b|\w\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",request,re.I):
+        if (_FILE.match(source_clause) and not local_comparison) or re.search(
+                r"\b(?:this|that|my|last|previous|earlier) (?:file|document|spreadsheet|attachment)\b|\w\.(?:pdf|docx|xlsx|pptx|txt|csv|md)\b",source_clause,re.I):
             source_kind="file"
     if not (source_kind=="animate" and d.get("generateFrame") is True):
-        d["files"] = source_files(core,topic,prompt,source_kind,d.get("files",[]))
+        d["files"] = source_files(core,topic,source_prompt,source_kind,d.get("files",[]),actor=session["id"])
     if kind in ("image","video","animate","movie","agent","docx","pptx","xlsx"):
         if kind!="agent":
             d.pop("draft",None)

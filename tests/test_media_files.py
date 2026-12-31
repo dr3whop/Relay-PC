@@ -154,7 +154,7 @@ class MediaFilesTests(TestCase):
         self.assertTrue(row["removedMedia"])
         self.assertFalse(row["removedFrame"])
         with self.assertRaisesRegex(ValueError,"deleted"):
-            orchestrator.source_files(self.core,job["topic"],"Read this file","file",[])
+            orchestrator.source_files(self.core,job["topic"],"Read this file","file",[],actor=self.owner["id"])
         self.assertEqual(orchestrator.source_files(self.core,job["topic"],"Read this file","file",[name]),[name])
 
     def test_damaged_legacy_office_file_does_not_break_listing_or_require_parsing(self):

@@ -397,7 +397,7 @@ Use these tools with an attachment, a topic or a media request.
 
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
-| `xlsx` | A downloadable native Excel workbook. Uses supplied data or requested template and writes a new file. | file |
+| `xlsx` | A new Excel workbook. A checked print log includes native formulas and verified totals. Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval. | file |
 | `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |
 | `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |
 | `revise_media` | A revised image or video artifact. Applies a visual revision to adjacent completed local media. | — |

@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Verified workbook handoffs
+
+An Excel request can reuse an unambiguous source from its PC conversation and name a separate output. Checked print-log exports verify retained rows, formulas and totals before review. Workbook inspection identifies formulas with no cached value.
+
 ### Teach Relay from checked workbooks
 
 A completed checked workbook can seed a read-only print-log skill. Relay verifies the original project artifact and its publication receipt before saving the draft.
