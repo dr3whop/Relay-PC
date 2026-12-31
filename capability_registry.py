@@ -344,9 +344,9 @@ TOOLS = {
         downstream=()),
     "webhook_bridge": _tool("Validate a signed Relay ping webhook and return a receipt. Attach the exact signed webhook JSON bytes.",
                             file=_FILE,
-                            timestamp=("string", "Signed event timestamp."),
-                            signature=("string", "Signature supplied by the webhook sender."),
-        output="A receipt for a valid signed Relay ping.", scope="Requires exact signed bytes, timestamp and signature.",
+                            timestamp=("string", "Unix timestamp supplied by the sender. Omit if already bound."),
+                            signature=("string", "Signature supplied by the sender. Omit if already bound."),
+        output="A receipt for a valid signed Relay ping.", scope="Attach the original JSON bytes in Personal Auto and supply the labeled timestamp and signature.",
         downstream=()),
     "xlsx": _tool("Create a native downloadable Excel .xlsx workbook, including tables, formulas or summaries, "
                   "from user-provided data or a requested blank template.", file=_FILE,
@@ -761,6 +761,8 @@ def _json_kind(text):
     except (ValueError, RecursionError):
         return ""
     if isinstance(obj, dict):
+        if obj.get("source") == "relay" and obj.get("event") == "ping":
+            return "Relay ping delivery envelope JSON"
         nodes = obj.get("prompt", obj)
         if isinstance(nodes, dict) and any(
             isinstance(node, dict) and isinstance(node.get("class_type"), str)

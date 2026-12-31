@@ -182,7 +182,7 @@ Ask in **Chat** with **Auto** on. Attach the file you want Relay to read, or tel
 - **Mesh repair and P1S preflight.** Attach an STL or 3MF in Personal Auto. Inspect watertightness, winding, volume and P1S fit, or ask for repair to export a verified `<part-name>_repaired.3mf`. Include the filament and intended feed route for a material check. Use the external rear spool for 95A TPU with a first-generation AMS. Slice the repaired geometry before printing.
 - **More 3D printing tools.** Use Slicer Inspector for a quick report that includes the stored nozzle diameter and layer height when available. Use Maker Assistant for time and material estimates, STL CAD Generator for parametric designs such as a rectangular block, Filament Tracker for spool inventory, Print Bed Packer for multi-part plates and Nozzle Advisor for material and nozzle guidance.
 - **Smart home, audio, media and briefings.** Connect Home Assistant for Google Home readings and reviewed commands. Use ComfyUI and ACE Music Studio for local audio, cover art, image or video generation. Use Audio Mastering for WAV or MP3, Bluetooth Audio Switcher for Windows endpoints and Scheduled Briefings for print, inventory and Relay status. [Local service setup](START_HERE.html#smart-home)
-- **Standalone PC, research and office tools.** Use LAN diagnostics, bench voice, Snippet Vault, signed webhooks, backup and log diagnosis, dataset curation and prompt A/B evaluation. The research and office table above covers captions, PDF text, diagrams and exports. The capability catalog also describes ComfyUI workflow inspection, prompt refinement, PC health and folder organization.
+- **Standalone PC, research and office tools.** Use LAN diagnostics, bench voice, Snippet Vault, signed webhooks, backup and log diagnosis. Dataset curation and prompt A/B measurement are available through the local developer Python helpers. The research and office table above covers captions, PDF text, diagrams and exports. The capability catalog also describes ComfyUI workflow inspection, prompt refinement, PC health and folder organization.
 
 ### Interface and capability readiness
 
@@ -391,7 +391,7 @@ Use these tools to check or prepare local inputs and review the results.
 | `log_doctor` | Likely exception cause and first check, with the missing file and traceback frame when present. Reads the supplied log without executing commands. | — |
 | `backup_packager` | A local backup ZIP or an archive verification report. Uses this PC's Relay state or the attached archive. Verification does not restore it. | — |
 | `snippet_vault` | Matching saved snippets or a filled template. Reads saved templates and applies supplied variables. | — |
-| `webhook_bridge` | A receipt for a valid signed Relay ping. Requires exact signed bytes, timestamp and signature. | — |
+| `webhook_bridge` | A receipt for a valid signed Relay ping. Attach the original JSON bytes in Personal Auto and supply the labeled timestamp and signature. | — |
 
 ### Chat, research and media
 

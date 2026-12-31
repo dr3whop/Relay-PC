@@ -42,7 +42,7 @@ import relay_commands
 import model_handoff
 import task_planning
 from capability_registry import (DEVELOPER_CHAT_TOOLS, TOOLS, attachment_context, build_capability_manifest,
-                                 domain_step, missing_inputs)
+                                 domain_step, file_kind, missing_inputs)
 from qwen_runtime import ORA
 from checked_planning import captured_dimensions_preflight, select_tools
 import document_operations
@@ -1440,7 +1440,18 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         names, options = _READ_ONLY_STATUS, {}
     elif kind == "capabilities":
         names, options = _HELP_INTENTS, {}
-    selected = _utility_steps(core, model, prompt, context, names, stop, **options)
+    transport = {}
+    if "webhook_bridge" in names and len(inputs) == 1 and file_kind(*inputs[0]) == "Relay ping delivery envelope JSON":
+        from webhook_bridge import chat_transport_fields
+
+        transport = chat_transport_fields(prompt)
+    routing_prompt = prompt
+    if transport:
+        routing_prompt = prompt.replace(transport["signature"], "[signature supplied]")
+        context += ("\n[Delivery metadata] The attachment is a Relay ping envelope and the request "
+                    "supplies labeled delivery fields. For a webhook validation request select "
+                    "webhook_bridge and omit timestamp and signature. Relay reads the exact fields.")
+    selected = _utility_steps(core, model, routing_prompt, context, names, stop, **options)
     if read_only and (not isinstance(selected, UtilityRouting) or len(selected.steps) != 1
                       or selected.steps[0]["tool"] not in _READ_ONLY_STATUS):
         return None
@@ -1458,7 +1469,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
-    steps = _refinement_only(selected.steps)
+    steps = _coalesce_contract_checks(_refinement_only(selected.steps))
     skill_steps = [step for step in steps if step["tool"] in skills]
     if skill_steps:
         if len(steps) != 1:
@@ -1500,6 +1511,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
                           "bluetooth_audio_switcher": {"device"}}.get(name, ())
         step["arguments"] = args = {key: value for key, value in args.items()
                                     if key not in literal_fields or value.casefold() in literal}
+        if name == "webhook_bridge" and transport:
+            args.update(transport)
         if name == "weather" and not args.get("request"):
             args["location"] = _weather_location(original, args.get("location", ""), reply=prompt)
         if name == "video":
@@ -1544,6 +1557,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
             return _library_route(core, actor, original, args["query"], selected.pass_number, stop)
     if not plan or any(step["tool"] not in (*_eligible_utilities(), *additional, "weather") for step in steps):
         return None
+    if transport:
+        steps = tuple(dict(step, arguments={key: value for key, value in step["arguments"].items()
+                                           if key not in transport})
+                      if step["tool"] == "webhook_bridge" else step for step in steps)
     steps = tuple(dict(step, _route_pass=selected.pass_number) for step in steps)
     plan = steps[0] if len(steps) == 1 else steps
     return Decision("utility", prompt, prior=prior, utility=plan, inherited_files=inherited)
@@ -2004,6 +2021,26 @@ def _refinement_only(steps):
     return (rewrite,) if rewrite else steps
 
 
+def _coalesce_contract_checks(steps):
+    """A declared chain already checks each of its two tool contracts."""
+    covered = set()
+    for step in steps:
+        if not isinstance(step, dict) or step.get("tool") != "self_test_runner":
+            continue
+        args = step["arguments"]
+        capability, downstream = args.get("capability"), args.get("downstream_tool")
+        if (type(capability) is str and type(downstream) is str
+                and downstream in TOOLS.get(capability, {}).get("downstream", ())):
+            covered.update((capability, downstream))
+    if not covered:
+        return steps
+    return tuple(step for step in steps if not (
+        isinstance(step, dict) and step.get("tool") == "self_test_runner"
+        and step["arguments"].keys() == {"capability"}
+        and type(step["arguments"]["capability"]) is str
+        and step["arguments"]["capability"] in covered))
+
+
 def _utility_plan(steps):
     # Keep the existing job representation for a single step and old retries.
     if 1 <= len(steps) <= 4 and all(isinstance(step, dict) and step.keys() == {"tool", "arguments"}
@@ -2090,7 +2127,7 @@ def audit_dispatched_failure(core, job, scope, error, stopped, stage, authorize)
 def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reserved=False, step_started=None):
     """Run the validated plan in order and publish outputs only after all steps succeed."""
     plan = job["context"]["chatUtility"]
-    steps = plan if isinstance(plan, (tuple, list)) else [plan]
+    steps = _coalesce_contract_checks(plan if isinstance(plan, (tuple, list)) else [plan])
     answers, artifacts = [], []
     bridge = getattr(core, "mcp", None)
     previous_tool, previous_answer = None, None
@@ -2121,7 +2158,7 @@ def execute_utility_chain(core, job, authorize, cancelled, stage, *, model_reser
         except Exception as error:
             from model import Stopped
             from gpu_queue import Cancelled
-            if isinstance(error, (Stopped, Cancelled)):
+            if isinstance(error, (Stopped, Cancelled)) or kind == "webhook_bridge":
                 raise
             if (isinstance(step, dict) and step.get("_route_pass") and not kind.startswith("mcp_studio.")
                     and isinstance(error, (ValueError, OSError, HTTPException))):
@@ -2481,7 +2518,10 @@ def configured_webhook_bridge():
 def _webhook_utility(core, job, arguments):
     check(core.webhook_bridge, "Configure RELAY_WEBHOOK_SECRET on the PC and restart Relay.")
     _, body = _utility_input(core, job, {".json"}, "Attach the exact signed Relay ping JSON body.", arguments)
-    timestamp, signature = arguments.get("timestamp", ""), arguments.get("signature", "")
+    from webhook_bridge import chat_transport_fields
+
+    transport = chat_transport_fields(job["prompt"]) or arguments
+    timestamp, signature = transport.get("timestamp", ""), transport.get("signature", "")
     check(timestamp and signature and timestamp in job["prompt"] and signature in job["prompt"],
           "Supply the signed timestamp and signature in the chat request.")
     return core.webhook_bridge.dispatch(body, timestamp=timestamp, signature=signature), None

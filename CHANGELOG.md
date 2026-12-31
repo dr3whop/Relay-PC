@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Local verification.** Bind signed ping fields from the request, return the handler's own result, and suppress redundant standalone checks already covered by a declared sandbox chain. Clarify the developer benchmarking and workflow-inspection surfaces.
+
 - **Diagnostic readbacks.** Ground status questions that rule out changes, report saved route metrics by source, and find relevant merged PRs in the saved local history.
 
 - **Dated print logs.** Add a verified Excel export with native dates, editable variance formulas and a line chart of used grams by date.

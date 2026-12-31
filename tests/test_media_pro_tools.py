@@ -47,7 +47,7 @@ class WorkflowTests(unittest.TestCase):
             "seed": 42, "steps": 20, "cfg": 7.0, "sampler_name": "euler",
             "scheduler": "normal",
         })
-        self.assertEqual(summary["latent_images"]["30"], {"width": 512, "height": 768})
+        self.assertEqual(summary["latent_images"]["30"], {"width": 512, "height": 768, "batch_size": 2})
         summary["samplers"]["21"]["seed"][0] = "changed"
         self.assertEqual(self.workflow["21"]["inputs"]["seed"], ["31", 0])
         formatted = format_workflow_summary(self.workflow)
