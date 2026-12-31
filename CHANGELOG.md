@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Image extrusion and weather.** Honor a specified STL extrusion thickness. Preserve the city on forecast time follow-ups and show the requested temperature units and available provider time zone.
+
 - **Maker tools.** Show stored nozzle diameter and layer height in slicer replies, route spool capacity and nozzle recommendations correctly, and accept rectangular blocks as solid CAD boxes.
 
 - **Workbook audits.** Reopen the referenced attachment for same-chat follow-ups and cite the inspected cells when a stored value is unavailable.

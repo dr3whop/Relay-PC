@@ -140,7 +140,7 @@ TOOLS = {
                               file=_FILE, ams_mapping=("object", "Map one-based filament IDs to physical AMS slots 1–4 or external."),
         output="Sliced plate settings, material estimates and safety findings.", scope="Reads existing 3MF or G-code. Does not launch or print.",
         downstream=('filament_tracker', 'nozzle_advisor')),
-    "vectorize": _tool("Trace an attached image outline and export an SVG or extruded STL.", file=_FILE, format=_FORMAT,
+    "vectorize": _tool("Trace an attached image outline and export an SVG or extruded STL at the stated millimeter thickness.", file=_FILE, format=_FORMAT,
         output="Downloadable SVG outline or extruded STL.", scope="Traces a supplied raster image into a separate file.",
         downstream=('mesh_repair',)),
     "folder_scan": _tool("Inspect a directory for duplicate, large or stale files. Honor an explicit minimum file size.",
