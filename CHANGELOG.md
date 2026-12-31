@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Maker tools.** Show stored nozzle diameter and layer height in slicer replies, route spool capacity and nozzle recommendations correctly, and accept rectangular blocks as solid CAD boxes.
+
 - **Workbook audits.** Reopen the referenced attachment for same-chat follow-ups and cite the inspected cells when a stored value is unavailable.
 
 - **Filtered print logs.** Calculate combined planned, used and overage totals after applying named row inclusions or exclusions in Personal Auto Chat.

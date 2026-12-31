@@ -1128,6 +1128,7 @@ def _filament_utility(core, job, arguments):
 
     tracker = FilamentTracker(core.desk.root / "filament.sqlite3")
     spool_id, color, grams = (arguments.get(key) for key in ("spool_id", "color", "grams"))
+    material = (arguments.get("material") or "").strip().upper()
     slot = arguments.get("ams_slot")
     if slot is not None:
         check(type(slot) is int and 1 <= slot <= 4, "Choose an AMS slot from 1 through 4.")
@@ -1138,9 +1139,14 @@ def _filament_utility(core, job, arguments):
               "The requested spool or color does not match the spool assigned to that AMS slot.")
         spool_id = assigned.spool_id
     if color and not spool_id:
-        matches = [spool for spool in tracker.list_spools() if spool.color_name.casefold() == color.casefold()]
+        matches = [spool for spool in tracker.list_spools()
+                   if spool.color_name.casefold() == color.casefold() and (not material or spool.material == material)]
         check(len(matches) == 1, "Choose a spool ID. The inventory needs exactly one spool of that color.")
         spool_id = matches[0].spool_id
+    spool = tracker.get_spool(spool_id) if spool_id else None
+    if material:
+        check(spool is not None and spool.material == material,
+              "Choose a spool that matches the requested filament material.")
     summary = None
     if arguments.get("file") or any(Path(name).suffix.lower() in maker_assistant.PRINT_TYPES
                                     for name in job["files"]):
@@ -1154,14 +1160,12 @@ def _filament_utility(core, job, arguments):
               "The print needs a complete AMS breakdown. Choose a spool ID and weight to check one spool.")
         result = tracker.check_print(per_slot=weights)
         required = "Sliced print needs " + ", ".join(f"{weight:g} g from AMS slot {slot}" for slot, weight in weights.items()) + "."
-    elif spool_id and (summary or grams is not None):
+    elif spool and (summary or grams is not None):
         grams = summary["filament_weight_g"] if grams is None else grams
         check(grams is not None, "The sliced file has no total weight. Provide the required grams.")
-        spool = tracker.get_spool(spool_id)
         result = tracker.check_print(total_grams=grams, spool_id=spool_id)
         required = f"The selected spool has {spool.remaining_weight_g:g} g available and the print needs {grams:g} g."
-    elif spool_id:
-        spool = tracker.get_spool(spool_id)
+    elif spool:
         return f"{spool.spool_id}: {spool.remaining_weight_g:g} g of {spool.color_name} {spool.material} remaining.", None
     else:
         check(grams is None, "Choose a spool ID or color to check the requested weight.")
@@ -1257,6 +1261,9 @@ def _slicer_utility(core, job, arguments):
     lines = [f"Slicer inspection · {result['file_name']}",
              f"Estimated print time: {seconds / 60:g} minutes." if seconds is not None else "Print time unavailable.",
              f"Estimated filament: {grams:g} g." if grams is not None else "Filament weight unavailable."]
+    for label, field in (("Nozzle diameter", "nozzle_diameter_mm"), ("Layer height", "layer_height_mm")):
+        if (value := result[field]) is not None:
+            lines.append(f"{label}: {value:g} mm.")
     for heater in ("nozzle", "bed"):
         value = result[f"{heater}_temperature_c"]
         if value is not None:

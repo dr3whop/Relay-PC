@@ -1173,9 +1173,9 @@ class Jobs(TestCase):
         from print_bed_packer import parse_stl
 
         selector = self.select_utility(("stl_cad_generator", {
-            "part":"box", "dimensions":{"width_mm":20,"depth_mm":10,"height_mm":4},
+            "part":"block", "dimensions":{"width_mm":20,"depth_mm":10,"height_mm":4},
         }))
-        prompt = "generate an STL file for a box 20 mm wide, 10 mm deep and 4 mm high. i only want the file"
+        prompt = "Generate an STL for a solid rectangular block 20 mm wide, 10 mm deep and 4 mm high."
         with mock.patch("stl_cad_generator._find_openscad", return_value=None):
             box = self.utility_result(self.submit(prompt), "stl_cad_generator")
         with TemporaryDirectory() as folder:
@@ -1541,12 +1541,24 @@ class Jobs(TestCase):
                                            {"action": "switch", "device": "Headphones", "confirm": True})["verified"])
             switch.assert_called_once_with("headset", direction="playback", role="default")
 
+    def test_natural_nozzle_recommendation_uses_the_maker_tool(self):
+        self.select_utility(("nozzle_advisor", {"material": "PLA", "nozzle_mm": 0.4}))
+        row = self.utility_result(self.submit(
+            "What 0.4 mm nozzle and starting slicer settings would you recommend for ordinary PLA on a P1S?"),
+            "nozzle_advisor")
+        self.assertIn("PLA · 0.4 mm", row["answer"])
+        self.assertIn("Slicer starting points", row["answer"])
+        self.assertFalse(row["output"])
+
     def test_slicer_chat_and_api_use_owner_attachments(self):
-        raw = b"G90\nG1 X1\n; filament used [g] = 12.5\n; nozzle_diameter = 0.4\n"
+        raw = (b"G90\nG1 X1\n; filament used [g] = 12.5\n"
+               b"; nozzle_diameter = 0.4\n; layer_height = 0.2\n")
         name = self.core.upload("plate.gcode", raw, projects.OWNER)
         self.select_utility(("slicer_inspector", {"file": name}))
         row = self.utility_result(self.submit("Look over the plate before I send it", files=[name]), "slicer_inspector")
         self.assertIn("12.5 g", row["answer"])
+        self.assertIn("Nozzle diameter: 0.4 mm.", row["answer"])
+        self.assertIn("Layer height: 0.2 mm.", row["answer"])
         self.assertTrue(row["output"].endswith(".json"))
         report = bridge_request(self.core, self.owner, "slicer_inspector", "inspect", {"file": name})
         self.assertEqual(report["filament_weight_g"], 12.5)
@@ -1863,7 +1875,8 @@ class Jobs(TestCase):
         self.assertEqual(result["state"],"done",result["error"])
         self.assertIn("20 g available and the print needs 12.5 g",result["answer"])
         for arguments, state, message in (
-            ({"ams_slot": 2}, "done", "20 g available and the print needs 12.5 g"),
+            ({"ams_slot": 2, "material": "PLA"}, "done", "20 g available and the print needs 12.5 g"),
+            ({"ams_slot": 2, "material": "PETG"}, "failed", "matches the requested filament material"),
             ({"ams_slot": 3}, "failed", "no spool assigned to AMS slot 3"),
             ({"ams_slot": 2, "color": "green"}, "failed", "does not match"),
             ({"ams_slot": 5}, "failed", "Choose an AMS slot from 1 through 4"),
@@ -1874,6 +1887,17 @@ class Jobs(TestCase):
                 ticket = self.core.submit(_UtilitySubmission(data, selected), self.owner)
                 result = self.utility_result(ticket, "filament_tracker", state=state)
                 self.assertIn(message, result["answer"] if state == "done" else result["error"])
+        tracker.add_spool("PLA-blue", brand="Test", material="PLA", color_name="blue",
+                          color_hex="#0000FF", initial_weight_g=1000, remaining_weight_g=10, cost_per_kg=20,
+                          ams_slot=3)
+        self.select_utility(("bambu_print_studio", {"sub_action": "check_filament", "file": name,
+                                                   "ams_slot": 3, "color": "blue", "material": "PLA"}))
+        row = self.utility_result(self.submit(
+            "Check if the blue PLA spool in AMS slot 3 has enough filament for this attached sliced job "
+            "and tell me how many grams short it would be.", files=[name]), "bambu_print_studio")
+        self.assertIn("needs 2.50 g more filament", row["answer"])
+        self.assertFalse(row["output"])
+        self.assertEqual(tracker.get_spool("PLA-blue").remaining_weight_g, 10)
         self.assertEqual(tracker.get_spool("PLA-black").remaining_weight_g, 20)
 
     def test_chain_bundles_outputs_and_stops_at_failed_step(self):

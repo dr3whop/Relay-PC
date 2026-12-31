@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Maker tool checks
+
+Slicer Inspector shows stored nozzle diameter and layer height in Chat. Personal Auto sends spool capacity and nozzle advice to their dedicated tools. The CAD generator accepts a rectangular block as a solid box.
+
 ### Workbook audit follow-ups
 
 Personal Auto Chat can reopen the immediately preceding workbook attachment for an audit question. The reply distinguishes stored formulas, cached values and unavailable evidence with workbook and worksheet references.
