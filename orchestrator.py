@@ -1871,6 +1871,7 @@ def _config_utility(core, job, arguments, cancelled):
     from model import Stopped
 
     formats = {".json": "json", ".yaml": "yaml", ".yml": "yaml"}
+    save_copy = arguments.get("action") == "format"
     selected = arguments.get("file")
     matches = list(dict.fromkeys(name for name in job["files"] if Path(name).suffix.lower() in formats))
     if selected == "all":
@@ -1879,6 +1880,7 @@ def _config_utility(core, job, arguments, cancelled):
         matches = [name for name in matches if name == selected]
         check(matches, "Choose an attached JSON or YAML file.")
     names = matches
+    check(not save_copy or len(names) <= 1, "Choose one configuration for the formatted copy.")
     comparison = len(names) > 1
     reports = []
     for name in names or [None]:
@@ -1905,7 +1907,7 @@ def _config_utility(core, job, arguments, cancelled):
             label = f"Valid {result['format'].upper()}."
             if result["repaired"]:
                 label = "JSON can be parsed after removing trailing commas. The original input was left intact."
-            if not comparison:
+            if save_copy:
                 suffix = result["format"]
                 answer = f"{name} · {label}" if name else label
                 return answer, (f"Relay-formatted.{suffix}", result["formatted_text"].encode("utf-8"))

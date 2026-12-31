@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Config validation.** Report parser findings in Chat and save a formatted copy only when requested.
+
 - **Word revisions.** Save a separate Word copy from a same-chat handoff with verified sources or from newly attached material.
 
 - **Scanned PDF reports.** Keep physical page references and OCR labels when a PC Chat follow-up saves a Word report from the same scan.
