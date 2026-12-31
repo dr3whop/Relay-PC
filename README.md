@@ -255,7 +255,7 @@ Tell Relay which file type you need and what you want readers to see. Open the s
 | Word | Headings, lists, page numbers and linked references |
 | PowerPoint | Attached pictures, credited research photos, bullets, editable charts and diagrams, tables, source links and presenter notes |
 
-In Personal Chat, ask for a Word document or PowerPoint deck from the sources used in the preceding turn. Relay checks those attachments again before using them. Ask for clickable links from the supplied material to include eligible literal HTTPS links. PowerPoint labels them **Supplied links**, separate from verified research citations.
+In Personal Chat, ask for a Word document or PowerPoint deck from the sources used in the preceding turn. Ask for a revised Word copy in the same chat or attach a Word handoff with its sources in a new chat. Relay checks the sources again and preserves the original download. Ask for clickable links from the supplied material to include eligible literal HTTPS links. PowerPoint labels them **Supplied links**, separate from verified research citations.
 | Excel | Dates, filters, frozen headings and single-series charts |
 
 New Office files and generated media get readable names. Duplicate names get a number. Relay can reopen supported copies to check their contents. Check the facts and formatting yourself before sharing. [Office examples and checks](docs/BUILD.md#powerpoint-planning-and-verification)
@@ -406,7 +406,7 @@ Use these tools with an attachment, a topic or a media request.
 | Capability | Result and limits | Possible next steps |
 | --- | --- | --- |
 | `xlsx` | A new Excel workbook. A checked print log includes native formulas and verified totals. Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval. | file |
-| `docx` | An editable Word document based on the adjacent local sources. Reuses verified attachments from the preceding turn in Personal. Existing file review applies. | — |
+| `docx` | A separate editable Word document based on current or verified adjacent attachments in Personal. Existing file review applies. | — |
 | `pptx` | An editable PowerPoint deck with the requested slides and presenter notes. Reuses verified attachments from the preceding turn in Personal. Existing file review applies. | — |
 | `file` | An answer, summary or calculation grounded in the attachment. Reads supplied documents or tables. | xlsx |
 | `image-question` | An answer grounded in visible image details. Reads the supplied photo or screenshot. | — |

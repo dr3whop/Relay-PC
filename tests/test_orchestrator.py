@@ -4006,6 +4006,44 @@ class Jobs(TestCase):
         word_job = self.core.job(word["id"])
         self.assertEqual((word_job["mode"], word_job["files"]), ("docx", [name]))
 
+    def test_word_revision_reuses_scoped_sources_and_keeps_original_download(self):
+        from docx import Document
+        from orchestrator import UtilityRouting
+
+        raw = b"Fixture weighs 1400g. Confirm the date with the carrier."
+        name = self.core.upload("brief.txt", raw, projects.OWNER)
+        initial = self.finish(self.submit("Summarize this brief.", files=[name]), "Fixture weighs 1400g.")
+        route = UtilityRouting(({"tool": "docx", "arguments": {}},))
+        with mock.patch("orchestrator._utility_steps", return_value=route) as selector:
+            first = self.finish(self.submit("Give me a Word handoff from this source.", topic=initial["topic"]),
+                                "Fixture weighs 1400g. The date remains unresolved.")
+            original = projects.read(self.core, first["output"], projects.OWNER)
+            topic = first["topic"]
+            prompt = "Revise the handoff you just saved into a separate Word file. Add Hold pending confirmation."
+            path = self.core.desk.root / "Files" / name
+            path.write_bytes(b"A different record.")
+            with self.assertRaisesRegex(ValueError, "attachment changed"):
+                self.submit(prompt, topic=topic)
+            path.write_bytes(raw)
+            second = self.finish(self.submit(prompt, topic=topic),
+                                 "Fixture weighs 1400g. Hold pending confirmation.")
+            self.assertIn("brief.txt", selector.call_args.args[3])
+            self.assertIn("docx", selector.call_args.args[4])
+
+            current_files = [first["output"], name]
+            direct = self.finish(self.submit(prompt, files=current_files),
+                                 "Keep the figure at 1400g. Hold pending confirmation.")
+            self.assertIn("docx", selector.call_args.args[4])
+
+        self.assertEqual(second["files"], [name])
+        self.assertEqual(direct["files"], current_files)
+        self.assertEqual(projects.read(self.core, first["output"], projects.OWNER), original)
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+        self.assertEqual(len({first["output"], second["output"], direct["output"]}), 3)
+        for revised in (second, direct):
+            report = Document(io.BytesIO(projects.read(self.core, revised["output"], projects.OWNER)))
+            self.assertIn("Hold pending confirmation", "\n".join(p.text for p in report.paragraphs))
+
     def test_csv_followups_bind_an_adjacent_original_after_export_and_an_exact_name(self):
         from orchestrator import UtilityRouting
 
