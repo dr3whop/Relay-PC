@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Knowledge Vault.** Keep pending answers and citations mounted during a same-project Library inventory refresh.
+
 - **CSV follow-ups.** Reopen a verified adjacent CSV for source questions after Excel export or an exact filename clarification.
 
 - **Scoped Help.** Link the capability overview to its bundled guide section. Use the project overview in named workspaces and explain where to access Snippet Vault.
