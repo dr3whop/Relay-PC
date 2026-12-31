@@ -1,7 +1,8 @@
-"""Resolve numbered PowerPoint pictures from verified Relay attachments only."""
+"""Resolve PowerPoint pictures and literal links from authorized sources."""
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+import re
 
 from PIL import Image
 
@@ -62,3 +63,38 @@ def resolve(core, job) -> tuple[Picture, ...]:
     validate(core, job)
     desk = projects.ProjectDesk(core, projects.OWNER, inputs=inputs)
     return tuple(from_bytes(desk.read(name), ext, n) for n, (name, ext) in enumerate(pictures, 1))
+
+_LITERAL_LINK_REQUEST = re.compile(
+    r"\bclickable (?:source )?(?:https )?(?:links?|urls?|hyperlinks?)\b"
+    r"|\b(?:links?|urls?)\b[^.!?]{0,65}\bclickable\b", re.I)
+_HTTPS_LITERAL = re.compile(r"""(?<![^\s(<\[])https://[^\s<>"'`]+""", re.I)
+
+
+def literal_links(core, job):
+    """Copy safe HTTPS literals supplied by the owner. Never retrieve them."""
+    if (job["mode"] != "pptx" or job["origin"] != "desktop" or job["project"] != projects.OWNER
+            or not _LITERAL_LINK_REQUEST.search(job.get("prompt", ""))):
+        return ()
+    from desk import extract
+    from web_pages import allowed
+
+    sources = job["context"].get("officeSourceInputs", ())
+    if not sources:
+        return ()
+    check(job["files"] == [source["name"] for source in sources],
+          "A presentation source changed. Send a new request.")
+    text = [job["prompt"]]
+    desk = projects.ProjectDesk(core, projects.OWNER, inputs=sources)
+    for source in sources:
+        name = source["name"]
+        current = core.one("SELECT id,revision FROM artifacts WHERE normalized=?",name.casefold())
+        check(current == source["artifact"], "A presentation source changed. Send a new request.")
+        text.append(extract(desk.read(name), Path(name).suffix.lower())[:50000])
+    result = []
+    for line in text:
+        for url in _HTTPS_LITERAL.findall(line):
+            if allowed(url) and url not in result:
+                result.append(url)
+                if len(result) == 4:
+                    return tuple(result)
+    return tuple(result)

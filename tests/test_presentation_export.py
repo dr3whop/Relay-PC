@@ -27,6 +27,28 @@ class PowerPointTests(TestCase):
                 with self.subTest(start=draft[:22], export=export), self.assertRaisesRegex(ValueError, "too crowded"):
                     export()
 
+    def test_supplied_links_in_the_right_notes_are_distinct_from_verified_sources(self):
+        from presentation_export import verify, write_pptx
+
+        verified = {"title": "Verified example source", "url": "https://example.com/research"}
+        supplied = ("https://example.com/preparation", "https://example.com/pilot")
+        body = ("# Preparation\nDay 10 checklist [1]\nNotes: Finish the checklist at day 10. "
+                + supplied[0] + "\n---\n# Pilot\nDays 11 through 20\nNotes: Record the outcome on day 20. "
+                + supplied[1])
+        output = BytesIO()
+        write_pptx(output, body, sources=[verified], literal_links=supplied)
+        deck = Presentation(BytesIO(output.getvalue()))
+        verify(deck, body, sources=[verified], literal_links=supplied)
+        self.assertEqual(len(deck.slides), 2)
+        for n, link in enumerate(supplied):
+            slide = deck.slides[n]
+            notes = slide.notes_slide.notes_text_frame
+            self.assertIn("Supplied links (not opened)", notes.text)
+            self.assertIn(link, notes.text)
+            self.assertIn(link, [run.hyperlink.address for p in notes.paragraphs for run in p.runs])
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            write_pptx(BytesIO(), body, literal_links=("file:///private/fixture",))
+
     def test_takeaways_preserve_count_notes_and_title_spacing(self):
         from presentation_export import check_draft, from_plan
 

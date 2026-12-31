@@ -841,6 +841,7 @@ class Relay:
             if document and routed_key:
                 document["digest"]=request_hash
             table_sources=[]
+            office_inputs=[]
             if named:
                 inputs=space_files.snapshot(self,session,project,session["_version"],files)
             else:
@@ -854,9 +855,13 @@ class Relay:
                     files=orchestrator.source_files(self,topic,prompt,"animate",[])
                 for name in files:
                     raw=projects.read(self,name,project)
-                    if origin=="desktop" and project==projects.OWNER and Path(name).suffix.lower() in (".csv",".xlsx"):
+                    suffix=Path(name).suffix.lower()
+                    if origin=="desktop" and project==projects.OWNER and suffix in documents.OFFICE_SOURCE_TYPES:
                         revision=self.one("SELECT id,revision FROM artifacts WHERE normalized=?",name.casefold())
-                        table_sources.append({"name":name,"sha256":hashlib.sha256(raw).hexdigest(),"artifact":revision})
+                        snapshot={"name":name,"sha256":hashlib.sha256(raw).hexdigest(),"artifact":revision}
+                        office_inputs.append(snapshot)
+                        if suffix in (".csv",".xlsx"):
+                            table_sources.append(snapshot)
                     if movie:
                         hashes[name]=hashlib.sha256(raw).hexdigest()
                     if image_edit:
@@ -893,6 +898,8 @@ class Relay:
             meta={"links":links,"fast":self.pref("response_speed")!="default","vision_model":self.pref("vision_model")}
             if table_sources:
                 meta["tableSources"]=table_sources
+            if office_inputs and len(office_inputs)==len(files) and mode in ("chat","docx","pptx"):
+                meta["officeSourceInputs"]=office_inputs
             if isinstance(session,local_api_gateway.GatewayActor):
                 meta["gatewayHistory"]=session.history
                 meta["gatewayInstructions"]=session.instructions
@@ -1941,7 +1948,7 @@ class Relay:
                 desk=space_files.SpaceDesk(self,job)
             else:
                 desk=projects.ProjectDesk(self,project if paired else projects.OWNER,
-                                          inputs=job["context"]["document"]["inputs"] if document else None)
+                                          inputs=job["context"]["document"]["inputs"] if document else meta.get("officeSourceInputs"))
             compact=job["mode"] in ("chat","agent")
             past=self.many("""SELECT prompt,answer FROM jobs WHERE topic=? AND state='done'
                 AND (project=? OR (?='owner' AND project='legacy'))
@@ -2699,7 +2706,17 @@ class Relay:
                             check("artifact" not in source or current==source["artifact"],
                                   "The source changed after review. Attach the current file.")
                             projects.ProjectDesk(self,projects.OWNER,inputs=[source]).read(source["name"])
-                        status,filename=self.desk.perform(job["plan"])
+                        if job["mode"]=="pptx" and kind=="write_file" and job["plan"]["name"].lower().endswith(".pptx"):
+                            from presentation_media import literal_links
+
+                            links=literal_links(self,job)
+                            if links:
+                                check(pc and session["id"]==job["actor"],"Approve the slides in the original PC session.")
+                                status,filename=self.desk.perform(job["plan"],literal_links=links)
+                            else:
+                                status,filename=self.desk.perform(job["plan"])
+                        else:
+                            status,filename=self.desk.perform(job["plan"])
                         if filename:
                             self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())
                             # Keep the new copy protected until this approval finishes.

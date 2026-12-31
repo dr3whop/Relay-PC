@@ -168,6 +168,9 @@ def set_enabled(core, actor, enabled):
         return {"enabled": enabled}
 
 
+OFFICE_SOURCE_TYPES = frozenset({".txt", ".md", ".docx", ".pdf", ".csv", ".xlsx"})
+
+
 def _inputs(core, names):
     return [{"name":name, "sha256":sha256(projects.read(core, name, projects.OWNER)).hexdigest(),
              "artifact":core.one("SELECT id,revision FROM artifacts WHERE normalized=?", name.casefold())}
@@ -284,7 +287,7 @@ def _pictures(core, job):
     return tuple(Picture(row["data"], row["width"], row["height"], row["alt"]) for row in rows)
 
 
-def _verify(raw, mode, content, pictures=(), sources=(), legacy=False):
+def _verify(raw, mode, content, pictures=(), sources=(), legacy=False, literal_links=()):
     """Compare the reopened paragraphs or slide text with the complete source draft."""
     if mode == "pdf":
         import pdf_copy
@@ -304,7 +307,7 @@ def _verify(raw, mode, content, pictures=(), sources=(), legacy=False):
         deck = Presentation(BytesIO(raw))
         if not legacy:
             from presentation_export import verify
-            return verify(deck, body, pictures, sources)
+            return verify(deck, body, pictures, sources, literal_links=literal_links)
         parts = slide_sections(body)
         check(len(deck.slides) == len(parts) > 0, "The slide count changed.")
         for n, (slide, part) in enumerate(zip(deck.slides, parts), 1):
@@ -320,7 +323,7 @@ def _publish(core, job, folder, op, guard, media):
         data = pdf_copy.build(op["content"])
     else:
         data = make_file(op["output"], op["content"]) if not media else make_file(
-            op["output"], op["content"], pictures=media[0], sources=media[1])
+            op["output"], op["content"], pictures=media[0], sources=media[1], literal_links=media[3])
     dest = folder / op["output"]
     with core.lock:
         guard()
@@ -383,8 +386,11 @@ def execute(core, job, plan, guard, log, stage):
     media = ()
     if job["mode"] == "pptx":
         from orchestrator import source_links
+        from presentation_media import literal_links
+
         legacy = op["output"] == f"Relay-{job['id']}.pptx" and op["state"] != "prepared"
-        media = (_pictures(core, job), source_links(job["context"]), legacy)
+        links = () if legacy else literal_links(core, job)
+        media = (_pictures(core, job), source_links(job["context"]), legacy, links)
     with files._folder(core.desk.files) as folder:
         if op["state"] == "prepared":
             _publish(core, job, folder, op, guard, media)

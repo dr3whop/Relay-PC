@@ -353,6 +353,16 @@ TOOLS = {
         output="A new Excel workbook. A checked print log includes native formulas and verified totals.",
         scope="Uses an authorized workspace source or a requested template. Checked print logs wait for PC approval.",
         downstream=('file',)),
+    "docx": _tool("Convert the immediately preceding local source or briefing into an editable Word "
+                  "document when the user asks for the actual file.",
+        output="An editable Word document based on the adjacent local sources.",
+        scope="Reuses verified attachments from the preceding turn in Personal. Existing file review applies.",
+        downstream=()),
+    "pptx": _tool("Convert the immediately preceding local source or briefing into an editable PowerPoint "
+                  "deck when the user asks for the actual presentation. Do not select it for slide advice.",
+        output="An editable PowerPoint deck with the requested slides and presenter notes.",
+        scope="Reuses verified attachments from the preceding turn in Personal. Existing file review applies.",
+        downstream=()),
     "file": _tool("Read, summarize or calculate from an attached document, scanned PDF, CSV table or Excel workbook. "
         "Reopen the current workbook for stored values or formula caches, or the adjacent authorized CSV for a read-only source follow-up. "
         "Configuration syntax checks and formatted JSON or YAML copies use validate_config.", file=_FILE,

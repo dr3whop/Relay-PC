@@ -1350,6 +1350,15 @@ def _previous_csv_source(previous, prompt):
     return None
 
 
+def _previous_office_inputs(previous):
+    if not previous or previous["state"] != "done" or previous["mode"] != "chat":
+        return ()
+    sources = previous["context"].get("officeSourceInputs", ())
+    if sources and [source["name"] for source in sources] == json.loads(previous["files"]):
+        return sources
+    return ()
+
+
 _READ_ONLY_STATUS = ("mesh_satellite_status", "quick_action_deck", "shadow_eval_status", "device_connection_status")
 
 
@@ -1372,6 +1381,7 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         workbook = (_previous_workbook(core, previous)
                     if not files and not re.search(r"\S+\.(?:xlsx|csv|tsv)\b", prompt, re.I) else None)
         csv_source = _previous_csv_source(previous, prompt) if not files and not workbook else None
+        office_inputs = _previous_office_inputs(previous) if not files else ()
         pending = None
         media = ""
         media_source = None
@@ -1397,6 +1407,13 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
     if kind in ("animate", "movie") and not media:
         return None
     context = attachment_context(prompt, inputs)
+    multiple_csv = len(files) > 1 and all(Path(name).suffix.lower() == ".csv" for name in files)
+    if multiple_csv:
+        context += ("\n[Multiple independent CSV attachments] For a file read, keep the files' totals separate "
+                    "unless the user asks to combine them.")
+    if office_inputs:
+        context += ("\n[Prior local attachments] Available for a requested Word or PowerPoint handoff: "
+                    + json.dumps([item["name"] for item in office_inputs], ensure_ascii=False))
     print_log = None
     if (len(files) == len(inputs) == 1 and not pending
             and (ext := Path(inputs[0][0]).suffix.lower()) in (".csv", ".xlsx")):
@@ -1439,6 +1456,8 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
             names += ("image-question",)
     elif previous_table and not pending:
         names += ("file",)
+    if office_inputs and not pending and not media:
+        names += ("docx", "pptx")
     if media:
         names += ("revise_media",)
     if not files:
@@ -1481,13 +1500,23 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
         core.routing_audit.record(actor["id"], selected.attempts,
                                   (step["tool"] for step in selected.steps), selected.fallback)
     if selected.answer:
+        answer = selected.answer
+        if multiple_csv and selected.fallback and kind in ("chat", "file") and not read_only:
+            candidates = ", ".join(f"`{name}`" for name in files)
+            answer = f"Which CSV file should I use: {candidates}? I can also report their results separately."
         retry = {"render_source": media_source["id"]} if media_source else None
         return Decision("utility", prompt, prior=previous["id"] if retry else "",
-                        utility=_route_message(selected.answer, retry))
+                        utility=_route_message(answer, retry))
     if not selected.steps:
         return Decision("chat", prompt, route_pass=selected.pass_number if selected.media_discussion else 0)
     if _selected_help_overview(selected):
         return Decision("help_overview", prompt, route_pass=selected.pass_number)
+    if office_inputs and len(selected.steps) == 1:
+        step = selected.steps[0]
+        if step["tool"] in ("docx", "pptx") and step["tool"] in names and not step["arguments"]:
+            return Decision(step["tool"], prompt, prior=previous["id"], preview=_draft(prompt),
+                            inherited_files=tuple(source["name"] for source in office_inputs),
+                            route_pass=selected.pass_number)
     steps = _coalesce_contract_checks(_refinement_only(selected.steps))
     skill_steps = [step for step in steps if step["tool"] in skills]
     if skill_steps:
@@ -4049,10 +4078,13 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)
                                         or "://" in _subject(request)))
             and (kind in ("chat", "file", "agent", "image", "image-question", "web", "video")
-                 or (kind in ("animate", "movie") and data.get("topic")))
+                 or (kind in ("animate", "movie") and data.get("topic"))
+                 or (kind in ("docx", "pptx") and not files and data.get("topic")))
             and not _CHAT_ONLY.search(text) and (read_only or not _NO_ACTION.search(text))):
         options = {"read_only": True} if read_only else {}
         if selected := _semantic_utility(core, actor, data, cancelled, kind=kind, **options):
+            if kind in ("docx", "pptx") and selected.kind != kind:
+                return direct
             if selected.kind != "chat":
                 # Preserve the native image routes if utility selection failed.
                 if (kind in ("image", "image-question") and isinstance(selected.utility, dict)
@@ -4468,6 +4500,12 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
             if snapshot:
                 check(decision.inherited_files == (snapshot["name"],), "The referenced table changed. Ask again.")
                 _verify_table_source(core, snapshot)
+        if kind in ("docx", "pptx"):
+            snapshots = _previous_office_inputs(latest)
+            check(tuple(source["name"] for source in snapshots) == decision.inherited_files,
+                  "The preceding document sources changed. Attach the files again.")
+            for snapshot in snapshots:
+                _verify_table_source(core, snapshot)
         d["files"] = list(decision.inherited_files)
     if kind == "skill":
         from skill_catalog import routed
@@ -4519,7 +4557,7 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
         check(prior, "Please research the topic in this conversation first.")
     meta=prior["context"] if prior else {}
     previous=bool(prior and prior["state"]=="done" and meta.get("webEvidence") and meta.get("webQuery"))
-    if decision.prior and not (kind == "file" and decision.inherited_files):
+    if decision.prior and not (kind in ("file", "docx", "pptx") and decision.inherited_files):
         check(prior and prior["id"]==decision.prior,"The conversation changed. Ask again.")
     if searched:
         check(anchor is None and decision.question and decision.question==_last_question(prior,searched=True),

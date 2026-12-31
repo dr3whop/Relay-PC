@@ -505,7 +505,7 @@ def slide_sections(body):
     return [s.strip() for s in re.split(r"(?m)^\s*---\s*$", body) if s.strip()]
 
 
-def make_file(name, body, *, pictures=(), sources=()):
+def make_file(name, body, *, pictures=(), sources=(), literal_links=()):
     ext = Path(name).suffix.lower()
     if ext in TEXT:
         return prepare_text(body, ext).encode("utf-8")
@@ -522,7 +522,7 @@ def make_file(name, body, *, pictures=(), sources=()):
         write_xlsx(stream, body)
     elif ext == ".pptx":
         from presentation_export import write_pptx
-        write_pptx(stream, body, pictures, sources)
+        write_pptx(stream, body, pictures, sources, literal_links=literal_links)
     else:
         raise ValueError("Unsupported output type.")
     return stream.getvalue()
@@ -662,14 +662,21 @@ class Desk:
             return dict(kind=kind,name=name,content=prompt,version=version,node=node)
         raise ValueError("Unsupported PC action.")
 
-    def perform(self, plan):
+    def perform(self, plan, *, literal_links=()):
         """Only called by explicit user approval. Never execute model-produced commands."""
         kind=plan["kind"]
         check(not self.offline or kind=="write_file","App launches and workflows are unavailable in offline mode.")
         name=plan["name"]
         if kind=="write_file":
             safe_name(name,OUT_TYPES)
-            filename=self.store(name,make_file(name,plan["content"]))
+            if literal_links:
+                from document_operations import _verify
+
+                raw=make_file(name,plan["content"],literal_links=literal_links)
+                _verify(raw,"pptx",plan["content"],literal_links=literal_links)
+            else:
+                raw=make_file(name,plan["content"])
+            filename=self.store(name,raw)
             return "Created "+filename+" in Relay Files.",filename
         if kind=="open_app":
             check(sys.platform=="win32" and name in APPS, "This action is available on Windows only.")
