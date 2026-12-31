@@ -61,6 +61,33 @@ class SpreadsheetExportTests(TestCase):
         with self.assertRaises(ValueError):
             desk.make_file("bad.xlsx",VERIFIED_PRINT_LOG+"Part,Planned_g,Used_g\nA,2,=SUM(C4)")
 
+    def test_dated_print_report_keeps_full_table_and_charts_only_used_grams(self):
+        from spreadsheet_export import VERIFIED_DATED_LOG
+
+        body = (VERIFIED_DATED_LOG + "Date,Part,Planned_g,Used_g\n"
+                "2026-01-01,Fixture A,120,126\n2026-01-02,Fixture B,80,72\n"
+                "2026-01-03,Fixture C,200,220\n2026-01-04,Fixture D,100,102")
+        raw, sheet = self.export(body)
+        self.assertEqual([cell.value.date() for cell in sheet["F"][1:5]],
+                         [date(2026, 1, day) for day in range(1, 5)])
+        self.assertEqual(sheet.auto_filter.ref, "A1:F5")
+        self.assertEqual([sheet[f"D{i}"].value for i in range(2, 6)],
+                         ["=C2-B2", "=C3-B3", "=C4-B4", "=C5-B5"])
+        cached = load_workbook(BytesIO(raw), data_only=True, read_only=True)
+        try:
+            self.assertEqual([cached.active[f"D{i}"].value for i in range(2, 6)], [6, -8, 20, 2])
+            self.assertEqual([cached.active[f"{column}6"].value for column in "BCDE"], [500, 520, 20, .04])
+        finally:
+            cached.close()
+        chart, = sheet._charts
+        self.assertIsInstance(chart, LineChart)
+        series, = chart.series
+        self.assertEqual(series.cat.numRef.f, "'Report'!$F$2:$F$5")
+        self.assertEqual(series.val.numRef.f, "'Report'!$C$2:$C$5")
+        self.assertEqual([cell.value for cell in sheet["C"][1:5]], [126, 72, 220, 102])
+        with self.assertRaises(ValueError):
+            self.export(body.replace("2026-01-01", "not-a-date"))
+
     def test_formula_preview_distinguishes_uncached_sum_from_empty_cells(self):
         book=Workbook()
         sheet=book.active

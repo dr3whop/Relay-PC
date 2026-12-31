@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Dated print logs.** Add a verified Excel export with native dates, editable variance formulas and a line chart of used grams by date.
+
 - **Cited PowerPoint.** Preserve saved research across same-chat slide requests and use the constrained writer directly for a fixed number of slides.
 
 - **Image extrusion and weather.** Honor a specified STL extrusion thickness. Preserve the city on forecast time follow-ups and show the requested temperature units and available provider time zone.

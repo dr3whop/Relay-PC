@@ -92,6 +92,8 @@ Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [samp
 
 The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
 
+For a dated usage chart, attach one CSV with `Date,Part,Planned_g,Used_g` and ISO dates in Personal Auto. Ask for planned versus used totals, difference formulas, and a line chart of used grams by date. Review the separate workbook before saving.
+
 To save a checked copy, make sure **Verified workbook copies** is enabled under **Settings → Advanced → Privacy & Connections**. In a fresh Chat, attach the workbook alone, select **Calculate print log differences**, review the request and send it. Open the new workbook in **Workspace → Files**. Check for **12 g, 66 g, and 12 g**. The original stays unchanged. [More samples and answer keys](docs/samples/README.md)
 
 ## Domain tools in Chat

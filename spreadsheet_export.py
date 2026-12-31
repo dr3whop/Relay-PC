@@ -9,7 +9,8 @@ from unicodedata import category, east_asian_width
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
-from openpyxl.chart.data_source import AxDataSource, StrRef
+from openpyxl.chart.axis import DateAxis
+from openpyxl.chart.data_source import AxDataSource, NumRef, StrRef
 from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -25,6 +26,7 @@ _ACCENT = "006E68"
 _INK = "152D3B"
 _MIN_WIDTH, _MAX_WIDTH = 14, 56
 VERIFIED_PRINT_LOG = "# relay-verified-print-log\n"
+VERIFIED_DATED_LOG = "# relay-verified-dated-log\n"
 
 
 def _read(body):
@@ -193,6 +195,33 @@ def add_difference_chart(sheet):
     sheet.add_chart(chart, "F2")
 
 
+def add_used_by_date_chart(sheet, last_row):
+    chart = LineChart()
+    chart.title = "Used grams by date"
+    chart.legend = None
+    chart.x_axis = DateAxis(axId=500, crossAx=100, numFmt="yyyy-mm-dd")
+    chart.y_axis.crossAx = 500
+    chart.x_axis.delete = chart.y_axis.delete = False
+    series = _point_series(chart, sheet, value_column=3, last_row=last_row)
+    dates = Reference(sheet, min_col=6, min_row=2, max_row=last_row)
+    series.cat = AxDataSource(numRef=NumRef(f=str(dates)))
+    series.graphicalProperties.line.solidFill = _ACCENT
+    series.smooth = False
+    sheet.add_chart(chart, "H2")
+
+
+def verify_used_by_date_chart(sheet, last_row):
+    charts = sheet._charts
+    check(len(charts) == 1 and isinstance(charts[0], LineChart)
+          and isinstance(charts[0].x_axis, DateAxis) and len(charts[0].series) == 1,
+          "The saved workbook lost its dated line chart.")
+    series = charts[0].series[0]
+    dates = str(Reference(sheet, min_col=6, min_row=2, max_row=last_row))
+    values = str(Reference(sheet, min_col=3, min_row=2, max_row=last_row))
+    check(series.cat and series.cat.numRef and series.cat.numRef.f == dates
+          and series.val and series.val.numRef and series.val.numRef.f == values,
+          "The saved chart must reference the verified dates and used grams.")
+
 def verify_difference_chart(sheet, last_row):
     charts = sheet._charts
     check(len(charts)==1 and isinstance(charts[0],BarChart) and len(charts[0].series)==1,
@@ -237,6 +266,12 @@ def _wrapped_lines(text, available):
 
 def write_xlsx(stream, body):
     """Write the cleaned and size-checked CSV passed by desk.make_file."""
+    if body.startswith(VERIFIED_DATED_LOG):
+        from workbook import compute_differences, inspect_dated_log, write_formula_copy
+
+        rows, dates = inspect_dated_log(body.removeprefix(VERIFIED_DATED_LOG).encode())
+        stream.write(write_formula_copy(compute_differences(rows), dates=dates))
+        return
     if body.startswith(VERIFIED_PRINT_LOG):
         from workbook import compute_differences, inspect_log, write_formula_copy
 
