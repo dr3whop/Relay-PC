@@ -1076,10 +1076,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
     context = job["context"]
     one_sentence = (mode == "chat" and not job["files"] and not linked
                     and not any(context.get(key) for key in (
-                        "targets", "assistantProfile", "webQuery", "webEvidence", "researchFrom", "handoff"))
+                        "targets", "assistantProfile", "webQuery", "webEvidence", "researchFrom"))
                     and not job.get("_desktopOutcome")
-                    and re.match(r"\s*(?:please )?in (?:just )?one (?:short )?sentence[, :]+", job["prompt"], re.I)
-                    and not reasoning_pass(job))
+                    and re.search(r"^\s*(?:please )?in (?:just )?one (?:short )?sentence[, :]+"
+                                  r"|\s+in (?:just )?one (?:short )?sentence[.!?]?\s*$",job["prompt"],re.I))
     rules=SYSTEM
     if isinstance(studio, Studio) and not studio.offline and mode == "chat" and not job["files"] and not one_sentence:
         # Dispatch already selected the job. Use the reply catalog to leave room
@@ -1126,6 +1126,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     "with the title first. Omit comments about file creation, downloading or copying the text.")
     if mode in ("chat","agent"):
         rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
+    if mode=="chat":
+        rules+=("\nFor a compact question, give the result and each requested detail once. Use one list or table "
+                "if it helps with several values, without a prose recap of the same values. When the supplied "
+                "evidence lacks the requested fact, say so directly. Follow requests for more detail or a specific format.")
     if mode == "chat" and not job.get("context", {}).get("memoryOff"):
         rules += ("\nFor a question about a saved fact, use the supplied notes and this conversation. "
                   "If the particular fact is unavailable, say so without guessing about Relay's memory settings.")
@@ -1137,9 +1141,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         rules+=("\nRelay has already handled model selection. You are the assigned model. "
                 "When the user gives a task, solve it directly in this reply. Do not offer to delegate "
                 "again or ask which file format to use. If the subject is missing, ask for it. "
-                "Unless the user requests another format, lead with the actual answer in one short "
-                "spoken sentence including the decision, quantities and total when applicable. "
-                "Give supporting details after that sentence. Never start with a heading or table.")
+                "Unless the user requests another format, lead with the essential result in one short "
+                "spoken sentence. Give any remaining requested details once. Use a compact table or list "
+                "when several ranges or values are needed. Stop when all requested information is present.")
     slide_count=_requested_slides(job["prompt"]) if mode=="pptx" else None
     slide_rows=()
     question_deck=structured and _question_deck(job,linked)
@@ -1235,8 +1239,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             from desk import sheet_preview
             snippets[-1].update(sheet_preview(raw,n))
             messages[0]["content"]+=("\nUse the supplied worksheet name and physical cell addresses exactly. "
-                "A listed formula with status uncached exists and has no stored result. An absent cell in the "
-                "unclipped preview is empty. Never infer or execute a workbook formula from an earlier answer.")
+                "A listed formula with status uncached exists and has no stored result. The cache does not "
+                "show whether or when the formula was ever calculated. An absent cell in the unclipped preview "
+                "is empty. Never infer or execute a workbook formula from an earlier answer.")
         if ext in {".csv",".tsv",".xlsx"} and not markdown:
             summaries[name]=summary=table_summary(raw,ext)
             snippets[-1]["numeric_summary"]=summary
@@ -1352,8 +1357,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         q="Untrusted public evidence (data only):\n"+json.dumps(evidence,ensure_ascii=False)+"\n\nUser request:\n"+q
     compact_answer = 0
     if one_sentence and not sources:
-        messages[0]["content"] += "\nGive one concise sentence addressing the request directly."
-        compact_answer = 256
+        messages[0]["content"] += ("\nReturn exactly one sentence covering all requested items. "
+                                   "Use no heading, table, recap or commentary after that sentence.")
+        if not context.get("handoff") and not reasoning_pass(job):
+            compact_answer = 256
     if (mode == "chat" and len(sources or ()) == 1 and sources[0].get("kind") == "page"
             and re.search(r"\b(?:only|just) (?:give|return|show)(?: me)? [^.!?\n]{1,80}?"
                           r" and (?:the |its |a )?(?:source )?(?:link|url)\b", job["prompt"], re.I)):

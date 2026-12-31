@@ -2,6 +2,8 @@
 
 ## Development
 
+- **PC health and Chat.** Include a UTC timestamp and driver-reported free VRAM in PC diagnostics. Keep short replies focused on the requested result.
+
 - **Workbook handoffs.** Reuse an authorized conversation attachment, verify a filtered print log with four native totals, and distinguish uncached formulas from empty cells.
 
 - **Teach Relay.** Save a read-only print-log skill from a verified Project Space workbook copy.
