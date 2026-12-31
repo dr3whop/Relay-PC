@@ -6,6 +6,12 @@
 
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
 
+- **Focused Python edits.** Preserve unchanged whitespace inside multiline strings and keep existing line endings when applying scoped patches.
+
+- **Repository trials.** Require matching test identities and explicitly selected package initializers before saving automatically.
+
+- **Coding review.** Keep the proposed indentation when lines cross a literal boundary, and require review for green baselines or repairs that reach additional subtests.
+
 - **Expense reconciliation.** Count identical receipts once, preserve signed currency amounts, and separate excluded or incomplete rows in a reviewed Excel copy.
 
 - **Diagram previews.** Download the Mermaid draft from the preceding Chat reply as an HTML preview after reviewing its edges.

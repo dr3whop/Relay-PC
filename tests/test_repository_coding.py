@@ -12,8 +12,60 @@ from tests.test_access import ScriptedStudio
 ORIGINAL = b"def add(a, b):\r\n    return a - b\r\n"
 CORRECT = ORIGINAL.replace(b"a - b", b"a + b")
 TEST = "from maths import add\n# fixed tests"
-FAIL = dict(passed=False, output="AssertionError: expected 9, received 3", count=1)
-PASS = dict(passed=True, output="", count=1)
+FAIL = dict(passed=False, output="AssertionError: expected 9, received 3", count=1, case_digest="a" * 64)
+PASS = dict(passed=True, output="", count=1, case_digest="a" * 64)
+
+
+class FocusedEditTests(TestCase):
+    def edit(self, original, symbol, reply):
+        focus = repository_coding._focus(original, symbol)
+        replacement = repository_coding._replacement({"content": reply}, "stop", symbol, focus[1])
+        return repository_coding._candidate(original, focus, replacement)
+
+    def test_scoped_patch_preserves_multiline_literal_bytes(self):
+        lines = ["class Report:", "    def label(self):", '        prefix = "old"',
+                 '        template = """a', " " * 8, '        b"""', "        return prefix, template", ""]
+        patch = '<<<<<<< SEARCH\n    prefix = "old"\n=======\n    prefix = "new"\n>>>>>>> REPLACE'
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                source = newline.join(lines)
+                expected = source.replace('prefix = "old"', 'prefix = "new"')
+                self.assertEqual(self.edit(source, "Report.label", patch), expected)
+
+    def test_scoped_insertion_preserves_unterminated_top_level_function(self):
+        source = 'def label():\n    message = """start\n   \nend"""\n    return message'
+        patch = ("<<<<<<< SEARCH\n    return message\n=======\n"
+                 "    message += '!'\n    return message\n>>>>>>> REPLACE")
+        self.assertEqual(self.edit(source, "label", patch),
+                         source.replace("    return message", "    message += '!'\n    return message"))
+
+    def test_nested_class_rewrite_preserves_fstring_and_discards_siblings(self):
+        source = ("class Outer:\n\tclass Report:\n\t\t@staticmethod\n\t\tasync def label(value):\n"
+                  '\t\t\treturn f"""{value}\n\t  \nclosing"""\n\tkeep = True\n')
+        reply = ("```python\nimport irrelevant\nclass Report:\n\t@staticmethod\n\tasync def label(value):\n"
+                 '\t\treturn f"""{value + 1}\n\t  \nclosing"""\nextra = True\n```')
+        candidate = self.edit(source, "Outer.Report", reply)
+        self.assertEqual(candidate, source.replace("{value}", "{value + 1}"))
+        compile(candidate, "<focused test>", "exec")
+
+    def test_lines_crossing_literal_boundary_use_the_new_indentation(self):
+        code = ('class Report:\r\n    def label(self):\n        message = "old"\n'
+                '        middle = 1\r\n        last = 2\n        return message\n')
+        literal = code.replace('"old"\n        middle = 1\r\n        last = 2',
+                               '"""old\n    middle = 1\r\n    last = 2"""')
+        code_lines = '    message = "old"\n    middle = 1\n    last = 2'
+        literal_lines = '    message = """old\n    middle = 1\n    last = 2"""'
+        for source, search, replacement, expected, message in (
+            (code, code_lines, literal_lines, literal, "old\n    middle = 1\n    last = 2"),
+            (literal, literal_lines, code_lines, code, "old"),
+        ):
+            with self.subTest(message=message):
+                patch = f"<<<<<<< SEARCH\n{search}\n=======\n{replacement}\n>>>>>>> REPLACE"
+                candidate = self.edit(source, "Report.label", patch)
+                self.assertEqual(candidate, expected)
+                namespace = {}
+                exec(compile(candidate, "<focused test>", "exec"), namespace)
+                self.assertEqual(namespace["Report"]().label(), message)
 
 
 class CodingTests(TestCase):
@@ -197,6 +249,20 @@ class CodingTests(TestCase):
         self.assertEqual(self.source.read_bytes(), raw.replace(b"a - b", b"a + b"))
         self.assertNotIn("# unrelated", str(self.studio.requests))
 
+    def test_focused_retry_keeps_mixed_endings_and_maps_against_latest_draft(self):
+        raw = (b"\xef\xbb\xbfclass Maths:\n    @staticmethod\r\n    def add(a, b):\r\n"
+               b'        note = """start\n        \r\nend"""\n        return a - b\n# outside\r\n')
+        self.source.write_bytes(raw)
+        job = self.submit(symbol="Maths.add", save=True)
+        first = "<<<<<<< SEARCH\n    return a - b\n=======\n    return a * b\n>>>>>>> REPLACE"
+        second = "<<<<<<< SEARCH\n    return a * b\n=======\n    return a + b\n>>>>>>> REPLACE"
+        result = self.process(job, [first, second], [FAIL, FAIL, PASS])
+        self.assertEqual(result["state"], "done", result["error"])
+        expected = raw.replace(b"a - b", b"a + b")
+        self.assertEqual(self.source.read_bytes(), expected)
+        self.assertEqual(self.trials[-1].args[1], expected.decode("utf-8-sig"))
+        self.assertIn("-        return a - b", result["context"]["codeDiff"])
+
     def test_duplicate_search_and_extraneous_model_helpers_never_overwrite_other_lines(self):
         self.source.write_bytes(b"def one(a, b):\n    return a - b\n" + ORIGINAL)
         patch = "<<<<<<< SEARCH\n    return a - b\n=======\n    return a + b\n>>>>>>> REPLACE"
@@ -354,6 +420,103 @@ class CodingTests(TestCase):
         self.assertEqual(result["state"], "failed")
         self.assertIn("Fewer tests", result["error"])
         self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_equal_count_with_changed_test_identity_never_autosaves(self):
+        job = self.submit(save=True)
+        baseline = dict(FAIL, case_digest="a" * 64)
+        candidate = dict(PASS, case_digest="b" * 64)
+        result = self.process(job, [CORRECT.decode()] * 3, [baseline, candidate, candidate, candidate])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("differ from the baseline", result["error"])
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_green_baseline_with_matching_identities_requires_review(self):
+        job = self.submit(save=True)
+        result = self.process(job, [CORRECT.decode()], [PASS, PASS])
+        self.assertEqual(result["state"], "review", result["error"])
+        self.assertIn("original already passed", result["answer"])
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_additional_subtests_require_review_without_consuming_retries(self):
+        job = self.submit(save=True)
+        evidence = (("case", "a" * 64),)
+        baseline = dict(FAIL, case_evidence=evidence)
+        repaired = dict(PASS, case_digest="b" * 64, additional_subtests=True)
+        result = self.process(job, [CORRECT.decode()], [baseline, repaired])
+        self.assertEqual(result["state"], "review", result["error"])
+        self.assertIn("additional subtests", result["answer"])
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_initializer_must_be_selected_for_auto_save_and_is_only_read_when_selected(self):
+        package = self.folder / "helpers"
+        package.mkdir()
+        module = package / self.source.name
+        module.write_bytes(ORIGINAL)
+        initializer = package / "__init__.py"
+        initializer.write_bytes(b"FLAG = True\n")
+        target = "helpers/maths.py"
+        rel_init = "helpers/__init__.py"
+        preview = repository_coding.fs.preview
+        with mock.patch("workspace_files.preview", wraps=preview) as read:
+            with self.assertRaisesRegex(ValueError, "Select the package initializer helpers/__init__.py"):
+                self.submit(path=target, save=True)
+            job = self.submit(path=target)
+            result = self.process(job, [CORRECT.decode()], [FAIL, PASS])
+            self.assertEqual(result["state"], "review", result["error"])
+            self.assertIn("unselected package initializers: " + rel_init, result["answer"])
+            self.assertNotIn(rel_init, [call.args[1] for call in read.call_args_list])
+        self.call("action", action="decline", id=job["id"])
+        selected = self.submit(topic=job["topic"], draft="", requestId="c" * 32,
+                               path=target, save=True, support=[rel_init])
+        result = self.process(selected, [CORRECT.decode()], [FAIL, PASS])
+        self.assertEqual(result["state"], "done", result["error"])
+        self.assertEqual(module.read_bytes(), CORRECT)
+        self.assertTrue(all(trial.kwargs["required_initializers"] == (rel_init,) for trial in self.trials))
+        self.assertEqual(self.trials[-1].args[2][rel_init], "FLAG = True\n")
+        self.assertEqual(self.trials[-1].kwargs["expected_case_digest"], FAIL["case_digest"])
+
+    def test_initializer_added_after_snapshot_invalidates_save_or_approval(self):
+        package = self.folder / "helpers"
+        package.mkdir()
+        module = package / self.source.name
+        module.write_bytes(ORIGINAL)
+        initializer = package / "__init__.py"
+        target = "helpers/maths.py"
+        job = self.submit(path=target)
+        self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        initializer.write_bytes(b"# added after review\n")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.call("action", action="approve", id=job["id"])
+        initializer.unlink()
+
+        def trial(path, source, *args, **kwargs):
+            if source == CORRECT.decode():
+                initializer.write_bytes(b"# added during trial\n")
+                return PASS
+            return FAIL
+
+        job = self.submit(topic=job["topic"], draft="", requestId="c" * 32, path=target, save=True)
+        self.studio.steps = [CORRECT.decode()]
+        with mock.patch("repository_worker.check_candidate", side_effect=trial):
+            self.assertTrue(self.core.process_one())
+        result = self.core.job(job["id"])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("changed", result["error"])
+        self.assertEqual(module.read_bytes(), ORIGINAL)
+        self.assertFalse((self.profile / "Backups").exists())
+
+    def test_auto_save_without_baseline_evidence_falls_back_to_review(self):
+        job = self.submit(save=True)
+        result = self.process(job, [CORRECT.decode()], [dict(FAIL, case_digest=None), PASS])
+        self.assertEqual(result["state"], "review", result["error"])
+        self.assertIn("Matching baseline test identities were unavailable", result["answer"])
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+        self.call("action", action="decline", id=job["id"])
+        job = self.submit(topic=job["topic"], draft="", requestId="c" * 32, path="new.py", save=True)
+        result = self.process(job, ["answer = 42"], [PASS])
+        self.assertEqual(result["state"], "review", result["error"])
+        self.assertIn("Matching baseline test identities were unavailable", result["answer"])
+        self.assertFalse((self.folder / "new.py").exists())
 
     def test_ambiguous_save_is_never_replayed_on_delivery_or_retry(self):
         job = self.submit(save=True)

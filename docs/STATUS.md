@@ -21,6 +21,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 Repository coding binds saves to the reviewed branch and commit. A failed or interrupted save can show the original PC session the recovery tag, relative path and exact backup filename. Windows tests cover synthetic repositories and simulated model responses. See [repository coding save and recovery](BUILD.md#repository-coding-save-and-recovery).
 
+Focused Python edits preserve untouched source lines and multiline string whitespace. Windows fixtures cover LF, CRLF and mixed line endings, including consecutive patches to the same draft. See [focused Python edits](BUILD.md#focused-python-edits).
+
+Automatic saves require a failing baseline assertion, an exact identity match on the passing repair and explicit selection of existing package initializers. Green baselines and repairs that reach additional subtests go to review. Synthetic Python subprocess and queue tests cover the checks. See [repository trial fidelity](BUILD.md#repository-trial-fidelity).
+
 ### Local attachment follow-ups
 
 Personal Auto can reuse the verified attachment group from the preceding completed Chat reply for a read-only follow-up. Relay checks every selected source again before answering. A semantic Chat decision can answer from the preceding reply.
@@ -881,7 +885,7 @@ Run `python -m unittest tests.test_capability_registry tests.test_orchestrator t
 
 ### Code with Relay · December 23
 
-- **Use it.** In Personal, choose [Auto → Code with Relay](APPS.md#code-with-relay). Connect a writable Git clone, name the Python file and optionally provide a unittest file. Review the proposed changes or choose automatic saving for a passing test run. No commit or push.
+- **Use it.** In Personal, choose [Auto → Code with Relay](APPS.md#code-with-relay). Connect a writable Git clone, name the Python file and optionally provide a unittest file. Auto-save requires a failing baseline assertion, a passing repair with matching test identities and the existing package initializers. Relay saves to the working folder.
 - **Windows and local model.** In a disposable clone, Qwen3.5 9B corrected deliberately broken rounding in `text_ratios._answer`. A first version changed unrelated whitespace despite passing. After switching to targeted replacements, the repair matched the original file byte for byte and all seven tests passed again. A new function also passed separate empty, positive and mixed-sign cases.
 - **Retry evidence.** In a second exercise, the expected labels were kept outside the initial model excerpt. The first draft failed. Qwen read the assertion, revised the new file on attempt two and passed the fixed test and four additional inputs. This is a controlled example with one model.
 - **Worker checks.** The Windows worker denied access to an unshared sample file and writes to its copied sources. It rejected skipped and unrelated tests. The calibrated synthetic worker trace observed one loopback control, zero external connection or nonlocal DNS attempts and no lost events. It excludes the browser and local model service.
