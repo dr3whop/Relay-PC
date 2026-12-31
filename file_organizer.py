@@ -6,13 +6,24 @@ moves. Keep the returned receipt and pass it to undo_folder_organization to
 restore moved files. Undo leaves category directories in place.
 """
 
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
 import hashlib
 import math
 import os
 from pathlib import Path
+import re
 import stat
 import time
 
+
+_SIZE = re.compile(
+    r"(?<![\w.,+\-])(?P<amount>[+-]?[0-9]+(?:\.[0-9]+)?)\s*"
+    r"(?P<unit>bytes?|[kmgt]i?b|b)\b", re.I
+)
+_SIZE_MULTIPLIERS = {"b": 1, "byte": 1, "bytes": 1}
+for _power, _prefix in enumerate("kmgt", 1):
+    _SIZE_MULTIPLIERS[_prefix + "b"] = 1000**_power
+    _SIZE_MULTIPLIERS[_prefix + "ib"] = 1024**_power
 
 _DAY_SECONDS = 86400
 _REPOSITORY_MARKERS = (".git", ".hg", ".svn")
@@ -136,6 +147,30 @@ def _sha256(path, expected):
     return digest.hexdigest()
 
 
+def requested_size_threshold(request):
+    """Return the exact inclusive byte floor for one explicit size expression."""
+    sizes = list(_SIZE.finditer(request))
+    if not sizes:
+        return None
+    if len(sizes) != 1:
+        raise ValueError("Specify one minimum file size, such as 1 MiB.")
+    size, = sizes
+    prefix = request[:size.start()].rstrip()
+    if re.search(r"\b(?:less than|at most|up to|under|below|smaller than)\b$", prefix, re.I):
+        raise ValueError("Folder scan filters large files by a minimum size.")
+    exclusive = re.search(r"\b(?:over|above|more than|larger than|greater than)\b$", prefix, re.I)
+    amount = size["amount"]
+    if len(amount) > 30 or amount.startswith("-"):
+        raise ValueError("Specify a non-negative file size within the supported range.")
+    with localcontext() as context:
+        context.prec = 50
+        count = Decimal(amount) * _SIZE_MULTIPLIERS[size["unit"].lower()]
+        if count > 2**63 - 1:
+            raise ValueError("Specify a smaller minimum file size.")
+        return int(count.to_integral_value(rounding=ROUND_FLOOR)) + 1 if exclusive else int(
+            count.to_integral_value(rounding=ROUND_CEILING))
+
+
 def scan_directory_health(target_dir, *, large_bytes=100 * 1024**2, stale_days=90):
     """Report regular files at least large_bytes or older than stale_days.
 
@@ -151,11 +186,14 @@ def scan_directory_health(target_dir, *, large_bytes=100 * 1024**2, stale_days=9
     cutoff = time.time() - stale_days * _DAY_SECONDS
     report = {
         "target_dir": str(root), "large_files": [], "stale_files": [],
-        "duplicate_groups": [], "errors": [],
+        "duplicate_groups": [], "errors": [], "minimum_size_bytes": large_bytes,
+        "file_count": 0, "total_bytes": 0,
     }
     by_size = {}
     for path, info in _regular_files(root, report["errors"], recursive=True):
         entry = {"path": str(path), "size_bytes": info.st_size, "modified_at": info.st_mtime}
+        report["file_count"] += 1
+        report["total_bytes"] += info.st_size
         if info.st_size >= large_bytes:
             report["large_files"].append(entry)
         if info.st_mtime < cutoff:
@@ -253,6 +291,48 @@ def plan_folder_organization(target_dir, apply=False):
                 _report_error(result["errors"], source, exc)
             else:
                 result["completed_moves"].append(move)
+    return result
+
+
+def preview_duplicate_cleanup(target_dir, keep_file):
+    """Compare top-level files with a named original. Never propose moves or apply changes."""
+    if not keep_file or any(character in keep_file for character in "/\\:"):
+        raise ValueError("Name the exact file to keep in the selected folder.")
+    root = _organization_root(target_dir)
+    result = {"target_dir": str(root), "dry_run": True, "moves": [], "completed_moves": [],
+              "skipped": [], "errors": [], "duplicate_candidates": [], "potential_reclaim_bytes": 0}
+    inventory = dict(_regular_files(root, result["errors"], recursive=False))
+    original = root / keep_file
+    if original not in inventory:
+        raise ValueError("The file to keep must be a visible regular file in the selected folder.")
+    baseline = inventory.pop(original)
+    original_identity = _file_identity(baseline)
+    digest = _sha256(original, original_identity)
+    result["keep_file"] = str(original)
+    result["sha256"] = digest
+    largest = None
+    for path, info in inventory.items():
+        identity = _file_identity(info)
+        if identity == original_identity:
+            result["skipped"].append({"path": str(path), "reason": "Shares the original file identity"})
+            continue
+        if info.st_size == baseline.st_size:
+            try:
+                duplicate = _sha256(path, identity) == digest
+            except OSError as exc:
+                _report_error(result["errors"], path, exc)
+                continue
+            if duplicate:
+                result["duplicate_candidates"].append({"path": str(path), "size_bytes": info.st_size})
+                if info.st_nlink == 1:
+                    result["potential_reclaim_bytes"] += info.st_size
+                continue
+        if largest is None or info.st_size > largest["size_bytes"]:
+            largest = {"path": str(path), "size_bytes": info.st_size}
+    if _file_identity(original.lstat()) != original_identity:
+        raise OSError("The original changed during the preview.")
+    if largest:
+        result["largest_other_file"] = largest
     return result
 
 

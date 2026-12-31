@@ -11,6 +11,8 @@ from unittest.mock import patch
 from file_organizer import (
     _move_file,
     plan_folder_organization,
+    preview_duplicate_cleanup,
+    requested_size_threshold,
     scan_directory_health,
     undo_folder_organization,
 )
@@ -74,6 +76,34 @@ class FileOrganizerTests(unittest.TestCase):
             report = scan_directory_health(self.root)
         self.assertEqual([{"path": str(first), "error": "Denied"}], report["errors"])
         self.assertEqual([str(second), str(third)], report["duplicate_groups"][0]["paths"])
+
+    def test_requested_size_preserves_units_and_boundary(self):
+        self.assertEqual(1048576, requested_size_threshold("at least 1 MiB"))
+        self.assertEqual(1048577, requested_size_threshold("larger than 1 MiB"))
+        self.assertEqual(1500000, requested_size_threshold("files at least 1.5 MB"))
+        self.assertIsNone(requested_size_threshold("find duplicates"))
+        for request in ("under 1 MiB", "between 1 and 2 MiB and 300 bytes", "at least -2 KiB"):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                requested_size_threshold(request)
+
+    def test_duplicate_preview_keeps_named_original_even_if_it_sorts_last(self):
+        original = self.write("z original.txt", b"keep")
+        copy = self.write("a copy.txt", b"keep")
+        distinct = self.write("different.txt", b"else")
+        large = self.write("large.bin", b"x" * 20)
+        nested = self.write("nested/ignored.txt", b"keep")
+        result = preview_duplicate_cleanup(self.root, original.name)
+        self.assertEqual(str(original), result["keep_file"])
+        self.assertEqual([{"path": str(copy), "size_bytes": 4}], result["duplicate_candidates"])
+        self.assertEqual(4, result["potential_reclaim_bytes"])
+        self.assertEqual({"path": str(large), "size_bytes": 20}, result["largest_other_file"])
+        self.assertTrue(result["dry_run"])
+        self.assertFalse(result["moves"] or result["completed_moves"] or result["errors"])
+        self.assertEqual(b"keep", original.read_bytes())
+        self.assertEqual(b"keep", copy.read_bytes())
+        self.assertEqual(b"else", distinct.read_bytes())
+        self.assertEqual(b"keep", nested.read_bytes())
+        self.assertFalse((self.root / "Documents").exists())
 
     def test_scan_validates_arguments(self):
         with self.assertRaises(ValueError):

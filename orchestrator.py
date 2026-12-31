@@ -2884,7 +2884,8 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
             return "Attach a .3mf or .gcode file, or quote its filename from this workspace’s Files.", None
         return _print_result(core, job, arguments)["message"], None
     if kind in ("folder_scan", "folder_plan"):
-        from file_organizer import plan_folder_organization, scan_directory_health
+        from file_organizer import (plan_folder_organization, preview_duplicate_cleanup,
+                                    requested_size_threshold, scan_directory_health)
         quoted = re.search(r"""["'`]([a-z]:[\\/][^"'`\r\n]+)["'`]""", prompt, re.I)
         bare = re.search(r"\b([a-z]:[\\/][^\r\n]+)$", prompt, re.I)
         target = quoted[1] if quoted else bare[1].rstrip(".!?") if bare else ""
@@ -2894,14 +2895,44 @@ def execute_utility(core, job, *, cancelled=lambda: False, stage=lambda _: None,
         if not target and re.search(r"\b(?:my|the) downloads(?: folder)?[.!?]*$", _request(prompt), re.I):
             target = str(Path.home() / "Downloads")
         check(target, 'Include a local folder path in quotes, for example "C:\\Users\\You\\Downloads".')
+        request = prompt.replace(target, "", 1)
         try:
             if kind == "folder_scan":
-                result = scan_directory_health(target)
+                minimum = requested_size_threshold(request)
+                check(minimum is not None or not arguments.get("minimum_size"),
+                      "Specify the minimum file size and unit in your request.")
+                result = (scan_directory_health(target, large_bytes=minimum)
+                          if minimum is not None else scan_directory_health(target))
                 duplicates = len(result["duplicate_groups"])
                 group_label = "group" if duplicates == 1 else "groups"
-                counts = (f"{duplicates} duplicate {group_label}, {len(result['large_files'])} large "
-                          f"files, {len(result['stale_files'])} stale files")
+                large, stale = (len(result[key]) for key in ("large_files", "stale_files"))
+                counts = (f"{duplicates} duplicate {group_label}, {large} large file{'s' if large != 1 else ''}, "
+                          f"{stale} stale file{'s' if stale != 1 else ''}")
                 heading = f"Folder scan results: {counts}. Errors: {len(result['errors'])}."
+                if minimum is not None:
+                    heading += f" Minimum size: {minimum:,} bytes."
+                for entry in result["large_files"][:5]:
+                    heading += f"\n- {Path(entry['path']).name}: {entry['size_bytes']:,} bytes."
+                for group in result["duplicate_groups"][:5]:
+                    if "paths" in group:
+                        names = ", ".join(Path(path).name for path in group["paths"][:5])
+                        heading += f"\n- Exact duplicates: {names} ({group['size_bytes']:,} bytes each)."
+            elif keep_file := arguments.get("keep_file"):
+                check(re.search(r"(?<![\w./\\:-])" + re.escape(keep_file) + r"(?![\w/\\-]|\.[\w.])",
+                                request, re.I),
+                      "Include the exact filename to keep in your request.")
+                result = preview_duplicate_cleanup(target, keep_file)
+                candidates = result["duplicate_candidates"]
+                heading = (f"Dry run. Keep {Path(result['keep_file']).name}. "
+                           f"Found {len(candidates)} exact duplicate candidate"
+                           f"{'' if len(candidates) == 1 else 's'}. "
+                           f"Potential space savings: {result['potential_reclaim_bytes']:,} bytes. "
+                           "No files were moved or deleted.")
+                for entry in candidates[:5]:
+                    heading += f"\n- {Path(entry['path']).name}: {entry['size_bytes']:,} bytes."
+                if largest := result.get("largest_other_file"):
+                    heading += (f"\n- Largest other file: {Path(largest['path']).name} "
+                                f"({largest['size_bytes']:,} bytes).")
             else:
                 result = plan_folder_organization(target, apply=False)
                 heading = f"Dry run proposed {len(result['moves'])} moves. No files were moved."
