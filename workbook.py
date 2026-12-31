@@ -44,7 +44,7 @@ class Report:
     total: Decimal
 
 
-def _xlsx_rows(raw, width):
+def _xlsx_rows(raw, width, *, sheet_name="Report", summary=False, maker=False):
     """Read literal cells only. Do not trust the worksheet's declared dimensions."""
     check(isinstance(raw, bytes) and 0 < len(raw) <= SIZES, "Choose an XLSX file up to 8 MB.")
     try:
@@ -53,9 +53,14 @@ def _xlsx_rows(raw, width):
     except Exception:
         raise ValueError("Select a readable, unencrypted XLSX print log.") from None
     try:
-        check(book.sheetnames == ["Report"] and len(book.worksheets) == 1
-              and book.worksheets[0].sheet_state == "visible", "Use one visible sheet named Report.")
-        sheet = book.worksheets[0]
+        if maker and book.sheetnames == ["Print log"]:
+            sheet_name = "Print log"
+        expected = ["Report", "Summary"] if summary else [sheet_name]
+        check(book.sheetnames == expected and all(s.sheet_state == "visible" for s in book.worksheets),
+              "Use one visible sheet named Report or Print log." if maker else
+              "The checked copy must contain the Report and Summary sheets." if summary else
+              "Use one visible sheet named Report.")
+        sheet = book[sheet_name]
         height = sheet.max_row
         sheet.reset_dimensions()
         rows = []
@@ -68,7 +73,15 @@ def _xlsx_rows(raw, width):
             if cells is None:
                 break
             index = len(rows) + 1
-            check(index <= MAX_ROWS + (2 if width == 4 else 1), "The print log exceeds 10,000 parts.")
+            limit = MAX_ROWS + (7 if sheet_name == "Summary" else 2 if width == 4 or sheet_name == "Print log" else 1)
+            check(index <= limit,
+                  "The print log exceeds 10,000 parts.")
+            if (sheet_name == "Print log" and index > 1 and len(cells) in (2, 3)
+                    and cells[0].data_type == "s" and cells[0].value == "Material rate USD/g"
+                    and cells[1].data_type == "n" and cells[1].value is not None
+                    and (len(cells) == 2 or cells[2].value is None)):
+                rows.append((cells[0].value, cells[1].value, None))
+                continue
             check(len(cells) == width and all(
                 getattr(cell, "row", None) == index and cell.column == column
                 and cell.data_type == ("s" if index == 1 or column == 1 else "n")
@@ -104,9 +117,29 @@ def inspect_log(raw, ext=".xlsx", *, expected_sha256=None):
     check(ext in (".csv", ".xlsx"), "Use an XLSX or CSV print log.")
     lines = _csv_rows(raw) if ext == ".csv" else _xlsx_rows(raw, 3)
     check(lines and lines[0] == HEADERS, "Use the headers Part, Planned_g and Used_g in that order.")
-    check(len(lines) > 1, "Include at least one part below the headers.")
+    return _parts(lines[1:])
+
+
+def project_input(raw, ext):
+    """Read the standard format or the exact Maker layout for a reviewed project report."""
+    if ext != ".xlsx":
+        return inspect_log(raw, ext), None
+    lines = _xlsx_rows(raw, 3, maker=True)
+    if lines and lines[0] == HEADERS:
+        return _parts(lines[1:]), None
+    check(len(lines) >= 3 and lines[0] == ("Part", "Planned grams", "Actual grams")
+          and lines[-1][0] == "Material rate USD/g" and lines[-1][2] is None
+          and re.fullmatch(r"[0-9]{1,4}(?:[.][0-9]{1,6})?", str(lines[-1][1])),
+          "Use the Maker print-log headers and a final literal Material rate USD/g row.")
+    rate = Decimal(str(lines[-1][1]))
+    check(rate > 0, "Use a positive material rate.")
+    return _parts(lines[1:-1]), rate
+
+
+def _parts(lines):
+    check(0 < len(lines) <= MAX_ROWS, "Use 1 to 10,000 parts.")
     rows = []
-    for i, (part, planned, used) in enumerate(lines[1:], 2):
+    for i, (part, planned, used) in enumerate(lines, 2):
         check(isinstance(part, str) and part.strip() and len(part) <= 120 and not CONTROL.search(part),
               f"Use a part name of 1 to 120 characters in A{i}.")
         for col, value in (("B", planned), ("C", used)):
@@ -210,7 +243,27 @@ def _xlsx_bytes(book):
     return result.getvalue()
 
 
-def write_copy(report, *, chart=False):
+def project_summary(report, rate):
+    """Ordered literal metrics. Net shares use signed differences and a positive net denominator."""
+    with localcontext() as ctx:
+        ctx.prec = 32
+        rows = [
+            ("Planned grams", report.planned), ("Actual grams", report.used),
+            ("Net excess grams", report.total),
+            ("Positive-only excess grams", sum((max(Decimal(0), d) for d in report.differences), Decimal(0))),
+        ]
+        if rate is not None:
+            cost = (report.used * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            check(cost < Decimal("10000000000000"), "The material cost exceeds Excel's exact cents range.")
+            rows.extend((("Material rate USD/g", rate), ("Actual material cost USD", cost)))
+        if report.total > 0:
+            rows.extend((f"Row {row.row} ({row.part}) share of net excess (%)",
+                         (difference * 100 / report.total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                        for row, difference in zip(report.rows, report.differences))
+        return tuple(rows)
+
+
+def write_copy(report, *, chart=False, project=False, rate=None):
     """Stage a new workbook in memory. Never copy source formulas, macros, or links."""
     check(report == compute_differences(report.rows), "The print log report changed before export.")
     book = Workbook()
@@ -233,12 +286,21 @@ def write_copy(report, *, chart=False):
             cell.fill = PatternFill(fill_type="solid", fgColor=bg)
     if chart:
         add_difference_chart(sheet)
+    if project:
+        summary = book.create_sheet("Summary")
+        summary.append(("Metric", "Value"))
+        for label, value in project_summary(report, rate):
+            summary.append((label, value))
+        summary.column_dimensions["A"].width = 42
+        summary.column_dimensions["B"].width = 24
+        for cell in summary[1]:
+            cell.font = Font(bold=True)
     return _xlsx_bytes(book)
 
 
-def verify_copy(raw, expected, *, chart=False):
+def verify_copy(raw, expected, *, chart=False, project=False, rate=None):
     """Reopen the staged or saved XLSX and independently verify every value."""
-    rows = _xlsx_rows(raw, 4)
+    rows = _xlsx_rows(raw, 4, summary=project)
     check(len(rows) == len(expected.rows) + 2 and rows[0] == OUTPUT_HEADERS,
           "The saved print log has unexpected headers or rows.")
     with localcontext() as ctx:
@@ -258,6 +320,11 @@ def verify_copy(raw, expected, *, chart=False):
         check(last[0] == "Total" and totals == (planned, used, extra)
               == (expected.planned, expected.used, expected.total) and used - planned == extra,
               "The saved print log totals failed verification.")
+    if project:
+        summary = _xlsx_rows(raw, 2, sheet_name="Summary", summary=True)
+        check(summary and summary[0] == ("Metric", "Value")
+              and tuple((key, Decimal(str(value))) for key, value in summary[1:]) == project_summary(expected, rate),
+              "The saved workbook summary failed verification.")
     if chart:
         book = load_workbook(BytesIO(raw), keep_links=False)
         try:

@@ -67,7 +67,7 @@ What improved separates verified print-log results from graded first drafts and 
 
 ### Verified print-log reports
 
-Start a report in Today from a print-log CSV or XLSX in the current Workspace. The PC and each paired browser see reports from their own session. Relay rechecks the source before publishing verified totals and recovers one interrupted read or calculation. [Build and verification](BUILD.md#verified-print-log-reports)
+Start a report in Today from a print-log CSV or XLSX in the current Workspace. The PC and each paired browser see reports from their own session. A named Project Space on the PC can explicitly save a separate checked workbook. Relay rechecks the source and verifies the saved file before linking it in the reply. Restart finishes a previously registered, byte-matching copy and sends uncertain publication to review. [Build and verification](BUILD.md#verified-print-log-reports)
 
 ### Reviewed watches
 

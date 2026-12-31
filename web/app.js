@@ -3953,6 +3953,7 @@ function openGoalReport(){
     <option value="">Choose a print log</option>${files.map(file=>`<option value="${esc(file.name)}">${esc(file.name)}</option>`).join('')}
     </select></label>
     <p>Relay checks planned and used grams. Follow the three verified steps in Today.</p>
+    ${namedProject()?'<label class="check"><input type="checkbox" name="saveCopy"> Save a separate checked workbook in this project</label>':''}
     <button type="submit" class="primary">Start report</button><p id="goalReportStatus" role="status"></p></form>`,'goalReport');
   const form=$('goalReportForm'),button=form.querySelector('button'),status=$('goalReportStatus');
   let previous='',requestId='';
@@ -3961,13 +3962,15 @@ function openGoalReport(){
     if(button.disabled||ticket!==session||data?.workspace?.version!==revision)return;
     const name=form.elements.source.value;
     if(!name)return;
-    if(name!==previous){
-      previous=name;
+    const saveCopy=form.elements.saveCopy?.checked===true;
+    const selection=JSON.stringify([name,saveCopy]);
+    if(selection!==previous){
+      previous=selection;
       requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
     }
     button.disabled=true;status.textContent='Starting the report…';
     try{
-      const result=await api('goal-report',{name,requestId});
+      const result=await api('goal-report',{name,requestId,...(saveCopy?{saveCopy:true}:{})});
       if(form.isConnected&&ticket===session&&data?.workspace?.version===revision){
         await navigate('chat',result.topic);
       }
