@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Cited PowerPoint.** Preserve saved research across same-chat slide requests and use the constrained writer directly for a fixed number of slides.
+
 - **Image extrusion and weather.** Honor a specified STL extrusion thickness. Preserve the city on forecast time follow-ups and show the requested temperature units and available provider time zone.
 
 - **Maker tools.** Show stored nozzle diameter and layer height in slicer replies, route spool capacity and nozzle recommendations correctly, and accept rectangular blocks as solid CAD boxes.
