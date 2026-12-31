@@ -87,8 +87,10 @@ formatted as measure (units) | label=number | label=number with no chart prefix.
 For a picture use one exhibit string formatted as image_number | descriptive alt text.
 Use only relevant supplied pictures. Never invent numbers, links or picture references.
 Use at most one short point alongside an exhibit. For each slide, write two conversational
-sentences in notes that explain the evidence or offer a concrete example, unless asked
-to omit notes. Cite supporting source numbers in notes like [1] when sources are supplied.
+sentences in notes that support the visible slide, unless asked to omit notes.
+Preserve each stage's dates, milestones and any condition that must be met before it starts.
+When the request calls for supplied resource links, copy each relevant URL exactly in that
+slide's notes. Cite verified numbered sources as [1] only when numbered evidence is supplied.
 Use plain strings, no format prefixes, Markdown or separator lines. Relay builds the file.
 For a requested table and chart, use two separate slides with the same complete set of values.
 Example shapes only: "layout":"table","exhibit":["Group | Count","A | 5","B | 3"]
@@ -165,6 +167,7 @@ class Slide:
     reference_links: dict = field(default_factory=dict)
     footer: str = ""
     footer_links: dict = field(default_factory=dict)
+    supplied_links: dict = field(default_factory=dict)
     picture: int = 0
     alt: str = ""
     table: list = field(default_factory=list)
@@ -410,6 +413,7 @@ def _box(slide, role, rect, strings, size, color, *, bold=False, bullets=False, 
 
 _LINKED_SOURCES_VERSION = "Relay-linked-sources-1"
 _CITATION_MARKER = re.compile(r"\[\d{1,2}\]")
+_FOOTER_MARKER = re.compile(r"\[(?:L)?\d{1,2}\]")
 
 
 def _citation_footers(pages, sources):
@@ -432,6 +436,24 @@ def _citation_footers(pages, sources):
                 page.footer = " · ".join([page.footer or "Sources", *missing])
 
 
+def _supplied_link_footer(pages, literal_links):
+    markers = [[] for page in pages]
+    for i, url in enumerate(dict.fromkeys(literal_links), 1):
+        check(public_link(url), "A supplied presentation link is unsafe.")
+        # Keep a supplied link with the slide that uses it when possible.
+        literal = re.compile(r"(?<![^\s(<\[])" + re.escape(url) + r"(?=$|[\s.,)\]])")
+        index = next((n for n, page in enumerate(pages) if any(
+            literal.search(line) for line in (*page.points, *page.notes))), len(pages)-1)
+        marker = f"[L{i}]"
+        markers[index].append(marker)
+        pages[index].footer_links[marker] = url
+        pages[index].supplied_links[f"{marker} {url}"] = url
+    for page, entries in zip(pages, markers):
+        if entries:
+            heading = "Supplied links " + " ".join(entries)
+            page.footer = f"{page.footer}  |  {heading}" if page.footer else heading
+
+
 def _link_footer(shape, text, links):
     if not links:
         return
@@ -440,7 +462,7 @@ def _link_footer(shape, text, links):
     for run in paragraph.runs:
         paragraph._p.remove(run._r)
     start = 0
-    for match in _CITATION_MARKER.finditer(text):
+    for match in _FOOTER_MARKER.finditer(text):
         url = links.get(match.group())
         if not url:
             continue
@@ -458,24 +480,26 @@ def _link_footer(shape, text, links):
 def _notes(page):
     rows = []
     if page.notes:
-        rows.append(("Notes", False))
-        rows.extend((s, True) for s in page.notes)
-    if page.references:
-        if rows:
-            rows.extend([("", False)]*2)
-        rows.append(("Sources", False))
-        rows.extend((s, True) for s in page.references)
+        rows.append(("Notes", False, None))
+        rows.extend((s, True, None) for s in page.notes)
+    for title, entries, links in (
+            ("Sources", page.references, page.reference_links),
+            ("Supplied links (not opened)", page.supplied_links, page.supplied_links)):
+        if entries:
+            if rows:
+                rows.extend([("", False, None)]*2)
+            rows.append((title, False, None))
+            rows.extend((s, True, links.get(s)) for s in entries)
     return rows
 
 
 def _write_notes(slide, page):
-    rows = _notes(page)
-    for i, (line, item) in enumerate(rows):
+    for i, (line, item, url) in enumerate(_notes(page)):
         frame = slide.notes_slide.notes_text_frame
         p = frame.add_paragraph() if i else frame.paragraphs[0]
         p.text = line
-        if i >= len(rows) - len(page.references) and line in page.reference_links:
-            p.runs[0].hyperlink.address = page.reference_links[line]
+        if url:
+            p.runs[0].hyperlink.address = url
         _font(p, 12, INK, not item)
         if item:
             _bullet(p, 15)
@@ -687,13 +711,14 @@ def check_draft(body, picture_count, rows=()):
         _add(deck.slides.add_slide(deck.slide_layouts[6]), page, i, len(parts), pictures)
 
 
-def write_pptx(stream, body, pictures=(), sources=()):
+def write_pptx(stream, body, pictures=(), sources=(), *, literal_links=()):
     parts = slide_sections(body)
     check(1 <= len(parts) <= 30, "Decks need 1–30 slides.")
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
     pages = [parse(part, pictures, sources) for part in parts]
     _citation_footers(pages, sources)
+    _supplied_link_footer(pages, literal_links)
     deck.core_properties.version = _LINKED_SOURCES_VERSION
     for i, page in enumerate(pages, 1):
         if i == 1:
@@ -708,12 +733,13 @@ def _read_chart(chart):
     return (kind, series.name, [c.label for c in chart.plots[0].categories], list(series.values))
 
 
-def verify(deck, body, pictures=(), sources=()):
+def verify(deck, body, pictures=(), sources=(), *, literal_links=()):
     parts = slide_sections(body)
     check(len(deck.slides) == len(parts) > 0, "The slide count changed.")
     pages = [parse(part, pictures, sources) for part in parts]
     if deck.core_properties.version == _LINKED_SOURCES_VERSION:
         _citation_footers(pages, sources)
+    _supplied_link_footer(pages, literal_links)
     for n, (slide, page) in enumerate(zip(deck.slides, pages), 1):
         error = f"Slide {n} failed verification."
         cover = _cover(page, n, len(parts))
@@ -744,14 +770,14 @@ def verify(deck, body, pictures=(), sources=()):
         links = [r.hyperlink.address for p in frame.paragraphs for r in p.runs if r.hyperlink.address] if frame else []
         footer_links = [r.hyperlink.address for shape in slide.shapes if shape.name == "Sources"
                         for p in shape.text_frame.paragraphs for r in p.runs if r.hyperlink.address]
-        expected_links = [page.footer_links[marker] for marker in _CITATION_MARKER.findall(page.footer)
+        expected_links = [page.footer_links[marker] for marker in _FOOTER_MARKER.findall(page.footer)
                           if marker in page.footer_links]
         check(footer_links == expected_links, error)
         check(text == expected and tables == ([page.table] if page.table else [])
               and charts == ([page.chart] if page.chart else [])
               and images == ([(pictures[page.picture-1].data, page.alt)] if page.picture else [])
-              and notes == "\n".join(s for s,_ in _notes(page))
-              and links == list(page.reference_links.values()), error)
+              and notes == "\n".join(line for line, _, _ in _notes(page))
+              and links == [*page.reference_links.values(), *page.supplied_links.values()], error)
         if page.takeaways:
             check(any(shape.name == "Executive takeaways" for shape in slide.shapes), error)
         if page.diagram:

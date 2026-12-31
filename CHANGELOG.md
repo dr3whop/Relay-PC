@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Attachment follow-ups.** Ask for a CSV selection when several attachments leave routing unclear. Reuse verified local sources for Word or PowerPoint conversion and label the literal HTTPS links the user asked to include.
+
 - **Knowledge Vault.** Keep pending answers and citations mounted during a same-project Library inventory refresh.
 
 - **CSV follow-ups.** Reopen a verified adjacent CSV for source questions after Excel export or an exact filename clarification.

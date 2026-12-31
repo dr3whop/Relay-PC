@@ -1292,6 +1292,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             log("Calculated "+str(summary["rows"])+" rows in "+name)
         else:
             log("Read "+name)
+    if mode == "chat" and len(files) > 1 and all(ext == ".csv" for _, ext, _ in files.values()):
+        messages[0]["content"] += (
+            "\nKeep independent CSV results labeled by filename. Combine them only when the user requests "
+            "a combined result. When the user asks about one unspecified source, ask which file to use "
+            "or report the results separately.")
     if any("checked_print_log" in summary for summary in summaries.values()):
         messages[0]["content"] += (
             "\nUse checked_print_log for any reported print-log differences and percentages. "

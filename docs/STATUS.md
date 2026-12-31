@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local attachment follow-ups
+
+Personal Auto can reuse verified attachments from the preceding turn for a requested Word document or PowerPoint deck. Eligible HTTPS links copied from local material are labeled as supplied links. Ambiguous CSV selection can ask which attachment to read.
+
 ### Vault answers during Library refresh
 
 Changing the current Library inventory preserves an in-flight Vault answer for the same account and project. The answer and citation remain scoped to that project.

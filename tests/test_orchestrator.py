@@ -3944,6 +3944,58 @@ class Jobs(TestCase):
             self.assertIn("Uncached. No stored result to verify.", row["answer"])
         self.web.assert_not_called()
 
+    def test_multi_csv_routing_fallback_names_the_files_and_separate_option(self):
+        from orchestrator import UtilityRouting
+
+        names = [self.core.upload(name, b"Part,Units\nTray,5\n", "owner")
+                 for name in ("count east.csv", "count west.csv")]
+        failed = UtilityRouting(answer="No route matched.", fallback="pass_3_audit")
+        with mock.patch("orchestrator._utility_steps", return_value=failed):
+            ticket = self.submit("Which quantity should we use from this run?", files=names)
+        row = self.utility_result(ticket, "route_message")
+        self.assertIn("Which CSV file", row["answer"])
+        self.assertIn("separately", row["answer"])
+        for name in names:
+            self.assertIn(name, row["answer"])
+
+    def test_slide_handoff_reuses_adjacent_snapshot_and_filters_literal_links(self):
+        from orchestrator import UtilityRouting
+        from presentation_media import literal_links
+
+        allowed = "https://example.com/preparation"
+        raw = (f"Preparation starts this week. Resource {allowed}\n"
+               "file:///private/fixture\njavascript:https://example.com/forbidden\n"
+               "https://user:test@example.com/forbidden\n").encode()
+        name = self.core.upload("rollout.txt", raw, "owner")
+        earlier = self.finish(self.submit("Summarize the local rollout notes.", files=[name]), "Rollout summary.")
+        topic = earlier["topic"]
+        request = "Turn those notes into a PowerPoint and make the supplied URLs clickable."
+
+        def select(core, model, prompt, context, names, cancelled, **options):
+            self.assertIn("pptx", names)
+            self.assertIn("rollout.txt", context)
+            return UtilityRouting(({"tool": "pptx", "arguments": {}},))
+
+        path = self.core.desk.root / "Files" / name
+        with mock.patch("orchestrator._utility_steps", side_effect=select):
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "attachment changed"):
+                self.submit(request, topic=topic)
+            path.write_bytes(raw)
+            ticket = self.submit(request, topic=topic)
+        job = self.core.job(ticket["id"])
+        self.assertEqual((job["mode"], job["files"]), ("pptx", [name]))
+        self.assertEqual(literal_links(self.core, job), (allowed,))
+        self.core.cancel_task(job["id"])
+
+        word_source = self.finish(self.submit("Give the exact figures in the attached brief.", files=[name]),
+                                  "Preparation timing.")
+        with mock.patch("orchestrator._utility_steps", return_value=UtilityRouting(
+                ({"tool": "docx", "arguments": {}},))):
+            word = self.submit("Turn that brief into a separate Word handoff.", topic=word_source["topic"])
+        word_job = self.core.job(word["id"])
+        self.assertEqual((word_job["mode"], word_job["files"]), ("docx", [name]))
+
     def test_csv_followups_bind_an_adjacent_original_after_export_and_an_exact_name(self):
         from orchestrator import UtilityRouting
 
