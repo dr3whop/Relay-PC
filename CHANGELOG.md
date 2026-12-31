@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Local diagnostics.** Compare attached configurations by filename, with syntax locations for invalid originals. Identify the missing file and failing frame in Python tracebacks.
+
 - **PC health and Chat.** Include a UTC timestamp and driver-reported free VRAM in PC diagnostics. Keep short replies focused on the requested result.
 
 - **Workbook handoffs.** Reuse an authorized conversation attachment, verify a filtered print log with four native totals, and distinguish uncached formulas from empty cells.

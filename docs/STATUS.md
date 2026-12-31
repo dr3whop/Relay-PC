@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local file diagnostics
+
+Config comparisons report whether each attached original parses. Single-file formatting still creates a separate download. A Python missing-file traceback identifies the reported target, the last frame and the path to check.
+
 ### PC diagnostics and concise replies
 
 PC health reports the UTC sample time and free VRAM when the driver supplies it. Short chat answers put the requested values in one place and honor an explicit one-sentence format.

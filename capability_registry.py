@@ -205,8 +205,12 @@ TOOLS = {
     "pdf_markdown": _tool("Extract the text layer of an attached PDF into Markdown.", file=_FILE,
         output="Markdown extracted from the PDF text layer.", scope="Image-only pages require OCR outside this tool.",
         downstream=()),
-    "validate_config": _tool("Check and format structured JSON or YAML configuration.", file=_FILE, text=_TEXT,
-        output="Validation findings in Chat and a downloadable formatted JSON or YAML file for valid configuration.", scope="Reads supplied configuration without applying it.",
+    "validate_config": _tool(
+        "Validate JSON or YAML syntax. Report parse errors and compare which attached config files load as supplied. "
+        "Use file=all for multiple attachments.",
+        file=("string", "Exact attached filename for one config, or all to validate attached configs together."),
+        text=_TEXT,
+        output="File-specific validation findings for the supplied attachments. One input can produce a formatted download.", scope="Reads supplied configuration without applying it.",
         downstream=()),
     "service_probe": _tool("Check whether an explicitly named local service is responding, such as LM Studio or ComfyUI.", url=_URL,
         output="A plain-English summary of the local service response and its HTTP status when available.", scope="Probes an explicitly supplied local service.",
@@ -284,7 +288,7 @@ TOOLS = {
         output="Loudness measurements or a downloadable mastered copy.", scope="Uses supplied WAV or MP3 audio and preserves the source.",
         downstream=()),
     "log_doctor": _tool("Diagnose a Python exception traceback or local application log and explain the likely failure.", file=_FILE, text=_TEXT,
-        output="Likely exception cause and remediation guidance.", scope="Reads the supplied log without executing commands.",
+        output="Likely exception cause and first check, with the missing file and traceback frame when present.", scope="Reads the supplied log without executing commands.",
         downstream=()),
     "backup_packager": _tool("Package this PC’s Relay state into a backup archive or verify an attached Relay backup ZIP.", file=_FILE,
         output="A local backup ZIP or an archive verification report.", scope="Uses this PC's Relay state or the attached archive. Verification does not restore it.",
