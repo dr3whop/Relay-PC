@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Print-log briefings and Media Gallery
+
+Print-log briefings use checked row differences and each part’s own denominator. Media Gallery opens in named PC projects and lists that project’s files.
+
 ### Scanned PDFs and scaled STL fit
 
 PC Chat reads scanned PDF pages through local Windows OCR and cites physical pages. STL fit questions compare the scaled bounds as oriented. A save request produces a separate verified artifact.

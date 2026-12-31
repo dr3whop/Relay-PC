@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Briefings and Media Gallery.** Ground print-log briefings in checked per-row percentages. Open Media Gallery in the selected PC project.
+
 - **Scanned PDFs and STL fit.** Use Windows OCR for scanned PDF attachments in PC Chat with physical page references. Report hypothetical STL fit and save a separate verified copy on request.
 
 - **Prompt refinement and connection status.** Return a copy-ready prompt and show the last saved connection checks in response to natural status questions.

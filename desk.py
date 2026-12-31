@@ -336,10 +336,21 @@ def table_summary(raw, ext):
                         continue
                     sums[j] += x
                     counts[j] += 1
-            return {"rows": used, "truncated": limit, "scope": "First sheet, row 1 headers, up to 50 columns and 10000 data rows. Numeric cells only, US separators. XLSX uses cached values.",
+            summary = {"rows": used, "truncated": limit, "scope": "First sheet, row 1 headers, up to 50 columns and 10000 data rows. Numeric cells only, US separators. XLSX uses cached values.",
                     "columns": [{"name": n, "numbers": k, "sum": str(s) if k else None,
                                  "mean": str(round(s / k, 5)) if k else None}
                                  for n,k,s in zip(names, counts, sums)]}
+            if (not limit and 0 < used <= 32 and ext in (".csv", ".xlsx")
+                    and names == ["Part", "Planned_g", "Used_g"]):
+                # Attach verified row differences and distinct denominators as
+                # reference data instead of relying on the model to redo math.
+                # The strict print-log parser rejects cached/formula cells,
+                # malformed rows, clipped inputs and other unsupported layouts.
+                from workbook import print_log_row_summary
+                checked = print_log_row_summary(raw, ext)
+                if checked is not None:
+                    summary["checked_print_log"] = checked
+            return summary
         finally:
             rows.close()
 

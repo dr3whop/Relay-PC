@@ -88,7 +88,7 @@ Ask a question about Relay in Personal Chat or Auto, such as “Can I use Relay 
 
 ## Check a spreadsheet
 
-Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Ask **“Which part used the most extra filament? Show the cells and the math.”**
+Open a new **Chat** in **Personal**, leave **Auto** on and attach only the [sample print log](docs/samples/print-log.xlsx). Briefings from a small, complete literal print log use each part’s own planned weight for its percentage. Ask **“Which part used the most extra filament? Show the cells and the math.”**
 
 The **parts tray** used 306 g against a 240 g plan. On the **Report** sheet, subtract `B3` from `C3` to get **66 g**. That accounts for 73.3% of the 90 g overrun across all three parts.
 
@@ -114,7 +114,7 @@ Open **Settings → Advanced → Models & Reasoning**. To switch from Qwen4 35B 
 
 Start a request directly in **Today** or open **Chat** for a conversation. The desktop rail and the iPhone bottom bar both lead to Today, Chat and Workspace. Open Settings to manage appearance. [Workspace guide](docs/WORKSPACE.md#in-the-app)
 
-Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.
+Start in **Chat** and choose **What can Relay do?** for a tour. A sample starter adds the bundled print log and a draft for review. **Workspace** shows files and saved output by category. On the PC, **Media gallery** shows the selected project's media and Office files. **Settings** opens in Simple. Use **Advanced** for model and system controls, or **Ctrl+K** to find actions such as Tasks and Library.
 
 ### Chat tool results
 
