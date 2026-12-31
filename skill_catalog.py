@@ -114,7 +114,14 @@ def _source(core,session,project,job_id):
     receipts=core.many("SELECT capability,receipt,state FROM report_goal_steps WHERE goal=? ORDER BY ordinal",job_id)
     if tuple(row["capability"] for row in receipts)==goal_ledger.STEPS and all(
             row["state"]=="verified" and re.fullmatch("[a-f0-9]{64}",row["receipt"] or "") for row in receipts):
-        check(receipts[-1]["receipt"]==sha256(job["answer"].encode()).hexdigest(),"The report changed after verification.")
+        if job["output"]:
+            saved=goal_ledger.verified_copy_receipt(core,job_id,project)
+            check(saved["name"]==job["output"] and saved["answer"]==job["answer"],
+                  "The report changed after verification.")
+            expected=saved["sha256"]
+        else:
+            expected=sha256(job["answer"].encode()).hexdigest()
+        check(receipts[-1]["receipt"]==expected,"The report changed after verification.")
         return "print",{}
     utility=job["context"].get("chatUtility")
     if project==projects.OWNER and isinstance(utility,dict) and utility.get("tool")=="folder_plan" and job["output"]:
