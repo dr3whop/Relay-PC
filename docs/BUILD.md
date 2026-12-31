@@ -1364,6 +1364,12 @@ In Chat, `web/app.js:updateJumpLatest` shows the jump button when the message vi
 
 Run `node --test tests/test_appearance.js tests/test_assistant_center.js tests/test_shell_experience.js`, `Check.cmd --no-pause` and `python tests/mobile_webkit_audit.py`. Use `--today-edge` for 1440×900 and 1280×800. Verify paired iPhone behavior over private HTTPS separately. **Use previous layout** in PC Appearance restores the prior shell on this browser. Reverting the shell commit needs no data migration.
 
+## Windows connection code
+
+`relay.py:serve` opens the local sign-in page and gives the Windows tray a callback for the current PC code. The tray's child process in `noca_win/tray.py` requests the code over the private pipes only when the operator opens **Show connection code**. A request identifier matches replies before the native dialog can use them. **Copy code** puts the code on the Windows clipboard at the operator's request. The browser takes the code through the existing sign-in form. Phone QR behavior, session expiry and code rotation use the existing authentication path.
+
+Offline and preview launches offer a sign-in-only tray menu. Windows can show a separate sign-in window when the tray is disabled or unavailable. Launches with both `RELAY_NO_TRAY=1` and `RELAY_NO_BROWSER=1` suppress the interactive sign-in UI for unattended checks. Run `python -m unittest tests.test_quick_tray tests.test_offline_launchers`, the paired WebKit audit, and `Check.cmd --no-pause`. Verify the real tray action and clipboard in Chrome and Edge with normal, minimized and background launches. Revert the tray, launcher and sign-in page changes together if needed. Profiles require no migration.
+
 ## Recovery Center
 
 [Center.dispatch](../recovery_center.py) consumes a signed-in PC session and reviewed action token. [Relay.serve](../relay.py) runs a due backup after closing the listener, workers and database. It reuses [source_update.preserve](../source_update.py) and the reviewed Git or installer payload to record hashes, SQLite schema and revision. A failed attempt leaves the verified backup and current profile available. [recovery_drill.drill](../recovery_drill.py) restores to a disposable folder, blocks external actions and checks its own loopback listener and mapped project files.

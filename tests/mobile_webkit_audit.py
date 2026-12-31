@@ -1,5 +1,6 @@
 """Run the iPhone layout matrix against an isolated Relay or a running PC copy."""
 import argparse
+from getpass import getpass
 from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,10 +101,12 @@ def api(base, headers, route, data=None):
 
 @contextmanager
 def target(options):
-    if options.pin_file:
-        import re
-        pin = re.search(r"PC unlock code: (\d{10})", options.pin_file.read_text(
-            encoding="utf-8", errors="replace"))[1]
+    if options.installed:
+        if not sys.stdin.isatty():
+            raise ValueError("Run the installed audit from an interactive console.")
+        pin = getpass("PC unlock code from the Relay tray: ").strip()
+        if len(pin) != 10 or not pin.isascii() or not pin.isdecimal():
+            raise ValueError("Enter the ten-digit PC unlock code.")
         yield options.url.rstrip("/"), pin, None
         return
     import relay
@@ -1205,7 +1208,7 @@ def run(options, base, pin, core):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--url",default="http://127.0.0.1:8765")
-    parser.add_argument("--pin-file",type=Path,help="Private Relay startup log for installed verification")
+    parser.add_argument("--installed",action="store_true",help="Prompt privately for the installed PC unlock code")
     parser.add_argument("--width",type=int,choices=[width for width,_ in SIZES])
     parser.add_argument("--today-edge",action="store_true",help="Check Today on a desktop Microsoft Edge channel")
     args=parser.parse_args()

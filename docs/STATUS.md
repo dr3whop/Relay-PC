@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Windows sign-in
+
+The Relay tray offers **Show connection code** and **Copy code** for the current PC launch. The browser gives local sign-in instructions and continues to show separate pairing instructions on a phone.
+
 ### Paired iPhone Chat
 
 When scrolled back in Chat, the jump-to-latest chevron sits above the composer. The paired WebKit layout audit covers its position, composer resizing, and tap behavior in both themes at six iPhone viewport sizes.

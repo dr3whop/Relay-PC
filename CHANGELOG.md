@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Windows sign-in.** Open **Show connection code** from the Relay system tray and copy the current PC code into the browser, including when the launcher is minimized.
+
 - **iPhone Chat.** Jump to the latest message with a down-chevron above the composer when you have scrolled back.
 
 - **Verified workbook copies.** Save a separate checked report in a named Project Space. A restart verifies and reopens the original registered copy after an interrupted publication.

@@ -97,7 +97,8 @@ class RestartRouteTests(IsolatedAsyncioTestCase):
 
 class RestartLifecycleTests(TestCase):
     def test_server_requests_exit_then_closes_worker_and_socket_before_respawn(self):
-        core = mock.Mock(offline=True, improvements=None, pin="sample")
+        core = mock.Mock(offline=True, improvements=None, pin="0123456789", tray_drafts=None)
+        core.desk.tray_hotkey.return_value = "Ctrl+/"
         core.recovery.due.return_value = False
         server = mock.Mock(should_exit=False)
         handles = mock.Mock()
@@ -116,9 +117,21 @@ class RestartLifecycleTests(TestCase):
               mock.patch.object(relay.uvicorn, "Server", return_value=server),
               mock.patch.object(relay, "restart_process", handles.respawn),
               mock.patch.object(relay.sys, "argv", ["relay.py"]),
-              mock.patch("builtins.print")):
+              mock.patch.dict(relay.os.environ, RELAY_NO_TRAY="0"),
+              mock.patch("noca_win.tray.start", return_value=handles.tray) as start_tray,
+              mock.patch("builtins.print") as console):
             relay.serve()
 
+        before_shutdown = [mock.call.worker.start()]
+        before_close = []
+        if relay.os.name == "nt":
+            self.assertEqual(start_tray.call_args.kwargs, {"mode": "connection"})
+            self.assertEqual(start_tray.call_args.args[-1](), core.pin)
+            before_shutdown.append(mock.call.worker.desk.tray_hotkey())
+            before_close.append(mock.call.tray.join(2))
+        else:
+            start_tray.assert_not_called()
+        self.assertNotIn(core.pin, str(console.call_args_list))
         self.assertEqual(handles.mock_calls,
-                         [mock.call.worker.start(), mock.call.worker.recovery.due(), mock.call.worker.close(worker_timeout=10),
-                          mock.call.socket.close(), mock.call.respawn()])
+                         [*before_shutdown, mock.call.worker.recovery.due(), mock.call.worker.close(worker_timeout=10),
+                          *before_close, mock.call.socket.close(), mock.call.respawn()])

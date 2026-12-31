@@ -1,13 +1,18 @@
+import io
+import json
 import subprocess
 import sys
 import tempfile
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import live_desktop
+from noca_win import tray
 from noca_win.tray import Drafts
-from relay import Relay
+from relay import LOCAL, Relay, make_app
+from starlette.testclient import TestClient
 
 
 class QuickTrayTest(unittest.TestCase):
@@ -49,7 +54,7 @@ with patch('builtins.__import__', guarded):
 
     with patch.object(window_control, 'native', side_effect=AtNativeStartup):
         try:
-            tray._run('', None, None, None, 'Ctrl+/')
+            tray._run('', None, None, None, 'Ctrl+/', lambda: '')
         except AtNativeStartup:
             pass
         else:
@@ -60,6 +65,77 @@ with patch('builtins.__import__', guarded):
         result = subprocess.run([sys.executable, '-E', '-s', '-B', '-c', script],
                                 capture_output=True, text=True, timeout=12)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_current_code_only_travels_in_the_reply_pipe(self):
+        child = SimpleNamespace(stdout=iter([
+            '{"id":1,"operation":"connection_code"}',
+            '{"id":2,"operation":"connection_code"}',
+        ]), wait=lambda **_:0, poll=lambda:0)
+
+        class ReplyPipe(io.StringIO):
+            def close(self):
+                if not self.closed:
+                    self.contents = self.getvalue()
+                    super().close()
+
+        child.stdin = replies = ReplyPipe()
+        stopping = Event()
+        with (patch.object(tray.subprocess,"Popen") as popen,
+              patch.object(tray.subprocess,"CREATE_NO_WINDOW",0,create=True),
+              patch.object(tray,"print",create=True) as console):
+            popen.return_value.__enter__.return_value = child
+            worker = tray.start(LOCAL,None,stopping,None,"Ctrl+/",
+                                iter(("0123456789","9987654321")).__next__,mode="connection")
+            worker.join(4)
+            stopping.set()
+            self.assertFalse(worker.is_alive())
+            self.assertEqual([json.loads(line) for line in replies.contents.splitlines()],[
+                {"id":1,"answer":"0123456789"},{"id":2,"answer":"9987654321"},
+            ])
+            self.assertNotIn("0123456789",str(popen.call_args))
+            console.assert_not_called()
+
+    def test_delayed_code_reply_cannot_become_a_draft_key(self):
+        with patch.object(tray.Thread,"start"):
+            link = tray._TrayLink(Event())
+        link.responses.put({"id":1,"answer":"0123456789"})
+        link.responses.put({"id":2,"answer":"fixture-draft"})
+        link.request_id = 1
+        with patch.object(tray,"print",create=True) as write:
+            self.assertEqual(link.add("Review a draft"),"fixture-draft")
+            self.assertNotIn("0123456789",str(write.call_args))
+        for invalid in (None,1234567890,"１２３４５６７８９０","123456789"):
+            with patch.object(link,"request",return_value=invalid):
+                self.assertEqual(link.connection_code(),"")
+
+    def test_sign_in_does_not_serve_the_code_and_preserves_its_lifecycle(self):
+        with tempfile.TemporaryDirectory() as folder, patch("relay.secrets.randbelow",side_effect=[12345,54321]):
+            core = Relay(folder)
+            try:
+                with TestClient(make_app(core),base_url=LOCAL) as client:
+                    headers = {"Origin":LOCAL,"X-Relay":"1"}
+                    for path in ("/","/app.js","/api/health","/api/connection_code"):
+                        self.assertFalse(core.pin.encode() in client.get(path).content)
+                    response = client.post("/api/login",headers=headers,json={"code":core.pin})
+                    self.assertEqual(response.status_code,200)
+                    token = response.json()["token"]
+                    expires = core.auth("desktop",token)["expires"]
+                    with patch("relay.time.time",return_value=expires):
+                        self.assertFalse(core.auth("desktop",token))
+                with self.assertRaises(ValueError):
+                    core.login("paired-fixture",core.pin)
+                first = core.pin
+            finally:
+                core.close()
+
+            other = Relay(folder)
+            try:
+                self.assertNotEqual(first,other.pin)
+                with self.assertRaisesRegex(ValueError,"Incorrect or expired code"):
+                    other.login("desktop",first)
+                self.assertTrue(other.login("desktop",other.pin)["token"])
+            finally:
+                other.close()
 
     def test_short_lived_draft_expires(self):
         drafts = Drafts()

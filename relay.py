@@ -3402,10 +3402,11 @@ def serve():
         except Exception:
             print("Improve Relay is unavailable. Check Git and the source installation.")
     core.start()
-    print("\n    RELAY    |    Local assistant\n\nOpen "+LOCAL+"\nPC unlock code: "+core.pin+
-          "\nKeep this window open. Ctrl+C stops Relay.\nLocal files: "+str(core.desk.files)+"\n")
+    print("\n    RELAY    |    Local assistant\n\nOpen "+LOCAL+
+          "\nFor the PC unlock code, open Show connection code from the Relay tray icon.\n"
+          "Keep this window open. Ctrl+C stops Relay.\nLocal files: "+str(core.desk.files)+"\n")
     if not previous_restart and not core.offline and not os.getenv("RELAY_NO_BROWSER"):
-        threading.Timer(1,lambda:webbrowser.open(LOCAL+"/#join="+core.pin)).start()
+        threading.Timer(1,lambda:webbrowser.open(LOCAL+"/")).start()
     restarting=False
 
     async def request_restart():
@@ -3428,11 +3429,15 @@ def serve():
         server=uvicorn.Server(uvicorn.Config(make_app(core,request_restart),host="127.0.0.1",port=PORT,workers=1,
              http="h11",ws="none",proxy_headers=False,access_log=False,log_level="warning",
              server_header=False,limit_concurrency=35,timeout_keep_alive=6,timeout_graceful_shutdown=10))
-        if os.name=="nt" and not core.offline and not sys.argv[1:] and os.getenv("RELAY_NO_TRAY")!="1":
+        no_tray = os.getenv("RELAY_NO_TRAY") == "1"
+        if os.name == "nt" and not (no_tray and os.getenv("RELAY_NO_BROWSER")):
             from noca_win.tray import Drafts, start as start_tray
 
-            core.tray_drafts=Drafts()
-            tray_worker=start_tray(LOCAL,core.tray_drafts,core.stopping,change_from_tray,core.desk.tray_hotkey())
+            tray_mode = "window" if no_tray else "connection" if core.offline or sys.argv[1:] else "full"
+            if tray_mode == "full":
+                core.tray_drafts = Drafts()
+            tray_worker = start_tray(LOCAL, core.tray_drafts, core.stopping, change_from_tray,
+                                     core.desk.tray_hotkey(), lambda: core.pin, mode=tray_mode)
         server.run(sockets=[srv])
     finally:
         backup = restarting and not (core.improvements and core.improvements.handoff) and core.recovery.due()
