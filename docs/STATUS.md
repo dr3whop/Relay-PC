@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Filtered print-log totals
+
+Personal Auto Chat calculates combined planned, used and overage values from the named retained rows of one attached print log. The reply cites original cells.
+
 ### YAML and Feature Packs readiness
 
 Normal startup and Core Base setup install the YAML parser. Feature Packs and Personal Chat share read-only package, local API and saved device checks.

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Filtered print logs.** Calculate combined planned, used and overage totals after applying named row inclusions or exclusions in Personal Auto Chat.
+
 - **YAML and Feature Packs.** Include YAML validation in normal setup and show measured readiness alongside pack enablement.
 
 - **Briefings and Media Gallery.** Ground print-log briefings in checked per-row percentages. Open Media Gallery in the selected PC project.

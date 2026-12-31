@@ -8,7 +8,7 @@ from unittest import TestCase, mock
 
 from openpyxl import load_workbook
 
-from evidence import Percentage, verify_print_log
+from evidence import Percentage, filtered_totals, verify_print_log
 from workbook import compute_differences, inspect_log
 
 
@@ -46,6 +46,25 @@ class EvidenceTests(TestCase):
         self.assertEqual(same.evidence, facts)
         self.assertFalse(ask("Total planned and used grams.").evidence.percentages)
         self.assertEqual((SAMPLES / "print-log.csv").read_bytes(), CSV)
+
+    def test_filtered_totals_recompute_retained_rows_and_reject_uncertain_names(self):
+        for selection in ({"exclude": ["Parts tray"]},
+                          {"include": ["Cable guides", "Spool adapter"], "exclude": ["Parts tray"]}):
+            result = filtered_totals("Keep Cable guides and Spool adapter. Leave Parts tray out.",
+                                     "sample.csv", CSV, selection)
+            self.assertIn("360 g planned · 384 g used · 24 g over plan (6.7%)", result)
+            self.assertIn("B2 planned 160 g · C2 used 172 g", result)
+            self.assertIn("B4 planned 200 g · C4 used 212 g", result)
+            self.assertNotIn("Row 3", result)
+        for selection in ({}, {"exclude": ["Parts"]}, {"exclude": ["Parts tray"], "include": ["Parts tray"]},
+                          {"include": ["Cable guides"]}, {"exclude": ["Parts tray", 3]}):
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                filtered_totals("Leave Parts tray out.", "sample.csv", CSV, selection)
+        with self.assertRaisesRegex(ValueError, "unique part names"):
+            filtered_totals("Leave Tray out.", "sample.csv", HEADER + b"Tray,10,11\nTRAY,20,25",
+                            {"exclude": ["Tray"]})
+        self.assertIn("0 g planned", filtered_totals(
+            "Just Zero.", "sample.csv", HEADER + b"Zero,0,5\nTray,20,25", {"include": ["Zero"]}))
 
     def test_largest_share_compares_both_bases_and_cites_exact_sheet_and_cells(self):
         result = verify_print_log(COMPARE, "changed name.XLSX", XLSX)
