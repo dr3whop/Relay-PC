@@ -145,12 +145,12 @@ TOOLS = {
         downstream=('mesh_repair',)),
     "folder_scan": _tool("Inspect a directory for duplicate, large or stale files. Honor an explicit minimum file size.",
         folder=_FOLDER, minimum_size=("string", "Verbatim minimum file size and unit from the request, if supplied."),
-        output="Duplicate, large or stale file findings. Uses the requested minimum file size when supplied.",
-        scope="Reads an explicitly supplied local directory.", downstream=('folder_plan',)),
+        output="Duplicate, large and stale files.",
+        scope="Reads the supplied local folder.", downstream=('folder_plan',)),
     "folder_plan": _tool("Draft a folder cleanup. When the user names a file to keep, preview its exact duplicates and preserve that original.",
         folder=_FOLDER, keep_file=("string", "Exact top-level basename explicitly named as the file to keep. Omit for a category move preview."),
-        output="A dry-run category move plan or exact duplicate candidates for a named original.",
-        scope="Reads an explicitly supplied local directory. Does not move or delete files.", downstream=()),
+        output="Dry-run moves or exact duplicate candidates.",
+        scope="Reads the named folder. No changes.", downstream=()),
     "clipboard_history": _tool("Personal PC clipboard and screenshot history. Action list shows recent captures, show reads one, "
                                 "clear forgets them, and capture runs local OCR on an attached screenshot with an optional next action on its extracted text. Diagnose uses a stored "
                                 "traceback, preflight uses stored dimensions including adjacent OCR results, and research reads a stored public HTTPS link.",

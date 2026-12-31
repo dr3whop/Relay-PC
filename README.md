@@ -363,8 +363,8 @@ Use these tools to check printers, devices, files and PC status.
 | `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
 | `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
 | `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
-| `folder_scan` | Duplicate, large or stale file findings. Uses the requested minimum file size when supplied. Reads an explicitly supplied local directory. | folder_plan |
-| `folder_plan` | A dry-run category move plan or exact duplicate candidates for a named original. Reads an explicitly supplied local directory. Does not move or delete files. | — |
+| `folder_scan` | Duplicate, large and stale files. Reads the supplied local folder. | folder_plan |
+| `folder_plan` | Dry-run moves or exact duplicate candidates. Reads the named folder. No changes. | — |
 | `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
 | `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
 | `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |
