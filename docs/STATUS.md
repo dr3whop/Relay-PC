@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Local verification contracts
+
+Personal Auto keeps signed ping receipts tied to the original attachment and labeled delivery fields. Sandbox reviews run a requested chain once. Developer A/B measurement and API workflow inspection remain local Python workflows.
+
 ### Verified diagnostic readbacks
 
 Read-only status selection remains available when a request rules out changes. Saved route measurements show their source and time, and local documentation lookup can search saved merge subjects.

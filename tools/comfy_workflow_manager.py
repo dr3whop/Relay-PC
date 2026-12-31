@@ -80,7 +80,7 @@ def inspect_workflow(workflow):
             for node_id, inputs in samplers.items()
         },
         "latent_images": {
-            node_id: {field: inputs[field] for field in _DIMENSION_FIELDS if field in inputs}
+            node_id: {field: inputs[field] for field in (*_DIMENSION_FIELDS, "batch_size") if field in inputs}
             for node_id, inputs in latents.items()
         },
     })

@@ -27,6 +27,20 @@ _TIMESTAMP = re.compile(r"(?:0|[1-9][0-9]{0,11})", re.ASCII)
 _ROUTE_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}", re.ASCII)
 
 
+_CHAT_TIMESTAMP = re.compile(r"\btimestamp\b\s*[:=]?\s*((?:0|[1-9][0-9]{0,11}))(?![0-9A-Za-z_])", re.I|re.ASCII)
+_CHAT_SIGNATURE = re.compile(
+    r"\bsignature\b\s*[:=]?\s*((?:sha256=)?[a-fA-F0-9]{64})(?![0-9A-Za-z_])", re.I|re.ASCII)
+
+
+def chat_transport_fields(prompt):
+    """Read one pair of clearly labeled delivery fields without authenticating it."""
+    timestamps = _CHAT_TIMESTAMP.findall(prompt)
+    signatures = _CHAT_SIGNATURE.findall(prompt)
+    if len(timestamps) == len(signatures) == 1:
+        return {"timestamp": timestamps[0], "signature": signatures[0]}
+    return {}
+
+
 class WebhookRejected(ValueError):
     """A rejected delivery with a machine-readable reason in code."""
 
