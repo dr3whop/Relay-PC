@@ -106,6 +106,8 @@ difference() {
     "cylinder": (dict(diameter=20, height=20), "cylinder(d=diameter, h=height);"),
 }
 
+_PART_ALIASES = {"block": "box", "rectangular block": "box", "rectangular_block": "box"}
+
 _GUIDANCE = (
     "Install OpenSCAD 2021.01 or newer from https://openscad.org/downloads.html. "
     "Add openscad.exe to PATH or install it under Program Files, then rerun the "
@@ -154,6 +156,7 @@ def _source(part, values):
 
 def generate_scad(part, **parameters):
     """Return editable source. Accepted part names and dimensions are in _TEMPLATES."""
+    part = _PART_ALIASES.get(part, part)
     return _source(part, _parameters(part, parameters))
 
 
@@ -357,6 +360,7 @@ def render_scad(output_dir, source, *, timeout=60):
 
 def generate_part(output_dir, part, *, timeout=60, **parameters):
     """Generate and export a named part. The timeout applies to each OpenSCAD call."""
+    part = _PART_ALIASES.get(part, part)
     values = _parameters(part, parameters)
     primitive = (part, values) if part in ("box", "cylinder", "plate") else None
     return _export(output_dir, _source(part, values), primitive, timeout)

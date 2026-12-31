@@ -243,7 +243,7 @@ TOOLS = {
         downstream=()),
     "stl_cad_generator": _tool("Build a new downloadable STL from a measured solid shape or render an attached "
                                "OpenSCAD design to STL. Use plate for a flat blank, cylinder for a round solid, "
-                               "and box for a rectangular solid. Separate this from inspecting printer settings "
+                               "and box for a rectangular solid or block. Separate this from inspecting printer settings "
                                "or repairing an existing STL or 3MF.",
                                file=_FILE, part=("string", "Supported template name, such as plate, box, cylinder, "
                                                         "mounting_bracket, cable_clip, enclosure, gridfinity_bin, or cylindrical_adapter."),
@@ -283,6 +283,7 @@ TOOLS = {
                               "List inventory or compare available grams by spool ID, color or AMS slot with G-code or 3MF consumption.",
                               file=_FILE, color=("string", "Spool color supplied by the user."),
                               spool_id=("string", "Known inventory spool identifier."),
+                              material=("string", "Filament type explicitly stated for the selected spool."),
                               ams_slot=("integer", "Exact explicit one-based AMS slot, from 1 to 4."),
                               grams=("number", "Required filament mass in grams."),
         output="Spool inventory or estimated remaining material and shortfall.", scope="Uses local spool records and supplied job estimates.",

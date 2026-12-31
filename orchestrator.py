@@ -789,7 +789,8 @@ _HELP_QUESTION = re.compile(
     r"\b(?:how|what|where|which|whether|why|can i|could i|does|do you|can you|could you|"
     r"are you|is there|is it|should i|would i|will it)\b", re.I)
 _HELP_SETUP = re.compile(
-    r"\b(?:setup|set up|install\w*|start\w*|configur\w*|enabl\w*|connect\w*|"
+    r"\b(?:setup|set up|install\w*|start(?:s|ed)?|starting(?!\s+(?:\w+\s+)?(?:settings|points?)\b)|"
+    r"configur\w*|enabl\w*|connect\w*|"
     r"link\w*|pair\w*|use|access|(?:get|getting) started)\b", re.I)
 _HELP_MOBILE_QUESTION = re.compile(
     r"^(?:(?:can|could|may|would) (?:i|we)\b|how (?:can|could|do|would) (?:i|we)\b|"
@@ -3748,7 +3749,8 @@ def _explicit_file_inspection(prompt, files):
     if suffix == ".zip" and re.match(r"^(?:verify|validate|check|inspect)\b[^.!?]*\bbackup\s+zip\b", prompt, re.I):
         return dict(tool="backup_packager", arguments={"file": files[0]})
     if (suffix in _SLICED_PRINT_TYPES and re.match(
-            r"^(?:preflight\b|(?:check|inspect)\b[^.!?]*\b(?:TPU|AMS)\b|this (?:is|uses)\b[^.!?]*\bTPU\b)",
+            r"^(?:preflight\b|(?:check|inspect)\s+(?:(?:the|this|attached)\s+)*(?:TPU|AMS)\b"
+            r"|this (?:is|uses)\b[^.!?]*\bTPU\b)",
             prompt, re.I) and re.search(r"\b(?:P1S|AMS|TPU)\b", prompt, re.I)):
         arguments = {"action": "preflight", "file": files[0]}
         if slot := re.search(r"\bAMS slot ([1-4]|one|two|three|four)\b", prompt, re.I):
