@@ -3,6 +3,7 @@ from collections import OrderedDict
 import ctypes
 from ctypes import wintypes
 import json
+from pathlib import Path
 import secrets
 import subprocess
 import sys
@@ -15,8 +16,13 @@ import spotlight_bar as spotlight
 
 _HOTKEYS = spotlight.HOTKEYS
 _TRAY_MESSAGE = 0x8000 + 46
-_TASKBAR = 0x0205
 _HOTKEY = 0x0312
+_ICON_ID = 1
+_WINDOW_CLASS = 'RelayNotificationWindow'
+_MENU_ITEMS = (
+    ('status', 'Status'), ('open', 'Open Relay'), ('code', 'Show connection code'),
+    (None, ''), ('restart', 'Restart Relay'), ('quit', 'Quit'),
+)
 
 
 class Drafts:
@@ -51,10 +57,46 @@ class _NotifyIcon(ctypes.Structure):
                 ('dwInfoFlags', wintypes.DWORD), ('guidItem', ctypes.c_ubyte * 16), ('hBalloonIcon', wintypes.HICON)]
 
 
+class _NotificationWindowClass(ctypes.Structure):
+    _fields_ = [('style', wintypes.UINT), ('procedure', ctypes.c_void_p),
+                ('class_extra', ctypes.c_int), ('window_extra', ctypes.c_int),
+                ('instance', wintypes.HINSTANCE), ('icon', wintypes.HICON),
+                ('cursor', wintypes.HANDLE), ('background', wintypes.HBRUSH),
+                ('menu', wintypes.LPCWSTR), ('name', wintypes.LPCWSTR)]
+
+
+class _NotificationId(ctypes.Structure):
+    _fields_ = [('size', wintypes.DWORD), ('window', wintypes.HWND), ('id', wintypes.UINT),
+                ('guid', ctypes.c_ubyte * 16)]
+
+
+def _notification_action(wparam, lparam, versioned):
+    if versioned:
+        if (lparam >> 16) & 0xffff != _ICON_ID:
+            return None
+        event = lparam & 0xffff
+        if event == 0x007B:  # WM_CONTEXTMENU
+            return 'menu'
+        if event in (0x0400, 0x0401):  # NIN_SELECT, NIN_KEYSELECT
+            return 'summon'
+        return None
+    if wparam == _ICON_ID:
+        if lparam == 0x0205:  # WM_RBUTTONUP
+            return 'menu'
+        if lparam == 0x0202:  # WM_LBUTTONUP
+            return 'summon'
+    return None
+
+
 class _WinTray:
-    def __init__(self, root, hotkey):
+    def __init__(self, root, hotkey, full):
         self.user = user = ctypes.WinDLL('user32', use_last_error=True)
         self.shell = ctypes.WinDLL('shell32', use_last_error=True)
+        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.kernel.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        self.kernel.GetModuleHandleW.restype = wintypes.HINSTANCE
+        self.shell.Shell_NotifyIconGetRect.argtypes = [ctypes.POINTER(_NotificationId), ctypes.POINTER(wintypes.RECT)]
+        self.shell.Shell_NotifyIconGetRect.restype = ctypes.c_long
         self.shell.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NotifyIcon)]
         self.shell.Shell_NotifyIconW.restype = wintypes.BOOL
         user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
@@ -64,6 +106,22 @@ class _WinTray:
         user.SetWindowPos.restype = wintypes.BOOL
         user.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
         user.LoadIconW.restype = wintypes.HICON
+        user.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user.LoadImageW.restype = wintypes.HANDLE
+        user.DestroyIcon.argtypes = [wintypes.HICON]
+        user.RegisterClassW.argtypes = [ctypes.POINTER(_NotificationWindowClass)]
+        user.RegisterClassW.restype = wintypes.WORD
+        user.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+        user.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user.DefWindowProcW.restype = ctypes.c_ssize_t
+        user.CreatePopupMenu.restype = wintypes.HMENU
+        user.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
+        user.DestroyMenu.argtypes = [wintypes.HMENU]
+        user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user.TrackPopupMenu.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+                                        ctypes.c_int, wintypes.HWND, ctypes.c_void_p]
+        user.TrackPopupMenu.restype = wintypes.UINT
         user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
                                         ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                         wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p]
@@ -77,6 +135,7 @@ class _WinTray:
         user.DispatchMessageW.restype = ctypes.c_ssize_t
         self.panel = user.GetAncestor(root.winfo_id(), 2)
         self.hotkey = hotkey
+        self.items = _MENU_ITEMS if full else _MENU_ITEMS[1:3]
         self.events = SimpleQueue()
         self.ready = Event()
         self.exiting = Event()
@@ -88,22 +147,77 @@ class _WinTray:
             self.close()
             raise OSError('Windows did not accept the Relay tray icon.')
 
-    def _messages(self):
-        # A native STATIC window has no Python or Tk window procedure. The OS
-        # posts events to this thread and Tk consumes the queue on its own thread.
+    def _menu(self, hwnd):
         user = self.user
-        hwnd = user.CreateWindowExW(0, 'STATIC', 'Relay notification icon', 0,
-                                    0, 0, 0, 0, None, None, None, None)
-        if not hwnd:
+        menu = user.CreatePopupMenu()
+        if not menu:
+            return
+        try:
+            for command, (action, label) in enumerate(self.items, 1):
+                if not user.AppendMenuW(menu, 0 if action else 0x0800, command, label):
+                    return
+            point = wintypes.POINT()
+            user.GetCursorPos(ctypes.byref(point))
+            icon = _NotificationId(ctypes.sizeof(_NotificationId), hwnd, _ICON_ID)
+            bounds = wintypes.RECT()
+            if self.shell.Shell_NotifyIconGetRect(ctypes.byref(icon), ctypes.byref(bounds)) == 0:
+                point.x, point.y = bounds.left, bounds.bottom
+            # The notification owner must be foreground while the native menu tracks input.
+            user.SetForegroundWindow(hwnd)
+            selection = user.TrackPopupMenu(menu, 0x0182, point.x, point.y, 0, hwnd, None)
+            user.PostMessageW(hwnd, 0, 0, 0)  # Finish the shell menu's foreground activation.
+            if 1 <= selection <= len(self.items):
+                action, _ = self.items[selection-1]
+                if action:
+                    self.events.put(action)
+        finally:
+            user.DestroyMenu(menu)
+
+    def _messages(self):
+        user = self.user
+        instance = self.kernel.GetModuleHandleW(None)
+        callback = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
+                                      wintypes.WPARAM, wintypes.LPARAM)
+        versioned = False
+
+        @callback
+        def procedure(hwnd, message, wparam, lparam):
+            # Explorer can send notifications directly to the WndProc rather than post them.
+            if message == _TRAY_MESSAGE:
+                action = _notification_action(wparam, lparam, versioned)
+                if action == 'menu':
+                    self._menu(hwnd)
+                elif action:
+                    self.events.put(action)
+                return 0
+            if message == _HOTKEY and wparam == 1:
+                self.events.put('summon')
+                return 0
+            return user.DefWindowProcW(hwnd, message, wparam, lparam)
+
+        window_class = _NotificationWindowClass(
+            procedure=ctypes.cast(procedure, ctypes.c_void_p), instance=instance, name=_WINDOW_CLASS)
+        if not user.RegisterClassW(ctypes.byref(window_class)):
             self.ready.set()
             return
-        icon = _NotifyIcon(ctypes.sizeof(_NotifyIcon), hwnd, 1, 7, _TRAY_MESSAGE,
-                           user.LoadIconW(None, 32512), 'Relay')
+        hwnd = None
+        owned_icon = None
         added = False
         try:
+            hwnd = user.CreateWindowExW(0, _WINDOW_CLASS, 'Relay notification icon', 0,
+                                        0, 0, 0, 0, None, None, instance, None)
+            if not hwnd:
+                return
+            asset = Path(__file__).resolve().parents[1] / 'web' / 'relay.ico'
+            owned_icon = user.LoadImageW(None, str(asset), 1, user.GetSystemMetrics(49),
+                                         user.GetSystemMetrics(50), 0x0010)
+            icon = _NotifyIcon(ctypes.sizeof(_NotifyIcon), hwnd, _ICON_ID, 0x87, _TRAY_MESSAGE,
+                               owned_icon or user.LoadIconW(None, 32512), 'Relay')
             if not self.shell.Shell_NotifyIconW(0, ctypes.byref(icon)):
                 return
             added = True
+            icon.uVersion = 4
+            versioned = bool(self.shell.Shell_NotifyIconW(4, ctypes.byref(icon)))
             if self.hotkey:
                 modifiers, key = _HOTKEYS[self.hotkey]
                 self.registered = bool(user.RegisterHotKey(hwnd, 1, modifiers | 0x4000, key))
@@ -111,25 +225,19 @@ class _WinTray:
             self.ready.set()
             msg = wintypes.MSG()
             while not self.exiting.is_set() and user.GetMessageW(ctypes.byref(msg), hwnd, 0, 0) > 0:
-                if msg.message == 0x0010:  # WM_CLOSE wakes this thread during shutdown.
+                if msg.message == 0x0010:
                     break
-                if msg.message == _HOTKEY and msg.wParam == 1:
-                    self.events.put(('summon',))
-                elif msg.message == _TRAY_MESSAGE:
-                    if msg.lParam == _TASKBAR:
-                        point = wintypes.POINT()
-                        user.GetCursorPos(ctypes.byref(point))
-                        self.events.put(('menu', point.x, point.y))
-                    elif msg.lParam == 0x0202:
-                        self.events.put(('summon',))
-                else:
-                    user.DispatchMessageW(ctypes.byref(msg))
+                user.DispatchMessageW(ctypes.byref(msg))
         finally:
             if self.registered:
                 user.UnregisterHotKey(hwnd, 1)
             if added:
                 self.shell.Shell_NotifyIconW(2, ctypes.byref(icon))
-            user.DestroyWindow(hwnd)
+            if hwnd:
+                user.DestroyWindow(hwnd)
+            if owned_icon:
+                user.DestroyIcon(owned_icon)
+            user.UnregisterClassW(_WINDOW_CLASS, instance)
             self.window = None
             self.ready.set()
 
@@ -139,6 +247,7 @@ class _WinTray:
     def close(self):
         self.exiting.set()
         if self.window:
+            self.user.PostMessageW(self.window, 0x001F, 0, 0)  # Cancel an open native menu.
             self.user.PostMessageW(self.window, 0x0010, 0, 0)
         self.worker.join(2)
 
@@ -203,7 +312,7 @@ def _connection_dialog(root, read_code):
 
 
 def _run(endpoint, drafts, stopping, change_server, hotkey, read_code, mode='full'):
-    from tkinter import Button, Entry, Frame, Label, Menu, StringVar, TclError, Tk
+    from tkinter import Button, Entry, Frame, Label, StringVar, TclError, Tk
     import window_control as windows
 
     api = windows.native()  # Set Per-Monitor V2 before creating the first control.
@@ -357,14 +466,11 @@ def _run(endpoint, drafts, stopping, change_server, hotkey, read_code, mode='ful
     root.protocol('WM_DELETE_WINDOW', close_bar)
     root.update_idletasks()
 
-    def menu_at(x, y):
-        menu.tk_popup(x, y)
-
     def show_status():
         if root.state() == 'withdrawn':
             summon()
         shortcut = hotkey if tray.registered else 'shortcut unavailable; use the tray icon'
-        status.set('Relay is running · ' + shortcut)
+        status.set('Relay is running Â· ' + shortcut)
 
     def change(restart):
         message = change_server(restart)
@@ -373,19 +479,16 @@ def _run(endpoint, drafts, stopping, change_server, hotkey, read_code, mode='ful
                 summon()
             status.set(message)
 
-    menu = Menu(root, tearoff=False)
-    menu.add_command(label='Open Relay', command=open_relay)
-    menu.add_command(label='Show connection code', command=show_connection_code)
     if mode == 'full':
-        menu.insert_command(0, label='Status', command=show_status)
-        menu.add_separator()
-        menu.add_command(label='Restart Relay', command=lambda: change(True))
-        menu.add_command(label='Quit', command=lambda: change(False))
+        Button(body, text='Show connection code', command=show_connection_code).pack(anchor='w', pady=(6, 0))
+    actions = {'status': show_status, 'open': open_relay, 'code': show_connection_code,
+               'restart': lambda: change(True), 'quit': lambda: change(False),
+               'summon': summon if mode == 'full' else show_connection_code}
     tray = None
     try:
         if mode != 'window':
             try:
-                tray = _WinTray(root, hotkey if mode == 'full' else None)
+                tray = _WinTray(root, hotkey if mode == 'full' else None, mode == 'full')
             except OSError:
                 pass
         if tray is None:
@@ -406,14 +509,11 @@ def _run(endpoint, drafts, stopping, change_server, hotkey, read_code, mode='ful
                 return
             if tray:
                 try:
-                    kind, *point = tray.events.get_nowait()
+                    action = tray.events.get_nowait()
                 except Empty:
                     pass
                 else:
-                    if kind == 'summon':
-                        (summon if mode == 'full' else show_connection_code)()
-                    else:
-                        menu_at(*point)
+                    actions[action]()
             root.after(75, poll)
 
         root.after(75, poll)

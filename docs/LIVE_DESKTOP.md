@@ -267,7 +267,7 @@ Preserve newer data and follow [recovery](RELEASES.md#back-up-and-recover).
 
 ## Use the Windows command bar
 
-Start the regular Windows profile with **Start.cmd** or **Start with Qwen.cmd**. Relay adds a notification-area icon. Click it or press **Alt+Space** to open Spotlight. To choose **Ctrl+/** or **Ctrl+Alt+Space**, start Relay with the corresponding value below. If the shortcut is in use, open the bar from the tray icon.
+Start the regular Windows profile with **Start.cmd** or **Start with Qwen.cmd**. Find the Relay logo in the notification area. Right-click it for **Show connection code**, or click it or press **Alt+Space** to open Spotlight and find the same button. The tray menu uses native Windows mouse and keyboard notifications. To choose **Ctrl+/** or **Ctrl+Alt+Space**, start Relay with the corresponding value below. If the shortcut is in use, open the bar from the tray icon.
 
 ```powershell
 $env:RELAY_TRAY_HOTKEY = 'Ctrl+/'

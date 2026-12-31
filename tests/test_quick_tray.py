@@ -66,6 +66,17 @@ with patch('builtins.__import__', guarded):
                                 capture_output=True, text=True, timeout=12)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_windows_notification_routes_context_menu_and_preserves_activation(self):
+        receive = tray._notification_action
+        self.assertEqual(receive(0,0x1007b,True),"menu")
+        self.assertEqual(receive(0,0x10400,True),"summon")
+        self.assertEqual(receive(0,0x10401,True),"summon")
+        self.assertIsNone(receive(0,0x10205,True))  # Ignore the redundant mouse event.
+        self.assertIsNone(receive(0,0x2007b,True))  # Never respond for another icon ID.
+        self.assertEqual(receive(1,0x0205,False),"menu")
+        self.assertEqual(receive(1,0x0202,False),"summon")
+        self.assertIsNone(receive(2,0x0205,False))
+
     def test_current_code_only_travels_in_the_reply_pipe(self):
         child = SimpleNamespace(stdout=iter([
             '{"id":1,"operation":"connection_code"}',
