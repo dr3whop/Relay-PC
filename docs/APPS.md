@@ -48,6 +48,12 @@ Use UTF-8 Python modules up to 256 KiB each with existing parent folders and ord
 
 For an opt-in receipt, select **Keep a private repair journal** before **Check & review**. Open **Open repair journal** in the task to review the diff, see each trial and decide whether to save. If a restart cleared the folder grant, open coding folder access from the journal and explicitly grant the original folder again in the same chat. Reopen the journal, choose that folder and reconnect the review. When a save needs reconciliation, **Verify saved file** checks the recorded result without publishing another copy. Return to the original signed-in PC session in Personal to use these controls.
 
+## Project Handoff
+
+On the Windows PC in Personal, open **Workspace → Files → Project Handoff** and choose a local version 1 Relay goal file. Read the goal, repository label and acceptance criteria before choosing **Import goal**, then **Create journal draft**. To begin work, choose **Open Code with Relay**, explicitly grant the intended Git folder for the new chat, inspect the branch and specify one Python file and any selected test. The repository label guides the owner’s selection. The journal preserves the imported goal and requires review before writing.
+
+Reopen the same goal file in Project Handoff when the task finishes. Choose **Preview result** and then **Approve and download result** to get a local JSON receipt. The export contains typed status and check summaries. It omits the private goal, file paths, proposed source, credentials and repository details. The file can be shared manually through a channel you choose. A verified publication means Relay reopened the working file and checked the resulting bytes. A syntax-only check does not establish behavior.
+
 ## Three clear choices
 
 | Mode | What works | What may leave the machine |

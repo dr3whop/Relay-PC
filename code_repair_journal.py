@@ -471,21 +471,31 @@ class Journal:
                             (*key, fingerprint, result["goalId"], _json(result)))
             return result
 
-    def register_queued_child(self, owner, job_id, goal_text, verified_scope):
+    def register_queued_child(self, owner, job_id, goal_text, verified_scope, *, draft_id=None):
         """Link the journal in Relay's existing queue transaction."""
         scope = _scope(verified_scope)
         _check(_text(job_id, 128) and _text(goal_text, 2000), "invalid_request")
         with self.lock:
             _check(self.db.in_transaction, "submission_transaction_required")
             self._owner(owner)
-            _check(self._one("SELECT count(*) FROM repair_goals")[0] < 100, "quota_reached")
-            goal, at = self._new_id(), self.clock()
-            self.db.execute(
-                """INSERT INTO repair_goals
-                   (id,owner_actor,workspace,origin,goal_text,revision,state,created_ms,updated_ms)
-                   VALUES (?,?,'owner','pc',?,3,'ready',?,?)""",
-                (goal, owner.actor, goal_text, at, at),
-            )
+            at = self.clock()
+            if draft_id is None:
+                _check(self._one("SELECT count(*) FROM repair_goals")[0] < 100, "quota_reached")
+                goal = self._new_id()
+                self.db.execute(
+                    """INSERT INTO repair_goals
+                       (id,owner_actor,workspace,origin,goal_text,revision,state,created_ms,updated_ms)
+                       VALUES (?,?,'owner','pc',?,3,'ready',?,?)""",
+                    (goal, owner.actor, goal_text, at, at),
+                )
+                for seq, code in enumerate(("goal_created", "scope_selected", "child_attached"), 1):
+                    self._event(goal, seq, code, at)
+            else:
+                draft = self._goal(owner, draft_id)
+                _check(draft["state"] == "draft" and draft["goal_text"] == goal_text, "invalid_transition")
+                goal = draft["id"]
+                scoped = self._advance(draft, "ready", "scope_selected", at_ms=at)
+                self._advance(dict(draft, revision=scoped["revision"]), "ready", "child_attached", at_ms=at)
             self.db.execute(
                 """INSERT INTO repair_scopes
                    (goal_id,topic_id,job_id,root_fingerprint,branch,head,manifest_json,manifest_sha256)
@@ -493,8 +503,6 @@ class Journal:
                 dict(goal=goal, job_id=job_id, **scope),
             )
             self.db.execute("INSERT INTO repair_children VALUES (?,?)", (job_id, goal))
-            for seq, code in enumerate(("goal_created", "scope_selected", "child_attached"), 1):
-                self._event(goal, seq, code, at)
             return goal
 
     def end_child(self, goal_id, job_id, *, stopped):

@@ -25,6 +25,10 @@ The [README](../README.md) distinguishes published v1.0.0 setup from the v1.1.0 
 
 The opt-in Windows coding journal keeps proposed changes and recovery details scoped to the original PC session in Personal. The Code with Relay form opens a private receipt for review, reconnect and readback. Windows fixtures check durable approval claims, reconnect replay after restart, backup and checkpoint evidence, and read-only reconciliation. See [repository repair journal](BUILD.md#repository-repair-journal).
 
+### Project Handoff
+
+The Windows Personal Files view accepts a local goal envelope, creates a journal draft after separate approval, and opens the normal repository picker. The owner selects the Git folder, target and tests. Native work stays linked to the original draft, and a separate decision releases a sanitized result file. See [the handoff workflow](APPS.md#project-handoff) and [verification](BUILD.md#project-handoff).
+
 ### Repository coding saves
 
 Repository coding binds saves to the reviewed branch and commit. A failed or interrupted save can show the original PC session the recovery tag, relative path and exact backup filename. Windows tests cover synthetic repositories and simulated model responses. See [repository coding save and recovery](BUILD.md#repository-coding-save-and-recovery).

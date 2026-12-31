@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Project Handoff.** Import reviewed local goal files in Personal, continue a linked draft through Code with Relay, and download a sanitized result after separate approval.
+
 - **Windows quick start.** Distinguish the published installer from development setup and show the Today page and a checked Word export from the bundled sample.
 
 - **Repository repair journal.** Keep private reviews in Personal, require a fresh reconnect after restart, and verify the saved file and original backup before recording recovered readback.

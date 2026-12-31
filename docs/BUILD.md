@@ -14,6 +14,14 @@ Run `python -E -s -B -m unittest tests.test_code_repair_journal tests.test_repos
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Project Handoff
+
+`project_handoff_http.respond` handles bounded local Personal preview, import, draft and release commands. `ProjectHandoffHost` maintains actor-bound, short-lived, single-use preview references. Imports validate the versioned goal, expiry and credential screen before persistence. Creating the journal draft only records the accepted goal and criteria. The browser sends the reviewed task ID alongside the ordinary Code with Relay request after the owner selects a writable repository and target.
+
+`repository_journal.register` resolves the accepted draft through the current desktop actor. `Journal.register_queued_child` binds that existing draft and inspected scope to one job inside the existing submission transaction. The repository worker receives the saved criteria, and the user reviews the diff in the private journal. The same task identity authorizes result preview and a separate sanitized release. The envelope carries structural evidence. Its integrity can be checked against a SHA-256 supplied independently by the owner. The file carries no producer signature or authority to write.
+
+Run `python -E -s -B -m unittest tests.test_project_handoff_http tests.test_code_repair_journal tests.test_repository_journal_adapter` and `node --test tests/test_project_handoff_view.js tests/test_project_handoff_entry.js tests/test_connections.js`. In a disposable browser and Git repo, verify no job or grant before the explicit coding request, one linked draft and working-file save, and an approved sanitized download. Verify credential rejection without echo and denial after a workspace change. To roll back, revert the handoff routes, bridge and UI together. Keep the private journal, imports and backups for recovery.
+
 ## Repository coding save and recovery
 
 `repository_coding._save` handles automatic saves and manual approval. It passes the reviewed branch and commit to `approved_code.repository_checkpoint`, then records the local tag and clears the approval before calling `workspace_files.commit`. The optional `before_replace` hook receives the completed backup basename, or an empty value for a new file. The hook records the backup, rechecks the selected files and Git snapshot, and validates authorization and cancellation before publication. Git metadata checks and filesystem publication are separate operations.

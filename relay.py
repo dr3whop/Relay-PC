@@ -315,9 +315,11 @@ class Relay:
             self.sql("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
         projects.migrate(self.db,self.desk)
         import repository_journal
+        from project_handoff_host import relay_host
 
         self.code_repairs = repository_journal.journal(self)
         self.code_repairs.recover_on_startup()
+        self.project_handoff = relay_host(self, self.code_repairs)
         self.sql("""UPDATE jobs SET state='failed', error=?, plan=NULL, modified=?
                     WHERE mode='desktop' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the window before sending a new Desktop task.",time.time())
@@ -1197,6 +1199,7 @@ class Relay:
 
                         meta["repairGoal"] = repository_journal.register(
                             self, session, jid, topic, prompt, meta["repository"],
+                            handoff_task=coding.get("handoffTaskId"),
                         )
                     self.sql("""INSERT INTO jobs(id,topic,prompt,files,mode,option,created,due,state,model,modified,context,
                         project,origin,actor,request_id,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -2278,6 +2281,8 @@ class Relay:
         if name=="spaces":
             check(pc,"Manage projects on your PC.")
             state=project_spaces.dispatch(self,session,d)
+            if d.get("op") in ("create", "select") and state["version"] != d.get("version"):
+                self.project_handoff.invalidate_actor(session["id"])
             if self.github and state["project"]!="owner":
                 self.github.revoke(session["id"])
             return state
@@ -2505,6 +2510,7 @@ class Relay:
             with self.lock:
                 self.expire_desktop(session["id"])
                 if pc:
+                    self.project_handoff.invalidate_actor(session["id"])
                     recurrences.revoke(self,session["id"])
                     self.clipboard_history.clear(session["id"])
                 if not pc:
@@ -2819,6 +2825,7 @@ STATIC["/device-connections.css"]="device-connections.css"
 STATIC.update({"/"+name:name for name in ("mobile.css","mobile-viewport.js","connection.js")})
 STATIC.update({"/render-receipt.js":"render-receipt.js","/render-receipt.css":"render-receipt.css",
                "/code-repair-journal.js":"code-repair-journal.js"})
+STATIC.update({"/"+name:name for name in ("project-handoff.js","project-handoff-entry.js")})
 STATIC.update({"/"+name:name for name in ("model-roles.js","model-roles.css","second-opinion.js","second-opinion.css")})
 STATIC.update({"/"+name:name for name in ("project-spaces.js","project-spaces.css","temporary-chat.js","temporary-chat.css")})
 STATIC.update({"/library.js":"library.js","/library.css":"library.css","/knowledge-vault.js":"knowledge-vault.js"})
@@ -3161,6 +3168,8 @@ async def mcp_response(core, request):
 
 
 def make_app(core, request_restart=None):
+    import project_handoff_http
+
     # Bind the served HTML and scripts to this server version for its lifetime.
     # A working PC can keep using its current client during a source upgrade.
     assets={url:(TYPES[Path(name).suffix],(ROOT/"web"/name).read_bytes()) for url,name in STATIC.items()}
@@ -3224,6 +3233,9 @@ def make_app(core, request_restart=None):
                 return Response(local_form.HTML,media_type="text/html")
             if not path.startswith("/api/") or r.method!="POST":
                 return Response(status_code=404)
+            handoff = project_handoff_http.ROUTES.get(path)
+            if handoff and not local_system_request(r):
+                return project_handoff_http.failure("unavailable")
             check(r.headers.get("x-relay")=="1" and r.headers.get("origin"),"Use the Relay app.")
             scope=secure_scope(r)
             name=path[5:]
@@ -3233,6 +3245,9 @@ def make_app(core, request_restart=None):
                 return not session or core.auth(scope,token[7:]).get("id")!=session["id"]
             if not session and name!="login":
                 return JSONResponse({"error":"Please unlock Relay."},401)
+            if handoff:
+                return await project_handoff_http.respond(r, core, scope, session, handoff,
+                                                          bounded=bounded, expired=expired)
             if name=="transcribe":
                 tool_provisioner.require(core,"voice")
                 check(r.headers.get("content-type")=="application/octet-stream","Expected recorded audio.")

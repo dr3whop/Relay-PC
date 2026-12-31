@@ -36,11 +36,15 @@ _FENCE = "```"
 
 def submit(core, session, data):
     """Use the normal queue, moving the draft grant once, even on a lost response."""
-    check(data.keys() in (_FIELDS, _FIELDS | {"journal"}) and type(data["prompt"]) is str
+    check(_FIELDS <= data.keys() <= _FIELDS | {"journal", "handoffTaskId"} and type(data["prompt"]) is str
           and len(data["prompt"]) <= 2000 and data["requestId"] is not None,
           "Enter a coding request of up to 2,000 characters.")
     check(type(data.get("journal", False)) is bool and not (data.get("journal") and data["save"]),
           "Journal repairs require review before saving.")
+    if "handoffTaskId" in data:
+        task = data["handoffTaskId"]
+        check(data.get("journal") is True and type(task) is str and re.fullmatch("task-[0-9a-f]{32}", task),
+              "Open the imported journal draft in Project Handoff.")
     request, digest = projects.request_key(data)
     with core.lock:
         project_spaces.require_current(core, session, projects.OWNER, session.get("_version", 0))

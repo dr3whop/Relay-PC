@@ -257,8 +257,15 @@ function releasePlayback(){
     renderURL=renderName='';
   }
 }
+function closeProjectHandoff(){
+  if(typeof ProjectHandoffEntry!=="undefined")ProjectHandoffEntry.close();
+}
+function canOpenProjectHandoff(){
+  return typeof ProjectHandoffEntry!=="undefined" && ProjectHandoffEntry.available();
+}
 function popup(title,body,id='popup'){
   if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
+  if(liveDialog==='projectHandoff')closeProjectHandoff();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -279,6 +286,7 @@ function popup(title,body,id='popup'){
 }
 function closePop(){
   if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
+  if(liveDialog==='projectHandoff')closeProjectHandoff();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -299,6 +307,7 @@ function closePop(){
 $('dialog').addEventListener('close',()=>{
   if($('dialog').open)return; // Another dialog may have opened before this event arrived.
   if(typeof CodeRepairJournalEntry!=='undefined')CodeRepairJournalEntry.close();
+  if(liveDialog==='projectHandoff')closeProjectHandoff();
   if(liveDialog==='creativeStudio')creativeStudio?.close();
   if(liveDialog==='mediaGallery')closeGallery();
   releasePlayback();
@@ -313,6 +322,7 @@ $('dialog').addEventListener('close',()=>{
 });
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&e.target.getBoundingClientRect().top>e.clientY)closePop()});
 function clearWorkspace(){
+  if(liveDialog==='projectHandoff')closeProjectHandoff();
   relayLifecycle?.suspend();
   stopScreenCapture();
   releaseTalk();
@@ -404,6 +414,7 @@ async function api(route,body={},file=null,signal){
     if(r.status===401&&route!=='login')lock();
     if(!r.ok){
       const error=Error(v.error||'Could not complete request.');
+      if(route.startsWith('project-handoff/'))error.code=v.code;
       if(route==='system/restart'&&r.status===409)error.activeJobs=v.activeJobs;
       throw error;
     }
@@ -2526,14 +2537,16 @@ async function galleryAction(action,index,button){
   focusPrompt();
 }
 function filePage(){
-  cachedHomeView('files',[data.files,data.pc,data.folder,namedProject(),workspaceFilter],renderFilePage);
+  cachedHomeView('files',[data.files,data.pc,data.folder,namedProject(),workspaceFilter,canOpenProjectHandoff()],renderFilePage);
   showPreviews();
 }
 function renderFilePage(){
   const displayed=data.files.filter(file=>workspaceFilter==='all'||workspaceCategory(file.name)===workspaceFilter);
   const filters=workspaceFilters.map(([key,label])=>`<button type="button" class="secondary mini" data-do="workspaceFilter"
     data-id="${key}" aria-pressed="${workspaceFilter===key}">${label}</button>`).join('');
-  screen('Workspace','Find files, saved copies and media for this workspace.',btn('upload','Upload','Upload','primary'),
+  const handoff = canOpenProjectHandoff()?btn('projectHandoff','Project Handoff','','secondary'):'';
+  screen('Workspace','Find files, saved copies and media for this workspace.',
+    btn('upload','Upload','Upload','primary')+handoff,
     `<div class="stack"><div class="workspace-filters" role="group" aria-label="Filter workspace files">${filters}</div>
     <div class="workspace-links">${workspaceLinks()}</div>${fileRows(false,displayed)}</div>`);
 }
@@ -5401,6 +5414,9 @@ async function download(name){
   const version=data.files.find(f=>f.name===name)?.mediaVersion;
   const blob=await api('download',{name});
   if(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version))return;
+  saveDownload(name,blob);
+}
+function saveDownload(name,blob){
   const a=document.createElement('a'),url=URL.createObjectURL(blob);
   downloadURLs.set(url,name);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
   setTimeout(()=>{if(downloadURLs.delete(url))URL.revokeObjectURL(url)},60000);
@@ -5419,6 +5435,7 @@ async function handleActionClick(ev){
     if(a==='clearCapability'&&!busy)return chooseMode('chat');
     if(a==='quickTool')return fillQuickTool(id);
     if(a==='quickShare')return await quickShare();
+    if(a==='projectHandoff' && canOpenProjectHandoff())return ProjectHandoffEntry.open();
     if(a==='quickShareSettings')return await quickShareSettings();
     if(a==='lanWake')return await lanWake();
     if(a==='wakeNode'||a==='removeNode'){
