@@ -721,6 +721,28 @@ class Jobs(TestCase):
         scan.assert_called_once_with("C:\\AuditFixture")
         select.assert_not_called()
 
+    def test_folder_threshold_and_named_keep_previews_use_request_constraints(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for name, size in (("large.bin", 1048576), ("original.txt", 53), ("copy.txt", 53)):
+                (folder / name).write_bytes(b"x" * size)
+            self.select_utility(("folder_scan", {"folder": directory, "minimum_size": "1 MiB"}),
+                                ("folder_plan", {"folder": directory, "keep_file": "original.txt"}))
+            scan = self.utility_result(self.submit(
+                f'Look through only "{directory}". Which files are duplicates and which are at least 1 MiB?'),
+                "folder_scan")
+            report = json.loads(projects.read(self.core, scan["output"], "owner"))
+            self.assertEqual(1048576, report["minimum_size_bytes"])
+            self.assertEqual(["large.bin"], [Path(row["path"]).name for row in report["large_files"]])
+            plan = self.utility_result(self.submit(
+                f'For "{directory}", draft a cleanup without moving anything. Keep original.txt.'),
+                "folder_plan")
+            report = json.loads(projects.read(self.core, plan["output"], "owner"))
+            self.assertEqual("original.txt", Path(report["keep_file"]).name)
+            self.assertEqual(["copy.txt"], [Path(row["path"]).name for row in report["duplicate_candidates"]])
+            self.assertEqual(53, report["potential_reclaim_bytes"])
+            self.assertFalse(report["moves"] or report["completed_moves"])
+
     def test_named_library_chat_query_returns_the_indexed_passage_and_source(self):
         name = self.core.upload("workshop-guide.txt", b"BLUE ACORN FIELD GUIDE\n"
                                 b"The Blue Acorn sample cabinet is painted violet.\n", "owner")

@@ -167,7 +167,7 @@ Ask in **Chat** with **Auto** on. Attach the file you want Relay to read, or tel
 | Smart Clipboard and prompt refinement | In Personal Auto, try “Summarize my clipboard” with disposable text or “Copy that to clipboard” after a reply. The bounded Windows clipboard path can fall back to PowerShell. In Chat, try “Refine this prompt:” followed by your draft. Relay can also ask a clarifying question when a multi-step request has an unspecified target. |
 | Office exports and Workbook Auto-Insights | Attach a trusted workbook and ask for key findings and an Excel copy. Check the insights against the source sheet and review the exported charts, filters and headings. Use Word or Slides for structured drafts with citations or presenter notes. |
 | Photo-to-3D-Print and Architecture Diagrams | With the Maker pack enabled, attach a high-contrast image and ask for an SVG outline or an extruded STL with a Bambu P1S preflight. In the same chat, ask “Make it 20% larger” for a separate scaled STL. Check the geometry in a slicer before printing. Try “Draw a flowchart: Browser → Relay → LM Studio.” Give each branch or loop on a separate arrow line. The downloadable HTML preview opens the Mermaid source in a browser and loads Mermaid over the network. |
-| Smart File Organizer | In Personal Chat on the PC, try “Find duplicates in "C:\Users\You\Downloads"” or “Organize my Downloads folder.” Chat produces a downloadable report and uses dry runs for cleanup. |
+| Smart File Organizer | In Personal Chat on the PC, try “Find duplicates in "C:\Users\You\Downloads"” or “Organize my Downloads folder.” Set a minimum such as 1 MiB to report large files. In a cleanup dry run, name the original to keep and review its exact duplicate candidates. Chat provides a downloadable report. |
 | System Health Watchdog and Local API Workbench | Try “Check PC health,” “Check LM Studio,” or “Validate this YAML:” followed by your configuration. NVIDIA metrics depend on the driver. Paired Chat probes the default LM Studio and ComfyUI endpoints. Personal Chat on the PC also accepts a trusted loopback or private LAN service URL. |
 
 ### Maker, audio and standalone utilities
@@ -363,8 +363,8 @@ Use these tools to check printers, devices, files and PC status.
 | `comfy_ace_studio` | A proposed audio and visual production bundle. Requires configured local media services. Use original creative material. | — |
 | `bambu_print_studio` | Inspection, edited copy, preflight findings, printer sync report or proposed slicer launch. Keeps source files intact. Printer sync requires LAN setup and slicer launches require approval. | nozzle_advisor, filament_tracker |
 | `vectorize` | Downloadable SVG outline or extruded STL. Traces a supplied raster image into a separate file. | mesh_repair |
-| `folder_scan` | Duplicate, large or stale file findings. Reads an explicitly supplied local directory. | folder_plan |
-| `folder_plan` | A proposed local file organization plan. Reads local paths. Does not move files. | — |
+| `folder_scan` | Duplicate, large and stale files. Reads the supplied local folder. | folder_plan |
+| `folder_plan` | Dry-run moves or exact duplicate candidates. Reads the named folder. No changes. | — |
 | `clipboard_history` | Recent captures, one captured text, or a traceback diagnosis, dimensions check or public page excerpt. Personal PC session only. Local memory expires. Public pages are read only when requested. | log_doctor, bambu_print_studio, web |
 | `media_gallery` | Project name and a bounded list of media names and categories. The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat. | audio_mastering, image-question, bambu_print_studio, file |
 | `event_reflexes` | Recent event summaries and pending PC approval notices. Read only in Personal on the PC. Configure watches in Settings and approve changes from the event cards. | scheduled_briefing, bambu_printer_bridge, service_probe |

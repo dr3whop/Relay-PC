@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Folder scan and duplicate cleanup
+
+Personal Chat uses the requested minimum file size in the folder scan report. A cleanup preview can retain a named original, list its exact duplicates and estimate potential space savings without changing the folder.
+
 ### Diagrams and local print preflight
 
 Diagram exports preserve separate directed arrow lines, including branches and cycles. A local STL preflight reports measured geometry, nominal P1S fit and material guidance.

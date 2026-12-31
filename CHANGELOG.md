@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Folder organizer.** Honor a requested minimum size and preserve the named original in a read-only duplicate cleanup preview.
+
 - **Diagrams and Print Studio.** Preserve separate Mermaid branches and cycles. Show measured STL geometry in preflight and keep slicer launch separate.
 
 - **Local diagnostics.** Compare attached configurations by filename, with syntax locations for invalid originals. Identify the missing file and failing frame in Python tracebacks.
