@@ -4,6 +4,8 @@
 
 | CSS viewport | Coverage |
 | --- | --- |
+| 320 × 640 | Narrow viewport regression case |
+| 375 × 667 | Short iPhone viewport |
 | 375 × 812 | Compact iPhone viewport |
 | 390 × 844 | Standard iPhone viewport |
 | 402 × 874 | iPhone 17 Pro 6.3-inch viewport |

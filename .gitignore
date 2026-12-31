@@ -119,6 +119,10 @@
 !/docs/previews/
 !/docs/previews/workspace.html
 !/docs/previews/personalization.html
+!/docs/previews/relay-readme-hero.svg
+!/docs/previews/relay-print-log-workflow.svg
+!/docs/previews/relay-dev-today.png
+!/docs/previews/relay-dev-print-log-word.png
 
 # Windows client, desktop controls, voice, vision and regression tests
 !/noca_win/

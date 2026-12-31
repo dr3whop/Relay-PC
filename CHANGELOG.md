@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Windows quick start.** Distinguish the published installer from development setup and show the Today page and a checked Word export from the bundled sample.
+
 - **Attachment groups.** A read-only follow-up can reuse all verified sources from the preceding reply in Personal Auto.
 
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.

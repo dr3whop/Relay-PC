@@ -4,7 +4,7 @@
 
 1. In [GitHub Desktop](https://github.com/apps/desktop) select **File → Clone Repository → URL**. Enter `https://github.com/dr3whop/Relay-PC`, choose an empty local folder and click **Clone**.
 2. Keep your original app folder intact. If you have used Relay, exit it and back up both that folder and `%LOCALAPPDATA%\RelayPC`. Compare any local code changes before switching. All copies use the same private Windows data.
-3. In the cloned folder open `FIRST_SESSION.html`, then run `Start.cmd`. After the unlock screen appears, run `Check.cmd` with Node.js available for the JavaScript tests. Keep the report private. Use one copy at a time. See [Windows build notes](WINDOWS_BUILD.md) for upgrades and [offline setup](OFFLINE.md) for a staged kit.
+3. Install 64-bit Python 3.11 or newer. In the cloned folder open `FIRST_SESSION.html`, then run `Start Relay.cmd` as a regular user. A fresh online setup uses PyPI. On current `main`, choose **Show connection code** in the Relay tray menu or Spotlight. Run `Check.cmd` with Node.js available for the JavaScript tests. Keep the report private. Use one copy at a time. See [Windows build notes](WINDOWS_BUILD.md) for upgrades and [offline setup](OFFLINE.md) for a staged kit.
 4. In GitHub Desktop check that normal use left the **Changes** list free of personal files. Before future updates, close Relay, back up data and review local changes. Use **Fetch origin** and then **Pull origin** if updates are available. Repeat the checks.
 
 If you are working from an archive, extract it in a fresh directory and start at step 2. Use a clone when you are ready to follow updates in GitHub Desktop.
@@ -45,9 +45,17 @@ Include **ProjectFiles** and **Files** with the same stopped database. Project u
 
 ## Build and verify the Windows installer
 
-From a committed checkout on Windows, use Python 3.12 and [Inno Setup](https://jrsoftware.org/inno-setup). Run `python scripts/build_windows_installer.py --iscc C:/path/to/ISCC.exe`. The builder reads regular, allowlisted files from the selected Git revision. Its payload manifest omits the two release evidence pages so their published checksum can describe the executable without changing its bytes.
+Both installers require x64-compatible Windows build 19041 or newer and use the current Windows account. The default app folder is `%LOCALAPPDATA%\Programs\Relay-PC`. Setup refuses a source or Git checkout as its destination. Use Start menu shortcuts after Setup. The desktop shortcuts are optional.
+
+To reproduce the published v1.0.0 installer, check out the `v1.0.0` tag in a separate Windows checkout. Use Python 3.12 and [Inno Setup](https://jrsoftware.org/inno-setup). Run `python scripts/build_windows_installer.py --iscc C:/path/to/ISCC.exe`. The builder reads regular, allowlisted files from the selected Git revision. Its payload manifest omits the two release evidence pages so their published checksum can describe the executable without changing its bytes.
 
 Run `python -m tests.test_windows_installer` and `python -m tests.test_windows_installer --smoke dist/Relay-Setup-v1.0.0.exe`. The smoke test installs in a disposable folder, checks the six Windows shortcuts, probes an isolated Relay listener, and uninstalls. Setup needs supported 64-bit Python and PyPI access. LM Studio, models, Tailscale and optional media services are separate. Standard uninstall removes app files and shortcuts. It preserves private data under `%LOCALAPPDATA%\RelayPC` and the generated app virtual environment.
+
+On current `main`, use the [self-contained v1.1.0 candidate recipe](BUILD.md#self-contained-windows-setup). Preparing the build cache fetches Python and wheels. The resulting installer uses the bundled cache to set up Relay without system Python or PyPI access on the destination PC.
+
+The [v1.0.0 release manifest](../scripts/windows-release-v1.json) records the expected installer size and SHA-256. Use the accompanying checksum file to verify the download. The v1.0.0 installer is unsigned. For a v1.1.0 candidate, use the checksum from the exact workflow artifact or build you obtained. The source-only `Check.cmd` and release evidence pages belong to the repository checkout.
+
+Before an upgrade or uninstall, complete the [stopped backup](#back-up-and-recover). v1.0.0 leaves its generated Python environment on uninstall. The v1.1.0 uninstaller removes the app's Setup-owned `.venv` and any bundled runtime and wheel directories. Both keep the separate Relay profile. If v1.1.0 Setup reports an existing `.relay-previous-venv`, preserve the folder and follow the stopped recovery procedure before retrying. Restore the old app and matching stopped profile together before restarting after a rollback.
 
 Build and smoke-test an asset before tagging. Upload its exact checksum alongside the installer on the [v1.0.0 release](https://github.com/dr3whop/Relay-PC/releases/tag/v1.0.0). To roll back on a PC, stop Relay, restore the protected app and profile backup, and recheck the local listener.
 
@@ -73,7 +81,7 @@ Before writing a profile, Relay checks the SQLite version. If the database has a
 1. Update [status](STATUS.md) with the date, verified outcome, limitation and next test. Add a dated entry under the appropriate heading in [the changelog](../CHANGELOG.md). Link the affected issue and implementation note. Label documentation-only updates clearly.
 2. Use a pull request for reviewable changes. Share a short summary of evidence and recovery steps. Keep raw logs, machine identifiers, private files, credentials, model weights and local installation folders out of the diff.
 3. For a tested build, choose the exact commit, version and compatibility notes. Draft a [GitHub Release](https://github.com/dr3whop/Relay-PC/releases) with the user-visible changes, setup requirements, checks, remaining gaps and rollback. Inspect files and distribution rights before publishing. Use a pre-release for a test build.
-4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#get-updates).
+4. Readers with access can watch releases or subscribe to individual issues. A documentation commit alone will not notify release subscribers. See [follow updates](STATUS.md#updates).
 
 ## Pull request checks
 
