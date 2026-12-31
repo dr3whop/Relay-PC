@@ -918,6 +918,36 @@ class Jobs(TestCase):
         self.assertEqual(yaml.safe_load(projects.read(self.core, row["output"], "owner")), yaml.safe_load(raw))
         self.assertEqual(projects.read(self.core, name, "owner"), raw)
 
+    def test_diagram_download_reuses_one_reviewed_draft_for_current_sources(self):
+        from html import unescape
+        from orchestrator import UtilityRouting
+
+        raw = b"Receive then Inspect. Inspect can loop through Recheck."
+        name = self.core.upload("steps.txt", raw, projects.OWNER)
+        draft = "graph LR\n  Receive --> Inspect\n  Inspect --> Recheck\n  Recheck --> Inspect"
+        review = self.finish(self.submit("Show a Mermaid draft. Reply in chat.", files=[name]),
+                             f"Draft:\n\n```mermaid\n{draft}\n```")
+        prompt = "Please download the Mermaid draft above as an HTML preview."
+        previous = UtilityRouting(({"tool":"diagram","arguments":{"source":"previous"}},))
+        same_source = self.core.upload("steps.txt", raw, projects.OWNER)
+        with mock.patch("orchestrator._utility_steps", return_value=previous) as select:
+            ticket = self.submit(prompt, topic=review["topic"], files=[same_source])
+            self.assertIn("source=previous", select.call_args.args[3])
+        result = self.utility_result(ticket, "diagram")
+        preview = unescape(projects.read(self.core, result["output"], projects.OWNER).decode()).replace("\r\n", "\n")
+        self.assertIn(f'<code id="source">{draft}</code>', preview)
+        self.assertEqual(projects.read(self.core, name, projects.OWNER), raw)
+
+        other = self.core.upload("changed.txt", b"Different edges.", projects.OWNER)
+        again = self.finish(self.submit("Show another Mermaid draft. Reply in chat.", files=[name]),
+                            f"```mermaid\n{draft}\n```")
+        with mock.patch("orchestrator._utility_steps", return_value=previous) as select:
+            refused = self.submit(prompt, topic=again["topic"], files=[other])
+            self.assertNotIn("source=previous", select.call_args.args[3])
+        result = self.utility_result(refused, "route_message")
+        self.assertIn("No single Mermaid draft", result["answer"])
+        self.assertFalse(result["output"])
+
     def test_diagram_preserves_independent_edges_from_semantic_selection(self):
         source = "Start -> Inspect\nInspect -> Approve\nInspect -> Recheck\nRecheck -> Inspect"
         self.select_utility(("diagram", {"source": source}))

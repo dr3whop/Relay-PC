@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Diagram previews.** Download the Mermaid draft from the preceding Chat reply as an HTML preview after reviewing its edges.
+
 - **Config validation.** Report parser findings in Chat and save a formatted copy only when requested.
 
 - **Word revisions.** Save a separate Word copy from a same-chat handoff with verified sources or from newly attached material.
