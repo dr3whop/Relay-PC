@@ -134,6 +134,23 @@ def build_mermaid_diagram(title, diagram_type, nodes_or_spec):
     return "\n".join(lines) + "\n"
 
 
+def arrow_line_graph(source):
+    """Read separate lines of arrow edges without connecting unrelated lines."""
+    lines = [line for line in source.splitlines() if line.strip()]
+    arrow = re.compile(r"\s*(?:--?>|→)\s*")
+    if len(lines) < 2 or not all(arrow.search(line) for line in lines):
+        return None
+    chains = [[label.strip() for label in arrow.split(line)] for line in lines]
+    if any(not label for chain in chains for label in chain):
+        raise ValueError("Give each arrow a source and target.")
+    nodes = list(dict.fromkeys(label for chain in chains for label in chain))
+    edges = [{"from": start, "to": end} for chain in chains for start, end in zip(chain, chain[1:])]
+    if len(nodes) > 40 or len(edges) > 80:
+        raise ValueError("Use at most 40 nodes and 80 edges.")
+    return {"nodes": [{"id": label} for label in nodes],
+            "edges": edges}
+
+
 def normalize_mermaid_source(mermaid_code):
     """Normalize newlines and require a supported Mermaid header."""
     if not isinstance(mermaid_code, str):

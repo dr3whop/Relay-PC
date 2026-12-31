@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Diagrams and local print preflight
+
+Diagram exports preserve separate directed arrow lines, including branches and cycles. A local STL preflight reports measured geometry, nominal P1S fit and material guidance.
+
 ### Local file diagnostics
 
 Config comparisons report whether each attached original parses. Single-file formatting still creates a separate download. A Python missing-file traceback identifies the reported target, the last frame and the path to check.

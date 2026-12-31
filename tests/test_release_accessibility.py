@@ -468,6 +468,9 @@ test('diagram export reads only bounded generated Mermaid source and escapes lab
   const svg=diagramSvg(html);
   assert.match(svg,/&lt;img src=x&gt;/);
   assert.match(svg,/APIs/);
+  const canvasSvg=diagramSvg(html.replaceAll('"','&quot;').replace('id=&quot;source&quot;', 'id="source"'));
+  assert.match(canvasSvg,/>LM Studio<\/text>/);
+  assert.doesNotMatch(canvasSvg,/&amp;quot;/);
   assert.match(svg,/marker-end="url\(#tip\)"/);
   assert.doesNotMatch(svg,/<script|<img|disallowed/);
   assert.throws(()=>diagramSvg(html.replace('node1 -->','click node1 -->')),/Unsupported/);

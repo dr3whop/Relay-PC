@@ -158,7 +158,7 @@ def _statistics(meshes):
                 volume_mm3=float(sum(mesh.volume for mesh in meshes)) if solids else None)
 
 
-def _describe(stats):
+def describe_mesh(stats):
     dims = " × ".join(f"{value:.3f}" for value in stats["dimensions"])
     volume = stats["volume_mm3"]
     volume_text = f"{volume:,.3f} mm³" if volume is not None else "unavailable for open or misoriented geometry"
@@ -195,7 +195,7 @@ def scale_stl(raw, *, factor=None, width_mm=None):
     check(after["faces"] == before["faces"] and after["volumes"] and not after["non_manifold"]
           and not after["degenerate"] and np.allclose(after["dimensions"], expected, rtol=1e-5, atol=.001),
           "The scaled STL did not preserve the verified geometry.")
-    return _describe(after), scaled
+    return describe_mesh(after), scaled
 
 
 def inspect_or_repair(raw, extension, *, repair=False, output_format="stl"):
@@ -203,7 +203,7 @@ def inspect_or_repair(raw, extension, *, repair=False, output_format="stl"):
     meshes = _read_meshes(raw, extension)
     initial = _statistics(meshes)
     if not repair:
-        return _describe(initial), None
+        return describe_mesh(initial), None
     for mesh in meshes:
         mesh.update_faces(mesh.unique_faces() & mesh.nondegenerate_faces())
         check(len(mesh.faces), "Removing degenerate faces left no repairable surface.")
@@ -229,4 +229,4 @@ def inspect_or_repair(raw, extension, *, repair=False, output_format="stl"):
           and np.allclose(readback["dimensions"], after["dimensions"], atol=.005)
           and np.isclose(readback["volume_mm3"], after["volume_mm3"], rtol=1e-4),
           "The repaired copy did not preserve the verified manifold geometry.")
-    return "Before: " + _describe(initial) + "\n\nAfter: " + _describe(readback), repaired
+    return "Before: " + describe_mesh(initial) + "\n\nAfter: " + describe_mesh(readback), repaired

@@ -3209,8 +3209,8 @@ function diagramSvg(html){
   // Read the saved source as text. The chat never mounts the HTML or executes its scripts.
   const raw=/<pre><code id="source">([\s\S]*?)<\/code><\/pre>/.exec(html)?.[1];
   if(!raw||raw.length>65536)throw Error('Unsupported diagram');
-  const entities={'&amp;':'&','&lt;':'<','&gt;':'>'};
-  let lines=raw.replace(/&(?:amp|lt|gt);/g,value=>entities[value]).trim().split(/\r?\n/).map(line=>line.trim());
+  const entities={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"};
+  let lines=raw.replace(/&(?:amp|lt|gt|quot|#39);/g,value=>entities[value]).trim().split(/\r?\n/).map(line=>line.trim());
   if(lines[0]==='---'){
     const closing=lines.indexOf('---',1);
     if(closing<0)throw Error('Unsupported diagram');
