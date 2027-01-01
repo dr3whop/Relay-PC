@@ -21,6 +21,13 @@ const CodeRepairJournalView = (() => {
     failed:["none","confirmed_no_write"], stopped:["none","confirmed_no_write"],
     declined:["none"], stale:["none","confirmed_no_write"],
   };
+  const approvalStates = ["pending_readback","reconcile_required","applied","confirmed_no_write"];
+  const reconciliationStates = ["reconcile_required","applied","confirmed_no_write"];
+  const publicationEvents = {
+    approval_recorded:approvalStates, save_claimed:approvalStates,
+    restart_reconcile:reconciliationStates, publication_uncertain:reconciliationStates,
+    publication_verified:["applied"], publication_no_write:["confirmed_no_write"],
+  };
   const outcomes = {
     claimed:"In progress", passed:"Passed", failed:"Failed", invalid_output:"Candidate rejected",
     timed_out:"Timed out", worker_unavailable:"Worker unavailable", interrupted:"Interrupted",
@@ -54,6 +61,8 @@ const CodeRepairJournalView = (() => {
     stale:"The recorded checks apply to the earlier snapshot.",
   };
   const has = (object,key) => typeof key==="string" && Object.hasOwn(object,key);
+  const permitsEvent = (publication,code) =>
+    !has(publicationEvents,code) || publicationEvents[code].includes(publication.state);
   const natural = (value,max=Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value>=0 && value<=max;
   const stamp = value => natural(value,8640000000000000);
   const id = value => typeof value==="string" && /^[0-9a-f]{32}$/.test(value);
@@ -88,7 +97,7 @@ const CodeRepairJournalView = (() => {
     const events=[];
     for(const entry of receipt.events){
       if(!entry || !natural(entry.seq,revision) || !entry.seq || (previous && entry.seq!==previous+1) ||
-        !has(eventLabels,entry.code) || !stamp(entry.atMs))return null;
+        !has(eventLabels,entry.code) || !stamp(entry.atMs) || !permitsEvent(publication,entry.code))return null;
       previous=entry.seq;
       events.push({seq:entry.seq,code:entry.code,atMs:entry.atMs});
     }
@@ -137,6 +146,42 @@ const CodeRepairJournalView = (() => {
     }
     return items.length?'<h3>Attempts</h3><ol>'+items.join("")+'</ol>':"";
   }
+  function hasRequirementCoverage(coverage,criteria){
+    const rows=coverage?.requirements;
+    return Array.isArray(rows) && rows.length===criteria.length+1 && rows.every((row,index)=>
+      index===0?row?.source==="goal" && row.status==="not_separately_tested":
+        row?.source==="criterion" && row.index===index-1 &&
+        (row.status==="not_separately_tested" || row.status==="linked_selected_suite"));
+  }
+
+  function reviewedSuite(receipt){
+    const check=receipt.requirementCoverage.reviewedCandidateCheck;
+    if(!check || check.kind!=="isolated_unittest" || check.outcome!=="passed" ||
+      !natural(check.count,100000) || check.count===0 || !stamp(check.observedAtMs) ||
+      !natural(check.attemptSlot,3) || check.attemptSlot===0 || receipt.candidate?.slot!==check.attemptSlot ||
+      !Array.isArray(receipt.attempts) || receipt.attempts.length>4)return null;
+    const matches=receipt.attempts.filter(attempt=>attempt?.slot===check.attemptSlot);
+    const attempt=matches[0];
+    if(matches.length!==1 || attempt.check_kind!==check.kind || attempt.status!==check.outcome ||
+      attempt.case_count!==check.count || attempt.finished_ms!==check.observedAtMs)return null;
+    const manifestSha256=receipt.scope?.manifestSha256;
+    const selectedTest=receipt.scope?.manifest?.test?.path;
+    const sameScope=bounded(manifestSha256,64) && /^[0-9a-f]{64}$/.test(manifestSha256) &&
+      attempt.manifest_sha256===manifestSha256;
+    return {check,selectedTest:sameScope && bounded(selectedTest,180) && selectedTest?selectedTest:null};
+  }
+
+  function linksSelectedSuite(value,row,suite){
+    if(row.status!=="linked_selected_suite" || !suite?.selectedTest ||
+      row.attemptSlot!==suite.check.attemptSlot)return false;
+    // Handoff encodes the validated repository path with dots. Never resolve a user path.
+    if(!/^(?:[A-Za-z_][A-Za-z_0-9]*\/)*[A-Za-z_][A-Za-z_0-9]*\.py$/.test(suite.selectedTest))return false;
+    const marker=" [selected-test:"+suite.selectedTest.replaceAll("/",".")+"]";
+    if(!value.endsWith(marker))return false;
+    const body=value.slice(0,-marker.length);
+    return Boolean(body) && body===body.trimEnd() && !body.includes("[selected-test:");
+  }
+
   function markup(receipt,safe,history,options){
     const goal=bounded(receipt.goalText,2000) && receipt.goalText.trim()?receipt.goalText:"Project goal";
     const criteria=Array.isArray(receipt.criteria) && receipt.criteria.length<=8 &&
@@ -163,15 +208,28 @@ const CodeRepairJournalView = (() => {
     const more=safe.hasMore && options?.more?
       '<button type="button" class="secondary mini" data-journal-action="more" data-journal-focus="more">Load more activity</button>':"";
     const copy=options?.copy?'<button type="button" class="secondary mini" data-journal-action="copy" data-journal-focus="copy">Copy receipt</button>':"";
+    const coverage=hasRequirementCoverage(receipt.requirementCoverage,criteria);
+    const suite=coverage?reviewedSuite(receipt):null;
+    const evidence=suite?.check;
+    const suiteMarkup=evidence?'<p class="small">Reviewed candidate suite · Candidate '+evidence.attemptSlot+' · '+
+      checkLabel(evidence.kind,evidence.count)+' · '+outcomes[evidence.outcome]+' · '+time(evidence.observedAtMs)+'</p>':"";
+    const criterionRows=criteria.map((value,index)=>{
+      const linked=coverage && linksSelectedSuite(value,receipt.requirementCoverage.requirements[index+1],suite);
+      const status=coverage?'<span dir="ltr" class="small"> · Not separately tested'+
+        (linked?" · Selected suite linked":"")+'</span>':"";
+      return '<li dir="auto">'+escape(value)+status+'</li>';
+    });
     return '<h2 dir="auto">'+escape(goal)+'</h2>'+
-      (criteria.length?'<ul aria-label="Acceptance criteria">'+criteria.map(value=>'<li dir="auto">'+escape(value)+'</li>').join("")+'</ul>':"")+
-      (details[safe.state]?'<p class="small">'+details[safe.state]+'</p>':"")+saved+check+attempts(receipt.attempts,phase)+preview+
+      (coverage?'<p class="small">Goal · Not separately tested</p>':"")+
+      (criterionRows.length?'<ul aria-label="Acceptance criteria">'+criterionRows.join("")+'</ul>':"")+
+      (details[safe.state]?'<p class="small">'+details[safe.state]+'</p>':"")+saved+check+
+      suiteMarkup+attempts(receipt.attempts,phase)+preview+
       '<h3 tabindex="-1" data-journal-focus="activity">Activity</h3>'+activity+more+
       '<details data-journal-detail="receipt"><summary data-journal-focus="receipt">Shareable receipt</summary>'+
       '<pre dir="ltr" tabindex="0" data-journal-focus="json">'+escape(JSON.stringify(safe,null,2))+'</pre>'+copy+'</details>';
   }
 
-  function mount(root,{isOwner,readPage,copySummary}={}){
+  function mount(root,{isOwner,readPage,copySummary,onPageReceipt}={}){
     const allowed=()=>typeof isOwner==="function" && isOwner()===true;
     const unavailable="Journal unavailable.";
     root.innerHTML='<section class="card stack" aria-label="Code Repair Journal">'+
@@ -181,6 +239,13 @@ const CodeRepairJournalView = (() => {
     const status=root.querySelector("[data-journal-status]");
     const body=root.querySelector("[data-journal-body]");
     const feedback=root.querySelector("[data-journal-feedback]");
+    // A disputed page clears owner content and actions, but cannot reset the revision floor.
+    let disputed=null;
+    function sameOutcome(a,b){
+      return a.state===b.state && a.publication.state===b.publication.state &&
+        a.publication.readback===b.publication.readback && a.publication.method===b.publication.method &&
+        a.publication.observedAtMs===b.publication.observedAtMs;
+    }
     let current=null,history=[],generation=0,busy=false,disposed=false;
     function announce(element,message){
       if(element.textContent!==message)element.textContent=message;
@@ -219,6 +284,12 @@ const CodeRepairJournalView = (() => {
       if(!allowed()){clear(unavailable);return false;}
       const safe=summary(receipt);
       if(!safe){clear(unavailable);return false;}
+      if(disputed){
+        if(safe.goalId!==disputed.goalId || safe.revision<disputed.revision ||
+           safe.events[0]?.seq!==1 || (safe.revision===disputed.revision && !sameOutcome(safe,disputed)))
+          return false;
+        disputed=null;
+      }
       if(current?.goalId===safe.goalId && safe.revision<current.revision)return false;
       generation++;
       busy=false;
@@ -246,12 +317,23 @@ const CodeRepairJournalView = (() => {
           const receipt=await readPage({goalId:from.goalId,afterSequence:from.nextCursor,limit:50});
           if(start!==generation || !allowed())return;
           const safe=summary(receipt);
+          // One revision has one publication outcome, even before its events are loaded.
+          if(receipt?.goalId===from.goalId && receipt.revision===from.revision &&
+             (!safe || !sameOutcome(safe,from))){
+            disputed={goalId:from.goalId,revision:from.revision,state:from.state,publication:from.publication};
+            clear(unavailable);
+            onPageReceipt?.(null);
+            announce(feedback,"Activity could not be loaded. Refresh the journal.");
+            return;
+          }
           if(!safe || safe.goalId!==from.goalId || safe.revision<from.revision ||
-             !safe.events.length || safe.events[0].seq!==from.nextCursor+1){
+             !safe.events.length || safe.events[0].seq!==from.nextCursor+1 ||
+             history.some(event=>!permitsEvent(safe.publication,event.code))){
             announce(feedback,"Activity could not be loaded. Refresh the journal.");
             return;
           }
           shown(receipt,safe,true);
+          onPageReceipt?.(receipt);
           announce(feedback,"Activity loaded.");
         }
       }catch{
@@ -317,6 +399,12 @@ const CodeRepairJournalEntry=(()=>{
     const journal=CodeRepairJournalView.mount($('repairJournalReceipt'),{
       isOwner:active,readPage:({afterSequence,limit})=>page(afterSequence,limit),
       copySummary:text=>navigator.clipboard.writeText(text),
+      onPageReceipt(next){
+        if(!active())return;
+        receipt=next;
+        paint();
+        if(!next)buttons[0].focus({preventScroll:true});
+      },
     });
     function dispose(){
       controller.abort();

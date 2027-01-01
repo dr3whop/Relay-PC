@@ -593,6 +593,61 @@ class Jobs(TestCase):
         self.assertIn("print('checked')", row["answer"])
         self.assertIsNone(row["output"])
 
+    def test_terminal_chat_only_writing_disables_agent_tools(self):
+        for prompt in (
+            "Write a single report.py+notes.txt in chat only.",
+            "Write a short letter.txt in chat only.",
+            "Write a document about the picnic in chat only.",
+            'Write a short "letter.txt" in chat only.',
+            'Write a short "welcome letter.txt" in chat only.',
+            'Write a short letter.txt with the heading "notes.txt" in chat only.',
+            'Write a document with the heading "in chat only" in chat only.',
+            'Write a document with the heading "open notes.txt now" in chat only.',
+        ):
+            with self.subTest(prompt=prompt), mock.patch("orchestrator._semantic_utility", return_value=None) as semantic:
+                row = self.finish(self.submit(prompt), "Draft.")
+                self.assertEqual(row["mode"], "chat")
+                self.assertFalse(self.studio.requests[-1][1])
+                self.assertFalse(row["output"] or row["plan"] or row["files"])
+                semantic.assert_not_called()
+
+    def test_terminal_chat_only_writing_preserves_explicit_sources_and_prose_controls(self):
+        notes = self.core.upload("notes.txt", b"Fixture source marker", "owner")
+        for prompt, files in (
+            ("Write a short letter.txt.", []),
+            ('Write a short letter.txt with the heading "in chat only".', []),
+            ("Write a short letter.txt.\n> in chat only.", []),
+            ("Write a summary of notes.txt in chat only.", []),
+            ('Write a summary of "notes.txt" in chat only.', []),
+            ('Write a short letter.txt summarizing "notes.txt" in chat only.', []),
+            ("Write a document about 'reading notes.txt' in chat only.", []),
+            ("Write a summary of `reading notes.txt` in chat only.", []),
+            ("Write a report using the existing document in chat only.", []),
+            ("Write a letter.txt and save it in chat only.", []),
+            ("Write a short letter.txt in chat only.", [notes]),
+        ):
+            with self.subTest(prompt=prompt, files=files):
+                row = self.finish(self.submit(prompt, files=files), "Draft.")
+                self.assertEqual(row["mode"], "agent")
+                self.assertTrue(self.studio.requests[-1][1])
+                self.assertFalse(row["output"] or row["plan"])
+
+        for prompt in (
+            "Find notes.txt in Relay Files in chat only.",
+            "Find notes.txt in Relay Files. Reply in chat only.",
+        ):
+            with self.subTest(prompt=prompt):
+                row = self.finish(self.submit(prompt), "Draft.")
+                messages, tools = self.studio.requests[-1]
+                self.assertEqual(row["files"], [notes])
+                self.assertIn("Fixture source marker", str(messages))
+                self.assertFalse(tools or row["output"] or row["plan"])
+
+        row = self.finish(self.submit("Write a Python script in chat only."), "Draft.")
+        self.assertEqual(row["mode"], "chat")
+        self.assertIn("For this coding request", self.studio.requests[-1][0][0]["content"])
+        self.assertFalse(self.studio.requests[-1][1])
+
     def test_chat_model_receives_attachment_context_and_original_content(self):
         self.core.desk.store("example.json", b'{"9":{"class_type":"SaveImage","inputs":{}}}', upload=True)
         ticket = self.submit("What have I got here?", files=["example.json"])

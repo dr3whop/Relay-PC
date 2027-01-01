@@ -4046,6 +4046,46 @@ def _explicit_readonly_utility(text):
     return None
 
 
+def _terminal_chat_writing(prompt):
+    """Recognize a delivery constraint on a single unattached writing request."""
+    terminal = re.compile(r"\bin\s+chat\s+only[.!?]?\s*\Z", re.I)
+    if not terminal.search(prompt):
+        return False
+    from model import _CHAT_CODE_LITERAL, _CODE_FENCE, _code_request_prose
+
+    text = _request(_code_request_prose(prompt))
+    if (not text.lower().startswith("write ") or not terminal.search(text)
+            or _LOOKUP.search(text) or _THEN.search(text)
+            or re.search(r"\b(?:from|using|based on|according to|refer to|after (?:reading|opening))\b"
+                         r"|\bof (?:(?:this|that|my|our|the|attached|saved|existing) )+"
+                         r"(?:file|document|attachment|workbook|spreadsheet)\b"
+                         r"|(?:[.!?;]\s*|\b(?:and|then)\s+)(?:read|open|find|locate|edit|update|"
+                         r"send|publish|upload|rename|move|delete|archive)\b", text, re.I)):
+        return False
+    def keep_filename(match):
+        literal = match[0]
+        name = match["inline"]
+        if name is None and literal[0] in "\"'\u201c\u2018":
+            name = literal[1:-1]
+        if name is None or re.search(
+                r"\b(?:heading|title|label|caption)(?:\s+(?:is|that says))?\s*:?\s*$",
+                match.string[:match.start()], re.I):
+            return literal
+        # Fold spaces only in the routing view of a quoted filename.
+        token = re.sub(r"[ \t]+", "_", name.strip())
+        return token if _RELAY_FILE_REFERENCE.fullmatch(token) else literal
+
+    reference_text = _request(_code_request_prose(
+        _CHAT_CODE_LITERAL.sub(keep_filename, _CODE_FENCE.sub("\n", prompt))))
+    reference = _RELAY_FILE_REFERENCE.search(reference_text)
+    # An immediately named deliverable differs from a later file to consult.
+    return not reference or bool(
+        re.fullmatch(r"write(?: (?:a|an|the|one|single|short|brief|new|standalone|complete))*",
+                     reference_text[:reference.start()].strip(), re.I)
+        and not _RELAY_FILE_REFERENCE.search(reference_text, reference.end())
+    )
+
+
 def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     prompt=data["prompt"]
     files=data.get("files",[])
@@ -4130,7 +4170,9 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
     if kind == "agent" and not files:
         from model import code_reply_only
 
-        if code_reply_only(prompt):
+        if code_reply_only(prompt) or (
+                not (research or data.get("links") or data.get("targets") or data.get("assistantProfile"))
+                and _terminal_chat_writing(prompt)):
             return Decision("chat", prompt)
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)

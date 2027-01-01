@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Chat and repair review.** Honor explicit in-chat delivery on standalone writing requests while retaining quoted source references. Distinguish selected suite evidence from individual requirements. Block stale review controls after contradictory save activity.
+
 - **Code with Relay.** Ask Ora to check each draft against the entire request. Clarify what the selected tests establish and confirm that declining a proposal leaves it unsaved.
 
 - **Coding replies in Chat.** Check the full filename before applying coding guidance, explain how to continue an interrupted draft and add optional local stage timings without message text.

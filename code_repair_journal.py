@@ -976,13 +976,40 @@ class Journal:
                     """SELECT c.id,c.slot,c.publish_sha256,c.diff,d.diff_sha256 FROM repair_candidates c
                        JOIN repair_review_digests d USING(goal_id) WHERE c.goal_id=?""", goal_id,
                 )
-                result.update(goalText=goal["goal_text"], criteria=json.loads(goal["criteria_json"]),
+                criteria = json.loads(goal["criteria_json"])
+                result.update(goalText=goal["goal_text"], criteria=criteria,
                               reconnectFrom=goal["reconnect_from"],
                               attempts=[dict(row) for row in self.db.execute(
                                   "SELECT * FROM repair_attempts WHERE goal_id=? ORDER BY slot", (goal_id,)
                               )])
+                manifest = json.loads(scope["manifest_json"]) if scope is not None else {}
+                candidate_check = None
+                selected_test = None
+                if candidate is not None:
+                    observed = next((attempt for attempt in result["attempts"]
+                                     if attempt["slot"] == candidate["slot"]
+                                     and attempt["finished_ms"] is not None), None)
+                    if observed is not None:
+                        candidate_check = dict(attemptSlot=observed["slot"], **self._check_summary(observed))
+                        if (scope is not None and observed["check_kind"] == "isolated_unittest"
+                                and observed["status"] == "passed"
+                                and observed["manifest_sha256"] == scope["manifest_sha256"]):
+                            selected_test = manifest.get("test")
+                # An accepted criterion can link evidence already bound to the reviewed bytes.
+                rows = [dict(source="goal", status="not_separately_tested")]
+                for index, text in enumerate(criteria):
+                    requirement = dict(source="criterion", index=index, status="not_separately_tested")
+                    body, marker, reference = text.rpartition(" [selected-test:")
+                    # Handoff text disallows slashes. Scope path components are identifiers,
+                    # so dotted file references map back to one exact repository-relative path.
+                    if (selected_test and marker and body and body == body.rstrip()
+                            and "[selected-test:" not in body
+                            and reference == selected_test["path"].replace("/", ".") + "]"):
+                        requirement.update(status="linked_selected_suite", attemptSlot=candidate_check["attemptSlot"])
+                    rows.append(requirement)
+                result["requirementCoverage"] = dict(requirements=rows, reviewedCandidateCheck=candidate_check)
                 if scope is not None:
-                    result["scope"] = dict(manifest=json.loads(scope["manifest_json"]),
+                    result["scope"] = dict(manifest=manifest,
                                            manifestSha256=scope["manifest_sha256"], branch=scope["branch"],
                                            head=scope["head"], jobId=scope["job_id"], topicId=scope["topic_id"])
                 if candidate is not None:

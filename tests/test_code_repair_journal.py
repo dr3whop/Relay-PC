@@ -86,8 +86,8 @@ class JournalTests(unittest.TestCase):
             call(*args, **kwargs)
         self.assertEqual(error.exception.code, code)
 
-    def create(self, number=1):
-        return self.journal.create_goal(self.owner, request(number), CANARY)
+    def create(self, number=1, *, criteria=()):
+        return self.journal.create_goal(self.owner, request(number), CANARY, criteria=criteria)
 
     def test_queued_work_binds_an_existing_private_draft_once_and_preserves_criteria(self):
         other = Owner("pc-session-b", "owner", 0)
@@ -105,6 +105,10 @@ class JournalTests(unittest.TestCase):
         receipt = self.journal.owner_receipt(self.owner, draft)
         self.assertEqual((receipt["state"], receipt["revision"]), ("ready", 3))
         self.assertEqual(receipt["criteria"], ["Keep the selected path."])
+        self.assertEqual(receipt["requirementCoverage"], dict(
+            requirements=[dict(source="goal", status="not_separately_tested"),
+                          dict(source="criterion", index=0, status="not_separately_tested")],
+            reviewedCandidateCheck=None))
         self.assertEqual(receipt["scope"]["jobId"], "ordinary-job")
         self.assertEqual([event["code"] for event in receipt["events"]],
                          ["goal_created", "scope_selected", "child_attached"])
@@ -113,9 +117,9 @@ class JournalTests(unittest.TestCase):
                              self.owner, "second-job", CANARY, self.scope, draft_id=draft)
         self.assertEqual(self.journal.owner_receipt(self.owner, draft)["scope"]["jobId"], "ordinary-job")
 
-    def running(self, scope=None):
+    def running(self, scope=None, *, criteria=()):
         scope = scope or self.scope
-        created = self.create()
+        created = self.create(criteria=criteria)
         goal = created["goalId"]
         ready = self.journal.select_scope(self.owner, goal, 1, request(2), scope)
         attached = self.journal.attach_child(self.owner, goal, ready["revision"], request(3), "job-a")
@@ -189,7 +193,11 @@ class JournalTests(unittest.TestCase):
         self.assertEqual([event["code"] for event in full["events"]], fixture["eventCodes"])
         self.assertEqual(full["events"][-1]["atMs"], fixture["reviewAtMs"])
         self.assertEqual([event["slot"] for event in full["events"] if "slot" in event], [0, 0, 1, 1, 2, 2])
+        self.assertEqual(full["requirementCoverage"], dict(
+            requirements=[dict(source="goal", status="not_separately_tested")],
+            reviewedCandidateCheck=dict(attemptSlot=full["candidate"]["slot"], **full["check"])))
         clean = self.journal.sanitized_receipt(self.owner, goal, after_sequence=10)
+        self.assertNotIn("requirementCoverage", clean)
         self.assertEqual(clean["publication"]["state"], "pending_approval")
         self.assertEqual(clean["check"]["count"], 2)
         self.assertEqual(clean["nextCursor"], 11)
@@ -198,6 +206,107 @@ class JournalTests(unittest.TestCase):
             self.assertNotIn(denied, encoded)
         self.assert_code("invalid_cursor", self.journal.sanitized_receipt, self.owner, goal, after_sequence=12)
         self.assertTrue(self.journal.sanitized_receipt(self.owner, goal, limit=1)["hasMore"])
+
+    def test_selected_suite_link_requires_an_exact_criterion_and_reviewed_attempt(self):
+        criteria = (
+            "Keep valid totals. [selected-test:test_maths.py]",
+            "Reject invalid totals. [selected-test:other.py]",
+            "Round the displayed total.",
+            "Ambiguous. [selected-test:other.py] [selected-test:test_maths.py]",
+            "Marker followed by more text. [selected-test:test_maths.py] More text.",
+            "Missing bracket. [selected-test:test_maths.py",
+            "Glues two markers.[selected-test:other.py] [selected-test:test_maths.py]",
+            "Extra space.  [selected-test:test_maths.py]",
+        )
+        goal, lease = self.running(criteria=criteria)
+        baseline = self.trial(lease, 4, 0, "original", "passed")
+        trial = self.trial(lease, baseline["revision"], 1, "acceptedCandidate", "passed")
+        before = self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]
+        self.assertIsNone(before["reviewedCandidateCheck"])
+        self.assertTrue(all(row["status"] == "not_separately_tested" for row in before["requirements"]))
+
+        self.journal.open_review(self.owner, lease, trial["revision"],
+                                 Candidate(1, FILES["acceptedCandidate"].encode(), CANARY))
+        coverage = self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]
+        rows = coverage["requirements"]
+        self.assertEqual(rows[1], dict(source="criterion", index=0,
+                                       status="linked_selected_suite", attemptSlot=1))
+        self.assertTrue(all(row["status"] == "not_separately_tested" for row in rows[:1] + rows[2:]))
+        self.assertEqual(coverage["reviewedCandidateCheck"]["attemptSlot"], 1)
+        self.assertNotIn("requirementCoverage", self.journal.sanitized_receipt(self.owner, goal))
+        self.restart()
+        self.assertEqual(self.journal.owner_receipt(self.owner, goal)["requirementCoverage"], coverage)
+
+    def test_handoff_preserves_dotted_citation_until_native_review(self):
+        from project_handoff import HandoffError, LocalHandoff, Owner as HandoffOwner, migrate as migrate_handoff
+        from project_handoff_host import ProjectHandoffHost
+
+        fixture = Path(__file__).with_name("fixtures") / "project-handoff-v1.fixture.json"
+        document = json.loads(fixture.read_text(encoding="utf-8"))["goal"]
+        criteria = ["Keep the total. [selected-test:checks.test_maths.py]",
+                    "Keep the total. [selected-test:checks.old_tests.py]"]
+        document["acceptanceCriteria"] = criteria
+        with transaction(self.db):
+            migrate_handoff(self.db)
+        owner = HandoffOwner(self.owner.actor, self.owner.workspace, self.owner.selection_version)
+        exchange = LocalHandoff(self.db, self.lock, authorize=lambda value: value == owner,
+                                read_journal=lambda _, goal: self.journal.owner_receipt(self.owner, goal),
+                                clock=lambda: document["issuedAtMs"] + 1)
+        session = {"id": self.owner.actor}
+        host = ProjectHandoffHost(exchange, self.journal, self.lock,
+                                  resolve_owner=lambda channel, value: owner
+                                  if channel == "desktop" and value is session else None)
+
+        def dispatch(operation, **kwargs):
+            return host.dispatch("desktop", session, operation, **kwargs)
+
+        slash = document | {"acceptanceCriteria": ["Keep the total. [selected-test:checks/test_maths.py]"]}
+        with self.assertRaisesRegex(HandoffError, "unsafe_text"):
+            dispatch("preview-goal", raw=json.dumps(slash).encode())
+        preview = dispatch("preview-goal", raw=json.dumps(document).encode())
+        self.assertEqual(preview["document"]["acceptanceCriteria"], criteria)
+        dispatch("import-goal", data={"previewId": preview["previewId"]})
+        draft = dispatch("create-draft", data={"taskId": document["taskId"], "repoAlias": document["repoAlias"]})
+        goal = host.linked_draft(session, document["taskId"], document["goal"])
+        self.assertEqual(goal, draft["goalId"])
+        scope = replace(self.scope, test=replace(self.scope.test, path="checks/test_maths.py"))
+        with transaction(self.db):
+            self.journal.register_queued_child(self.owner, "ordinary-job", document["goal"], scope, draft_id=goal)
+        lease = self.journal.begin_run(self.owner, goal, 3, "ordinary-job")
+        self.trial(lease, 4, 0, "original", "failed")
+        failed = self.trial(lease, 6, 1, "firstCandidate", "failed")
+        self.assertIsNone(self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]["reviewedCandidateCheck"])
+        self.assert_code("invalid_candidate", self.journal.open_review, self.owner, lease, failed["revision"],
+                         Candidate(1, FILES["firstCandidate"].encode(), CANARY))
+        passed = self.trial(lease, 8, 2, "acceptedCandidate", "passed")
+        self.journal.open_review(self.owner, lease, passed["revision"],
+                                 Candidate(2, FILES["acceptedCandidate"].encode(), CANARY))
+        receipt = self.journal.owner_receipt(self.owner, goal)
+        self.assertEqual(receipt["criteria"], criteria)
+        coverage = receipt["requirementCoverage"]
+        self.assertEqual(coverage["requirements"][1]["status"], "linked_selected_suite")
+        self.assertEqual(coverage["requirements"][2]["status"], "not_separately_tested")
+        self.assertEqual(coverage["reviewedCandidateCheck"]["attemptSlot"], 2)
+
+        self.restart()
+        changed = replace(scope, test=replace(scope.test, sha256="0" * 64))
+        reconnect = self.journal.owner_receipt(self.owner, goal)
+        self.journal.confirm_reconnect(self.owner, goal, reconnect["revision"], request(5), changed)
+        stale = self.journal.owner_receipt(self.owner, goal)
+        self.assertEqual(stale["state"], "stale")
+        self.assertEqual(stale["requirementCoverage"], coverage)
+        self.assertEqual(stale["scope"]["manifest"]["test"]["sha256"], scope.test.sha256)
+        self.assertEqual(stale["publication"]["state"], "none")
+
+    def test_syntax_review_does_not_link_a_selected_suite(self):
+        goal, lease = self.running(scope=replace(self.scope, test=None),
+                                   criteria=("Keep valid totals. [selected-test:test_maths.py]",))
+        trial = self.trial(lease, 4, 1, "acceptedCandidate", "passed", case_count=0)
+        self.journal.open_review(self.owner, lease, trial["revision"],
+                                 Candidate(1, FILES["acceptedCandidate"].encode(), CANARY))
+        coverage = self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]
+        self.assertEqual(coverage["reviewedCandidateCheck"]["kind"], "syntax")
+        self.assertEqual(coverage["requirements"][1]["status"], "not_separately_tested")
 
     def test_owner_exact_scope_and_revocation_precede_replay(self):
         goal = self.create()["goalId"]
@@ -235,9 +344,11 @@ class JournalTests(unittest.TestCase):
 
     def test_restart_review_requires_live_owner_and_unchanged_scope(self):
         goal, review = self.review()
+        coverage = self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]
         self.assertEqual(self.restart(), 1)
         self.assertEqual(self.journal.recover_on_startup(), 0)
         state = self.journal.owner_receipt(self.owner, goal)
+        self.assertEqual(state["requirementCoverage"], coverage)
         self.assertEqual(state["state"], "needs_reconnect")
         self.assert_code("invalid_transition", self.journal.record_approval, self.owner, goal, state["revision"], request(4),
                          review["candidateId"], DIGESTS["acceptedCandidate"],
@@ -291,6 +402,9 @@ class JournalTests(unittest.TestCase):
         right = replace(wrong, observed_sha256=DIGESTS["acceptedCandidate"])
         applied = self.journal.record_effect(operation, right, claim=claim)
         self.assertEqual(applied["state"], "applied")
+        self.assertEqual(self.journal.owner_receipt(self.owner, goal)["requirementCoverage"],
+                         receipt["requirementCoverage"])
+        self.assertNotIn("requirementCoverage", self.journal.sanitized_receipt(self.owner, goal))
         self.assertEqual(self.journal.record_effect(operation, right, claim=claim), applied)
         self.assert_code("invalid_transition", self.journal.record_effect, operation,
                          replace(right, observed_ms=1021), claim=claim)
@@ -437,11 +551,14 @@ class JournalTests(unittest.TestCase):
 
     def test_claim_transaction_failure_returns_no_bytes_and_rolls_back_revision(self):
         goal, approved = self.approval()
+        coverage = self.journal.owner_receipt(self.owner, goal)["requirementCoverage"]
         revision, operation = approved["revision"], approved["operationId"]
         self.db.execute("""CREATE TEMP TRIGGER fail_claim AFTER INSERT ON repair_save_claims
                            BEGIN SELECT RAISE(ABORT, 'claim interrupted'); END""")
         with self.assertRaisesRegex(sqlite3.IntegrityError, "claim interrupted"):
             self.claim_save(self.owner, goal, revision, operation, verified_scope=self.scope)
+        self.assertEqual(self.journal.owner_receipt(self.owner, goal)["requirementCoverage"],
+                         coverage)
         self.assertEqual(self.journal.owner_receipt(self.owner, goal)["revision"], revision)
         self.assertEqual(self.db.execute("SELECT count(*) FROM repair_save_claims").fetchone()[0], 0)
         self.db.execute("DROP TRIGGER fail_claim")
