@@ -176,10 +176,66 @@ class CodingTests(TestCase):
         self.assertEqual(baseline["outcome"], "baseline_failed")
         self.assertEqual(trial["usage"], {"prompt_tokens": 12})
         self.assertEqual(trial["outcome"], "review_ready")
-        for field in ("generation_ms", "validation_ms", "checking_ms", "wall_ms"):
+        self.assertIsNone(baseline["publication_ms"])
+        self.assertEqual((baseline["queue_ms"], baseline["dispatch_to_repository_ms"]),
+                         (trial["queue_ms"], trial["dispatch_to_repository_ms"]))
+        for field in ("generation_ms", "validation_ms", "checking_ms", "publication_ms",
+                      "queue_ms", "dispatch_to_repository_ms", "wall_ms"):
             self.assertGreaterEqual(trial[field], 0)
         for secret in ("private", self.test.name, "expected 9", "return a + b"):
             self.assertNotIn(secret, "".join(events.output))
+
+    def test_repository_timing_clock_fault_after_save_preserves_success_and_backup(self):
+        import repository_coding as coding
+        import repository_timing as timing
+
+        real_save = coding._save
+        saved = False
+        faulted = False
+
+        def save(*args, **kwargs):
+            nonlocal saved
+            result = real_save(*args, **kwargs)
+            saved = True
+            return result
+
+        def clock():
+            nonlocal faulted
+            if saved and not faulted:
+                faulted = True
+                raise OSError("optional clock failed")
+            return 12345
+
+        job = self.submit(save=True)
+        with (mock.patch.object(timing, "_LOG") as log,
+              mock.patch.object(timing, "perf_counter_ns", side_effect=clock),
+              mock.patch.object(coding, "_save", side_effect=save) as writes):
+            log.isEnabledFor.return_value = True
+            result = self.process(job, [CORRECT.decode()], [FAIL, PASS])
+        self.assertTrue(faulted)
+        writes.assert_called_once()
+        self.assertEqual(result["state"], "done", result["error"])
+        self.assertEqual(self.source.read_bytes(), CORRECT)
+        self.assertEqual([p.read_bytes() for p in (self.profile / "Backups").iterdir()], [ORIGINAL])
+        self.assertEqual([json.loads(call.args[1])["outcome"] for call in log.debug.call_args_list],
+                         ["baseline_failed"])
+
+    def test_repository_timing_clock_fault_preserves_original_interruption(self):
+        import repository_timing as timing
+
+        interruption = InterruptedError("original cancellation")
+        with (mock.patch.object(timing, "_LOG") as log,
+              mock.patch.object(timing, "perf_counter_ns",
+                                side_effect=[1, 2, OSError("optional clock failed")])):
+            log.isEnabledFor.return_value = True
+            sample = timing.RepositoryTiming()
+            sample.begin(1)
+            with self.assertRaises(InterruptedError) as caught:
+                with sample.phase("checking_ms"):
+                    raise interruption
+            sample.finish("stopped")
+        self.assertIs(caught.exception, interruption)
+        log.debug.assert_not_called()
 
     def test_repository_honors_model_opt_out(self):
         self.core.studio = Studio()
