@@ -593,6 +593,50 @@ class Jobs(TestCase):
         self.assertIn("print('checked')", row["answer"])
         self.assertIsNone(row["output"])
 
+    def test_quoted_file_dispatch_selects_only_full_readable_name(self):
+        self.core.upload("rates.txt", b"Excluded suffix marker", "owner")
+        full = self.core.upload("June rates.txt", b"Exact source marker", "owner")
+        row = self.finish(self.submit('Summarize "JUNE rates.txt" in chat only.'), "Summary.")
+        self.assertEqual((row["mode"], row["files"]), ("chat", [full]))
+        messages, tools = self.studio.requests[-1]
+        self.assertIn("Exact source marker", str(messages))
+        self.assertNotIn("Excluded suffix marker", str(messages))
+        self.assertFalse(tools or row["output"] or row["plan"])
+
+    def test_quoted_file_missing_or_denied_never_substitutes_suffix(self):
+        self.core.upload("rates.txt", b"Suffix", "owner")
+        hidden = self.core.desk.store("May rates.txt", b"Private", upload=True)
+        self.core.register_artifact(hidden, "paired-fixture", sha256(b"Private").hexdigest())
+        for name in ('"June rates.txt"', "'May rates.txt'", "“June rates.txt”", "`May rates.txt`"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "couldn't find"):
+                self.submit(f"Summarize {name} in chat only.")
+        self.assertFalse(self.studio.requests)
+
+    def test_quoted_file_ambiguous_normalized_name(self):
+        import orchestrator
+
+        listing = [{"name": "Straße.txt"}, {"name": "STRASSE.txt"}]
+        with mock.patch.object(self.core.desk, "listing", return_value=listing):
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                orchestrator.source_files(self.core, "", 'Read "strasse.txt"', "file", [])
+
+    def test_quoted_file_mixed_references_and_supplied_precedence(self):
+        import orchestrator
+
+        first = self.core.upload("June rates.txt", b"A", "owner")
+        second = self.core.upload("notes.txt", b"B", "owner")
+        suffix = self.core.upload("rates.txt", b"C", "owner")
+
+        def resolve(prompt, supplied=()):
+            return orchestrator.source_files(self.core, "", prompt, "file", supplied)
+
+        self.assertCountEqual(resolve('Read "June rates.txt", "JUNE rates.txt" and notes.txt'), [first, second])
+        self.assertEqual(resolve('Read this file:\n> "June rates.txt"'), [first])
+        self.assertCountEqual(resolve("Read June rates.txt"), [first, suffix])
+        self.assertEqual(resolve('Read "missing rates.txt"', [second]), [second])
+        with self.assertRaisesRegex(ValueError, "couldn't find"):
+            resolve('Read "missing rates.txt" and notes.txt')
+
     def test_terminal_chat_only_writing_disables_agent_tools(self):
         for prompt in (
             "Write a single report.py+notes.txt in chat only.",

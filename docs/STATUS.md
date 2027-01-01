@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Quoted filenames
+
+Personal Relay Files lookups now check the entire quoted name against readable sources. Scripted checks cover case differences, missing and denied files, ambiguous matches and explicit attachments. This correction applies to file lookup. It does not give Agent access to unselected files. See [quoted source names](BUILD.md#quoted-source-names-in-relay-files).
+
 ### Previous project sources
 
 The PC attachment dialog in a named project Chat can reopen a source from a completed message in the same chat and session. Selection and Send both check the stored file. Isolated Chrome checks at 390 and 1440 pixels exercised the picker with synthetic sources, including a change after selection. See [previous project attachments](BUILD.md#reuse-a-previous-project-chat-attachment).

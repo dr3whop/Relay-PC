@@ -40,6 +40,12 @@ Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tes
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Quoted source names in Relay Files
+
+When the PC request already calls for a file lookup, `orchestrator.source_files` receives the source prompt, mode and existing attachments. Explicit attachments take precedence. Otherwise filter inventory through `projects.can_read` and the existing mode restrictions. For quoted names with a supported extension, compare the entire name using case folding. Remove resolved spans from the text used for loose matching so a shorter suffix cannot add another source. Keep unquoted references available for mixed requests. An unavailable name stops submission without revealing whether a private file exists. Ambiguous names require an explicit attachment.
+
+Run `python -E -s -B -m unittest tests.test_orchestrator`. In a disposable Personal profile, use distinct contents for a long name and its shorter suffix. Verify exact selected bytes and no suffix in the answer. Request an absent long name and verify rejection before queueing. Keep the previous project source picker independent. To roll back, revert the quoted-name resolver and its tests together. No migration or model change is required.
+
 ## Reuse a previous project Chat attachment
 
 On a signed-in PC, `web/project-spaces.js` mounts `setupPreviousSources` in the attachment dialog for a current named project Chat. `project_spaces` and `Relay.dispatch` limit `previous_sources` to that scope. The list request carries a topic and workspace version. `space_files.previous_sources` considers up to 100 completed desktop Chat messages with files from the same session, project and topic, returning up to 16 source references. Selection adds a turn ID and file ID. Relay checks those references against the stored message and project inventory before returning a verified filename.

@@ -3501,13 +3501,36 @@ def _verify_table_source(core, snapshot):
     projects.ProjectDesk(core, projects.OWNER, inputs=[snapshot]).read(name)
 
 
+_QUOTED_SOURCE = re.compile(
+    r'"[^"\r\n]+"|“[^”\r\n]+”|‘[^’\r\n]+’|'
+    r"(?<!\w)'[^\r\n]+?'(?!\w)|"
+    r"(?<!`)(?P<ticks>`+)(?!`)(?P<inline>[^\r\n]+?)(?<!`)(?P=ticks)(?!`)"
+)
+
+
 def source_files(core,topic,prompt,kind,supplied,*,actor=None):
     if supplied or kind not in ("file","animate"):
         return supplied
     names = [item["name"] for item in core.desk.listing()
              if (kind!="animate" or Path(item["name"]).suffix.lower() in IMAGE_TYPES)
              and projects.can_read(core,item["name"],projects.OWNER)]
-    matches = [name for name in names if re.search(r"(?<![\w.\-])"+re.escape(name)+r"(?![\w\-])",prompt,re.I)]
+    # A quoted leaf is one artifact identity. Never retry its words as loose filenames.
+    exact = set()
+
+    def resolve_literal(match):
+        name = match["inline"] or match[0][1:-1]
+        if Path(name).suffix.lower() not in RENDER_TYPES:
+            return match[0]
+        key = name.casefold()
+        candidates = [item for item in names if item.casefold() == key]
+        check(candidates, "I couldn't find that file in Relay Files. Check its name or attach it.")
+        check(len(candidates) == 1, "That filename is ambiguous. Attach the intended file.")
+        exact.add(candidates[0])
+        return "\x00"
+
+    remaining = _QUOTED_SOURCE.sub(resolve_literal, prompt)
+    matches = [name for name in names if name in exact or
+               re.search(r"(?<![\w.\-])"+re.escape(name)+r"(?![\w\-])",remaining,re.I)]
     if matches:
         check(len(matches)<=4 and (kind!="animate" or len(matches)==1),"Specify which Relay file to use.")
         return matches
