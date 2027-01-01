@@ -73,6 +73,14 @@ class _IncompleteStream(ValueError):
         super().__init__(message+guidance)
 
 
+class _TimedOutStream(TimeoutError):
+    """Carry decoded text while keeping the existing timeout classification."""
+
+    def __init__(self, draft):
+        self.draft = draft
+        super().__init__()
+
+
 class _GenerationError(ValueError):
     """Only fixed messages can reach the job. Server errors can echo private inputs."""
     def __init__(self, error, status=None, *, partial=False):
@@ -619,7 +627,17 @@ class Studio:
             def malformed():
                 return _IncompleteStream(visible(text,trim=False),malformed=True)
 
-            for raw in res:
+            def response_lines():
+                try:
+                    yield from res
+                except TimeoutError:
+                    if cancelled():
+                        raise Stopped() from None
+                    if draft := visible(text,trim=False):
+                        raise _TimedOutStream(draft) from None
+                    raise
+
+            for raw in response_lines():
                 if cancelled():
                     raise Stopped()
                 used+=len(raw)
@@ -2036,7 +2054,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         except Exception as exc:
             if live and live.end() and not cancelled():
                 continue
-            if isinstance(exc,_IncompleteStream) and not cancelled() and (prefix or exc.draft):
+            incomplete = isinstance(exc,_IncompleteStream) or (
+                job["mode"]=="chat" and isinstance(exc,_TimedOutStream))
+            if incomplete and not cancelled() and (prefix or exc.draft):
                 stream(exc.draft,True)
             raise
         if live and live.end():

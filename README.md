@@ -278,7 +278,9 @@ Open **Chat** in **Personal** with **Auto** on, or open **Talk with Relay**. Ask
 
 **Keep private information local.** For picture edits, Relay uses additional attached pictures as references. With just the original, it can look up short public subject names from your request on Wikipedia and Wikimedia Commons. The picture stays local. Credits appear with the result. Add “local only” to skip lookup. Auto and Talk can also send public research queries to Bing, Wikipedia or Europe PMC and visit public pages. Paper retrieval sends a public article ID to the PubMed Central archive. For private material say “don’t search” or use the [restricted offline profile](#offline-use-and-verification).
 
-**If an answer stops.** When LM Studio unloads a model before an online text answer or tool call starts, Relay tries that step once more with the same model. If the model stays unloaded, load it in LM Studio and retry. Offline, image and review-only requests skip this recovery. A research request never needs GitHub sign-in. Maintainers can use [background sync](docs/RELEASES.md#background-github-sync).
+**If an answer stops.** If Relay times out while reading a Chat reply, it keeps the visible text received so far, including indentation. The job still shows as failed. Review the incomplete draft before choosing **Retry**, which starts a new request.
+
+When LM Studio unloads a model before an online text answer or tool call starts, Relay tries that step once more with the same model. If the model stays unloaded, load it in LM Studio and retry. Offline, image and review-only requests skip this recovery. A research request never needs GitHub sign-in. Maintainers can use [background sync](docs/RELEASES.md#background-github-sync).
 
 ### What can go in the file?
 
