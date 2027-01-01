@@ -248,6 +248,7 @@ class Relay:
         self.talk_session=None
         self.voice_turns=voice_turns.VoiceTurns(self)
         self.creative_reviews={}
+        self.presentation_link_reviews={}
         self.local_forms={}
         self.schedule_issue=False
         self.briefing_attempt=(None, 0)
@@ -494,6 +495,11 @@ class Relay:
             if session and r["actor"]==session["id"]:
                 if not self.offline and self.desktop_session(session["id"]) and skill_catalog.eligible_receipt(r,meta):
                     r["canTeachSkill"]=True
+                if r["mode"]=="pptx" and r["state"]=="review":
+                    from presentation_media import can_review_links
+
+                    if can_review_links(self,session,r,meta):
+                        r["canReviewPresentationLinks"]=True
                 if project==projects.OWNER and r["mode"]=="comfy":
                     r.update(movie_jobs.live_movie_fields(meta))
                 if r["mode"]=="music" and r["state"] in ("failed","cancelled") and not self.offline:
@@ -2668,6 +2674,17 @@ class Relay:
                 check(projects.allowed(project,job["project"]),"Task unavailable.")
                 check(pc or not self.pc_only(job["topic"]),"Manage this task on your PC.")
                 state=job["state"]
+                link_review=None
+                if op in ("review_presentation_links","approve_presentation_links"):
+                    from presentation_media import claim_link_review, review_links
+
+                    check(pc and project==projects.OWNER,"Review presentation links in Personal on your PC.")
+                    if op=="review_presentation_links":
+                        check(d.keys()=={"action","id","version"},"Review the displayed presentation draft.")
+                        return review_links(self,session,job,d["version"])
+                    check(d.keys()=={"action","id","reviewId"},"Approve the displayed presentation links.")
+                    link_review=claim_link_review(self,session,job,d["reviewId"])
+                    op="approve"
                 if job["context"].get("repairGoal"):
                     check(pc and session and session["id"] == job["actor"] and project == projects.OWNER
                           and op in ("cancel", "decline") and (state in ("queued", "running", "review")
@@ -2802,6 +2819,7 @@ class Relay:
                     check(pc and kind in ("pc_write","write_file"),"Only file saves can be approved for a chat.")
                     grant_revision=(grant.revision,grant.auto_revision) if grant else None
                 self.update(jid,state="applying")
+                self.presentation_link_reviews.pop(jid,None)
             filename=None
             try:
                 if kind=="pc_write":
@@ -2815,15 +2833,11 @@ class Relay:
                             check("artifact" not in source or current==source["artifact"],
                                   "The source changed after review. Attach the current file.")
                             projects.ProjectDesk(self,projects.OWNER,inputs=[source]).read(source["name"])
-                        if job["mode"]=="pptx" and kind=="write_file" and job["plan"]["name"].lower().endswith(".pptx"):
-                            from presentation_media import literal_links
+                        if link_review is not None:
+                            from presentation_media import confirmed_links
 
-                            links=literal_links(self,job)
-                            if links:
-                                check(pc and session["id"]==job["actor"],"Approve the slides in the original PC session.")
-                                status,filename=self.desk.perform(job["plan"],literal_links=links)
-                            else:
-                                status,filename=self.desk.perform(job["plan"])
+                            links=confirmed_links(self,session,self.job(jid),link_review)
+                            status,filename=self.desk.perform(job["plan"],literal_links=links)
                         else:
                             status,filename=self.desk.perform(job["plan"])
                         if filename:

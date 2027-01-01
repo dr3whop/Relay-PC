@@ -3058,8 +3058,40 @@ function review(j){
   if(p.kind==='pc_write')return pcFiles.review(j);
   return `<div class="approval card stack"><div class="row">${I('ShieldCheck')}<h3>${p.kind==='write_file'?'Create':p.kind==='open_app'?'Open':'Queue'} ${esc(p.name)}?</h3></div>
    <p class="sub">${p.kind==='write_file'?'This creates a new file in Relay Files. Existing copies keep their names.':p.kind==='comfy'?'Run your trusted workflow on the PC with this text in node '+esc(p.node)+'. Check GPU memory before approving.':'Review the action before it runs on your PC.'}</p>
-   <pre>${esc(p.content)}</pre><div class="row">${btn('approve',p.kind==='write_file'?'Approve & save':p.kind==='comfy'?'Approve & queue':'Approve & open','Check','primary',j.id)}${btn('decline','Decline','','secondary',j.id)}</div>
+   <pre>${esc(p.content)}</pre><div class="row">${btn('approve',p.kind==='write_file'?(j.mode==='pptx'?'Save without activating supplied links':'Approve & save'):p.kind==='comfy'?'Approve & queue':'Approve & open','Check','primary',j.id)}${j.canReviewPresentationLinks?btn('reviewPresentationLinks','Review supplied links','Link','secondary',j.id):''}${btn('decline','Decline','','secondary',j.id)}</div>
    ${p.kind==='write_file'&&data.pc&&!pcFiles.auto?`<div class="pc-always"><p class="small">Allow automatic writes in this chat, including writable PC locations. Send in Word and Slides still creates a draft for review. Untrusted content could cause unwanted changes.</p>${btn('allowChat','Save & allow writes for this chat','Pencil','secondary',j.id)}</div>`:''}</div>`
+}
+async function reviewPresentationLinks(id,button){
+  const job=topicData.find(item=>item.id===id);
+  if(!data?.pc||namedProject()||!job?.canReviewPresentationLinks)return;
+  const session=ticket,topic=current,scope=data.workspace?.version;
+  const sameScope=()=>data?.pc&&!namedProject()&&ticket===session&&current===topic&&data.workspace?.version===scope;
+  button.disabled=true;
+  const review=await api('action',{action:'review_presentation_links',id,version:job.modified});
+  if(!sameScope()||!button.isConnected)return;
+  if(review.id!==id||review.version!==job.modified||!Array.isArray(review.urls))throw Error('Review the current presentation draft again.');
+  if(!review.urls.length){
+    popup('Supplied links','<p>No eligible HTTPS URLs were found in the attached sources.</p>');
+    return;
+  }
+  popup('Approve supplied links',`<p>Activate these exact URLs in the reviewed presentation. Relay does not open them.</p>
+    <pre aria-label="Supplied URLs">${esc(review.urls.join('\n'))}</pre>
+    <form id="presentationLinkConfirmation"><button type="submit" class="primary">Approve listed links &amp; save</button></form>`,
+    'presentationLinks');
+  const form=$('presentationLinkConfirmation');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const apply=form.querySelector('button');
+    if(apply.disabled||!form.isConnected||liveDialog!=='presentationLinks'||!sameScope())return;
+    apply.disabled=true;
+    try{
+      await api('action',{action:'approve_presentation_links',id,reviewId:review.reviewId});
+      if(form.isConnected)closePop();
+      if(sameScope())await refresh(true);
+    }catch(error){
+      if(form.isConnected)$('msg').textContent=error.message;
+    }
+  };
 }
 const streaming=job=>job?.state==='running'||job?.state==='queued';
 const canSteer=job=>job?.state==='running'&&!['desktop','code'].includes(job.mode)&&job.can_steer===true;
@@ -5932,6 +5964,7 @@ async function handleActionClick(ev){
       if(view==='chat'&&topicData.some(job=>job.id===id))await refresh(true);
       return;
     }
+    if(a==='reviewPresentationLinks')return await reviewPresentationLinks(id,el);
     if(['approve','allowChat','decline'].includes(a)){
       el.disabled=true;
       let result=await api('action',{action:a==='allowChat'?'approve':a,allowChat:a==='allowChat',id});

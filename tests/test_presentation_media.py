@@ -1,5 +1,6 @@
 """Only synthetic pictures and a temporary Relay profile. No remote sources."""
 from io import BytesIO
+import json
 from random import Random
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
@@ -115,6 +116,98 @@ class PresentationMediaTests(TestCase):
                     [item.attrib["Target"] for item in relationships if item.attrib.get("TargetMode") == "External"],
                     expected,
                 )
+
+    def call(self, route, **body):
+        return self.core.dispatch(route, body, "desktop", self.actor)
+
+    def linked_draft(self, name, **settings):
+        ticket = self.call("submit", mode="pptx", files=[name],
+                           prompt="Make the supplied source URLs clickable.", **settings)
+        self.core.studio.steps = [
+            "Slide title\n- Review the source\nNotes: https://example.com/station"
+        ]
+        self.assertTrue(self.core.process_one())
+        return self.core.job(ticket["id"])
+
+    def saved_links(self, job):
+        from pptx import Presentation
+
+        raw = self.core.desk.read(job["output"])
+        slides = Presentation(BytesIO(raw)).slides
+        return {run.hyperlink.address for slide in slides for paragraph in slide.notes_slide.notes_text_frame.paragraphs
+                for run in paragraph.runs if run.hyperlink.address}
+
+    def test_save_copy_and_ordinary_approval_keep_supplied_links_inert(self):
+        url = "https://example.com/station"
+        source = self.core.upload("source.txt", url.encode(), "owner")
+        copy = self.linked_draft(source, saveCopy=True, requestId="2" * 32)
+        self.assertEqual(copy["state"], "done")
+        self.assertEqual(self.saved_links(copy), set())
+        job = self.linked_draft(source, saveCopy=False)
+        self.assertEqual(job["state"], "review")
+        review = self.call("action", action="review_presentation_links", id=job["id"],
+                           version=job["modified"])
+        self.assertEqual(review["urls"], [url])
+        self.call("action", action="approve", id=job["id"], reviewId=review["reviewId"])
+        saved = self.core.job(job["id"])
+        self.assertEqual(saved["state"], "done")
+        self.assertEqual(self.saved_links(saved), set())
+        with self.assertRaises(ValueError):
+            self.call("action", action="approve_presentation_links", id=job["id"], reviewId=review["reviewId"])
+
+    def test_explicit_link_approval_binds_exact_draft_actor_and_sources(self):
+        url = "https://example.com/station"
+        text = f"{url} https://example.test/reserved https://127.0.0.1/local"
+        source = self.core.upload("source.txt", text.encode(), "owner")
+        self.core.upload("unselected.txt", b"https://example.net/unselected", "owner")
+        job = self.linked_draft(source, saveCopy=False)
+        review = self.call("action", action="review_presentation_links", id=job["id"], version=job["modified"])
+        self.assertEqual(set(review), {"id", "reviewId", "version", "urls"})
+        self.assertEqual(review["urls"], [url])
+        approval = dict(action="approve_presentation_links", id=job["id"], reviewId=review["reviewId"])
+        other = self.core.auth("desktop",self.core.login("desktop",self.core.pin)["token"])
+        with self.assertRaises(ValueError):
+            self.core.dispatch("action", approval, "desktop", other)
+        with self.assertRaises(ValueError):
+            self.core.dispatch("action", approval, "paired", {"id": "synthetic-phone"})
+        with self.assertRaises(ValueError):
+            self.call("action", **dict(approval, urls=["https://example.net/unselected"]))
+        with self.assertRaises(ValueError):
+            self.call("action", **dict(approval, reviewId="f"*32))
+        plan = dict(job["plan"], content=job["plan"]["content"] + " Revised draft.")
+        self.core.update(job["id"], plan=json.dumps(plan))
+        with self.assertRaises(ValueError):
+            self.call("action", **approval)
+        with self.assertRaises(ValueError):
+            self.call("action", action="review_presentation_links", id=job["id"], version=job["modified"])
+        latest = self.core.job(job["id"])
+        review = self.call("action", action="review_presentation_links", id=job["id"], version=latest["modified"])
+        self.call("action", **dict(approval, reviewId=review["reviewId"]))
+        self.assertEqual(self.saved_links(self.core.job(job["id"])), {url})
+        with self.assertRaises(ValueError):
+            self.call("action", **dict(approval, reviewId=review["reviewId"]))
+        self.assertEqual(self.core.desk.read(source), text.encode())
+
+    def test_link_review_fails_closed_after_source_change_cancel_or_expiry(self):
+        source = self.core.upload("source.txt", b"https://example.com/station", "owner")
+        for control in ("bytes", "cancelled", "expired"):
+            with self.subTest(control=control):
+                job = self.linked_draft(source, saveCopy=False)
+                review = self.call("action", action="review_presentation_links",
+                                   id=job["id"], version=job["modified"])
+                if control == "bytes":
+                    (self.core.desk.files / source).write_bytes(b"https://example.com/another")
+                if control == "cancelled":
+                    self.call("action", action="decline", id=job["id"])
+                with mock.patch("presentation_media.monotonic", side_effect=(
+                        (lambda: float("inf")) if control == "expired" else media.monotonic)):
+                    with self.assertRaises(ValueError):
+                        self.call("action", action="approve_presentation_links",
+                                  id=job["id"], reviewId=review["reviewId"])
+                self.assertFalse(self.core.job(job["id"])["output"])
+                if control == "bytes":
+                    (self.core.desk.files / source).write_bytes(b"https://example.com/station")
+                    self.call("action", action="decline", id=job["id"])
 
     def test_stale_substituted_or_revoked_pictures_fail_before_export(self):
         name = self.core.upload("first.png", raster(), "owner")

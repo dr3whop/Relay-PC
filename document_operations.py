@@ -366,7 +366,18 @@ def _record(core, job, folder, op, media):
     raw = files._read(path, SIZES, full=True)[0]
     check(sha256(raw).hexdigest() == op["output_sha256"] and operations._file_id(path) == op["file_id"],
           "The document copy changed. Relay will not overwrite it.")
-    _verify(raw, job["mode"], op["content"], *media)
+    try:
+        _verify(raw, job["mode"], op["content"], *media)
+    except ValueError:
+        if job["mode"] != "pptx" or media[2]:
+            raise
+        # Recover existing verified copies without enabling any links in new writes.
+        from presentation_media import literal_links
+
+        old_links = literal_links(core, job)
+        if not old_links:
+            raise
+        _verify(raw, job["mode"], op["content"], *media[:3], old_links)
     if op["state"] == "publishing":
         with core.db:
             core.sql("BEGIN IMMEDIATE")
@@ -386,11 +397,8 @@ def execute(core, job, plan, guard, log, stage):
     media = ()
     if job["mode"] == "pptx":
         from orchestrator import source_links
-        from presentation_media import literal_links
-
         legacy = op["output"] == f"Relay-{job['id']}.pptx" and op["state"] != "prepared"
-        links = () if legacy else literal_links(core, job)
-        media = (_pictures(core, job), source_links(job["context"]), legacy, links)
+        media = (_pictures(core, job), source_links(job["context"]), legacy, ())
     with files._folder(core.desk.files) as folder:
         if op["state"] == "prepared":
             _publish(core, job, folder, op, guard, media)
