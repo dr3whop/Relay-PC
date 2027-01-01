@@ -1,9 +1,13 @@
 """No real processes here. Run python -B -m tools.ocr_probe for the Windows test."""
 import base64
+from contextlib import ExitStack
 import ctypes
+import os
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
+import time
 from unittest import TestCase, mock
 
 import ocr_worker as worker
@@ -116,3 +120,127 @@ class OCRWorkerTests(TestCase):
         with mock.patch.object(ocr_probe, "recognize_page", return_value="FIRST PAGE 154"):
             with self.assertRaisesRegex(AssertionError, "page 2"):
                 ocr_probe.main()
+
+
+class WorkerExecutionTests(TestCase):
+    def worker_apis(self, wait):
+        functions = {name: mock.Mock(name=name, return_value=value) for name, value in (
+            ("CloseHandle", 1), ("AssignProcessToJobObject", 1), ("ResumeThread", 1),
+            ("TerminateJobObject", 1), ("TerminateProcess", 1), ("GetExitCodeProcess", 1),
+        )}
+        functions["WaitForSingleObject"] = mock.Mock(side_effect=wait)
+        self.enterContext(mock.patch.object(worker, "_api", side_effect=lambda _lib, name, *_: functions[name]))
+        self.enterContext(mock.patch.object(worker, "_check_token"))
+        return functions
+
+    def test_failure_remains_primary_when_resource_cleanup_is_denied(self):
+        close = mock.Mock(side_effect=PermissionError("synthetic locked file"))
+        with self.assertLogs(worker.__name__, level="WARNING"):
+            with self.assertRaisesRegex(InterruptedError, "stopped"):
+                with worker._worker_resources() as resources:
+                    resources.callback(close)
+                    raise InterruptedError("stopped")
+        close.assert_called_once_with()
+        with self.assertRaises(PermissionError):
+            with worker._worker_resources() as resources:
+                resources.callback(close)
+
+    def test_thread_construction_failure_leaves_pipe_with_caller(self):
+        close = mock.Mock()
+        with mock.patch.object(worker.threading, "Thread", side_effect=RuntimeError("synthetic thread failure")):
+            with self.assertRaisesRegex(RuntimeError, "thread failure"):
+                with ExitStack() as resources:
+                    resources.callback(close)
+                    worker._pipe_io(resources, lambda: None)
+        close.assert_called_once_with()
+
+    def test_failed_termination_does_not_join_pending_pipe_io(self):
+        functions = self.worker_apis(lambda *_: 258)
+        functions["TerminateJobObject"].return_value = 0
+        functions["TerminateProcess"].return_value = 0
+        self.enterContext(mock.patch.object(worker, "_start", return_value=worker._Process(handle=1, thread=2)))
+        release = Event()
+        self.addCleanup(release.set)
+        reader, writer = mock.MagicMock(), mock.MagicMock()
+        read_started, write_started, read_closed, write_closed = Event(), Event(), Event(), Event()
+        child_ends = iter(((mock.Mock(), writer), (reader, mock.Mock())))
+        reader.close.side_effect = read_closed.set
+        writer.close.side_effect = write_closed.set
+
+        def pipe(read_stack, write_stack):
+            read, write = next(child_ends)
+            read_stack.callback(read.close)
+            write_stack.callback(write.close)
+            return read, write
+
+        def delayed(started, reply):
+            started.set()
+            release.wait(2)
+            return reply
+
+        reader.read.side_effect = lambda _: delayed(read_started, b"late result")
+        writer.write.side_effect = lambda data: delayed(write_started, len(data))
+        self.enterContext(mock.patch.object(worker, "_pipe", side_effect=pipe))
+
+        def timeout(_end, _cancelled):
+            self.assertTrue(read_started.wait(1))
+            self.assertTrue(write_started.wait(1))
+            raise TimeoutError("synthetic deadline")
+
+        with (mock.patch.object(worker, "_deadline", side_effect=[None, mock.DEFAULT], wraps=timeout),
+              self.assertLogs(worker.__name__, level="WARNING") as log):
+            with self.assertRaisesRegex(TimeoutError, "synthetic deadline"):
+                worker._execute(None, 3, None, None, (), b"fixture", 0, None)
+
+        self.assertIn("Could not confirm", log.output[0])
+        self.assertFalse(read_closed.is_set())
+        self.assertFalse(write_closed.is_set())
+        functions["TerminateJobObject"].assert_called_once_with(3, 1)
+        functions["TerminateProcess"].assert_called_once_with(1, 1)
+        release.set()
+        self.assertTrue(read_closed.wait(1))
+        self.assertTrue(write_closed.wait(1))
+
+    def test_normal_exit_collects_output_from_delayed_local_pipes(self):
+        # A signalled worker handle can precede delivery of the pipe bytes.
+        functions = self.worker_apis(lambda *_: 0)
+        received = []
+
+        def start(_k, _stack, _sid, child_in, child_out, _root, _command):
+            input_fd, output_fd = os.dup(child_in.fileno()), os.dup(child_out.fileno())
+
+            def echo():
+                with os.fdopen(input_fd, "rb") as incoming, os.fdopen(output_fd, "wb") as outgoing:
+                    time.sleep(0.02)
+                    received.append(incoming.read())
+                    outgoing.write(b"bounded result")
+
+            Thread(target=echo, daemon=True).start()
+            return worker._Process(handle=1, thread=2)
+
+        with mock.patch.object(worker, "_start", side_effect=start):
+            result = worker._execute(None, 3, None, None, (), b"fixture", time.monotonic() + 3, None)
+        self.assertEqual(result, (0, b"bounded result"))
+        self.assertEqual(received, [b"fixture"])
+        functions["TerminateJobObject"].assert_not_called()
+        functions["TerminateProcess"].assert_not_called()
+
+    def test_cancellation_keeps_exception_and_stops_only_its_job(self):
+        functions = self.worker_apis(lambda *_: 0)
+        cancelled = Event()
+        functions["ResumeThread"].side_effect = lambda _: cancelled.set() or 1
+        with mock.patch.object(worker, "_start", return_value=worker._Process(handle=1, thread=2)):
+            with self.assertRaises(InterruptedError):
+                worker._execute(None, 3, None, None, (), b"", time.monotonic() + 3, cancelled.is_set)
+        functions["TerminateJobObject"].assert_called_once_with(3, 1)
+        functions["TerminateProcess"].assert_not_called()
+
+    def test_assignment_failure_terminates_only_the_suspended_worker(self):
+        functions = self.worker_apis(lambda *_: 0)
+        functions["AssignProcessToJobObject"].side_effect = OSError("synthetic assignment failure")
+        with mock.patch.object(worker, "_start", return_value=worker._Process(handle=1, thread=2)):
+            with self.assertRaisesRegex(OSError, "synthetic assignment failure"):
+                worker._execute(None, 3, None, None, (), b"", time.monotonic() + 3, None)
+        functions["ResumeThread"].assert_not_called()
+        functions["TerminateJobObject"].assert_not_called()
+        functions["TerminateProcess"].assert_called_once_with(1, 1)

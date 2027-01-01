@@ -8,6 +8,8 @@
 
 - **Repository repair journal.** Keep private reviews in Personal, require a fresh reconnect after restart, and verify the saved file and original backup before recording recovered readback.
 
+- **Windows workers.** Bound termination waits, preserve timeout and cancellation through cleanup errors, and discard partial worker results.
+
 - **Attachment groups.** A read-only follow-up can reuse all verified sources from the preceding reply in Personal Auto.
 
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
