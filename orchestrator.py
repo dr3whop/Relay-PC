@@ -4573,7 +4573,13 @@ def submit(core,session,data,*,anchor=None,spoken_subject=None,decision=None):
 
 
 def _clipboard_command(request):
-    if re.fullmatch(r"summari[sz]e (?:my|the) clipboard[.!?]*", request, re.I):
+    read_only_target = r"(?:it|(?:my|the) clipboard)"
+    if re.fullmatch(
+            r"summari[sz]e (?:my|the) clipboard(?: in (?:one|a single) sentence)?"
+            rf"(?:\. (?:i only want you to read it, so )?leave {read_only_target} unchanged"
+            rf"|\. do not change {read_only_target}| without writing to {read_only_target}"
+            rf"|, leaving {read_only_target} unchanged)?[.!?]*",
+            request, re.I):
         return "summarize"
     if re.fullmatch(r"copy (?:that|your (?:last )?reply) to (?:my |the )?clipboard[.!?]*", request, re.I):
         return "copy"

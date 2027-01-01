@@ -24,6 +24,12 @@ from tests.test_access import ScriptedStudio
 from tests.test_comfy_jobs import PNG
 
 
+CLIPBOARD_READ_ONLY = (
+    "Summarize my clipboard in one sentence. "
+    "I only want you to read it, so leave the clipboard unchanged."
+)
+
+
 class HelpRetrieval(TestCase):
     def test_one_off_reminder_help_reads_the_bundled_schedule_guide(self):
         sections = help_sections("show me how you would set up a one-off reminder to check a pretend workshop "
@@ -101,6 +107,39 @@ class Routes(TestCase):
         self.assertEqual(route("Copy that to clipboard")[0], "clipboard")
         self.assertNotEqual(route("Explain how to summarize my clipboard")[0], "clipboard")
         self.assertNotEqual(route("Summarize my clipboard", ["notes.txt"])[0], "clipboard")
+
+    def test_clipboard_summary_accepts_only_bounded_read_only_constraints(self):
+        for prompt in (
+            CLIPBOARD_READ_ONLY,
+            "Please summarise the clipboard in a single sentence. Leave my clipboard unchanged.",
+            "Summarize my clipboard in one sentence.",
+            "Summarize my clipboard in one sentence. Do not change it.",
+            "Summarize my clipboard in one sentence. Leave it unchanged.",
+            "Summarize my clipboard in one sentence without writing to it.",
+            "Summarize my clipboard in one sentence, leaving the clipboard unchanged.",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(route(prompt), ("clipboard", prompt))
+                self.assertNotEqual(route(prompt, ["notes.txt"])[0], "clipboard")
+        for prompt in (
+            'Summarize "clip notes.txt" in one sentence. Leave my clipboard unchanged.',
+            'Summarize my clipboard in one sentence and save the summary.',
+            'Summarize my clipboard. Leave it unchanged, then copy the reply.',
+            'Do not summarize my clipboard. Leave it unchanged.',
+            '"Summarize my clipboard in one sentence. Leave the clipboard unchanged."',
+            'Explain how to summarize my clipboard in one sentence.',
+            CLIPBOARD_READ_ONLY + " Then open the project notes.",
+            "Summarize my clipboard. Do not read it.",
+            "Summarize my clipboard. Do not change it until I confirm.",
+            "Summarize my clipboard only if I approve. Leave it unchanged.",
+            "Summarize my clipboard without writing to it, then send the result.",
+            "Summarize my clipboard, leaving the clipboard unchanged except append the result.",
+            "Summarize my clipboard, leaving the clipboard unchanged or make an edit if helpful.",
+            'Summarize my clipboard. "Leave it unchanged."',
+            'Summarize "clipboard.txt" without writing to it.',
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertNotEqual(route(prompt)[0], "clipboard")
 
     def test_markdown_fallback_preserves_native_reads_and_versioned_citations(self):
         html = b"<h1>Bloom</h1>"
@@ -2578,6 +2617,51 @@ class Jobs(TestCase):
             write.assert_called_once_with(Path("python"), row["answer"])
             read.assert_called_once()
             self.assertEqual(ensure.call_args_list, [mock.call("pyperclip"), mock.call("pyperclip")])
+
+    def test_clipboard_read_only_constraints_keep_the_existing_capture_boundary(self):
+        clipboard = "Exhibit collection is now at 15:45."
+        with (mock.patch("operations.ensure_local_tool", return_value=None),
+              mock.patch("operations.read_clipboard", return_value=clipboard) as read,
+              mock.patch("operations.write_clipboard") as write):
+            self.studio.steps.append("The collection starts at 15:45.")
+            receipt = self.submit(CLIPBOARD_READ_ONLY)
+            self.assertTrue(self.core.process_one())
+            job = self.core.job(receipt["id"])
+            self.assertEqual(job["state"], "done", job["error"])
+            self.assertEqual(job["context"]["clipboard"], ["summarize", ""])
+            self.assertEqual(job["answer"], "The collection starts at 15:45.")
+            messages, tools = self.studio.requests[-1]
+            self.assertFalse(tools)
+            self.assertIn(clipboard, messages[-1]["content"])
+            self.assertNotIn(clipboard, str(job))
+            capture, = self.core.clipboard_history.entries(self.owner["id"])
+            self.assertEqual(capture.text, clipboard)
+            read.assert_called_once()
+            write.assert_not_called()
+            self.web.assert_not_called()
+
+    def test_clipboard_read_only_constraints_do_not_capture_outside_current_personal_session(self):
+        scope = "https://relay.example.ts.net"
+        self.core.ticket = dict(origin=scope, code="1234567890", end=time.time() + 60)
+        phone = self.core.auth(scope, self.core.login(scope, "1234567890")["token"])
+        with (mock.patch("operations.ensure_local_tool") as ensure,
+              mock.patch("operations.read_clipboard") as read,
+              mock.patch("operations.write_clipboard") as write):
+            paired_job = self.core.dispatch("submit", {"prompt": CLIPBOARD_READ_ONLY}, scope, phone)
+            self.assertNotIn("clipboard", self.core.job(paired_job["id"])["context"])
+            self.studio.steps.append("Clipboard access requires Personal on the PC.")
+            self.assertTrue(self.core.process_one())
+            receipt = self.submit(CLIPBOARD_READ_ONLY)
+            self.core.sql("UPDATE sessions SET expires=0 WHERE id=?", self.owner["id"])
+            self.assertTrue(self.core.process_one())
+            job = self.core.job(receipt["id"])
+            self.assertEqual(job["state"], "failed")
+            self.assertIn("signed-in PC", job["error"])
+            ensure.assert_not_called()
+            read.assert_not_called()
+            write.assert_not_called()
+            self.assertEqual(self.core.clipboard_history.entries(phone["id"]), ())
+            self.assertEqual(self.core.clipboard_history.entries(self.owner["id"]), ())
 
     def test_clipboard_fallback_summarizes_and_copies_once(self):
         clipboard = "The garden opens at noon."
