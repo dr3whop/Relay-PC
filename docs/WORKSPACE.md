@@ -192,6 +192,10 @@ Open a completed PC reply in Personal and select **Edit draft**. Review your tex
 
 This is a plain-text US Letter export, including literal Markdown symbols. Tabs expand to four-column stops and line endings are normalized. The limit is 50,000 characters and 40 pages. The bundled font supports a limited character set. Use Word for unsupported characters. The PDF writer is available only for explicit edits. Model file tools cannot select it.
 
+## Media gallery files
+
+On the signed-in PC, open **Media gallery** for the selected project. In Personal, previews and downloads check the version shown on the card. If Relay says the file changed or is unavailable, reopen the gallery and select the version you want. Named project downloads use the selected file ID. Switching projects dismisses the old selection. Check your browser's downloads to confirm a transfer finished.
+
 ## Voice and selected media
 
 - On the PC, hold **Ctrl+Shift+Space** in the prompt or steering field and release to transcribe. You can also choose **Dictate** by the prompt or **Dictate guidance** in Steer. Stop to transcribe or Cancel to discard. **Remove dictation** restores any text you replaced. If you edited the result, remove the words manually to preserve later edits. The draft can be saved as text. Relay does not keep the recording. Once sent, text follows the normal conversation retention rules.

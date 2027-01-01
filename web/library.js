@@ -140,9 +140,11 @@ function setupLibrary(cache){
   }
   async function revalidate(s){
     const controller=s.refresh=new AbortController();
+    const deadline=setTimeout(()=>controller.abort(),12000);
     try{
       const result=await api('library',{op:'list'},null,controller.signal);
-      if(!active(s)||controller.signal.aborted||s.busy)return;
+      if(!active(s)||s.busy||s.refresh!==controller)return;
+      if(controller.signal.aborted)throw Error('The Library read timed out.');
       if(JSON.stringify(result.sources)===JSON.stringify(s.sources))return;
       // Hits and coverage must refer to the same source revision.
       clearHits(s);
@@ -151,7 +153,11 @@ function setupLibrary(cache){
       renderSources(s);
       status(s.sources.some(row=>!row.current)?'Some sources changed. Review the list below.':'');
     }catch{
-      if(active(s)&&!controller.signal.aborted)status('Showing saved sources. Refresh to check for changes.');
+      if(active(s)&&(!controller.signal.aborted||s.refresh===controller&&!s.busy))
+        status('Showing saved sources. Refresh to check for changes.');
+    }finally{
+      clearTimeout(deadline);
+      if(s.refresh===controller)s.refresh=null;
     }
   }
   async function request(s,body,prior=null){
@@ -162,7 +168,9 @@ function setupLibrary(cache){
     const focus=s.root.contains(document.activeElement)?document.activeElement:null;
     let citation=null;
     s.busy=true;
-    s.cancel=new AbortController();
+    const controller=s.cancel=new AbortController();
+    const reading=['list','search','reopen'].includes(op);
+    const deadline=reading?setTimeout(()=>controller.abort(),12000):null;
     const stop=$('libraryStop');
     stop.hidden=op!=='ocr';
     stop.onclick=()=>{ if(active(s)&&op==='ocr')s.cancel?.abort() };
@@ -172,8 +180,9 @@ function setupLibrary(cache){
     status({list:'Checking sources…',search:'Searching indexed text…',reopen:'Verifying the original…',
       ocr:'Reading one page with Windows OCR…',index:'Indexing this file…',forget:'Forgetting this source…'}[op]);
     try{
-      const result=await api('library',body,null,s.cancel.signal);
+      const result=await api('library',body,null,controller.signal);
       if(!active(s))return;
+      if(reading&&controller.signal.aborted)throw Error('The Library read timed out. Try again.');
       if(op==='list'){
         s.sources=result.sources;
         renderSources(s);
@@ -217,14 +226,16 @@ function setupLibrary(cache){
         $('libraryCount').textContent='';
         $('librarySources').textContent='Sources unavailable. Refresh to check again.';
       }
-      if(op==='reopen'||op==='index'){
+      if((op==='reopen'&&!controller.signal.aborted)||op==='index'){
         s.sources=s.sources.map(row=>(op==='reopen'?row.id===body.id:row.name===body.name)?
           {...row,current:false,coverage:null}:row);
         renderSources(s);
       }
-      if(op==='ocr'&&s.cancel.signal.aborted)status('Stopped waiting for OCR. Refresh to check whether the page finished.');
+      if(op==='ocr'&&controller.signal.aborted)status('Stopped waiting for OCR. Refresh to check whether the page finished.');
+      else if(reading&&controller.signal.aborted)status('','The Library read timed out. Try again.');
       else status('',error.message||'Could not check these sources. Refresh the library.');
     }finally{
+      clearTimeout(deadline);
       stop.hidden=true;
       stop.onclick=null;
       s.busy=false;

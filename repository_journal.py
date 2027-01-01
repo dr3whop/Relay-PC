@@ -82,6 +82,7 @@ def _job_owner(job):
 
 class RunEvents:
     def __init__(self, core, job):
+        self.core = core
         self.journal = core.code_repairs
         self.owner = _job_owner(job)
         self.goal = job["context"]["repairGoal"]
@@ -93,9 +94,17 @@ class RunEvents:
             self.goal_text += "\n\nAccepted criteria:\n" + "\n".join("- " + item for item in receipt["criteria"])
         self.lease = self.journal.begin_run(self.owner, self.goal, receipt["revision"], self.job_id)
 
+    def phase(self, phase):
+        """Label only the active job. Restarts continue to use durable journal events."""
+        with self.core.lock:
+            if self.core.running == self.job_id and self.core.live is not None:
+                self.core.live.repository_phase = phase
+
     def claim(self, slot):
-        receipt = self.journal.claim_attempt(self.owner, self.lease, self.revision, slot)
-        self.revision = receipt["revision"]
+        with self.core.lock:
+            receipt = self.journal.claim_attempt(self.owner, self.lease, self.revision, slot)
+            self.revision = receipt["revision"]
+            self.phase("drafting" if slot else None)
 
     def finish(self, slot, status, source=None, result=None):
         trial = Trial(
@@ -147,8 +156,14 @@ def _snapshot(core, job, *, target_may_have_changed=False):
 
 
 def _receipt(core, owner, data):
-    return core.code_repairs.owner_receipt(owner, data["goalId"],
-                                           after_sequence=data["afterSequence"], limit=data["limit"])
+    receipt = core.code_repairs.owner_receipt(owner, data["goalId"],
+                                              after_sequence=data["afterSequence"], limit=data["limit"])
+    if (receipt["state"] == "running" and core.live is not None and core.running is not None
+            and receipt.get("scope", {}).get("jobId") == core.running):
+        phase = getattr(core.live, "repository_phase", None)
+        if phase in ("drafting", "checking_original", "checking_candidate"):
+            receipt["activePhase"] = phase
+    return receipt
 
 
 def _reconnect(core, owner, data):

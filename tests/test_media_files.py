@@ -1,4 +1,5 @@
 """Delete only disposable, explicitly confirmed copies in Personal Relay Files."""
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
@@ -81,6 +82,82 @@ class MediaFilesTests(TestCase):
         path.write_bytes(b"replacement")
         with self.assertRaises(ValueError):
             download_personal_video(self.core, path.name)
+
+    def test_gallery_revision_rejects_same_name_replacement_and_substituted_bytes(self):
+        import media_files
+
+        path = self.core.desk.files / "fixture.mp3"
+        original, replacement = b"fixture A", b"fixture B"
+        path.write_bytes(original)
+
+        def listed_revision():
+            rows = media_files.gallery(self.core, self.owner, "owner")["items"]
+            return next(row["downloadRevision"] for row in rows if row["name"] == path.name)
+
+        token = listed_revision()
+        request = self.core, self.owner, 0, path.name
+        self.assertEqual(media_files.download_gallery_revision(*request, token), original)
+        with mock.patch.object(media_files.files, "_read", return_value=(replacement, len(replacement))) as read:
+            with self.assertRaisesRegex(ValueError, "changed"):
+                media_files.download_gallery_revision(*request, token)
+            read.assert_called_once()
+        info = path.stat()
+        path.write_bytes(replacement)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, info.st_size)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            media_files.download_gallery_revision(*request, token)
+        self.assertEqual(media_files.download_gallery_revision(*request, listed_revision()), replacement)
+
+    def test_gallery_revision_checks_bytes_when_file_mutates_after_open(self):
+        import media_files
+
+        path = self.core.desk.files / "during-read.mp3"
+        original, replacement = b"fixture A", b"fixture B"
+        path.write_bytes(original)
+        rows = media_files.gallery(self.core, self.owner, "owner")["items"]
+        revision = next(row["downloadRevision"] for row in rows if row["name"] == path.name)
+        open_file = Path.open
+        edited = False
+
+        @contextmanager
+        def mutate_after_open(candidate, mode="r", *args, **kwargs):
+            nonlocal edited
+            with open_file(candidate, mode, *args, **kwargs) as stream:
+                if candidate == path and mode == "rb":
+                    with open_file(path, "r+b") as writer:
+                        writer.write(replacement)
+                    edited = True
+                yield stream
+
+        with mock.patch.object(Path, "open", mutate_after_open):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                media_files.download_gallery_revision(self.core, self.owner, 0, path.name, revision)
+        self.assertTrue(edited)
+        self.assertEqual(path.read_bytes(), replacement)
+
+    def test_revision_download_reuses_the_existing_bounded_media_limits(self):
+        from hashlib import sha256
+        import media_files
+        import music_jobs
+        from desk import SIZES
+
+        for name, limit, registered in (
+            ("fixture.mp3", SIZES, False),
+            ("fixture.mp4", media_files._GALLERY_MAX_VIDEO, True),
+            ("Relay-music-" + "a" * 24 + ".wav", music_jobs._MAX_WAV, True),
+        ):
+            with self.subTest(name=name):
+                path = self.core.desk.files / name
+                raw = b"registered fixture bytes"
+                path.write_bytes(raw)
+                if registered:
+                    self.core.register_artifact(name, "owner", sha256(raw).hexdigest())
+                rows = media_files.gallery(self.core, self.owner, "owner")["items"]
+                token = next(row["downloadRevision"] for row in rows if row["name"] == name)
+                with mock.patch.object(media_files.files, "_read", wraps=media_files.files._read) as read:
+                    self.assertEqual(media_files.download_gallery_revision(self.core, self.owner, 0, name, token), raw)
+                    read.assert_called_once_with(path, limit, full=True)
 
     def test_remove_only_the_confirmed_copy_history_cannot_bind_a_new_file_by_name(self):
         first=self.core.submit(dict(prompt="Describe",files=[self.name]),self.owner)

@@ -2,6 +2,9 @@
 
 ## Development
 
+- **Workspace and Gallery.** Verify the selected Personal file before preview or download, keep transfers in the current project and discard stale replies after switching views.
+- **Repair journal.** The private receipt distinguishes drafting from checking the original or testing a candidate.
+
 - **Coding drafts and retries.** Preserve partial replies, check the scope of repair follow-ups, and keep the last usable code through a malformed retry. Protect interrupted approved Relay Files saves against duplicate Retry after restart.
 
 - **Project Handoff.** Import reviewed local goal files in Personal, continue a linked draft through Code with Relay, and download a sanitized result after separate approval.

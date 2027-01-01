@@ -230,3 +230,30 @@ test("scope change clears a mounted private proposal and rejects its late page",
   assert.equal(mounted.show(full),false);
   assert.equal(page.body.innerHTML,"");
 });
+
+
+test("running owner receipt distinguishes writing from testing and keeps the phase private",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
+  const running={
+    ...receipt(),state:"running",candidate:null,publication:{state:"none"},check:{kind:"none"},
+    attempts:[{slot:2,status:"claimed",check_kind:"isolated_unittest",case_count:null}],
+    events:[{seq:11,code:"attempt_claimed",atMs:1009}],
+  };
+  assert.equal(mounted.show(running),true);
+  assert.equal(page.status.textContent,"Repair in progress");
+  assert.match(page.body.innerHTML,/Attempt started/);
+  assert.doesNotMatch(page.body.innerHTML,/Trial started|Isolated unittest/);
+  assert.equal(mounted.show({...running,activePhase:"drafting"}),true);
+  assert.equal(page.status.textContent,"Writing a candidate");
+  assert.match(page.body.innerHTML,/Candidate 2 · Writing/);
+  assert.doesNotMatch(page.body.innerHTML,/Trial started|Isolated unittest/);
+  const checking={...running,activePhase:"checking_candidate"};
+  assert.equal(mounted.show(checking),true);
+  assert.equal(page.status.textContent,"Checking candidates");
+  assert.match(page.body.innerHTML,/Candidate 2 · Isolated unittest · Trial started/);
+  assert.equal(Object.hasOwn(view.summary(checking),"activePhase"),false);
+  const stopped=changed(checking,"stopped",{state:"none"},"stopped");
+  assert.equal(mounted.show({...stopped,attempts:[{...running.attempts[0],status:"cancelled"}]}),true);
+  assert.equal(page.status.textContent,"Stopped");
+  assert.doesNotMatch(page.body.innerHTML,/Trial started/);
+});

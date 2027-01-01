@@ -11,6 +11,111 @@ const profiles = readFileSync(join(__dirname, '..', 'web', 'assistant-profiles.j
 const oraModel = 'qwen4-35b-a3b-ora';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+const index=readFileSync(join(__dirname,'..','web','index.html'),'utf8');
+
+for(const pc of [true,false]){
+  const client=pc?'desktop':'paired';
+  test('Workspace transfer controls name their files and acknowledge actual download starts on '+client,async()=>{
+    const name='Report & notes.txt',other='Second.txt';
+    const {el,click,server,calls}=await browser(new Map(),[],false,pc,{home:{files:[
+      {name,size:1024,ts:1},{name:other,size:2048,ts:2}
+    ]}});
+    await click('files');
+    const html=el('page').innerHTML;
+    assert.match(html,/aria-label="Download Report &amp; notes.txt"/);
+    assert.match(html,/aria-label="Download Second.txt"/);
+    assert.match(html,/aria-label="Attach Report &amp; notes.txt to chat"/);
+    assert.match(index,/id="workspaceDownloadStatus" role="status" aria-atomic="true"/);
+    let allow;
+    server.downloadPending=new Promise(resolve=>{allow=resolve});
+    const request=click('download',name);
+    await settle();
+    assert.match(el('workspaceDownloadStatus').textContent,/Preparing/);
+    assert.equal(server.urls.length,0);
+    allow();
+    await request;
+    assert.equal(el('workspaceDownloadStatus').textContent,'Download requested: '+name+'.');
+    assert.deepEqual(calls.find(call=>call.path==='/api/download').body,{name});
+    server.downloadError='File is no longer available.';
+    await click('download',other);
+    assert.match(el('workspaceDownloadStatus').textContent,/Could not start.*Second\.txt.*File is no longer available/);
+    assert.equal(server.urls.length,1);
+  });
+
+  test('Workspace batch upload exposes progress and accurately reports partial saves on '+client,async()=>{
+    const {el,click,uploads,server}=await browser(new Map(),[],false,pc);
+    await click('files');
+    assert.match(index,/id="workspaceUploadStatus" role="status" aria-atomic="true"/);
+    let release;
+    const pending=new Promise(resolve=>{release=resolve});
+    const a={name:'saved.txt',type:'text/plain',size:2,pending};
+    const b={name:'refused.txt',type:'text/plain',size:2,error:'The file could not be saved.'};
+    const button=el('workspace-upload-trigger');
+    const replacement=el('workspace-upload-replacement');
+    let currentButton=button;
+    el('page').querySelector=()=>currentButton;
+    server.document.activeElement=button;
+    server.onHome=()=>{
+      button.isConnected=false;
+      currentButton=replacement;
+      server.document.activeElement=server.document.body;
+    };
+    el('pick').files=[a,b];
+    const work=el('pick').onchange();
+    await settle();
+    assert.equal(el('workspaceUploadStatus').textContent,'Uploading 1 of 2…');
+    assert.equal(uploads.length,1);
+    release();
+    await work;
+    assert.equal(uploads.length,2);
+    assert.match(el('workspaceUploadStatus').textContent,/1 of 2 files saved.*The file could not be saved/);
+    assert.equal(server.focus,'workspace-upload-replacement');
+    await click('new');
+    assert.equal(el('workspaceUploadStatus').textContent,'');
+  });
+}
+
+test('Attachment picker is a named toggle and keeps its button when selecting or clearing a file',async()=>{
+  const name='Notes & figures.txt';
+  const {el,click,server}=await browser(new Map(),[],false,false,{home:{files:[{name,size:20,ts:1}]}});
+  await click('new');
+  await click('attach');
+  const dialog=el('dialogbody'),html=dialog.innerHTML;
+  assert.match(html,/aria-label="Attach Notes &amp; figures.txt to chat" aria-pressed="false"/);
+  const button=el('attachment-toggle');
+  server.document.activeElement=button;
+  button.dataset={do:'use',id:name};
+  await click('use',name,button);
+  assert.equal(button['aria-pressed'],'true');
+  assert.equal(dialog.innerHTML,html);
+  assert.equal(server.document.activeElement,button);
+  await click('use',name,button);
+  assert.equal(button['aria-pressed'],'false');
+  assert.equal(dialog.innerHTML,html);
+});
+
+test('The attachment dialog reports progress and partial success without clearing the failed batch',async()=>{
+  const {el,click}=await browser(new Map(),[],false,false);
+  await click('new');
+  await click('attach');
+  assert.match(el('dialogbody').innerHTML,/id="attachProgress" class="small" role="status" aria-atomic="true"/);
+  let allow;
+  const pending=new Promise(resolve=>{allow=resolve});
+  el('pick').files=[
+    {name:'attached.txt',type:'text/plain',size:1,pending},
+    {name:'rejected.txt',type:'text/plain',size:1,error:'Unsupported attachment.'}
+  ];
+  const work=el('pick').onchange();
+  await settle();
+  assert.equal(el('attachProgress').textContent,'Uploading 1 of 2…');
+  allow();
+  await work;
+  assert.equal(el('dialog').open,true);
+  assert.match(el('msg').textContent,/1 of 2 files attached.*Unsupported attachment/);
+  assert.match(el('chips').innerHTML,/attached\.txt/);
+  assert.doesNotMatch(el('chips').innerHTML,/rejected\.txt/);
+});
+
 test('PC header shows live telemetry, opens diagnostics, and clears unavailable readings',async()=>{
   const {el,click,server,poll,calls}=await browser(new Map(),[],false,true,
     {telemetry:true,models:{models:[oraModel],loaded_models:[oraModel]},home:{...projectHome('owner'),sourceImprovements:true}});
@@ -233,6 +338,12 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       value: '', textContent: '', innerHTML: '', classList: { add(){}, toggle(){}, remove(){} },
       appendChild(){}, replaceWith(){}, focus(){server.focus=id}, insertAdjacentHTML(where,html){ this.innerHTML+=html }, replaceChildren(){ this.innerHTML = '' },
       contains(node){return !!node},
+      querySelectorAll(selector){
+        if(id!=='spaceForm')return [];
+        return ['spaceSelect','spaceNew','spaceCreate'].filter(action=>
+          selector.includes(action)&&el('dialogbody').innerHTML.includes('data-do="'+action+'"'))
+          .map(action=>el('space-control-'+action));
+      },
       setAttribute(key,value){this[key]=value},
       addEventListener(name, fn){ this['on'+name] = fn },
       showModal(){ this.open = true },
@@ -249,7 +360,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       return {ok:false,status:401,json:async()=>({error:'Please unlock Relay.'})};
     if (path === '/api/home' && server.homeError)return {ok:false,json:async()=>({error:server.homeError})};
     if (path === '/api/login') body = {token:'new-login'};
-    else if (path === '/api/home') body = home;
+    else if (path === '/api/home') {server.onHome?.();body = home;}
     else if(path==='/api/connections'){
       body=JSON.parse(options.body).op==='list'?
         {snapshots:[],folders:[{id:'git',full:false,write:true,path:'C:\\Example'}]}:
@@ -276,7 +387,11 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       home.files=home.files.filter(f=>f.name!==name);
       body={};
     }
-    else if (path === '/api/download') return {ok:true,blob:async()=>({})};
+    else if (path === '/api/download') {
+      if(server.downloadPending)await server.downloadPending;
+      if(server.downloadError)return {ok:false,json:async()=>({error:server.downloadError})};
+      return {ok:true,blob:async()=>({})};
+    }
     else if (path === '/api/desktop_windows') body={windows:await server.windows||[],liveEntire:server.liveEntire};
     else if (path === '/api/learning') body=await server.practice;
     else if (path === '/api/desktop_access') {
@@ -426,8 +541,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       hasGrant:!!launch.hasGrant,auto:!!launch.auto })
   });
   await new Promise(resolve => setImmediate(resolve)); // Finish the initial unlock and home request.
-  async function click(action, id = '') {
-    const button = { dataset: { do:action, id }, isConnected:true };
+  async function click(action, id = '', button={dataset:{do:action,id},isConnected:true}) {
     await events.click({ target: { closest: () => button } });
     while (pending.length) pending.shift()(); // The dialog close event fires after the click.
   }

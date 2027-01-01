@@ -53,9 +53,20 @@ function setupProjectSpaces(){
       <section id="evidenceLearningPanel" aria-label="Evidence-based learning" hidden></section></div>`);
     return true;
   }
+  function syncSwitch(){
+    const root=$('spaceForm'),form=liveDialog==='spaces'&&forms.get(root);
+    if(!form||!['picker','create'].includes(form.kind)||form.scope!==data?.draftScope||
+      form.project!==data?.workspace?.project||form.version!==data?.workspace?.version)return;
+    const pending=writing?.session===ticket;
+    for(const button of root.querySelectorAll('[data-do="spaceSelect"],[data-do="spaceNew"],[data-do="spaceCreate"]'))
+      button.disabled=pending;
+    $('spacePending').textContent=pending?writing.message:'';
+  }
   function show(w,kind,title,content,info={}){
-    popup(title,`<div id="spaceForm" class="stack">${content}</div>`,'spaces');
+    const status=['picker','create'].includes(kind)?'<div class="small" id="spacePending" role="status"></div>':'';
+    popup(title,`<div id="spaceForm" class="stack">${content}${status}</div>`,'spaces');
     forms.set($('spaceForm'),{kind,scope:data.draftScope,project:w.project,version:w.version,...info});
+    syncSwitch();
   }
   function picker(w){
     const options=w.spaces.map(s=>`<option value="${esc(s.id)}"${s.id===w.project?' selected':''}>${esc(s.name)}</option>`).join('');
@@ -99,8 +110,10 @@ function setupProjectSpaces(){
   }
   async function save(w,route,body,form=null){
     const session=ticket;
-    if(writing===session)return;
-    writing=session;
+    if(writing?.session===session)return;
+    const switching=route==='spaces'&&['select','create'].includes(body.op);
+    writing={session,message:switching?'Switching projects…':'Finish saving the current change before switching projects.'};
+    syncSwitch();
     const same=()=>session===ticket&&data?.pc&&data.workspace?.project===w.project&&data.workspace.version===w.version;
     try{
       await api(route,body);
@@ -112,7 +125,7 @@ function setupProjectSpaces(){
     }catch(error){
       if(same())throw error;
     }finally{
-      if(writing===session)writing=null;
+      if(writing?.session===session){writing=null;syncSwitch()}
     }
   }
   async function execute(action,id){
@@ -121,9 +134,10 @@ function setupProjectSpaces(){
     const version=w.version;
     switch(action){
       case 'spacePicker':picker(w);break;
-      case 'spaceNew':displayed(w,'picker');create(w);break;
+      case 'spaceNew':displayed(w,'picker');if(writing?.session!==ticket)create(w);break;
       case 'spaceSelect':{
         const form=displayed(w,'picker'),project=$('spaceChoice').value;
+        if(writing?.session===ticket)return true;
         if(!w.spaces.some(s=>s.id===project))throw Error(stale);
         if(project===w.project)closePop();
         else await save(w,'spaces',{op:'select',version,project},form);

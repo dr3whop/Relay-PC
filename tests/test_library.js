@@ -12,7 +12,7 @@ const row={
     limits:{passages:4096,chars:480000}}
 };
 const hit={id:row.id,name:row.name,sha256:row.sha256,passage:4,locator:{label:'Page 41'},quote:'A verified passage'};
-function fixture(cache){
+function fixture(cache,timers={setTimeout,clearTimeout}){
   const calls=[],nodes={},replies=[],signals=[];
   const document={body:{}};
   document.activeElement=document.body;
@@ -30,7 +30,7 @@ function fixture(cache){
     }
   }
   const env={
-    cache,
+    cache,...timers,
     ticket:'private-ticket',view:'library',liveDialog:'',AbortController,document,esc,
     data:{pc:true,workspace:{project:'owner',version:0,spaces:[{id:'owner',name:'Personal'}]},
       files:[{name:'Guide.pdf'},{name:'data.csv'},{name:'image.png'},{name:'tool.exe'}]},
@@ -320,4 +320,28 @@ test('a warm Library renders immediately and stays available if its background r
   const fresh=mount();
   assert.doesNotMatch(nodes.librarySources.innerHTML,/Updated.pdf/);
   await fresh;
+});
+
+
+test('a timed-out Library search releases controls for a fresh read',async()=>{
+  const timers=new Set();
+  const f=fixture(undefined,{
+    setTimeout(fn,ms){assert.equal(ms,12000);timers.add(fn);return fn},
+    clearTimeout(fn){timers.delete(fn)}
+  });
+  await f.mount();
+  let reject;
+  const held=new Promise((_,fail)=>{reject=fail});
+  const search=f.search('fixture',held);
+  const signal=f.signals.at(-1);
+  signal.addEventListener('abort',()=>reject(Error('Aborted')),{once:true});
+  assert.equal(f.nodes.libraryControls.disabled,true);
+  [...timers][0]();
+  await search;
+  assert.equal(signal.aborted,true);
+  assert.equal(f.nodes.libraryControls.disabled,false);
+  assert.match(f.nodes.libraryError.textContent,/timed out/);
+  await f.search('fresh');
+  assert.match(f.nodes.libraryMatches.innerHTML,/Results for <bdi>fresh/);
+  assert.equal(timers.size,0);
 });

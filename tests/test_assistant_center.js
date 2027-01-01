@@ -65,3 +65,43 @@ test('Today clears old project data on navigation and labels a failed refresh',a
   assert.ok(!texts().includes('First workspace · Running'));
   assert.ok(texts().includes('Dashboard is temporarily unavailable.'));
 });
+
+
+test('Today times out without blocking the next authenticated read',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {root,texts}=dom();
+  let calls=0,signal;
+  const center=setupAssistantCenter({target:()=>root,health:()=>'',api:async(route,body,file,current)=>{
+    assert.equal(route,'assistant-center');
+    signal=current;
+    if(++calls===1)return new Promise((resolve,reject)=>{
+      current.addEventListener('abort',()=>reject(Error('Aborted')),{once:true});
+    });
+    return {active:[{title:'Fresh project',state:'running'}]};
+  }});
+  const pending=center.mount();
+  const stalled=signal;
+  t.mock.timers.tick(12000);
+  await pending;
+  assert.equal(stalled.aborted,true);
+  assert.ok(texts().includes('Dashboard is temporarily unavailable. The refresh timed out.'));
+  await center.sync(true);
+  assert.ok(texts().includes('Fresh project · Running'));
+  center.stop();
+});
+
+test('a late Today snapshot cannot replace a newly mounted dashboard',async()=>{
+  const {root,texts}=dom();
+  let finish,calls=0;
+  const old=new Promise(resolve=>{finish=resolve});
+  const center=setupAssistantCenter({target:()=>root,health:()=>'',api:async()=>(
+    ++calls===1?old:{active:[{title:'Current scope',state:'running'}]}
+  )});
+  const first=center.mount();
+  await center.mount();
+  finish({active:[{title:'Previous scope',state:'running'}]});
+  await first;
+  assert.ok(texts().includes('Current scope · Running'));
+  assert.ok(!texts().some(text=>text.includes('Previous scope')));
+  center.stop();
+});
