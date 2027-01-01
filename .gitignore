@@ -66,6 +66,7 @@
 !/tests/test_source_checks.py
 !/tests/test_source_update.py
 !/repository_coding.py
+!/repository_timing.py
 !/repository_worker.py
 !/code_repair_journal.py
 !/project_handoff.py

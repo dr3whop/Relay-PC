@@ -274,3 +274,51 @@ test('Canvas lists only explicitly closed top-level artifacts and preserves UTF-
   const text='\uFEFFcaf\u00e9\r\n';
   assert.equal(await live.decodeCanvasFile(new Blob([text])),text);
 });
+
+test('partial Chat and Agent replies offer a manual draft copy and no export or Canvas',async()=>{
+  const {panel,job,calls,canvasCalls}=fixture(true);
+  job.answer='~~~html\n<!doctype html>\n<script>\nconst existing = jobMap.get';
+  for(const mode of ['chat','agent']){
+    for(const state of ['failed','cancelled','done']){
+      Object.assign(job,{mode,state});
+      const action=panel.button(job);
+      assert.match(action,/role="status"/);
+      assert.match(action,/Partial draft/);
+      assert.match(action,/into your next message/);
+      assert.match(action,/data-do="copy" data-id="a123">Copy draft<\/button>/);
+      assert.doesNotMatch(action,/data-do="(?:workPanel|canvas|retry|regenerate)"/);
+      assert.equal(panel.open(job),false);
+      assert.equal(await panel.openCanvas(job),false);
+    }
+  }
+  assert.equal(panel.button(job,{canvasAction:false}),'');
+  assert.equal(calls.length,0);
+  assert.equal(canvasCalls.length,0);
+  assert.ok(job.answer.endsWith('jobMap.get'));
+});
+
+test('terminal text without a draft or from a different task keeps its existing actions',()=>{
+  const {panel,job}=fixture(true);
+  for(const patch of [
+    {state:'failed',answer:' '},
+    {state:'running',answer:'~~~html\n<title>Draft'},
+    {state:'review',answer:'~~~html\n<title>Draft',plan:{content:'Review content'}},
+    {state:'failed',mode:'code',answer:'Incomplete review details'},
+    {state:'failed',mode:'chat',answer:'Known issue',output:'saved.txt'}
+  ]){
+    assert.doesNotMatch(panel.button({...job,...patch}),/Partial draft|Copy draft/);
+  }
+  assert.match(panel.button({...job,state:'cancelled',answer:'A visible answer fragment.'}),/Copy draft/);
+});
+
+test('completed code and literal fence examples retain their existing Canvas behavior',()=>{
+  const {panel,job}=fixture(true);
+  for(const answer of ['~~~html\n<title>Complete</title>\n~~~',
+    '~~~~text\n~~~html\n<title>Documented literal</title>\n~~~~',
+    '~~~js\nconst label = "<read_file>";\n~~~~',
+    '~~~text\nShow the opening fence literally: ~~~html']){
+    const result=panel.button({...job,answer});
+    assert.match(result,/Open in Canvas/);
+    assert.doesNotMatch(result,/Partial draft|Copy draft/);
+  }
+});

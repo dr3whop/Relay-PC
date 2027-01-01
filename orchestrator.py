@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 import tool_provisioner
 from capability_registry import TOOL_PACK, blocked_pack_tools
-from desk import NAME_LIMIT, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
+from desk import NAME_LIMIT, RENDER_TYPES, SIZES, check, numbered_name, present_tool_result, safe_name, tool_result_markdown
 from event_reflexes import chat_status as _event_reflex_status
 from episodic_memory import chat_recall as _episodic_recall
 from mesh_nodes import chat_status as _mesh_satellite_status
@@ -133,6 +133,7 @@ _DESKTOP = re.compile(r"^(?:open|launch|start|switch (?:back )?to|bring up|focus
 _GUIDE = re.compile(r"^(?:what(?:'s| is| do you see) (?:(?:currently|visible|open) )?on (?:my |the )?(?:screen|desktop)|(?:read|describe|look at|check) (?:my |the )?(?:screen|desktop)|show me where to click)\b",re.I)
 _FILE = re.compile(r"^(?:open|read|summari[sz]e|analyse|analyze|inspect|review|explain|compare|extract|check|look at|calculate|edit|update|change)\b",re.I)
 _SOURCE = re.compile(r"\b(?:files?|document|attachment|workbook|spreadsheet|csv|pdf|xlsx|docx|pptx|png|jpg|jpeg|txt|json|md|tsv|log)\b",re.I)
+_RELAY_FILE_REFERENCE = re.compile(r"\S+(?:" + "|".join(map(re.escape, sorted(RENDER_TYPES))) + r")\b", re.I)
 _FORMAT = r"(?:an? )?(?:csv|pdf|xlsx|docx|pptx|png|jpg|jpeg|txt|json|md|tsv|image|text)(?: files?| formats?)?"
 _FORMAT_QUESTION = re.compile(
     rf"(?:explain (?:what {_FORMAT} (?:is|are)|{_FORMAT})"
@@ -4126,6 +4127,11 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return direct
     read_only = (kind == "chat" and not files and bool(_NO_ACTION.search(text))
                  and not _MOVIE_WORDS.search(text))
+    if kind == "agent" and not files:
+        from model import code_reply_only
+
+        if code_reply_only(prompt):
+            return Decision("chat", prompt)
     if (data.get("autoRoute") is True and not research
             and not (kind == "web" and (_FRESH.search(request) or _CHECK_WEB.match(request)
                                         or "://" in _subject(request)))
@@ -4162,6 +4168,16 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
             return direct
         if kind in (*_OFFICE,"image","video","animate","movie","agent","chat","desktop","guide"):
             return Decision("chat",prompt)
+        if kind == "file" and not files and not re.match(r"^(?:find|locate|search for|open|read)\b", text, re.I):
+            # A named fenced source can be the user's input rather than a file to fetch.
+            inline = re.search(r"^[ \t]*`?[\w./\\-]+\.\w{1,8}`?[ \t]*\r?\n[ \t]*(?:`{3,}|~{3,})", prompt, re.M)
+            if inline:
+                from model import chat_code_intent
+
+                request_text = prompt[:inline.start()]
+                if (not _RELAY_FILE_REFERENCE.search(request_text) and _CHAT_ONLY.search(request_text)
+                        and chat_code_intent(request_text)):
+                    return Decision("chat", prompt)
     if kind in ("chat","file","image","video","animate","movie",*_OFFICE):
         part=_TEXT_PART.match(text)
         reply=_TEXT_FORMAT.search(text)

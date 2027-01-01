@@ -258,6 +258,34 @@ class AccessTests(TestCase):
         self.assertFalse(self.r.one("SELECT id FROM artifacts WHERE normalized=?", "reviewed-cli.txt"))
         save.assert_called_once()
 
+    def test_interrupted_approval_cannot_retry_after_restart(self):
+        job = self.process(self.submit(), ("write_file", dict(name="memo.txt", content="example")))
+        with mock.patch.object(self.r, "register_artifact", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                self.pc("action", id=job["id"], action="approve")
+        self.assertEqual(self.r.job(job["id"])["state"], "applying")
+        for _ in range(2):
+            self.r.close()
+            self.r = Relay(self.base / "Relay", self.model)
+            row = self.r.job(job["id"])
+            self.assertEqual(row["state"], "failed")
+            self.assertIsNone(row["plan"])
+            self.assertIs(row["context"]["unconfirmedFileSave"], True)
+            with self.assertRaisesRegex(ValueError, "could not be verified"):
+                self.pc("action", id=job["id"], action="retry")
+            self.assertEqual([p.name for p in self.r.desk.files.iterdir()], ["memo.txt"])
+            self.assertEqual(self.r.desk.read("memo.txt"), b"example")
+            self.assertFalse(self.r.one("SELECT id FROM artifacts WHERE normalized=?", "memo.txt"))
+
+    def test_registration_failure_cannot_replay_a_created_file(self):
+        job = self.process(self.submit(), ("write_file", dict(name="memo.txt", content="example")))
+        with mock.patch.object(self.r, "register_artifact", side_effect=OSError("unavailable")):
+            self.pc("action", id=job["id"], action="approve")
+        self.assertEqual(self.r.job(job["id"])["state"], "failed")
+        with self.assertRaisesRegex(ValueError, "could not be verified"):
+            self.pc("action", id=job["id"], action="retry")
+        self.assertEqual(self.r.desk.read("memo.txt"), b"example")
+
     def test_canvas_style_upload_registers_only_verified_exact_bytes(self):
         text = "CLI notes\\r\\nprint('café')\\r\\n".encode("utf-8")
         with mock.patch.object(self.r.desk, "store", side_effect=self.shorten_saved_file) as save:

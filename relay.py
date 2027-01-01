@@ -327,6 +327,13 @@ class Relay:
                     WHERE mode='code' AND state IN ('running','applying','review','queued')""",
                  "Relay restarted. Check the working file and Backups before reconnecting the repository.",time.time())
         goal_ledger.recover(self)
+        # An approved Relay Files write may have published before the host stopped.
+        # Keep the existing Retry guard even if the readback failure was never recorded.
+        self.sql("""UPDATE jobs SET state='failed', plan=NULL, error=?, modified=?,
+                    context=json_set(context,'$.unconfirmedFileSave',json('true'))
+                    WHERE state='applying' AND json_extract(context,'$.printLogGoal') IS NULL
+                    AND CASE WHEN json_valid(plan) THEN json_extract(plan,'$.kind') END='write_file'""",
+                 str(UnconfirmedFileSave()),time.time())
         self.sql("""UPDATE jobs SET state='failed', error=?, modified=? WHERE state IN ('running','applying')
                     AND json_extract(context,'$.printLogGoal') IS NULL""",
                  "Relay was interrupted. Check any output before trying again.",time.time())
@@ -1654,7 +1661,9 @@ class Relay:
             if force or time.monotonic()-last>=0.18:
                 with self.lock:
                     if not cancelled():
-                        self.update(jid,answer=visible(s))
+                        # Forced Chat drafts can end inside indentation or a line break.
+                        preserve=force and job["mode"]=="chat" and bool(s.strip())
+                        self.update(jid,answer=visible(s,trim=not preserve))
                 last=time.monotonic()
         def log(m):
             if job["mode"]=="desktop" and m.startswith("Rechecking ·"):
@@ -2761,6 +2770,7 @@ class Relay:
                     check(pc and kind in ("pc_write","write_file"),"Only file saves can be approved for a chat.")
                     grant_revision=(grant.revision,grant.auto_revision) if grant else None
                 self.update(jid,state="applying")
+            filename=None
             try:
                 if kind=="pc_write":
                     with self.lock:
@@ -2800,6 +2810,10 @@ class Relay:
             except UnconfirmedFileSave as e:
                 self._unconfirmed_file_save(jid,e)
             except Exception as e:
+                if kind=="write_file" and filename:
+                    # Publication returned but registration or the job receipt failed.
+                    self._unconfirmed_file_save(jid,UnconfirmedFileSave())
+                    return {}
                 err="The action could not be confirmed. Check ComfyUI on your PC before resubmitting." if job["plan"]["kind"]=="comfy" else readable(e)
                 self.update(jid,state="failed",error=err,plan=None)
             return {}

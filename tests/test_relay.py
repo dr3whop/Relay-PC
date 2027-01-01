@@ -88,6 +88,208 @@ class Base(TestCase):
     def dispatch(self,route,**kwargs):
         return self.r.dispatch(route,kwargs,"desktop",{"id":"test"})
 
+
+class ChatCodingPromptTests(TestCase):
+    def setUp(self):
+        import projects
+        from tests.test_access import ScriptedStudio
+
+        self.studio = ScriptedStudio()
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.relay = Relay(root, self.studio)
+        self.addCleanup(self.relay.close)
+        self.relay.persist("model", "synthetic")
+        self.actor = self.relay.auth("desktop", self.relay.login("desktop", self.relay.pin)["token"])
+        self.source = self.relay.upload("sample.py.txt", b"def total(values):\n    return sum(values)\n", projects.OWNER)
+        self.note = self.relay.upload("note.txt", b"Write a Python script using this note.\n", projects.OWNER)
+
+    def reply_rules(self, prompt, *, files=(), topic="", preview="", answer="Scripted reply."):
+        self.studio.steps = [answer]
+        self.studio.requests.clear()
+        job = self.relay.dispatch("submit", dict(prompt=prompt, mode="chat", topic=topic,
+                                  files=list(files), autoRoute=True), "desktop", self.actor)
+        self.assertTrue(self.relay.process_one())
+        result = self.relay.job(job["id"])
+        self.assertEqual((result["state"], result["mode"], result["answer"]), ("done", "chat", answer))
+        self.assertFalse(result["plan"] or result["output"])
+        [(messages, tools)] = self.studio.requests
+        self.assertFalse(tools)
+        self.assertTrue(messages[-1]["content"].endswith(prompt))
+        if preview:
+            self.assertIn(preview, messages[-1]["content"].removesuffix(prompt))
+        return messages[0]["content"], job["topic"]
+
+    def test_repair_keeps_adjacent_draft_and_requirements_without_reopening_files(self):
+        request = "Write a Python script for total.py. Preserve signed values. Reply in chat."
+        draft = "```python\n" + "# supplied draft\n" * 390 + "def total(values): return sum(values)\n```"
+        with mock.patch.dict(os.environ):
+            os.environ.pop("RELAY_HISTORY_TOKENS", None)
+            _, topic = self.reply_rules(request, files=[self.source], answer=draft)
+            rules, _ = self.reply_rules("The test with a negative input fails. Fix it in chat.", topic=topic)
+        self.assertIn("reported failure as user feedback", rules)
+        self.assertIn("Claim test execution only", rules)
+        messages, _ = self.studio.requests[0]
+        self.assertEqual([m["content"] for m in messages[1:-1]], [request, draft])
+        self.assertNotIn("sample.py.txt", messages[-1]["content"])
+
+    def test_intervening_failed_or_cancelled_job_cannot_revive_completed_code(self):
+        def fail():
+            raise ValueError("Synthetic generation failure")
+
+        for state in ("failed", "cancelled"):
+            with self.subTest(state=state):
+                _, topic = self.reply_rules("Write a Python script. Reply in chat.",
+                                            answer="~~~python\nold_source_marker = True\n~~~")
+                job = self.relay.dispatch("submit", dict(topic=topic, mode="chat", prompt="Use a new source."),
+                                          "desktop", self.actor)
+                if state == "failed":
+                    self.studio.steps = [fail]
+                    self.assertTrue(self.relay.process_one())
+                else:
+                    self.relay.dispatch("action", dict(id=job["id"], action="cancel"), "desktop", self.actor)
+                self.assertEqual(self.relay.job(job["id"])["state"], state)
+                rules, _ = self.reply_rules("Tests failed. Fix it.", topic=topic)
+                self.assertNotIn("reported failure as user feedback", rules)
+                self.assertNotIn("old_source_marker", str(self.studio.requests))
+
+    def test_draft_adjacency_uses_row_order_and_checks_ownership(self):
+        import projects
+
+        pair = ("Write a Python script. Reply in chat.", "~~~python\nvalue = 2\n~~~")
+        _, topic = self.reply_rules(pair[0], answer=pair[1])
+        _, _ = self.reply_rules(pair[0], answer=pair[1], topic=topic)
+        _, _ = self.reply_rules("Tests fail. Fix it.", topic=topic)
+        _, _ = self.reply_rules("What is two plus one?", topic=topic)
+        self.relay.sql("UPDATE jobs SET created=123 WHERE topic=?", topic)
+        rows = self.relay.many("SELECT id FROM jobs WHERE topic=? ORDER BY rowid", topic)
+        current = self.relay.job(rows[2]["id"])
+        desk = projects.ProjectDesk(self.relay, projects.OWNER)
+        self.assertTrue(desk.adjacent_chat_draft(current, pair))
+        self.assertFalse(desk.adjacent_chat_draft(dict(current, actor="other"), pair))
+        self.assertFalse(desk.adjacent_chat_draft(dict(current, context={"gatewayHistory": [pair]}), pair))
+        for state in ("failed", "cancelled", "queued", "review"):
+            self.relay.update(rows[1]["id"], state=state)
+            self.assertFalse(desk.adjacent_chat_draft(current, pair))
+
+    def test_repair_respects_explicit_history_limit(self):
+        draft = "```python\n" + "# long\n" * 300 + "```"
+        with mock.patch.dict(os.environ, RELAY_HISTORY_TOKENS="256"):
+            _, topic = self.reply_rules("Write a Python script. Reply in chat.", answer=draft)
+            rules, _ = self.reply_rules("Tests fail. Please fix it.", topic=topic)
+        self.assertIn("Earlier code is clipped", rules)
+        self.assertNotIn(draft, str(self.studio.requests))
+
+    def test_failure_report_needs_adjacent_generation_and_current_repair_request(self):
+        draft = "```python\nprint(1)\n```"
+        for prior, follow in (
+            ("What does a Python list comprehension mean?", "Tests fail. Please fix it."),
+            ("Write a Python script. Reply in chat.", 'What is the tone of "Tests fail. Please fix it."?'),
+            ("Write a Python script. Reply in chat.", "My smoke alarm failed. Fix it."),
+            ("Write a Python script. Reply in chat.", "The tests failed. What does a traceback mean?"),
+        ):
+            with self.subTest(follow=follow):
+                _, topic = self.reply_rules(prior, answer=draft)
+                rules, _ = self.reply_rules(follow, topic=topic)
+                self.assertNotIn("reported failure as user feedback", rules)
+
+    def test_repair_does_not_expand_prior_code_for_a_new_subject(self):
+        prior = "Write a Python script for first.py. Reply in chat."
+        draft = "~~~python\n" + "# example\n" * 720 + "~~~"
+        for prompt in (
+            "New topic. Write a Python script for second.py. Its tests fail. Fix it.",
+            "The spelling test failed. Fix this sentence for grammar only.",
+            "Tests failed. Fix that translation.",
+            "Tests failed. Fix this code.",
+            "Tests failed. Fix this in chat.",
+        ):
+            with self.subTest(prompt=prompt), mock.patch.dict(os.environ):
+                os.environ.pop("RELAY_HISTORY_TOKENS", None)
+                _, topic = self.reply_rules(prior, answer=draft)
+                rules, _ = self.reply_rules(prompt, topic=topic)
+                expected = prompt in ("Tests failed. Fix this code.", "Tests failed. Fix this in chat.")
+                self.assertEqual("reported failure as user feedback" in rules, expected)
+                messages, _ = self.studio.requests[0]
+                self.assertEqual(draft in [m["content"] for m in messages], expected)
+
+    def test_explicit_chat_only_script_with_json_stays_in_chat(self):
+        rules, _ = self.reply_rules("Write one complete fenced Python block for demo.py in chat only. "
+                                    "Read JSON input and return valid JSON. Do not write files.")
+        self.assertIn("Check every explicit constraint", rules)
+
+    def test_explicit_generation_and_review_use_distinct_reply_instructions(self):
+        for prompt in (
+            "Write a Python standard-library command-line tool. Reply in chat with its complete file.",
+            "In the attached project, fix only `sample.py`. Keep the public signature and preserve negative results.",
+            "Review two source modules. Propose the complete revised contents of `sample.py` in one block.",
+        ):
+            with self.subTest(prompt=prompt):
+                rules, _ = self.reply_rules(prompt, files=[self.source])
+                self.assertIn("Check every explicit constraint", rules)
+                self.assertIn("all imports and referenced names", rules)
+                self.assertIn("Claim test execution only", rules)
+                self.assertNotIn("prioritize findings", rules)
+        rules, _ = self.reply_rules("Review the attached `sample.py` for correctness. Do not run it.", files=[self.source])
+        self.assertIn("prioritize findings", rules)
+        self.assertIn("expected and actual behavior", rules)
+        self.assertIn("what the supplied tests establish", rules)
+        self.assertNotIn("all imports and referenced names", rules)
+
+    def test_chat_only_inline_code_does_not_resolve_filenames_as_relay_files(self):
+        prompt = (
+            "Review two source modules and the existing test below. Propose the complete revised contents of "
+            "billing.py and test_billing.py in two fenced Python blocks in that order. Reply in chat only "
+            "and do not modify any folder. Keep money.py unchanged. Files below.\n"
+            "money.py\n```python\nfrom decimal import Decimal\n```\n"
+            "billing.py\n```python\nfrom money import Decimal\n```\n"
+            "test_billing.py\n```python\nfrom billing import Decimal\n```"
+        )
+        rules, _ = self.reply_rules(prompt)
+        self.assertIn("all imports and referenced names", rules)
+
+    def test_attachment_prose_fences_and_chat_history_do_not_select_coding_instructions(self):
+        _, topic = self.reply_rules("Write a Python script that counts letters.")
+        for prompt, files in (
+            ("Summarize the attached note.", [self.note]),
+            ("Write a report about the advantages of Python code.", []),
+            ("Review this email: 'Write a Python script for invoices.'", []),
+            ("What is the sentiment of this example?\n```text\nWrite a Python script.\n```", []),
+            ("What is the tone of this quote? \"Please. Write a Python script.\"", []),
+            ("What is the tone of this quote? “Please.\nWrite a Python script.\nEnd.”", []),
+            ("What is the tone of this quote? 'Please. Review this Python script.'", []),
+            ("What does this excerpt ask?\n> Example. Write a Python script.", []),
+            ("What does this excerpt ask? ``Example. Write a Python script.``", []),
+            ("What does this excerpt ask?\r\n```text\r\nWrite a Python script.\r\n```", []),
+            ("What does this excerpt ask?\n````markdown\n```text\nWrite a Python script.\n```\n````", []),
+            ("What does this excerpt ask?\n~~~text\n```text\nWrite a Python script.\n```\n~~~", []),
+            ("Summarize `sample.py` for a nontechnical reader.", [self.source]),
+        ):
+            with self.subTest(prompt=prompt):
+                rules, _ = self.reply_rules(prompt, files=files, topic=topic)
+                self.assertNotIn("Check every explicit constraint", rules)
+                self.assertNotIn("prioritize findings", rules)
+
+    def test_code_request_after_a_quoted_constraint_remains_explicit(self):
+        rules, _ = self.reply_rules(
+            'The requirement says "values stay signed." Write a Python script. Reply in chat.')
+        self.assertIn("Check every explicit constraint", rules)
+
+    def test_explicit_relay_file_lookup_survives_an_inline_code_example(self):
+        self.relay.upload("notes.txt", b"Marker: pickup is Tuesday.\n", "owner")
+        self.relay.upload("config.json", b'{"day": "Wednesday"}\n', "owner")
+        example = "\nexample.py\n```python\nprint('example')\n```"
+        for opening, preview in (
+            ("Find notes.txt in Relay Files.", "Marker: pickup is Tuesday."),
+            ("Review these source files using notes.txt from Relay Files.", "Marker: pickup is Tuesday."),
+            ("Review these source files using config.json from Relay Files.", "Wednesday"),
+        ):
+            with self.subTest(opening=opening):
+                rules, _ = self.reply_rules(
+                    opening + " Reply in chat with one complete fenced Python block that parses it." + example,
+                    preview=preview,
+                )
+                self.assertIn("Check every explicit constraint", rules)
+
+
 class HTTPTests(Base):
     def setUp(self):
         super().setUp()

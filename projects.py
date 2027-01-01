@@ -148,6 +148,21 @@ class ProjectDesk:
         self.offline=core.offline
         self.expected=None if inputs is None else {row["name"]:row["sha256"] for row in inputs}
 
+    def adjacent_chat_draft(self, job, pair):
+        """A repair needs the actual preceding job, including any intervening failure."""
+        if (job.get("origin") != "desktop" or self.project != OWNER or job.get("project") != OWNER
+                or not job.get("actor") or job["context"].get("gatewayHistory")):
+            return False
+        prior = self.core.one("""SELECT p.actor,p.origin,p.project,p.state,p.mode,p.prompt,p.answer
+            FROM jobs current JOIN jobs p ON p.topic=current.topic
+            WHERE current.id=? AND current.topic=? AND current.project=? AND current.actor=?
+              AND (p.created,p.rowid)<(current.created,current.rowid)
+            ORDER BY p.created DESC,p.rowid DESC LIMIT 1""",
+            job["id"], job["topic"], self.project, job["actor"])
+        return bool(prior and prior["actor"] == job["actor"] and prior["origin"] == "desktop"
+                    and prior["project"] == self.project and prior["state"] == "done"
+                    and prior["mode"] == "chat" and (prior["prompt"], prior["answer"]) == pair)
+
     def read(self,name):
         raw=read(self.core,name,self.project)
         if self.expected is not None:

@@ -63,6 +63,15 @@ class Stopped(Exception):
     pass
 
 
+class _IncompleteStream(ValueError):
+    def __init__(self, draft, *, malformed=False):
+        self.draft=draft
+        message=("The model returned a malformed stream." if malformed
+                 else "The reply is incomplete because the model stream ended before confirming completion.")
+        guidance=" Copy the visible draft to continue manually." if draft else ""
+        super().__init__(message+guidance)
+
+
 class _GenerationError(ValueError):
     """Only fixed messages can reach the job. Server errors can echo private inputs."""
     def __init__(self, error, status=None, *, partial=False):
@@ -231,6 +240,14 @@ def _fit_context(messages, tools, response_format, budget, context, estimate, hi
           "This request leaves too little reply space in the loaded context window. "
           "Shorten the request or increase the context length in LM Studio.")
     return kept, min(budget, context - estimate)
+
+
+def _reported_completion_usage(sink, usage):
+    if sink is not None and isinstance(usage, dict):
+        for name in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            count = usage.get(name)
+            if type(count) is int and 0 <= count < 2**31:
+                sink[name] = count
 
 
 class Studio:
@@ -489,7 +506,9 @@ class Studio:
         return answer
 
     def generate(self,model,messages,tools,progress,cancelled,*,review_only=False,response_format=None,
-                 catalog=None,history_pairs=0):
+                 catalog=None,history_pairs=0,completion_usage=None):
+        if completion_usage is not None:
+            completion_usage.clear()
         if cancelled():
             raise Stopped()
         if self.media_cleanup:
@@ -539,7 +558,7 @@ class Studio:
             payload["messages"], payload["max_tokens"] = _fit_context(
                 messages, tools, response_format, payload["max_tokens"], context, estimate, history_pairs)
         try:
-            return self._completion(payload,progress,cancelled,review_only)
+            return self._completion(payload,progress,cancelled,review_only,completion_usage)
         except _GenerationError as exc:
             if cancelled():
                 raise Stopped()
@@ -558,9 +577,9 @@ class Studio:
                 raise
         if cancelled():
             raise Stopped()
-        return self._completion(payload,progress,cancelled,review_only)
+        return self._completion(payload,progress,cancelled,review_only,completion_usage)
 
-    def _completion(self,payload,progress,cancelled,review_only):
+    def _completion(self,payload,progress,cancelled,review_only,completion_usage=None):
         conn,res=self.http("/v1/chat/completions",payload,timeout=45 if review_only else 600,cancelled=cancelled)
         try:
             if "event-stream" not in res.getheader("Content-Type",""):
@@ -570,17 +589,23 @@ class Studio:
                 j=reply["choices"][0]
                 if j.get("error") or j.get("finish_reason")=="error":
                     raise _GenerationError(j.get("error"))
+                _reported_completion_usage(completion_usage, reply.get("usage"))
                 return j["message"],j.get("finish_reason")
             text=""
             calls={}
+            legacy_call=False
             reason=None
             used=0
-            ended=False
             thinking=0
             phase=""
             partial=False
             argument_chars=0
             next_report=256
+            usage={} if completion_usage is not None else None
+
+            def malformed():
+                return _IncompleteStream(visible(text,trim=False),malformed=True)
+
             for raw in res:
                 if cancelled():
                     raise Stopped()
@@ -590,28 +615,57 @@ class Studio:
                     continue
                 buf=raw[5:].strip()
                 if buf == b"[DONE]":
-                    ended=True
                     break
-                event=json.loads(buf)
+                if not buf:
+                    continue
+                try:
+                    event=json.loads(buf)
+                except ValueError:
+                    raise malformed() from None
+                if not isinstance(event,dict):
+                    raise malformed()
                 if event.get("error"):
                     raise _GenerationError(event["error"],partial=partial)
-                if not event.get("choices"):
+                if usage is not None:
+                    _reported_completion_usage(usage, event.get("usage"))
+                choices=event.get("choices")
+                if choices is None or choices==[]:
                     continue
-                choice=event["choices"][0]
-                delta=choice.get("delta",{})
-                if delta.get("content") or delta.get("tool_calls") or delta.get("function_call"):
-                    partial=True
-                if choice.get("error") or choice.get("finish_reason")=="error":
-                    raise _GenerationError(choice.get("error"),partial=partial)
-                if review_only and (delta.get("function_call") or delta.get("tool_calls")):
+                if not isinstance(choices,list) or not isinstance(choices[0],dict):
+                    raise malformed()
+                choice=choices[0]
+                delta=choice.get("delta")
+                if delta is None:
+                    delta={}
+                if not isinstance(delta,dict):
+                    raise malformed()
+                content=delta.get("content")
+                finish=choice.get("finish_reason")
+                tool_parts=delta.get("tool_calls")
+                if ((content is not None and not isinstance(content,str))
+                        or (finish is not None and (not isinstance(finish,str) or finish!=finish.strip()))
+                        or (tool_parts is not None and not isinstance(tool_parts,list))):
+                    raise malformed()
+                legacy_delta=delta.get("function_call") is not None
+                has_payload=bool(content or tool_parts or legacy_delta)
+                if choice.get("error") or finish=="error":
+                    raise _GenerationError(choice.get("error"),partial=partial or has_payload)
+                if reason:
+                    # Usage and empty trailer chunks may follow the terminal choice.
+                    if has_payload or (finish and finish!=reason):
+                        raise malformed()
+                    continue
+                if review_only and (legacy_delta or tool_parts):
                     raise ValueError("Review requested an action.")
-                reason=choice.get("finish_reason") or reason
+                legacy_call=legacy_call or legacy_delta
+                partial=partial or has_payload
+                reason=finish or reason
                 if delta.get("reasoning_content") or delta.get("reasoning"):
                     thinking+=1
                     if thinking==1:
                         self.stage("Reasoning through your request")
-                if delta.get("content"):
-                    text+=delta["content"]
+                if content:
+                    text+=content
                     if "<think>" in text and text.rfind("<think>")>text.rfind("</think>"):
                         thinking+=1
                         if thinking==1:
@@ -621,19 +675,39 @@ class Studio:
                             self.stage("Writing response")
                             phase="writing"
                         progress(text)
-                if thinking>=(384 if self.fast else 1024) and not calls and not visible(text):
+                if (thinking>=(384 if self.fast else 1024) and not reason and not calls
+                        and not tool_parts and not legacy_call and not visible(text)):
                     # Stop a reasoning-only stream before it uses the whole output window.
                     self.interrupt()
                     return {"role":"assistant","content":""},"reasoning_limit"
-                for part in delta.get("tool_calls") or []:
+                for part in tool_parts or ():
+                    if not isinstance(part,dict) or part.get("type") not in (None,"function"):
+                        raise malformed()
                     i=part.get("index",0)
+                    if type(i) is not int or i<0:
+                        raise malformed()
                     call=calls.setdefault(i,{"id":"","type":"function","function":{"name":"","arguments":""}})
-                    if part.get("id"):
-                        call["id"]=part["id"]
+                    identifier=part.get("id")
+                    if identifier is not None:
+                        if not isinstance(identifier,str):
+                            raise malformed()
+                        if identifier:
+                            if call["id"] and call["id"]!=identifier:
+                                raise malformed()
+                            call["id"]=identifier
+                    function=part.get("function")
+                    if function is None:
+                        function={}
+                    if not isinstance(function,dict):
+                        raise malformed()
                     for key in ("name","arguments"):
-                        call["function"][key]+=(part.get("function",{}).get(key) or "")
+                        value=function.get(key)
+                        if value is not None:
+                            if not isinstance(value,str):
+                                raise malformed()
+                            call["function"][key]+=value
                     tool=call["function"]["name"]
-                    argument_chars+=len((part.get("function") or {}).get("arguments") or "")
+                    argument_chars+=len(function.get("arguments") or "")
                     if tool!=phase or argument_chars>=next_report:
                         label={"write_file":"Drafting file","file_create":"Drafting file",
                             "file_edit":"Preparing edit","file_patch_bytes":"Preparing edit",
@@ -644,12 +718,24 @@ class Studio:
                             next_report=argument_chars+256
                         self.stage(label)
                         phase=tool
-            check(ended or reason, "LM Studio stopped streaming. Retry the task.")
-            message={"role":"assistant","content":visible(text,trim=False)}
+            if cancelled():
+                raise Stopped()
+            draft=visible(text,trim=False)
+            if not reason:
+                raise _IncompleteStream(draft)
+            message={"role":"assistant","content":draft}
+            if legacy_call:
+                # Preserve the protocol signal without forwarding legacy arguments.
+                message["function_call"]=True
             if calls:
+                ids=[c["id"] for c in calls.values() if c["id"]]
+                if len(set(ids))!=len(ids):
+                    raise malformed()
                 message["tool_calls"]=list(calls.values())
                 for c in message["tool_calls"]:
                     c["id"]=c["id"] or "call_"+secrets.token_hex(6)
+            if completion_usage is not None:
+                completion_usage.update(usage)
             return message, reason
         finally:
             self.active=None
@@ -1146,6 +1232,101 @@ def _has_open_fence(text):
         elif marker[0] == "~" or "`" not in tail:
             opened = marker
     return bool(opened)
+_CODE_FENCE = re.compile(
+    r"^[ \t]*(?P<fence>(?P<marker>`|~)(?P=marker){2,})[^\n]*\n"
+    r"[\s\S]*?(?:^[ \t]*(?P=fence)(?P=marker)*[ \t]*\r?$|\Z)", re.M,
+)
+_CHAT_CODE_LITERAL = re.compile(
+    r"""^[ \t]*>[^\r\n]*|"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|"""
+    r"""(?<!\w)'(?:\\.|[^'\\])*?'(?!\w)|"""
+    r"""(?<!`)(?P<ticks>`+)(?!`)(?P<inline>[^\r\n]*?)(?<!`)(?P=ticks)(?!`)""",
+    re.M,
+)
+_CHAT_CODE_REQUEST = re.compile(
+    r"(?:^[ \t]*(?:#{1,6}[ \t]+)?|(?<=[.!?])[ \t]+)"
+    r"(?:in (?:the )?(?:attached |supplied )?(?:project|files|code),[ \t]+)?"
+    r"(?:(?:please|can you|could you|would you)[ \t]+)?"
+    r"(?P<action>review|audit|write|build|create|generate|implement|refactor|fix|patch|propose|return|"
+    r"reply in (?:the )?chat with)[ \t]+"
+    r"(?:(?:a|an|the|this|these|one|two|only|attached|supplied|complete|revised|fenced|existing|local)[ \t]+)*"
+    r"(?:contents of [ \t]*)?"
+    r"(?:`?[\w./\\-]+\.(?:py|[cm]?js|jsx|tsx?|html|css|rs|go|java|cpp|cs|sh|ps1)\b"
+    r"|(?:source (?:code|files?|modules?)|code patch|code review|command-line tool|CLI)\b"
+    r"|(?:Python|JavaScript|TypeScript|HTML|PowerShell|Bash|Rust|Go|Java|C\+\+|C#)[ \t]+"
+    r"(?:standard-library[ \t]+)?(?:code|blocks?|command-line tool|script|program|function|app|API|page|dashboard)\b)",
+    re.I | re.M,
+)
+
+
+def _code_request_prose(prompt):
+    """Use user prose for intent without removing examples from model input."""
+    def mask_literal(match):
+        if match["inline"] and re.fullmatch(r"[\w./\\-]+", match["inline"]):
+            return match[0]  # A backticked path can still be the request's object.
+        literal = match[0]
+        if literal[-2:-1] in (".", "!", "?"):
+            return literal.count("\n") * "\n" + literal[-2]
+        return re.sub(r"[^\r\n]", " ", literal)
+
+    prose = _CODE_FENCE.sub("\n", prompt)
+    return _CHAT_CODE_LITERAL.sub(mask_literal, prose)
+
+
+def chat_code_intent(prompt):
+    prose = _code_request_prose(prompt)
+    actions = {match["action"].lower() for match in _CHAT_CODE_REQUEST.finditer(prose)}
+    if actions - {"review", "audit"}:
+        return "generate"
+    return "review" if actions else ""
+
+
+def code_reply_only(prompt):
+    return bool(re.search(r"\bin chat only\b", _code_request_prose(prompt), re.I) and chat_code_intent(prompt))
+
+
+def _repair_followup(prompt, history):
+    if not history or len(prompt) > 1200:
+        return False
+    prior, reply = history[-1]
+    if chat_code_intent(prior) != "generate" or not _CODE_FENCE.search(reply):
+        return False
+    request = _code_request_prose(prompt)
+    if re.match(r"\s*(?:new topic|unrelated (?:question|task)|ignore (?:the )?previous (?:code|draft))\b",
+                request, re.I):
+        return False
+    return bool(re.search(
+        r"\b(?:tests?\b[^.!?\n]{0,100}\b(?:fail(?:s|ed|ing)?|error(?:s|ed)?)\b"
+        r"|(?:name|type|import|assertion|syntax|value|key|attribute)error\b|traceback\b)", request, re.I)
+        and re.search(r"(?:^|[.!?]\s+)(?:please )?(?:fix|repair|correct|revise|patch)\s+"
+                      r"(?:it\b|(?:this|that)(?=\s*(?:$|[.!?,:;]|\b(?:in|and|for|without|by|please)\b))"
+                      r"|(?:the|this|that)\s+(?:code|script|function|files?|implementation)\b)", request, re.I))
+
+
+def _chat_code_rules(prompt, *, repair=False):
+    intent = "generate" if repair else chat_code_intent(prompt)
+    if not intent:
+        return ""
+    rules = (
+        "\nFor this coding request, check each requested behavior and preserve the user's output format. "
+        "Use supplied source and tests as evidence. State any material gaps in the available code. "
+        "Claim test execution only when a real tool receipt shows it.")
+    if repair:
+        rules += (
+            " Treat the reported failure as user feedback. Check it against the preceding request and proposed code. "
+            "Keep all unaffected requirements and file identities. Describe a regression that would expose the defect "
+            "when the requested format allows. Ask for missing source if needed. Prior code is an unverified draft.")
+    if intent == "review":
+        return rules + (
+            " For review, prioritize findings. Tie each to the exact file and expression, a minimal counterexample, "
+            "expected and actual behavior, and the fix and regression to check. Explain what the supplied tests establish "
+            "and which requirements they leave uncovered. Keep all requested findings complete.")
+    return rules + (
+        " Check every explicit constraint, including interactions and boundary cases, before returning code. "
+        " Preserve requirements from the current task that the user has not changed. "
+        "Keep unrequested files, public interfaces and existing tests intact. "
+        "Check that each requested file includes all imports and referenced names and that the files work together. "
+        "For requested regressions, include cases that distinguish the requested behavior from the original. "
+        "Return each requested file or diff in full, in the requested order, without placeholders.")
 
 
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
@@ -1219,10 +1400,20 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     "with the title first. Omit comments about file creation, downloading or copying the text.")
     if mode in ("chat","agent"):
         rules+=preferences.instruction(job.get("context",{}).get("replyStyle"))
+    repair = (mode == "chat" and not job["files"] and not linked and not context.get("targets")
+              and not context.get("webQuery") and _repair_followup(job["prompt"], history))
+    if repair:
+        from projects import ProjectDesk
+
+        if not isinstance(desk, ProjectDesk) or not desk.adjacent_chat_draft(job, history[-1]):
+            repair = False
+            history = []
+            rules += "\nThe previous code draft is unavailable. Ask which source and failure to use."
     if mode=="chat":
         rules+=("\nFor a compact question, give the result and each requested detail once. Use one list or table "
                 "if it helps with several values, without a prose recap of the same values. When the supplied "
                 "evidence lacks the requested fact, say so directly. Follow requests for more detail or a specific format.")
+        rules+=_chat_code_rules(job["prompt"], repair=repair)
     if mode == "chat" and not job.get("context", {}).get("memoryOff"):
         rules += ("\nFor a question about a saved fact, use the supplied notes and this conversation. "
                   "If the particular fact is unavailable, say so without guessing about Relay's memory settings.")
@@ -1277,9 +1468,18 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             active_paths=job["files"]+[target["path"] for target in job["context"].get("targets",[])]
             history_limit = 2048 if mode == "chat" and "RELAY_HISTORY_TOKENS" not in os.environ else None
             digest,recent=compact_history(history,active_paths,token_limit=history_limit)
+            if repair and recent[-1] != history[-1]:
+                # Keep one complete adjacent draft when it fits, never expand an explicit history cap.
+                if history_limit is not None and sum(len(s.encode("utf-8")) for s in history[-1]) <= 8192:
+                    recent = history[-1:]
+                else:
+                    messages[0]["content"] += "\nEarlier code is clipped. Ask for the complete relevant source before rewriting it."
         for p,a in recent:
             messages.extend([{"role":"user","content":p},{"role":"assistant","content":a}])
     history_pairs = len(recent) if not transform else 0
+    if repair:
+        # Context fitting may evict older turns, but a repair depends on the adjacent draft.
+        history_pairs -= 1
     files={}
     snippets=[]
     images=[]
@@ -1810,9 +2010,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                     options["history_pairs"] = history_pairs
                 catalog = None
                 answer,finish=studio.generate(model,attempt,available,stream,interrupted,**options)
-        except Exception:
+        except Exception as exc:
             if live and live.end() and not cancelled():
                 continue
+            if isinstance(exc,_IncompleteStream) and not cancelled() and (prefix or exc.draft):
+                stream(exc.draft,True)
             raise
         if live and live.end():
             continue
@@ -1821,6 +2023,11 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         segment=visible(answer.get("content") or "",trim=False)
         text=segment.strip()
         calls=answer.get("tool_calls") or []
+        # Only provider metadata identifies an attempted tool call.
+        if answer.get("function_call") is not None or finish=="function_call" or (finish=="tool_calls" and not calls):
+            if text or prefix:
+                stream(segment,True)
+            raise ValueError("The model returned an unsupported or incomplete tool request. This step did not run a tool.")
         if checklist and not calls:
             if checklist.nudged:
                 checklist.incomplete(progress)
@@ -1856,7 +2063,7 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
         text=(prefix+segment).strip()
         if not calls:
             if mode == "chat" and finish != "stop" and _has_open_fence(prefix+segment):
-                progress(text, True)
+                progress(prefix+segment, True)
                 raise ValueError("The code draft is incomplete. The partial reply is shown above.")
             if finish=="length":
                 if mode in ("docx","xlsx","pptx","comfy"):
