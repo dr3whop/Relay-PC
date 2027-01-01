@@ -98,11 +98,11 @@ def _gallery_limit(record, name):
     return _GALLERY_MAX_VIDEO if _large_video(record, name) else music_jobs.file_limit(record)
 
 
-def _revision(actor, name, record, info, digest, gallery_version):
+def _revision(actor, name, record, info, digest, gallery_version, *, workspace=False):
     fields = [actor, name, record.get("id"), record.get("revision"), digest, info.st_dev, info.st_ino,
               info.st_ctime_ns, info.st_mtime_ns, info.st_size]
     if gallery_version is not None:
-        fields.extend(("gallery", projects.OWNER, gallery_version))
+        fields.extend(("workspace" if workspace else "gallery", projects.OWNER, gallery_version))
     return sha256(json.dumps(fields).encode()).hexdigest()
 
 
@@ -134,29 +134,58 @@ def _gallery_revisions(core, actor, version, rows):
                 continue
 
 
-@files._errors
+def _revision_read(path, limit, *, full):
+    before = path.lstat()
+    check(files._regular(before) and before.st_size <= limit, _STALE)
+    raw, size = files._read(path, limit, full=full)
+    after = path.lstat()
+    check(files._regular(after) and os.path.samestat(before, after)
+          and len(raw) == size == before.st_size == after.st_size
+          and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns,
+          _STALE)
+    return before, raw
+
+
+def mark_workspace_downloads(core, session, version, rows):
+    """Bind Workspace rows to their current bytes without changing upload or deletion receipts."""
+    if not rows:
+        return
+    with core.lock, files._folder(core.desk.files) as folder:
+        project_spaces.require_current(core, session, projects.OWNER, version)
+        for row in rows:
+            try:
+                name = safe_name(row["name"], RENDER_TYPES)
+                record = _record(core, name)
+                info, raw = _revision_read(folder / name, _gallery_limit(record, name), full=False)
+                if (info.st_size, info.st_mtime) == (row["size"], row["ts"]):
+                    row["workspaceRevision"] = _revision(
+                        session["id"], name, record, info, sha256(raw).hexdigest(), version, workspace=True,
+                    )
+            except (OSError, ValueError):
+                continue
+        project_spaces.require_current(core, session, projects.OWNER, version)
+
+
 def download_gallery_revision(core, session, version, name, revision):
-    """Read a bounded Personal Gallery selection and verify the exact response bytes."""
+    return download_personal_revision(core, session, version, name, revision, gallery=True)
+
+
+@files._errors
+def download_personal_revision(core, session, version, name, revision, *, gallery=False):
+    """Verify the exact returned bytes against a Personal file selection."""
     check(type(revision) is str and re.fullmatch(r"[0-9a-f]{64}", revision), _STALE)
     name = safe_name(name, RENDER_TYPES)
-    check(_gallery_kind(name), _STALE)
+    check(not gallery or _gallery_kind(name), _STALE)
     with core.lock:
         project_spaces.require_current(core, session, projects.OWNER, version)
         record = _record(core, name)
         with files._folder(core.desk.files) as folder:
-            path = folder / name
-            before = path.lstat()
-            limit = _gallery_limit(record, name)
-            check(files._regular(before) and before.st_size <= limit, _STALE)
-            raw, size = files._read(path, limit, full=True)
-            after = path.lstat()
-            check(files._regular(after) and os.path.samestat(before, after)
-                  and len(raw) == size == before.st_size == after.st_size
-                  and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns,
-                  _STALE)
+            info, raw = _revision_read(folder / name, _gallery_limit(record, name), full=True)
             digest = sha256(raw).hexdigest()
-            check(not record.get("sha256") or digest == record["sha256"], _STALE)
-            check(_revision(session["id"], name, record, before, digest, version) == revision, _STALE)
+            if gallery:
+                check(not record.get("sha256") or digest == record["sha256"], _STALE)
+            check(_revision(session["id"], name, record, info, digest, version, workspace=not gallery)
+                  == revision, _STALE)
         project_spaces.require_current(core, session, projects.OWNER, version)
         return raw
 
