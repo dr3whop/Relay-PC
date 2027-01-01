@@ -170,7 +170,7 @@ Open a completed verified report and choose **Save as skill**. Give the recipe a
 
 ### Creative Studio
 
-Open **Workspace → Creative Studio** from Personal or your paired browser. Draft and edit a prompt, select a still or video preset, and review local readiness before queuing. Image-to-video uses one photo from the current workspace. Reopen or download a verified result from **My renders**. The stock video presets produce silent H.264 clips. [Creative Studio setup](docs/BUILD.md#local-creative-studio)
+Open **Workspace → Creative Studio** from Personal or your paired browser. Draft and edit a prompt, select a still or video preset, and review local readiness before queuing. Image-to-video uses one photo from the current workspace. Reopen or download a verified result from **My renders**. The stock video presets produce silent H.264 clips. For Wan Text to video, check the reviewed model pair in the stock worker's diffusion model folder. In Settings, the Media Studio pack lists the external ComfyUI endpoint, Relay's stock worker and the ACE Music worker separately. An API response alone does not verify a render. [Creative Studio setup](docs/BUILD.md#local-creative-studio)
 
 ### Reasoning, memory and Library
 

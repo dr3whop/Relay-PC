@@ -189,6 +189,7 @@
 !/tests/test_filenames.py
 !/tests/test_links.py
 !/tests/test_modes.js
+!/tests/test_settings_services.js
 !/tests/test_progress.py
 !/tests/test_recovery.py
 !/tests/test_vision_images.py

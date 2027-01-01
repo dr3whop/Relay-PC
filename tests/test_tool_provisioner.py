@@ -1,6 +1,7 @@
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, RLock
@@ -48,8 +49,10 @@ class FeaturePacksTests(unittest.TestCase):
         with (patch.object(packs, "activate"), patch("connections._package_status", side_effect=detect),
               patch("connections.device_cards", return_value=[
                   {"id": "bambu", "status": "connected"}, {"id": "home-assistant", "status": "needs_setup"}]),
+              patch("comfy_runtime.stock_endpoint_status", return_value=(8197, "refused")) as stock,
               patch.object(packs, "probe_services", return_value=[
-                  {"name": "ComfyUI", "ready": True}, {"name": "ACE Music", "ready": False}]) as probe):
+                  {"name": "ComfyUI", "ready": True, "port": 8188, "status": "responded"},
+                  {"name": "ACE Music", "ready": False, "port": 23765, "status": "timeout"}]) as probe):
             feature = packs.FeaturePacks(core)
             self.addCleanup(feature.close)
             state = {row["id"]: row for row in feature.status()["packs"]}
@@ -59,13 +62,22 @@ class FeaturePacksTests(unittest.TestCase):
             self.assertIn("Missing", state["media"]["readiness"][0]["detail"])
             self.assertIn("Compatible local API responded", state["media"]["readiness"][1]["detail"])
             self.assertIn("not tested", state["media"]["readiness"][1]["detail"])
-            self.assertIn("did not respond", state["media"]["readiness"][2]["detail"])
+            rows = state["media"]["readiness"]
+            self.assertEqual([row["label"] for row in rows[1:]], [
+                "External ComfyUI workflow endpoint (port 8188)",
+                "Relay stock ComfyUI worker (port 8197)", "ACE Music worker (port 23765)",
+            ])
+            self.assertIn("Connection refused", rows[2]["detail"])
+            self.assertIn("can try to start", rows[2]["detail"])
+            self.assertIn("did not respond in time", rows[3]["detail"])
             self.assertEqual(state["maker"]["readiness"][1]["detail"], "Last saved check passed")
             self.assertIn("Home Assistant · Needs setup", "\n".join(feature.describe()))
             prefs[packs.PREF] = "[]"
             probe.reset_mock()
+            stock.reset_mock()
             feature.status()
             probe.assert_not_called()
+            stock.assert_not_called()
 
     def test_pass_one_schema_and_prefix_follow_enabled_packs(self):
         disabled = blocked_pack_tools({"maker", "voice", "desktop"})
@@ -104,8 +116,9 @@ class FeaturePacksTests(unittest.TestCase):
                 packs.download_whisper(model)
             self.assertEqual(model.read_bytes(), b"local copy")
 
-    def test_service_detection_checks_fixed_loopback_routes_and_schema(self):
-        with patch.object(packs, "build_opener") as opener:
+    def test_service_detection_checks_default_loopback_routes_and_schema(self):
+        with patch.dict(os.environ), patch.object(packs, "build_opener") as opener:
+            os.environ.pop("RELAY_COMFY_PORT", None)
             opener.return_value.open.side_effect = [
                 BytesIO(b'{"data":[{"id":"test"}]}'),
                 BytesIO(b'{"models":42}'),
@@ -116,8 +129,60 @@ class FeaturePacksTests(unittest.TestCase):
             self.assertEqual([row["ready"] for row in rows], [True, False, True, False])
             self.assertEqual([call.args[0] for call in opener.return_value.open.call_args_list], [
                 "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:11434/api/tags",
-                "http://127.0.0.1:8188/system_stats", "http://127.0.0.1:23765/identity",
+                "http://127.0.0.1:8188/system_stats", "http://127.0.0.1:23765/api/identity",
             ])
+
+    def test_media_probe_validates_override_and_canonical_ace_identity(self):
+        with patch.dict(os.environ, {"RELAY_COMFY_PORT": "9001", "RELAY_COMFY_AUTO_PORT": "8197"}), \
+                patch.object(packs, "build_opener") as opener:
+            opener.return_value.open.side_effect = [
+                BytesIO(b'{"system":{"comfyui_version":"1.0"}}'),
+                BytesIO(b'{"service":"acemusic"}'),
+            ]
+            rows = packs.probe_services(("ComfyUI", "ACE Music"))
+            self.assertEqual([(row["port"], row["ready"]) for row in rows], [(9001, True), (23765, True)])
+            self.assertEqual([call.args[0] for call in opener.return_value.open.call_args_list], [
+                "http://127.0.0.1:9001/system_stats", "http://127.0.0.1:23765/api/identity",
+            ])
+            os.environ["RELAY_COMFY_PORT"] = "65536"
+            opener.return_value.open.reset_mock()
+            self.assertEqual(packs.probe_services(("ComfyUI",))[0]["status"], "invalid_port")
+            opener.return_value.open.assert_not_called()
+
+    def test_media_probe_distinguishes_refusal_timeout_and_incompatible_reply(self):
+        with patch.dict(os.environ, {"RELAY_COMFY_PORT": "8188"}), patch.object(packs, "build_opener") as opener:
+            values = ((packs.URLError(ConnectionRefusedError()), "refused"),
+                      (packs.URLError(TimeoutError()), "timeout"),
+                      (BytesIO(b'{"system":{}}'), "unexpected"))
+            for response, status in values:
+                with self.subTest(status=status):
+                    opener.return_value.open.side_effect = [response]
+                    row = packs.probe_services(("ComfyUI",))[0]
+                    self.assertFalse(row["ready"])
+                    self.assertEqual(row["status"], status)
+
+    def test_stock_status_separates_setup_and_endpoint_checks_without_starting(self):
+        import comfy_runtime
+
+        with patch.dict(os.environ, {"RELAY_COMFY_AUTO_PORT": "8197"}), \
+                patch.object(comfy_runtime, "root", side_effect=ValueError) as root, \
+                patch.object(comfy_runtime, "request") as request, patch.object(comfy_runtime, "_launch") as launch:
+            self.assertEqual(comfy_runtime.stock_endpoint_status(), (None, "setup"))
+            request.assert_not_called()
+            root.side_effect = None
+            for error, status in ((ConnectionRefusedError(), "refused"), (TimeoutError(), "timeout"),
+                                  (ValueError(), "unexpected"), (ConnectionResetError(), "unconfirmed")):
+                with self.subTest(status=status):
+                    request.side_effect = error
+                    self.assertEqual(comfy_runtime.stock_endpoint_status(), (8197, status))
+            request.side_effect = None
+            request.return_value = {"system": {"comfyui_version": "1.0", "argv": []}}
+            self.assertEqual(comfy_runtime.stock_endpoint_status(), (8197, "unexpected"))
+            request.return_value["system"]["argv"] = [
+                "--offline", "--disable-all-custom-nodes", "--disable-metadata", "--listen", "127.0.0.1",
+            ]
+            self.assertEqual(comfy_runtime.stock_endpoint_status(), (8197, "responded"))
+            launch.assert_not_called()
 
     def test_setup_leaves_existing_profile_and_environment_alone(self):
         with TemporaryDirectory() as folder, patch.object(setup, "relay_port_available", return_value=True):

@@ -4596,7 +4596,22 @@ async function checkPackServices(){
   try{
     const result=await api('feature_packs',{op:'probe'});
     if(!target.isConnected)return;
-    target.innerHTML=result.services.map(service=>`<li><strong>${esc(service.name)}</strong> · ${service.ready?'Compatible API responding':esc(service.hint)}</li>`).join('');
+    const details=new Map([
+      ['responded','Compatible local API responded. Models and jobs were not tested.'],
+      ['refused','Connection refused.'],
+      ['timeout','The endpoint did not respond in time.'],
+      ['unexpected','The response did not confirm compatibility.'],
+      ['unconfirmed','The endpoint could not be verified.'],
+      ['invalid_port','Invalid port setting.']
+    ]);
+    target.innerHTML=result.services.map(service=>{
+      const name=service.name==='ComfyUI'?'External ComfyUI workflow endpoint':
+        service.name==='ACE Music'?'ACE Music worker':service.name;
+      const label=Number.isInteger(service.port)?`${name} (port ${service.port})`:name;
+      const detail=details.get(service.status)||(service.ready?details.get('responded'):
+        [details.get('unconfirmed'),service.hint].filter(Boolean).join(' '));
+      return `<li><strong>${esc(label)}</strong> · ${esc(detail)}</li>`;
+    }).join('');
   }catch(error){if(target.isConnected)target.textContent=error.message}
 }
 function watchPackSetup(state){

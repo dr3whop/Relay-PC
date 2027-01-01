@@ -204,11 +204,10 @@ def start(core, jid, actor):
         _authorize(core, job, actor)
         check(job["state"] == "review" and not has_receipt(core, jid), "This review is no longer pending.")
         _, binding, output_node = _workflow(core, job)
-        value = os.getenv("RELAY_COMFY_PORT", "8188")
-        check(re.fullmatch("[0-9]{1,5}", value) and 1 <= int(value) <= 65535, "Check the local ComfyUI port.")
+        port = comfy_runtime.external_port()
         core.sql("""INSERT INTO comfy_jobs
             (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,state)
-            VALUES(?,?,?,?,?,?,?,?,'approved')""", jid, actor, job["project"], int(value),
+            VALUES(?,?,?,?,?,?,?,?,'approved')""", jid, actor, job["project"], port,
                  job["plan"]["name"], job["plan"]["version"], binding, output_node)
         result = _queue(core, job)
     core.wake.set()
@@ -406,6 +405,9 @@ def _automatic(core,job,guard,stage,stopped):
               and actual["files"]==job["files"]
               and all(actual["context"].get(k)==job["context"].get(k) for k in ("initialFrame","videoSeconds","creativeRender"))
               and not has_receipt(core,job["id"]),_CHANGED)
+        if studio := actual["context"].get("creativeRender"):
+            from creative_presets import recheck_stock_inventory
+            recheck_stock_inventory(studio)
         core.sql("""INSERT INTO comfy_jobs
             (job_id,actor,project,port,workflow,workflow_version,plan_hash,output_node,seed,state)
             VALUES(?,?,?,?,?,?,?,?,?,'submitting')""",job["id"],job["actor"],job["project"],
