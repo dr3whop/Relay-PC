@@ -1,4 +1,5 @@
 """PC coding queue tests use synthetic refs, a scripted model and simulated worker."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
@@ -133,6 +134,45 @@ class CodingTests(TestCase):
         self.assertIn("+    return a + b", messages[-1]["codeDiff"])
         self.assertNotIn("return a + b", result["answer"])
         self.assertNotIn("codeDiff", self.core.thread_data(job["topic"], self.login())[0])
+
+    def test_invalid_retry_retains_last_tested_source_and_diagnostics(self):
+        job = self.submit()
+        draft = "def add(a, b):\n    return a * b"
+        result = self.process(job, [draft, "def invalid(:", CORRECT.decode()], [FAIL, FAIL, PASS])
+        self.assertEqual(result["state"], "review", result["error"])
+        self.assertEqual(len(self.trials), 3)
+        messages, tools = self.studio.requests[-1]
+        prompt = json.loads(messages[-1]["content"])
+        self.assertFalse(tools)
+        self.assertEqual(prompt["current_code"].splitlines(), draft.splitlines())
+        self.assertIn("did not parse", prompt["last_check"])
+        self.assertEqual(prompt["last_trial"]["diagnostic"], FAIL["output"])
+        self.assertTrue(prompt["last_trial"]["matches_current_code"])
+        self.assertEqual(prompt["baseline_status"], "failed")
+        self.assertEqual(prompt["reference_status"], {self.test.name: "complete"})
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+    def test_repository_debug_timings_include_only_bounded_usage_and_stage_metadata(self):
+        self.core.studio = Studio()
+        job = self.submit(prompt="Keep the private goal marker in this request.")
+
+        def generate(*args, completion_usage, **kwargs):
+            completion_usage.update(prompt_tokens=12, completion_tokens=True, total_tokens=-1,
+                                    private="private source marker")
+            return {"content": CORRECT.decode()}, "stop"
+
+        with self.assertLogs("relay.repository_timing", level="DEBUG") as events, \
+                mock.patch.object(self.core.studio, "generate", side_effect=generate):
+            result = self.process(job, [], [FAIL, PASS])
+        self.assertEqual(result["state"], "review", result["error"])
+        baseline, trial = [json.loads(line.split("repository attempt ", 1)[1]) for line in events.output]
+        self.assertEqual(baseline["outcome"], "baseline_failed")
+        self.assertEqual(trial["usage"], {"prompt_tokens": 12})
+        self.assertEqual(trial["outcome"], "review_ready")
+        for field in ("generation_ms", "validation_ms", "checking_ms", "wall_ms"):
+            self.assertGreaterEqual(trial[field], 0)
+        for secret in ("private", self.test.name, "expected 9", "return a + b"):
+            self.assertNotIn(secret, "".join(events.output))
 
     def test_repository_honors_model_opt_out(self):
         self.core.studio = Studio()

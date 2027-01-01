@@ -12,8 +12,23 @@ function setupWorkPanel({exportCopy,canvas}={}){
   const currentJob=id=>topicData.find(j=>j.id===id&&j.topic===current);
   const blocked=()=>voice.active||topicData.some(j=>['queued','running','applying','review'].includes(j.state)
     &&!(opened?.pending&&j.editedFrom===opened.id));
+  function partialReply(job){
+    if(!['chat','agent'].includes(job?.mode)||job.output||job.plan||typeof job.answer!=='string'||!job.answer.trim())return false;
+    if(['failed','cancelled'].includes(job.state))return true;
+    if(job.state!=='done')return false;
+    let fence;
+    for(const line of job.answer.split(/\r\n?|\n/)){
+      const marker=/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if(!marker)continue;
+      if(!fence){
+        if(marker[1][0]==='~'||!marker[2].includes('`'))fence=marker;
+      }else if(marker[1][0]===fence[1][0]&&marker[1].length>=fence[1].length&&!marker[2].trim())fence=null;
+    }
+    const language=fence?.[2].trim().split(/\s+/,1)[0];
+    return Boolean(language)&&!/^(?:text|txt|plaintext|markdown|md)$/i.test(language);
+  }
   function original(job){
-    if(job?.state!=='done'||!['chat','agent','docx','pptx','xlsx','pdf'].includes(job.mode)
+    if(job?.state!=='done'||partialReply(job)||!['chat','agent','docx','pptx','xlsx','pdf'].includes(job.mode)
       ||typeof job.answer!=='string'||typeof job.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(job.id))return '';
     let text=job.answer;
     if(job.output&&['docx','pptx','xlsx','pdf'].includes(job.mode)){
@@ -23,6 +38,13 @@ function setupWorkPanel({exportCopy,canvas}={}){
     return text.trim()&&text.length<=limit?text:'';
   }
   function button(job,{draft='Edit draft',canvasAction=true}={}){
+    if(partialReply(job)){
+      // Completed rows call this again after the next-steps area has rendered.
+      if(!canvasAction||!/^[a-zA-Z0-9_-]{1,64}$/.test(job.id||''))return '';
+      return `<div class="reply-recovery" role="group" aria-label="Partial draft">
+        <p class="small" role="status">Partial draft. To continue, copy it into your next message and ask Relay to continue from the last line.</p>
+        ${btn('copy','Copy draft','Copy','secondary mini',job.id)}</div>`;
+    }
     return (draft&&original(job)?btn('workPanel',draft,'Pencil','secondary mini',job.id):'')+
       (canvasAction&&sources(job).length?btn('canvas','Open in Canvas','PanelLeft','secondary mini',job.id):'');
   }

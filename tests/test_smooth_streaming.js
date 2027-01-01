@@ -8,29 +8,38 @@ const app=readFileSync(join(__dirname,'..','web','app.js'),'utf8');
 const streamingSource=app.slice(app.indexOf('function rich('),app.indexOf('function desktopStep('));
 const progressSource=app.slice(app.indexOf('async function pollProgress('),app.indexOf('async function pulse('));
 
-function fixture({answer=''}={}){
-  const paints=[];
+const statusSource=app.slice(app.indexOf('function stage(job)'),app.indexOf('function desktopProgress('))+
+  app.slice(app.indexOf('function homeTaskChanged(job)'),app.indexOf('function stopTaskButton('));
+
+function fixture({answer='',modified=0}={}){
+  const paints=[],renders=[];
   let element={};
-  const job={id:'job',state:'running',answer};
+  const job={id:'job',state:'running',answer,modified};
   const context=vm.createContext({
     job,paints,HTMLTemplateElement:class{},Node:{TEXT_NODE:3,ELEMENT_NODE:1},
     $:()=>element, streaming:job=>job?.state==='running',
     view:'chat',current:'topic',topicData:[job],ticket:'ticket',busy:false,
     talkPanel:null,gameTalk:null,liveDialog:null,relayConnection(){},
-    currentWork:()=>job,homeTaskChanged:()=>false,
+    currentWork:()=>job,data:{items:[]},desktopPaused:()=>false,taskActionState:()=>null,
+    statusLabel:{done:'Complete',failed:'Failed',cancelled:'Stopped'},lastHome:Date.now(),renders,
     formatMessage:text=>text
   });
-  vm.runInContext(streamingSource+progressSource+`
+  vm.runInContext(streamingSource+statusSource+progressSource+`
     paintLiveAnswer=(stream,format)=>paints.push({element:stream.element,answer:stream.answer,final:format===rich});
+    function renderChat(){renders.push(stage(job));syncLiveAnswer(job)}
+    function showProgress(row,update){Object.assign(row,update);syncLiveAnswer(row)}
     syncLiveAnswer(job);
   `,context);
   return {
-    context,paints,
+    context,paints,job,renders,
+    stage:()=>vm.runInContext('stage(job)',context),
+    reading:()=>vm.runInContext("stopTaskState(job)==='refreshing'",context),
     update(answer){job.answer=answer;vm.runInContext('syncLiveAnswer(job)',context)},
     remount(){element={};return element},
-    async poll(update,refresh=()=>{}){
+    async poll(update,refresh=()=>{},updateChat=()=>{}){
       context.api=update;
       context.refresh=refresh;
+      context.updateChat=updateChat;
       await vm.runInContext('pollProgress(job)',context);
     }
   };
@@ -64,6 +73,48 @@ test('completion and failed jobs flush the terminal answer before refreshing',as
       assert.equal(f.paints.at(-1).final,true);
     });
   }
+});
+
+for(const state of ['failed','cancelled','done']){
+  test('reported '+state+' replaces Writing and disables Stop when Home fails',async()=>{
+    const f=fixture({answer:'Partial code',modified:10});
+    const answer='Partial code and last received line';
+    await assert.rejects(f.poll(async()=>({id:'job',topic:'topic',state,answer,modified:11}),()=>{
+      assert.equal(f.reading(),true);
+      assert.equal(f.stage(),({failed:'Failed',cancelled:'Stopped',done:'Complete'})[state]+' · Refreshing task details…');
+      throw Error('Home unavailable');
+    }),/Home unavailable/);
+    assert.equal(f.job.answer,answer);
+    assert.equal(f.paints.at(-1).answer,answer);
+    assert.equal(f.paints.at(-1).final,true);
+    assert.equal(f.renders.length,1);
+    let reads=0;
+    await f.poll(async()=>{assert.fail('Observed terminal state must use thread readback')},null,()=>{
+      reads++;
+      assert.equal(f.reading(),true);
+    });
+    assert.equal(reads,1);
+    assert.equal(f.renders.length,1);
+  });
+}
+
+test('a stale terminal heartbeat does not replace current progress',async()=>{
+  const f=fixture({answer:'Current draft',modified:10});
+  await f.poll(async()=>({id:'job',topic:'topic',state:'failed',answer:'Stale draft',modified:9}),
+    ()=>assert.fail('Stale progress must not trigger refresh'));
+  assert.equal(f.reading(),false);
+  assert.equal(f.job.answer,'Current draft');
+  assert.equal(f.renders.length,0);
+});
+
+test('normal streaming still displays the reported phase when a Home read fails',async()=>{
+  const f=fixture({answer:'Original',modified:10});
+  f.context.lastHome=0;
+  await assert.rejects(f.poll(async()=>({id:'job',topic:'topic',state:'running',stage:'Checking source',
+    answer:'New draft',modified:11}),()=>{throw Error('Home unavailable')}),/Home unavailable/);
+  assert.equal(f.stage(),'Checking source');
+  assert.equal(f.reading(),false);
+  assert.equal(f.job.answer,'New draft');
 });
 
 test('a progress error or Stop flushes all received text',async()=>{

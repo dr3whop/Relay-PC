@@ -35,7 +35,11 @@ OCR and code workers preserve timeout or cancellation through pipe or temporary-
 
 ### Generated code and Canvas artifacts
 
-Incomplete fenced Chat replies stay visible. Canvas lists explicitly closed top-level code blocks and requires valid UTF-8 source. Relay verifies generated and uploaded copies and blocks Retry after an unconfirmed job save has been recorded. In Windows Chrome, a live Ora reply opened in Canvas, and an edited download matched the saved copy byte for byte. A scripted transport check preserved a truncated reply in Chat, and Stop left no file. The restart check reproduced the limit of the Retry guard when the process exits before the failure record.
+Incomplete fenced Chat replies stay visible. Canvas lists explicitly closed top-level code blocks and requires valid UTF-8 source. Relay verifies generated and uploaded copies and blocks Retry after an unconfirmed job save has been recorded. In Windows Chrome, a live Ora reply opened in Canvas, and an edited download matched the saved copy byte for byte. A scripted transport check preserved a truncated reply in Chat, and Stop left no file. The earlier restart check exposed a gap before the failure record. Startup now guards interrupted approved Relay Files writes. Scripted crash checks confirmed that Retry remained blocked across two restarts.
+
+### Coding drafts and retries
+
+Chat keeps visible partial drafts available for copying and checks the preceding draft before using it for a repair. Code with Relay separates malformed replies from the last tested draft and distinguishes a green baseline from a repaired test. Scripted Windows checks cover recovery, scope and opt-in timing. Live model quality and speed await a matched replay. See [coding drafts and retries](BUILD.md#coding-drafts-and-retries).
 
 ### Repository coding saves
 

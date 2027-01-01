@@ -8,9 +8,11 @@ from model import ORA, Stopped
 from tests.test_relay import Base
 
 
-def response(*events, status=200, stream=True):
+def response(*events, status=200, stream=True, done=False):
     if stream:
         body=b"".join(b"data: "+json.dumps(event).encode()+b"\n\n" for event in events)
+        if done:
+            body+=b"data: [DONE]\n\n"
     else:
         body=json.dumps(events[0]).encode()
     reply=io.BytesIO(body)
@@ -222,6 +224,94 @@ class GenerationRecoveryTests(Base):
         self.assertEqual(self.http.close.call_count,2)
         self.assertIsNone(self.client.active)
 
+    def test_stream_ending_without_finish_keeps_the_last_visible_code_draft(self):
+        from model import run_job
+
+        first = "~~~html\n<!doctype html>\n<script>\n"
+        last = "const existing = jobMap.get"
+        job = dict(mode="chat", origin="desktop", prompt="Return the dashboard as one HTML file.",
+                   files=[], model=ORA, context={})
+        for terminator in (False, True):
+            with self.subTest(terminator=terminator):
+                self.http.reset_mock()
+                reply = response(delta(content=first),
+                                 delta(content=last + "<think>private reasoning"),
+                                 done=terminator)
+                self.http.getresponse.side_effect = [reply]
+                updates = []
+                with mock.patch.object(self.client, "routing_catalog", return_value=[]), \
+                        self.assertRaisesRegex(ValueError, "stream ended before confirming completion"):
+                    run_job(self.client, self.r.desk, job, [], [], lambda *args: updates.append(args),
+                            lambda *_: None, lambda: False)
+                self.assertEqual(updates[-1], (first + last, True))
+                self.assertEqual(len(self.payloads()), 1)
+                self.assertTrue(reply.closed)
+
+    def test_incomplete_stream_marks_queued_code_reply_failed_without_output(self):
+        first = "~~~html\n<!doctype html>\n<script>\n"
+        last = "const existing = jobMap.get"
+        self.http.getresponse.side_effect = [response(delta(content=first), delta(content=last), done=True)]
+        job = self.dispatch("submit", mode="chat", prompt="Return one complete HTML file in this reply.")
+        with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+            self.assertTrue(self.r.process_one())
+        result = self.r.job(job["id"])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("stream ended before confirming completion", result["error"])
+        self.assertEqual(result["answer"], first + last)
+        self.assertFalse(result["output"])
+        self.assertEqual(len(self.payloads()), 1)
+
+    def test_forced_chat_drafts_keep_visible_whitespace_but_completed_answers_still_trim(self):
+        draft = "  ~~~python\r\n    # café\r\n\tvalue =  \t\r\n    "
+        parts = ["  ~~~python\r\n", "    if True:\r\n", "        value =  \t\r\n    "]
+        cases = (
+            ("bare done", [response(delta(content=draft), done=True)], "failed", draft),
+            ("EOF", [response(delta(content=draft + "<think>private"))], "failed", draft),
+            ("tool missing", [response(delta("tool_calls", content=draft))], "failed", draft),
+            ("length", [response(delta("length", content=p)) for p in parts], "failed", "".join(parts)),
+            ("empty", [response(delta(content=" \t\r\n"), done=True)], "failed", ""),
+            ("normal", [response(delta("stop", content="  Normal reply. \r\n"))], "done", "Normal reply."),
+        )
+        for label, packets, state, expected in cases:
+            with self.subTest(label=label), mock.patch.object(self.client, "routing_catalog", return_value=[]):
+                self.http.reset_mock()
+                self.http.getresponse.side_effect = packets
+                job = self.dispatch("submit", mode="chat", prompt="Show a short example in chat.")
+                self.assertTrue(self.r.process_one())
+                result = self.r.job(job["id"])
+                self.assertEqual(result["state"], state)
+                self.assertEqual(result["answer"].encode("utf-8"), expected.encode("utf-8"))
+                self.assertFalse(result["plan"] or result["output"])
+                self.assertEqual(len(self.payloads()), len(packets))
+
+    def test_stream_cancellation_wins_over_a_missing_finish_reason(self):
+        stopped = False
+
+        class CancelledResponse(io.BytesIO):
+            def __iter__(self):
+                nonlocal stopped
+                yield self.readline()
+                stopped = True
+
+        reply = CancelledResponse(b'data: {"choices":[{"delta":{"content":"Draft"}}]}\n')
+        reply.status = 200
+        reply.getheader = lambda *_: "text/event-stream"
+        with self.assertRaises(Stopped):
+            self.generate(reply, cancelled=lambda: stopped)
+        self.assertEqual(self.progress, ["Draft"])
+        self.assertEqual(len(self.payloads()), 1)
+        self.assertTrue(reply.closed)
+
+    def test_finish_reason_confirms_a_complete_stream_with_or_without_done_marker(self):
+        program = "~~~html\n<!doctype html>\n<title>Dashboard</title>\n~~~"
+        for terminator in (False, True):
+            with self.subTest(terminator=terminator):
+                self.http.reset_mock()
+                reply, finish = self.generate(response(delta(content=program), delta("stop"),
+                                                      done=terminator))
+                self.assertEqual((reply["content"], finish), (program, "stop"))
+                self.assertEqual(len(self.payloads()), 1)
+
     def test_http_and_json_unload_share_one_retry_and_hide_raw_detail(self):
         with self.assertRaisesRegex(ValueError,"Load it in LM Studio") as issue:
             self.generate(response({"error":{"code":"model_unloaded"}},status=503,stream=False),
@@ -288,6 +378,150 @@ class GenerationRecoveryTests(Base):
         one,two=self.payloads()
         self.assertEqual(one.pop("reasoning_effort"),"none")
         self.assertEqual(one,two)
+
+    def test_empty_stream_frames_do_not_replace_the_provider_finish_reason(self):
+        reply, finish = self.generate(response(
+            {"choices": []}, delta(content="Visible."), delta("length"),
+            delta(), {"choices": [], "usage": {"completion_tokens": 12}}, done=True,
+        ))
+        self.assertEqual((reply["content"], finish), ("Visible.", "length"))
+        self.assertEqual(self.progress, ["Visible."])
+        self.assertEqual(len(self.payloads()), 1)
+
+    def test_late_content_or_conflicting_finish_fails_without_changing_the_draft(self):
+        for late in (delta(content="Late text"), delta("length"),
+                     delta(tool_calls=[{"function": {"name": "calculate", "arguments": "{}"}}])):
+            with self.subTest(late=late):
+                self.http.reset_mock()
+                reply = response(delta("stop", content="Visible."), late, done=True)
+                with self.assertRaisesRegex(ValueError, "malformed stream") as caught:
+                    self.generate(reply)
+                self.assertEqual(caught.exception.draft, "Visible.")
+                self.assertEqual(len(self.payloads()), 1)
+                self.assertTrue(reply.closed)
+
+    def test_malformed_events_keep_the_draft_and_hide_invalid_wire_data(self):
+        malformed = (
+            b'data: {not JSON and PRIVATE_DETAIL}\n\n',
+            b'data: \xff\n\n',
+            b'data: {"choices":[null]}\n\n',
+            b'data: {"choices":[{"delta":{"content":[]}}]}\n\n',
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":[]} ]}}]}\n\n',
+        )
+        for chunk in malformed:
+            with self.subTest(chunk=chunk):
+                self.http.reset_mock()
+                reply = response(delta(content="Visible."))
+                reply.seek(0, io.SEEK_END)
+                reply.write(chunk)
+                reply.seek(0)
+                with self.assertRaisesRegex(ValueError, "malformed stream") as caught:
+                    self.generate(reply)
+                self.assertEqual(caught.exception.draft, "Visible.")
+                self.assertNotIn("PRIVATE_DETAIL", str(caught.exception))
+                self.assertEqual(len(self.payloads()), 1)
+                self.assertTrue(reply.closed)
+
+    def test_provider_finish_reason_is_preserved_with_legacy_metadata(self):
+        legacy = {"name": "read_file", "arguments": '{"name":"example.csv","offset":0}'}
+        reply, finish = self.generate(response(
+            delta(content="Visible."), delta(function_call=legacy), delta("stop"), done=True
+        ))
+        self.assertEqual((reply["content"], finish), ("Visible.", "stop"))
+        self.assertIs(reply["function_call"], True)
+        self.assertNotIn("tool_calls", reply)
+
+    def test_normal_nonstream_reply_keeps_literal_code_and_finish_reason(self):
+        source = "~~~xml\n<read_file><path>example.csv</path></read_file>\n~~~"
+        reply, finish = self.generate(response({
+            "choices": [{"message": {"content": source, "function_call": None}, "finish_reason": "stop"}]
+        }, stream=False))
+        self.assertEqual((reply["content"], finish), (source, "stop"))
+        self.assertIsNone(reply["function_call"])
+        self.assertEqual(len(self.payloads()), 1)
+
+    def test_malformed_finish_and_ambiguous_stream_calls_do_not_dispatch(self):
+        first={"index":0,"id":"a","type":"function",
+               "function":{"name":"calculate","arguments":'{"expression":"4+8"}'}}
+        for events in (
+            (delta("  "),),
+            (delta(" tool_calls "),),
+            (delta("tool_calls",tool_calls=[dict(first,type="custom")]),),
+            (delta(tool_calls=[first]),delta("tool_calls",tool_calls=[{"index":0,"id":"b"}])),
+            (delta("tool_calls",tool_calls=[first,dict(first,index=1)]),),
+        ):
+            with self.subTest(events=events):
+                self.http.reset_mock()
+                self.http.getresponse.side_effect=[response(delta(content="Draft."),*events),response(ANSWER)]
+                job=self.dispatch("submit",mode="agent",prompt="Calculate a synthetic result.")
+                self.assertTrue(self.r.process_one())
+                result=self.r.job(job["id"])
+                self.assertEqual((result["state"],result["answer"]),("failed","Draft."))
+                self.assertIn("malformed stream",result["error"])
+                self.assertFalse(any("Calculated" in e for e in result["events"]))
+                self.assertEqual(len(self.payloads()),1)
+
+    def test_tool_arguments_in_the_terminal_frame_reach_the_existing_tool_runner_once(self):
+        first = {"index": 0, "id": "one", "type": "function",
+                 "function": {"name": "calculate", "arguments": '{"expression":'}}
+        last = {"index": 0, "function": {"arguments": '"2+3"}'}}
+        self.http.getresponse.side_effect = [
+            response(delta(tool_calls=[first]), delta("tool_calls", tool_calls=[last]),
+                     {"choices": [], "usage": {"completion_tokens": 16}}, done=True),
+            response(ANSWER, done=True),
+        ]
+        job = self.dispatch("submit", mode="agent", prompt="Complete the calculation.")
+        self.assertTrue(self.r.process_one())
+        result = self.r.job(job["id"])
+        self.assertEqual(result["state"], "done", result["error"])
+        self.assertEqual(sum("Calculated" in event for event in result["events"]), 1)
+        initial, continuation = self.payloads()
+        self.assertIn("tools", initial)
+        returned = continuation["messages"][-1]
+        self.assertEqual((returned["role"], returned["tool_call_id"], returned["content"]), ("tool", "one", "5"))
+
+    def test_unconfirmed_tool_finish_is_a_failed_job_with_its_draft_intact(self):
+        draft = "I will read the source.\n\n<read_file>\n<path>quote.csv</path>\n</read_file>"
+        legacy = {"name": "read_file", "arguments": '{"name":"quote.csv","offset":0}'}
+        replies = (
+            response(delta(content=draft), delta("tool_calls")),
+            response(delta(content=draft, function_call=legacy), delta("stop")),
+            response({"choices": [{"message": {"content": draft}, "finish_reason": "function_call"}]},
+                     stream=False),
+            response({"choices": [{"message": {"content": draft, "function_call": legacy},
+                                   "finish_reason": "stop"}]}, stream=False),
+        )
+        for reply in replies:
+            with self.subTest(reply=reply):
+                self.http.reset_mock()
+                self.http.getresponse.side_effect = [reply]
+                job = self.dispatch("submit", mode="chat", prompt="Compare a synthetic quote.")
+                with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+                    self.assertTrue(self.r.process_one())
+                result = self.r.job(job["id"])
+                self.assertEqual(result["state"], "failed")
+                self.assertIn("unsupported or incomplete tool request", result["error"])
+                self.assertEqual(result["answer"], draft)
+                self.assertFalse(result["output"])
+                self.assertEqual(len(self.payloads()), 1)
+                self.assertNotIn("tools", self.payloads()[0])
+
+    def test_text_only_stop_preserves_explicit_markup_examples(self):
+        literal = "<read_file>\n<path>quote.csv</path>\n</read_file>"
+        for prompt, content in (
+            ("Quote this literal text verbatim:\n" + literal, literal),
+            ("Show the XML syntax in a fenced code block.", "~~~xml\n" + literal + "\n~~~"),
+        ):
+            self.http.reset_mock()
+            self.http.getresponse.side_effect = [response(delta("stop", content=content))]
+            job = self.dispatch("submit", mode="chat", prompt=prompt)
+            with self.subTest(prompt=prompt), mock.patch.object(self.client, "routing_catalog", return_value=[]):
+                self.assertTrue(self.r.process_one())
+                result = self.r.job(job["id"])
+                self.assertEqual(result["state"], "done", result["error"])
+                self.assertEqual(result["answer"], content)
+                self.assertEqual(len(self.payloads()), 1)
+                self.assertNotIn("tools", self.payloads()[0])
 
     def test_queue_recovers_only_the_failed_inference_after_a_tool(self):
         call={"id":"result","function":{"name":"calculate","arguments":'{"expression":"2+3"}'}}

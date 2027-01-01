@@ -2830,7 +2830,7 @@ function syncLiveAnswer(job){
   const stream=liveAnswerStream;
   if(stream?.id===job.id&&stream.element===element&&stream.answer===answer)return;
   liveAnswerStream={id:job.id,element,answer};
-  paintLiveAnswer(liveAnswerStream);
+  paintLiveAnswer(liveAnswerStream,job.terminalProgress?rich:streamingAnswer);
 }
 function flushLiveAnswer(id,answer){
   const stream=liveAnswerStream;
@@ -3026,6 +3026,9 @@ function elapsed(seconds){
 }
 const desktopPaused=job=>job?.mode==='desktop'&&job.state==='running'&&job.desktopPaused===true;
 function stage(job){
+  if(job.terminalProgress&&Object.hasOwn(statusLabel,job.terminalProgress))
+    return statusLabel[job.terminalProgress]+' · Refreshing task details…';
+  if(homeTaskChanged(job))return 'Task status changed. Refreshing details…';
   if(desktopPaused(job)){
     if(!liveJob(job))return 'Paused · Choose Resume task or Stop';
     return gameTalk?.id===job.id?'Paused · Say “resume” or use Stop':'Paused · Voice is off. Use Stop to end this task.';
@@ -3107,8 +3110,8 @@ function rememberRetry(id,pending){
   }catch{}
 }
 function homeTaskChanged(job){
-  return streaming(job)&&data?.items.some(item=>item.id===job.id&&item.topic===current&&
-    item.modified>=job.modified&&!streaming(item));
+  return streaming(job)&&(Boolean(job.terminalProgress)||data?.items.some(item=>item.id===job.id&&item.topic===current&&
+    item.modified>=job.modified&&!streaming(item)));
 }
 function stopTaskState(job){
   if(!streaming(job))return '';
@@ -3197,7 +3200,7 @@ function syncMobileRunActions(job,stop=''){
     mobileRunActions={id:job.id,stop,bar};
   }
   $('mobileSteerJob').hidden=!canSteer(job);
-  $('mobileRunStage').textContent=stop==='refreshing'?'Refreshing task details…':stage(job);
+  $('mobileRunStage').textContent=stage(job);
 }
 function movieProgress(job){
   const shot=job.shotProgress;
@@ -3733,7 +3736,7 @@ function renderChat(){
     const secondary=(!running?conversations?.actions(j)||'':'');
     const next=responseNextSteps(j);
     const html=`<div class="message"><div class="mine"><div class="context">${j.branched?'Branch · ':''}${name} · ${when(j.created)}</div><div class="bubble prose">${esc(j.prompt)}</div>${j.files.map(priorFile).join('')}${chatLinks.badges(j)}${(j.targets||[]).map(f=>`<span class="chip cut">${I('HardDrive')}${esc(f.path)}</span>`).join('')}</div>
-     <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(homeTaskChanged(j)?'Task status changed. Refreshing details…':stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
+     <div class="speaker"><img alt="" src="/logo.svg"><strong class="assistant-name">${esc(data?.identity?.alias||'Relay')}</strong>${running?`<span class="run-stage">${I('LoaderCircle','spin')}<span id="runStage" role="status">${esc(stage(j))}</span></span>`:j.state!=='done'?badge(j):''}</div>
      ${j.removedMedia?'<p class="small">File removed from Relay Files.</p>':''}
      ${typeof renderReceipt==='function'&&!(j.removedMedia&&!j.output)?renderReceipt(j):''}
      ${pipelineTimeline(j)}
@@ -4400,10 +4403,14 @@ async function pollProgress(job){
     throw error;
   }
   if(!ticket||busy||view!=='chat'||job!==topicData.at(-1)||update.topic!==current||update.id!==job.id)return;
+  if(update.modified<job.modified)return;
   lastGood=Date.now();
   relayConnection(true);
   if(!streaming(update)){
     flushLiveAnswer(job.id,update.answer);
+    job.terminalProgress=update.state;
+    if(typeof update.answer==='string')job.answer=update.answer;
+    renderChat();
     if(!talkPanel)gameTalk?.stop();
     await refresh(true);
     if(liveDialog==='steer'&&topicData.at(-1)?.id===job.id){
@@ -4411,7 +4418,6 @@ async function pollProgress(job){
     }
     return;
   }
-  if(update.modified<job.modified)return;
   // Progress omits mode and omits talk flags when control is no longer attached.
   // Never copy a stale positive flag from the full thread.
   if(gameTalk?.id)gameTalk.sync({...update,mode:job.mode});

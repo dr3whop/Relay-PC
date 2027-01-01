@@ -1,3 +1,7 @@
+.reply-recovery{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:4px}
+.reply-recovery p{margin:0}
+.message:has(> :is(.actions,.response-next) > .reply-recovery) > .actions > button[data-do="copy"]{display:none}
+
 /* Keep the editor outside #page so a chat update cannot replace a selection. */
 #workPanel{
   position:relative;flex:0 0 var(--work-width,42%);min-width:0;
