@@ -157,8 +157,7 @@ const conversations=typeof setupConversations==='function'?setupConversations({s
 const workPanel=typeof setupWorkPanel==='function'?setupWorkPanel({exportCopy,canvas:{
   async read(name){
     const file=await api('download',{name});
-    if(file.size>512000)throw Error('This artifact is too large to open in Canvas.');
-    return file.text();
+    return decodeCanvasFile(file);
   },
   async rewrite(payload){return (await api('canvas_rewrite',payload)).answer},
   async save(name,text){

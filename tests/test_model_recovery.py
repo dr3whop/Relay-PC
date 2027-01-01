@@ -323,6 +323,71 @@ class GenerationRecoveryTests(Base):
         self.assertIn("capability catalog", full["messages"][0]["content"])
         self.assertGreater(full["max_tokens"], short["max_tokens"])
 
+    def test_incomplete_fenced_chat_replies_are_retained_without_canvas_completion(self):
+        actor = self.r.auth("desktop", self.r.login("desktop", self.r.pin)["token"])
+        prefix = "\x60\x60\x60html\n<main>Fixture</main>\n\x60\x60\x60\n\n\x60\x60\x60sh\n"
+        missing_reason = response(delta(content=prefix))
+        missing_reason.seek(0, io.SEEK_END)
+        missing_reason.write(b"data: [DONE]\n\n")
+        missing_reason.seek(0)
+        cases = {
+            "web reply with no terminal reason": [missing_reason],
+            "web and CLI reply exceeds continuations": [
+                response(delta("length", content=prefix)),
+                response(delta("length", content="echo 'demo'\n")),
+                response(delta("length", content="echo 'unfinished")),
+            ],
+        }
+        with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+            for label, replies in cases.items():
+                with self.subTest(fixture=label):
+                    self.http.getresponse.side_effect = replies
+                    ticket = self.r.submit(dict(mode="chat", prompt="Show a web page and command-line sample."), actor)
+                    self.assertTrue(self.r.process_one())
+                    result = self.r.job(ticket["id"])
+                    self.assertIn("<main>Fixture</main>", result["answer"])
+                    self.assertEqual(result["state"], "failed", result["error"])
+                    self.assertIn("incomplete", result["error"])
+                    self.assertIsNone(result["output"])
+                    self.assertIsNone(result["plan"])
+
+    def test_file_tool_without_terminal_status_never_reaches_review_or_save(self):
+        call = {"id":"cli", "function":{"name":"write_file",
+                                        "arguments":json.dumps({"name":"fixture.txt", "content":"echo demo"})}}
+        replies = []
+        for _ in range(2):
+            stream = response(delta(tool_calls=[call]))
+            stream.seek(0, io.SEEK_END)
+            stream.write(b"data: [DONE]\n\n")
+            stream.seek(0)
+            replies.append(stream)
+        self.http.getresponse.side_effect = replies
+        ticket = self.dispatch("submit", mode="agent", prompt="Save a short command example to a file.")
+        self.assertTrue(self.r.process_one())
+        result = self.r.job(ticket["id"])
+        self.assertEqual(result["state"], "failed", result["error"])
+        self.assertIsNone(result["plan"])
+        self.assertIsNone(result["output"])
+        self.assertFalse((self.r.desk.files / "fixture.txt").exists())
+
+    def test_complete_chat_code_and_plain_text_continuation_keep_their_flow(self):
+        actor = self.r.auth("desktop", self.r.login("desktop", self.r.pin)["token"])
+        shell = "\x60\x60\x60sh\nprintf 'hello'\n\x60\x60\x60"
+        text = [response(delta("length", content=part)) for part in ("An ", "ordinary ", "reply")]
+        closed = [response(delta("length", content=part)) for part in
+                  ("~~~md\r\n# Fixture\r\n~~~~ \r\n\r\n", "Ordinary ", "prose")]
+        with mock.patch.object(self.client, "routing_catalog", return_value=[]):
+            for replies, expected in (([response(delta("stop", content=shell))], shell),
+                                      (text, "Output limit reached"),
+                                      (closed, "Output limit reached")):
+                with self.subTest(expected=expected):
+                    self.http.getresponse.side_effect = replies
+                    ticket = self.r.submit(dict(mode="chat", prompt="Show an example."), actor)
+                    self.assertTrue(self.r.process_one())
+                    result = self.r.job(ticket["id"])
+                    self.assertEqual(result["state"], "done", result["error"])
+                    self.assertIn(expected, result["answer"])
+
     def test_queue_compacts_older_chat_and_keeps_the_latest_exchange(self):
         actor=self.r.auth("desktop",self.r.login("desktop",self.r.pin)["token"])
         topic=None

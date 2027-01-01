@@ -35,7 +35,7 @@ function fixture(withCanvas=false){
   const job={id:'a123',topic:'chat-1',mode:'chat',state:'done',answer:'An answer',files:['report.txt']};
   const live={ticket:'local',current:job.topic,view:'chat',topicData:[job],voice:{active:false},
     data:{pc:true,documentCopies:true,draftScope:'profile1'},notify:msg=>alerts.push(msg),
-    $:get,document:{createElement:()=>element('')},crypto:webcrypto,
+    $:get,document:{createElement:()=>element('')},crypto:webcrypto,TextDecoder,
     navigator:{clipboard:{writeText:async text=>copies.push(text)}},
     btn:(act,title,icon,cls,id)=>'<button data-do="'+act+'" data-id="'+id+'">'+title+'</button>',
     respond:()=>({output:'verified.docx'})};
@@ -248,4 +248,29 @@ test('Canvas discards a replacement when the draft is edited during the request'
   resolved('Late answer');await pending;
   assert.equal(get('workText').value,'A newer draft');
   assert.match(get('workStatus').textContent,/draft changed/);
+});
+
+test('Canvas rejects malformed UTF-8 and NUL text instead of importing changed bytes',async()=>{
+  const {panel,job,live,alerts,canvasCalls}=fixture(true);
+  job.output='fixture-cli.txt';
+  const malformed=new Blob([Uint8Array.of(0x65,0x63,0x68,0x6f,0xff)]);
+  assert.match(await malformed.text(),/\ufffd/);
+  for(const attachment of [malformed,new Blob(["echo\0fixture"])]) {
+    live.read=()=>live.decodeCanvasFile(attachment);
+    assert.equal(await panel.openCanvas(job,'file'),false);
+    assert.match(alerts.at(-1),/valid UTF-8/);
+  }
+  assert.deepEqual(canvasCalls,[]);
+  assert.equal(await live.decodeCanvasFile(new Blob(["echo 'café'\r\n"])),"echo 'café'\r\n");
+});
+
+test('Canvas lists only explicitly closed top-level artifacts and preserves UTF-8 BOM',async()=>{
+  const {live}=fixture(true);
+  const marker=String.fromCharCode(96).repeat(3);
+  const answer='~~~~md\n'+marker+'html\n<main>example</main>\n'+marker+'\n';
+  assert.deepEqual(Array.from(live.canvasSources({},answer),item=>item.id),['answer']);
+  const fenced='~~~md\r\n# example\r\n~~~~ \r\n';
+  assert.equal(live.canvasSources({},fenced)[0].text,'# example\r\n');
+  const text='\uFEFFcaf\u00e9\r\n';
+  assert.equal(await live.decodeCanvasFile(new Blob([text])),text);
 });

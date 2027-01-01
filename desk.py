@@ -549,6 +549,11 @@ def calculate(expr):
     return calc(ast.parse(expr.strip(),mode="eval").body)
 
 
+class UnconfirmedFileSave(ValueError):
+    def __init__(self):
+        super().__init__("The saved file could not be verified. Check Relay Files before trying again.")
+
+
 class Desk:
     def __init__(self, root):
         self.offline=os.getenv("RELAY_OFFLINE")=="1"
@@ -595,7 +600,7 @@ class Desk:
             verify_zip(b)
         return b
 
-    def store(self, name, content, upload=False, *, utility=False):
+    def store(self, name, content, upload=False, *, utility=False, verify_write=False):
         if utility:
             name = safe_name(name, UTILITY_TYPES)
         else:
@@ -618,12 +623,29 @@ class Desk:
             candidate = numbered_name(name, n) if n else name
             p = directory(self.files) / candidate
             try:
-                with p.open("xb") as dst:
-                    dst.write(content)
-                return candidate
+                dst = p.open("xb")
             except FileExistsError:
                 continue
+            try:
+                with dst:
+                    dst.write(content)
+            except OSError:
+                if verify_write:
+                    raise UnconfirmedFileSave() from None
+                raise
+            return candidate
         raise ValueError("Choose a different filename.")
+
+    def store_verified(self, name, content, *, upload=False):
+        """Reopen a new copy before the caller acknowledges or registers it."""
+        saved = self.store(name, content, upload, verify_write=True)
+        try:
+            matches = self.read(saved) == content
+        except (OSError, ValueError, zipfile.BadZipFile):
+            raise UnconfirmedFileSave() from None
+        if not matches:
+            raise UnconfirmedFileSave()
+        return saved
 
     def flow_data(self, name, prompt):
         raw = self.read(name, True)
@@ -676,7 +698,7 @@ class Desk:
                 _verify(raw,"pptx",plan["content"],literal_links=literal_links)
             else:
                 raw=make_file(name,plan["content"])
-            filename=self.store(name,raw)
+            filename=self.store_verified(name,raw)
             return "Created "+filename+" in Relay Files.",filename
         if kind=="open_app":
             check(sys.platform=="win32" and name in APPS, "This action is available on Windows only.")

@@ -16,11 +16,20 @@ function canvasFormat(language){
 
 function canvasSources(job, answer){
   const entries=[];
-  const blocks=/^ {0,3}(`{3,}|~{3,})[ \t]*([a-zA-Z0-9_.+#-]{0,32})[^\r\n]*\r?\n([\s\S]*?)^ {0,3}\1[ \t]*\r?$/gm;
-  for(const match of answer.matchAll(blocks)){
-    if(!match[3].trim())continue;
-    entries.push({...canvasFormat(match[2]),id:'block-'+entries.length,text:match[3]});
-    if(entries.length>=12)break;
+  const fences=/^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/gm;
+  let open=null;
+  for(const match of answer.matchAll(fences)){
+    const [,marker,tail]=match;
+    if(open){
+      if(marker[0]!==open.marker[0]||marker.length<open.marker.length||!/^[ \t]*$/.test(tail))continue;
+      const text=answer.slice(open.start,match.index);
+      if(text.trim())entries.push({...canvasFormat(open.language),id:'block-'+entries.length,text});
+      open=null;
+      if(entries.length>=12)break;
+    }else if(marker[0]==='~'||!tail.includes('`')){
+      const language=(tail.match(/^[ \t]*([a-zA-Z0-9_.+#-]{0,32})/)||[])[1]||'';
+      open={marker,language,start:match.index+match[0].length+1};
+    }
   }
   if(typeof job.output==='string'&&/\.(html?|mmd|scad|md|svg|txt|json|py|js|css|sql)$/i.test(job.output)){
     const ext=job.output.split('.').at(-1);
@@ -28,6 +37,16 @@ function canvasSources(job, answer){
   }
   if(answer)entries.push({...canvasFormat('md'),id:'answer',label:'Full answer',text:answer});
   return entries;
+}
+
+async function decodeCanvasFile(file){
+  if(file.size>512000)throw Error('This artifact is too large to open in Canvas.');
+  const bytes=await file.arrayBuffer();
+  let text;
+  try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
+  catch{throw Error('Canvas requires a valid UTF-8 text artifact.')}
+  if(text.includes('\0'))throw Error('Canvas requires a valid UTF-8 text artifact.');
+  return text;
 }
 
 function canvasFileSource(source,value){

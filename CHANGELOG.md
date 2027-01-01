@@ -10,6 +10,8 @@
 
 - **Windows workers.** Bound termination waits, preserve timeout and cancellation through cleanup errors, and discard partial worker results.
 
+- **Generated artifacts.** Keep incomplete fenced Chat replies visible, verify text imports and saved file bytes, and stop Retry after Relay records an unconfirmed save.
+
 - **Attachment groups.** A read-only follow-up can reuse all verified sources from the preceding reply in Personal Auto.
 
 - **Repository coding.** Check the reviewed branch again before publication and keep the exact recovery tag and backup when a save cannot be verified.
