@@ -8,7 +8,7 @@ const CodeRepairJournalView = (() => {
     review:"Ready for review", needs_reconnect:"Reconnect required",
     applying:"Waiting for file readback", reconcile_required:"Save needs reconciliation",
     applied:"Working file save verified", failed:"Repair stopped with an error",
-    stopped:"Stopped", declined:"Declined", stale:"Repository inputs changed",
+    stopped:"Stopped", declined:"Declined. Relay did not save the proposed change.", stale:"Repository inputs changed",
   };
   const activeLabels = {
     drafting:"Writing a candidate", checking_original:"Checking the original",
@@ -143,8 +143,15 @@ const CodeRepairJournalView = (() => {
       receipt.criteria.every(value=>bounded(value,256))?receipt.criteria:[];
     const phase=safe.state==="running" && has(activeLabels,receipt.activePhase)?receipt.activePhase:null;
     const diff=receipt.candidate?.diff;
-    const check=safe.check.kind==="none"?"":'<p>'+checkLabel(safe.check.kind,safe.check.count)+
-      ' · '+outcomes[safe.check.outcome]+' · '+time(safe.check.observedAtMs)+'</p>';
+    const {kind:checkKind,outcome,count,observedAtMs}=safe.check;
+    const completedCheck=outcome==="passed"||outcome==="failed";
+    let checkScope="The journal could not confirm that the check ran.";
+    if(completedCheck&&checkKind==="syntax")checkScope="No behavior tests ran.";
+    else if(outcome==="passed"&&count>0)
+      checkScope="Only the selected tests ran. Review requirements outside their assertions.";
+    const check=checkKind==="none"?"":'<p>'+checkLabel(checkKind,count)+
+      ' · '+outcomes[outcome]+' · '+time(observedAtMs)+'</p>'+
+      '<p class="small">'+checkScope+'</p>';
     const preview=safe.state==="review" && bounded(diff,524288) && diff.length?
       '<details data-journal-detail="proposal"><summary data-journal-focus="proposal">Proposed diff</summary>'+
       '<pre dir="ltr" tabindex="0" data-journal-focus="diff">'+escape(diff)+'</pre></details>':"";
