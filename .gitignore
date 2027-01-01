@@ -53,6 +53,7 @@
 !/tests/test_presentation_design.py
 !/tests/test_presentation_export.py
 !/model.py
+!/chat_timing.py
 !/task_planning.py
 !/tests/test_task_planning.py
 !/phone_check.py
@@ -245,6 +246,7 @@
 !/tests/test_media_files.py
 !/tests/test_model_handoff.py
 !/tests/test_model_recovery.py
+!/tests/test_chat_timing.py
 !/tests/test_image_drop.py
 !/model_results.py
 !/tests/test_model_choices.py

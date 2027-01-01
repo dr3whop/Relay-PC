@@ -276,17 +276,18 @@ test('Canvas lists only explicitly closed top-level artifacts and preserves UTF-
 });
 
 test('partial Chat and Agent replies offer a manual draft copy and no export or Canvas',async()=>{
-  const {panel,job,calls,canvasCalls}=fixture(true);
+  const {panel,job,calls,canvasCalls,copies}=fixture(true);
   job.answer='~~~html\n<!doctype html>\n<script>\nconst existing = jobMap.get';
   for(const mode of ['chat','agent']){
     for(const state of ['failed','cancelled','done']){
       Object.assign(job,{mode,state});
       const action=panel.button(job);
-      assert.match(action,/role="status"/);
-      assert.match(action,/Partial draft/);
-      assert.match(action,/into your next message/);
+      assert.match(action,/role="group" aria-label="Partial draft"/);
+      assert.match(action,/role="status">Partial draft\. Relay does not automatically attach this draft to follow-up requests\./);
+      assert.match(action,/Paste it into your next message or attach it as a plain-text file\./);
+      assert.match(action,/Include the original requirements and ask Relay to continue from the last line\./);
       assert.match(action,/data-do="copy" data-id="a123">Copy draft<\/button>/);
-      assert.doesNotMatch(action,/data-do="(?:workPanel|canvas|retry|regenerate)"/);
+      assert.deepEqual(Array.from(action.matchAll(/data-do="([^"]+)"/g),match=>match[1]),['copy']);
       assert.equal(panel.open(job),false);
       assert.equal(await panel.openCanvas(job),false);
     }
@@ -294,6 +295,7 @@ test('partial Chat and Agent replies offer a manual draft copy and no export or 
   assert.equal(panel.button(job,{canvasAction:false}),'');
   assert.equal(calls.length,0);
   assert.equal(canvasCalls.length,0);
+  assert.deepEqual(copies,[]);
   assert.ok(job.answer.endsWith('jobMap.get'));
 });
 

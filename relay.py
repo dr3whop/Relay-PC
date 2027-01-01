@@ -42,6 +42,7 @@ import live_game_control
 import desktop_talk
 import talk_session
 import live_overlay
+import chat_timing
 import operations
 import document_operations as documents
 import connections
@@ -1649,6 +1650,7 @@ class Relay:
             self.running=jid
             self.live=live=LiveTask(self.lock)
             self.update(jid, state="running")
+        chat_trace = chat_timing.start(job["_started"] - job["created"]) if job["mode"] == "chat" else None
         events=job["events"] if job["mode"]=="desktop" else []
         if job["topic"] != jid and orchestrator.is_user_correction(job["prompt"]):
             learning.friction(job,"user correction","orchestrator.py")
@@ -1663,7 +1665,10 @@ class Relay:
                     if not cancelled():
                         # Forced Chat drafts can end inside indentation or a line break.
                         preserve=force and job["mode"]=="chat" and bool(s.strip())
-                        self.update(jid,answer=visible(s,trim=not preserve))
+                        answer = visible(s,trim=not preserve)
+                        self.update(jid,answer=answer)
+                        if chat_trace is not None and answer.strip():
+                            chat_trace.published()
                 last=time.monotonic()
         def log(m):
             if job["mode"]=="desktop" and m.startswith("Rechecking ·"):
@@ -2059,7 +2064,8 @@ class Relay:
                 try:
                     if job.get("_webResults") and learning.evidence_guided(self,job):
                         job["_evidenceGuided"]=True
-                    result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
+                    with chat_trace.bind() if chat_trace is not None else nullcontext():
+                        result,plan=run_job(self.studio,desk,job,hist,[x["value"] for x in notes],on_progress,log,cancelled,work,linked,live)
                 except orchestrator.PairedImageRender:
                     from access import active_paired_session
 
@@ -2109,6 +2115,8 @@ class Relay:
                             self.update(jid,output=filename)
                             plan=None
                     self.update(jid,answer=result,plan=json.dumps(plan) if plan else None,state="review" if plan else "done")
+                    if chat_trace is not None and isinstance(result, str) and result.strip():
+                        chat_trace.published()
         except (Stopped,GPUCancelled):
             pass
         except UnconfirmedFileSave as e:
@@ -2152,6 +2160,13 @@ class Relay:
                     self.desktop.tasks.pop(jid,None)
                 self.running=None
                 self.live=None
+            if chat_trace is not None:
+                try:
+                    with self.lock:
+                        final_state = self.one("SELECT state FROM jobs WHERE id=?", jid).get("state")
+                    chat_trace.finish(final_state)
+                except Exception:
+                    pass
         learning.record_friction(self,job)
         learning.observe_evidence(self,job)
         if job["context"].get("learningProbe"):

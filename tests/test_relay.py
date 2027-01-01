@@ -234,6 +234,22 @@ class ChatCodingPromptTests(TestCase):
         self.assertIn("what the supplied tests establish", rules)
         self.assertNotIn("all imports and referenced names", rules)
 
+    def test_form_validation_guidance_stays_in_coding_generation(self):
+        rules, _ = self.reply_rules(
+            "Build an HTML page with a form for room reservations. Announce validation errors. Include UI tests. Reply in chat."
+        )
+        self.assertIn("including when native validation blocks submit", rules)
+        self.assertIn("Validate the full numeric value before rounding or truncating", rules)
+        self.assertIn("If UI tests are requested, exercise those paths", rules)
+        self.assertIn("Claim test execution only when a real tool receipt shows it", rules)
+        for prompt in (
+            "Explain how accessible form feedback works.",
+            "Review the attached HTML code for accessible form feedback.",
+        ):
+            with self.subTest(prompt=prompt):
+                instructions, _ = self.reply_rules(prompt)
+                self.assertNotIn("including when native validation blocks submit", instructions)
+
     def test_chat_only_inline_code_does_not_resolve_filenames_as_relay_files(self):
         prompt = (
             "Review two source modules and the existing test below. Propose the complete revised contents of "
@@ -268,10 +284,57 @@ class ChatCodingPromptTests(TestCase):
                 self.assertNotIn("Check every explicit constraint", rules)
                 self.assertNotIn("prioritize findings", rules)
 
+    def test_named_standalone_artifact_gets_complete_code_only_guidance(self):
+        rules, _ = self.reply_rules(
+            "Build a single standalone meter.html for the supplied readings. Reply in chat with the entire file."
+        )
+        self.assertIn("Return each requested file or diff in full", rules)
+        self.assertIn("omit explanatory prose and nonessential comments", rules)
+        instructions, _ = self.reply_rules("Explain how a standalone meter.html would work.")
+        self.assertNotIn("For this coding request", instructions)
+        from model import chat_code_intent
+        self.assertEqual(chat_code_intent('Summarize this note: "Build a single standalone meter.html."'), "")
+
     def test_code_request_after_a_quoted_constraint_remains_explicit(self):
         rules, _ = self.reply_rules(
             'The requirement says "values stay signed." Write a Python script. Reply in chat.')
         self.assertIn("Check every explicit constraint", rules)
+
+    def test_named_code_extension_must_end_the_filename(self):
+        from model import _chat_code_rules, chat_code_intent, code_reply_only
+
+        for prompt in (
+            "Write a single policy.py.txt about holidays. Reply in chat only.",
+            "Write a standalone `notes.html.txt` about holidays. Reply in chat only.",
+            "Create a single main.py.bak for the archive. Reply in chat only.",
+            "Write build.py-archive. Reply in chat only.",
+            "Write assets.py/readme.txt. Reply in chat only.",
+            "Write a single report.py+notes.txt. Reply in chat only.",
+            "Create a standalone file.html@v1.txt. Reply in chat only.",
+            "Write a single archive.release.py.backup.txt. Reply in chat only.",
+            "Create a standalone page.html#draft. Reply in chat only.",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(chat_code_intent(prompt), "")
+                self.assertFalse(code_reply_only(prompt))
+                self.assertEqual(_chat_code_rules(prompt), "")
+
+        for request in (
+            "Write a single policy.py.",
+            "Build a standalone `dashboard.HTML`, keeping the supplied data.",
+            "Create src/widget.test.jsx; keep existing exports.",
+            "Write a local src/utils.mjs!",
+            "Return code.ts... Include the original imports.",
+            "Build a standalone report.preview.html: include a heading.",
+            "Write a single estimate.py\u2014 keep the same imports.",
+            "Return report.preview.html\u2026 Preserve the headings.",
+            "Write a single report.name.py; keep the entry point.",
+            "Write `report.preview.html`! Use the existing styles.",
+        ):
+            with self.subTest(request=request):
+                prompt = request + " Reply in chat only."
+                self.assertEqual(chat_code_intent(prompt), "generate")
+                self.assertTrue(code_reply_only(prompt))
 
     def test_explicit_relay_file_lookup_survives_an_inline_code_example(self):
         self.relay.upload("notes.txt", b"Marker: pickup is Tuesday.\n", "owner")

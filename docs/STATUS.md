@@ -39,7 +39,7 @@ Incomplete fenced Chat replies stay visible. Canvas lists explicitly closed top-
 
 ### Coding drafts and retries
 
-Chat keeps visible partial drafts available for copying and checks the preceding draft before using it for a repair. Code with Relay separates malformed replies from the last tested draft and distinguishes a green baseline from a repaired test. Scripted Windows checks cover recovery, scope and opt-in timing. Live model quality and speed await a matched replay. See [coding drafts and retries](BUILD.md#coding-drafts-and-retries).
+Chat keeps visible partial drafts available for copying and checks the preceding draft before using it for a repair. Code with Relay separates malformed replies from the last tested draft and distinguishes a green baseline from a repaired test. Scripted Windows checks cover recovery, scope and opt-in timing. The optional local Chat timing log separates queue wait, preparation, prompt assembly, provider calls and first saved text. Live model quality and browser latency need separate measurement. See [coding drafts and retries](BUILD.md#coding-drafts-and-retries).
 
 ### Repository coding saves
 

@@ -42,7 +42,7 @@ function setupWorkPanel({exportCopy,canvas}={}){
       // Completed rows call this again after the next-steps area has rendered.
       if(!canvasAction||!/^[a-zA-Z0-9_-]{1,64}$/.test(job.id||''))return '';
       return `<div class="reply-recovery" role="group" aria-label="Partial draft">
-        <p class="small" role="status">Partial draft. To continue, copy it into your next message and ask Relay to continue from the last line.</p>
+        <p class="small" role="status">Partial draft. Relay does not automatically attach this draft to follow-up requests. Paste it into your next message or attach it as a plain-text file. Include the original requirements and ask Relay to continue from the last line.</p>
         ${btn('copy','Copy draft','Copy','secondary mini',job.id)}</div>`;
     }
     return (draft&&original(job)?btn('workPanel',draft,'Pencil','secondary mini',job.id):'')+
