@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Coding replies in Chat.** Check the full filename before applying coding guidance, explain how to continue an interrupted draft and add optional local stage timings without message text.
+
 - **Creative Studio and Settings.** Check the stock Wan Text to video pair against the reviewed installation before submission. Show separate local media service results, including timeouts and incompatible responses.
 
 - **Workspace and Gallery.** Verify the selected Personal file before preview or download, keep transfers in the current project and discard stale replies after switching views.

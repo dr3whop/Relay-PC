@@ -15,6 +15,7 @@ from status import snapshot
 from desk import OUT_TYPES, TEXT, UnconfirmedFileSave, check, calculate, extract, safe_name, slide_sections, table_summary
 from vision_images import IMAGE_TYPES, image_url
 from conversations import compact_history
+import chat_timing
 import preferences
 import review
 from checked_planning import FINAL_INSTRUCTION
@@ -580,6 +581,16 @@ class Studio:
         return self._completion(payload,progress,cancelled,review_only,completion_usage)
 
     def _completion(self,payload,progress,cancelled,review_only,completion_usage=None):
+        timing = chat_timing.current()
+        if timing is None:
+            return self._read_completion(payload, progress, cancelled, review_only, completion_usage)
+        with timing.completion(payload.get("max_tokens")) as sample:
+            result = self._read_completion(payload, progress, cancelled, review_only, completion_usage, sample)
+            if sample is not None:
+                sample.returned(result[1])
+            return result
+
+    def _read_completion(self,payload,progress,cancelled,review_only,completion_usage,sample=None):
         conn,res=self.http("/v1/chat/completions",payload,timeout=45 if review_only else 600,cancelled=cancelled)
         try:
             if "event-stream" not in res.getheader("Content-Type",""):
@@ -590,6 +601,8 @@ class Studio:
                 if j.get("error") or j.get("finish_reason")=="error":
                     raise _GenerationError(j.get("error"))
                 _reported_completion_usage(completion_usage, reply.get("usage"))
+                if sample is not None:
+                    sample.usage(reply.get("usage"))
                 return j["message"],j.get("finish_reason")
             text=""
             calls={}
@@ -628,6 +641,8 @@ class Studio:
                     raise _GenerationError(event["error"],partial=partial)
                 if usage is not None:
                     _reported_completion_usage(usage, event.get("usage"))
+                if sample is not None:
+                    sample.usage(event.get("usage"))
                 choices=event.get("choices")
                 if choices is None or choices==[]:
                     continue
@@ -660,6 +675,8 @@ class Studio:
                 legacy_call=legacy_call or legacy_delta
                 partial=partial or has_payload
                 reason=finish or reason
+                if sample is not None and (has_payload or delta.get("reasoning_content") or delta.get("reasoning")):
+                    sample.delta()
                 if delta.get("reasoning_content") or delta.get("reasoning"):
                     thinking+=1
                     if thinking==1:
@@ -1250,7 +1267,7 @@ _CHAT_CODE_REQUEST = re.compile(
     r"reply in (?:the )?chat with)[ \t]+"
     r"(?:(?:a|an|the|this|these|one|two|only|attached|supplied|complete|revised|fenced|existing|local)[ \t]+)*"
     r"(?:contents of [ \t]*)?"
-    r"(?:`?[\w./\\-]+\.(?:py|[cm]?js|jsx|tsx?|html|css|rs|go|java|cpp|cs|sh|ps1)\b"
+    r"(?:(?:(?:single|standalone)[ \t]+)*`?[\w./\\-]+\.(?:py|[cm]?js|jsx|tsx?|html|css|rs|go|java|cpp|cs|sh|ps1)\b(?=[`'\")\]},.;:!?\u2013\u2014\u2026]*(?:\s|$))"
     r"|(?:source (?:code|files?|modules?)|code patch|code review|command-line tool|CLI)\b"
     r"|(?:Python|JavaScript|TypeScript|HTML|PowerShell|Bash|Rust|Go|Java|C\+\+|C#)[ \t]+"
     r"(?:standard-library[ \t]+)?(?:code|blocks?|command-line tool|script|program|function|app|API|page|dashboard)\b)",
@@ -1323,9 +1340,12 @@ def _chat_code_rules(prompt, *, repair=False):
     return rules + (
         " Check every explicit constraint, including interactions and boundary cases, before returning code. "
         " Preserve requirements from the current task that the user has not changed. "
+        "For code-only replies, omit explanatory prose and nonessential comments without dropping requirements. "
         "Keep unrequested files, public interfaces and existing tests intact. "
         "Check that each requested file includes all imports and referenced names and that the files work together. "
         "For requested regressions, include cases that distinguish the requested behavior from the original. "
+        "For forms, make requested accessible feedback reachable with pointer and keyboard, including when native validation blocks submit. "
+        "Validate the full numeric value before rounding or truncating. If UI tests are requested, exercise those paths. "
         "Return each requested file or diff in full, in the requested order, without placeholders.")
 
 
@@ -1823,6 +1843,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             import presentation_design
             q+=presentation_design.guide(job["prompt"],sources,job.get("_publicPictures"))
     messages.append({"role":"user","content":[{"type":"text","text":q},*images] if images else q})
+    timing = chat_timing.current()
+    if timing is not None:
+        timing.grounded()
     tools=schemas([f["name"] for f in desk.listing(True)][:20],roots,permissions["auto"]) if agent else []
     if getattr(desk,"offline",False) is True:
         tools=[t for t in tools if t["function"]["name"] not in ("open_app","comfy")]
