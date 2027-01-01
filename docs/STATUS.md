@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Chat summaries of an existing file
+
+A chat-only summary with one quoted source can now use the exact readable file in Personal. Scripted tests check the input delivered to the model, refusals and additional actions. They do not establish summary accuracy. See [chat summary checks](BUILD.md#chat-summaries-of-a-quoted-source).
+
 ### Quoted filenames
 
 Personal Relay Files lookups now check the entire quoted name against readable sources. Scripted checks cover case differences, missing and denied files, ambiguous matches and explicit attachments. This correction applies to file lookup. It does not give Agent access to unselected files. See [quoted source names](BUILD.md#quoted-source-names-in-relay-files).

@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Chat summaries.** Resolve a single quoted summary source in Personal before generation when the request ends with an instruction to reply in chat only. Ask for the named attachment if a different file is selected.
+
 - **Relay Files.** Match a quoted source by its entire filename. Stop if the file is missing, inaccessible or ambiguous so a shorter name cannot supply unintended content.
 
 - **Project Chat attachments.** Choose a previous source by message number in the same project chat on the PC. Relay verifies the selection again before sending and rejects changed or replaced sources.

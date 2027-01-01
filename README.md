@@ -178,6 +178,8 @@ Open **Workspace → Creative Studio** from Personal or your paired browser. Dra
 
 In Personal on the PC, put the full filename in quotes when asking Relay to find a file in Relay Files. For example, `Find "June rates.txt" in Relay Files and reply in chat only.` Relay checks the whole name without regard to case. If the file is missing or unavailable, check the name or attach the file. Relay won't substitute `rates.txt` for the quoted name.
 
+For a summary in Personal, try `Write a short summary of "June rates.txt" in chat only.` Relay can use that exact readable source without reattaching it. If you attach files yourself, include the named file. If Relay can't find it, check the name or attach the source.
+
 To reuse a file in the same named project Chat on the PC, open **Attach files → Show previous sources from this chat**. Choose the file by message number and check the attachments before sending. Relay checks the original file again. If it changed or was removed, choose the intended version from **Project files**. The picker does not attach files automatically.
 
 Open a Project Space, choose **Library → What Relay knows**, and ask a question about indexed documents. Relay shows exact excerpts with file and passage references. Review facts, decisions and conflicts, or preview a PC folder and approve specific files. If you share confirmed entries with a paired browser, they appear under **Memory → Shared project knowledge**. [Knowledge Vault setup](docs/BUILD.md#personal-knowledge-vault)

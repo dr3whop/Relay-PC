@@ -4069,6 +4069,31 @@ def _explicit_readonly_utility(text):
     return None
 
 
+def _other_writing_action(text):
+    return re.search(r"\b(?:from|using|based on|according to|refer to|after (?:reading|opening))\b"
+                     r"|\bof (?:(?:this|that|my|our|the|attached|saved|existing) )+"
+                     r"(?:file|document|attachment|workbook|spreadsheet)\b"
+                     r"|(?:[.!?;]\s*|\b(?:and|then)\s+)(?:read|open|find|locate|edit|update|"
+                     r"send|publish|upload|rename|move|delete|archive)\b", text, re.I)
+
+
+def _chat_summary_source(prompt):
+    """Return the single quoted input of a chat-only summary, never an output name."""
+    source = _QUOTED_SOURCE.search(prompt)
+    if not source or not re.fullmatch(
+            r"write a (?:(?:quick|brief|short) )?(?:summary|overview) of",
+            _request(prompt[:source.start()]), re.I):
+        return None
+    name = source["inline"] or source[0][1:-1]
+    tail = prompt[source.end():]
+    if (Path(name).suffix.lower() not in RENDER_TYPES
+            or not re.fullmatch(r"\s+(?:with\s+[^.!?;]+?\s+)?in\s+chat\s+only[.!?]?\s*", tail, re.I)
+            or _THEN.search(tail) or _LOOKUP.search(tail) or _RELAY_FILE_REFERENCE.search(tail)
+            or _QUOTED_SOURCE.search(tail) or _other_writing_action(_request(tail))):
+        return None
+    return name
+
+
 def _terminal_chat_writing(prompt):
     """Recognize a delivery constraint on a single unattached writing request."""
     terminal = re.compile(r"\bin\s+chat\s+only[.!?]?\s*\Z", re.I)
@@ -4079,11 +4104,7 @@ def _terminal_chat_writing(prompt):
     text = _request(_code_request_prose(prompt))
     if (not text.lower().startswith("write ") or not terminal.search(text)
             or _LOOKUP.search(text) or _THEN.search(text)
-            or re.search(r"\b(?:from|using|based on|according to|refer to|after (?:reading|opening))\b"
-                         r"|\bof (?:(?:this|that|my|our|the|attached|saved|existing) )+"
-                         r"(?:file|document|attachment|workbook|spreadsheet)\b"
-                         r"|(?:[.!?;]\s*|\b(?:and|then)\s+)(?:read|open|find|locate|edit|update|"
-                         r"send|publish|upload|rename|move|delete|archive)\b", text, re.I)):
+            or _other_writing_action(text)):
         return False
     def keep_filename(match):
         literal = match[0]
@@ -4190,6 +4211,14 @@ def _decide(core,actor,data,anchor,spoken_question,cancelled,research):
         return direct
     read_only = (kind == "chat" and not files and bool(_NO_ACTION.search(text))
                  and not _MOVIE_WORDS.search(text))
+    if (kind == "agent" and not research and not any(data.get(key) for key in (
+            "links", "targets", "assistantProfile", "draft"))):
+        if source := _chat_summary_source(prompt):
+            if not files:
+                # Resolve under the submission lock through the ordinary scoped file route.
+                return Decision("file", prompt)
+            check(any(isinstance(name, str) and name.casefold() == source.casefold() for name in files),
+                  "Please attach the named file to summarize it.")
     if kind == "agent" and not files:
         from model import code_reply_only
 
