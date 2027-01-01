@@ -1,9 +1,10 @@
-"""Confirm and delete one version of a file in Personal Relay Files."""
+"""List media and verify explicit file revisions in Personal Relay Files."""
 from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import time
 
 from desk import check, safe_name, RENDER_TYPES, SIZES
@@ -60,6 +61,8 @@ def gallery(core, session, project):
             rows.append(item | {"kind": kind})
             if len(rows) >= 36:
                 break
+        if project == projects.OWNER:
+            _gallery_revisions(core, session["id"], workspace["version"], rows)
         return {"project": workspace, "items": rows}
 
 
@@ -85,20 +88,77 @@ _STALE="This file changed or is missing. Refresh Files and check it again."
 _BUSY="A task is using this file. Finish or stop the task before deleting it."
 
 
-def _version(core,actor,name,path):
-    info=path.lstat()
-    record=core.one("SELECT id,name,revision,project,sha256 FROM artifacts WHERE normalized=?",name.casefold())
-    check(files._regular(info) and info.st_size<=music_jobs.file_limit(record),_STALE)
-    check(not record or (record["name"]==name and projects.allowed(projects.OWNER,record["project"])),_STALE)
+def _record(core, name):
+    record = core.one("SELECT id,name,revision,project,sha256 FROM artifacts WHERE normalized=?", name.casefold())
+    check(not record or (record["name"] == name and projects.allowed(projects.OWNER, record["project"])), _STALE)
+    return record
+
+
+def _gallery_limit(record, name):
+    return _GALLERY_MAX_VIDEO if _large_video(record, name) else music_jobs.file_limit(record)
+
+
+def _revision(actor, name, record, info, digest, gallery_version):
+    fields = [actor, name, record.get("id"), record.get("revision"), digest, info.st_dev, info.st_ino,
+              info.st_ctime_ns, info.st_mtime_ns, info.st_size]
+    if gallery_version is not None:
+        fields.extend(("gallery", projects.OWNER, gallery_version))
+    return sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def _version(core, actor, name, path, *, gallery_version=None):
+    info = path.lstat()
+    record = _record(core, name)
+    limit = music_jobs.file_limit(record) if gallery_version is None else _gallery_limit(record, name)
+    check(files._regular(info) and info.st_size <= limit, _STALE)
     # Hash unregistered copies as bytes. Listing must not unpack Office documents.
-    digest=record.get("sha256")
+    digest = record.get("sha256")
     if not digest:
-        raw,size=files._read(path,SIZES)
-        check(len(raw)==size==info.st_size,_STALE)
-        digest=sha256(raw).hexdigest()
-    fields=[actor,name,record.get("id"),record.get("revision"),digest,info.st_dev,info.st_ino,
-            info.st_ctime_ns,info.st_mtime_ns,info.st_size]
-    return sha256(json.dumps(fields).encode()).hexdigest(),info,digest
+        raw, size = files._read(path, SIZES)
+        check(len(raw) == size == info.st_size, _STALE)
+        digest = sha256(raw).hexdigest()
+    return _revision(actor, name, record, info, digest, gallery_version), info, digest
+
+
+def _gallery_revisions(core, actor, version, rows):
+    if not rows:
+        return
+    with files._folder(core.desk.files) as folder:
+        for row in rows:
+            try:
+                name = safe_name(row["name"], RENDER_TYPES)
+                token, info, _ = _version(core, actor, name, folder / name, gallery_version=version)
+                if (info.st_size, info.st_mtime) == (row["size"], row["ts"]):
+                    row["downloadRevision"] = token
+            except (OSError, ValueError):
+                continue
+
+
+@files._errors
+def download_gallery_revision(core, session, version, name, revision):
+    """Read a bounded Personal Gallery selection and verify the exact response bytes."""
+    check(type(revision) is str and re.fullmatch(r"[0-9a-f]{64}", revision), _STALE)
+    name = safe_name(name, RENDER_TYPES)
+    check(_gallery_kind(name), _STALE)
+    with core.lock:
+        project_spaces.require_current(core, session, projects.OWNER, version)
+        record = _record(core, name)
+        with files._folder(core.desk.files) as folder:
+            path = folder / name
+            before = path.lstat()
+            limit = _gallery_limit(record, name)
+            check(files._regular(before) and before.st_size <= limit, _STALE)
+            raw, size = files._read(path, limit, full=True)
+            after = path.lstat()
+            check(files._regular(after) and os.path.samestat(before, after)
+                  and len(raw) == size == before.st_size == after.st_size
+                  and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns,
+                  _STALE)
+            digest = sha256(raw).hexdigest()
+            check(not record.get("sha256") or digest == record["sha256"], _STALE)
+            check(_revision(session["id"], name, record, before, digest, version) == revision, _STALE)
+        project_spaces.require_current(core, session, projects.OWNER, version)
+        return raw
 
 
 def mark(core,actor,items):

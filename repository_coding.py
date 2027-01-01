@@ -493,6 +493,8 @@ def _execute(core, job, stage, log, cancelled, events, timing):
 
     def trial(source, slot, *, expected=None, expected_evidence=None):
         guard()
+        if events:
+            events.phase("checking_candidate" if slot else "checking_original")
         try:
             with timing.phase("checking_ms"):
                 result = repository_worker.check_candidate(
@@ -509,6 +511,9 @@ def _execute(core, job, stage, log, cancelled, events, timing):
             if events:
                 events.finish(slot, "worker_unavailable", source)
             raise
+        finally:
+            if events:
+                events.phase(None)
         guard()
         return result
 

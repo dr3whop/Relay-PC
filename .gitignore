@@ -371,6 +371,7 @@
 !/tests/test_space_routes.py
 !/tests/test_temporary_chat.py
 !/tests/test_project_spaces.js
+!/tests/test_project_scope_ui.js
 !/tests/test_temporary_chat.js
 !/web/project-spaces.js
 !/web/project-spaces.css

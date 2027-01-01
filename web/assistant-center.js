@@ -116,17 +116,23 @@ function setupAssistantCenter({api,target,health,greeting=()=>'',now=Date.now}){
     if(!root||running)return;
     if(!force&&now()-stamp<8000){paint();return}
     const turn=++sequence;
-    running=new AbortController();
+    const controller=running=new AbortController();
+    const deadline=setTimeout(()=>controller.abort(),12000);
     try{
-      const value=await api('assistant-center',{},null,running.signal);
+      const value=await api('assistant-center',{},null,controller.signal);
       if(turn!==sequence)return;
+      if(controller.signal.aborted)throw Error('Dashboard read timed out.');
       snapshot=value;stamp=now();paint('');
     }catch{
       if(turn===sequence){
         stamp=now();
-        paint(snapshot?'Showing the last dashboard snapshot.':'Dashboard is temporarily unavailable.');
+        const unavailable=snapshot?'Showing the last dashboard snapshot.':'Dashboard is temporarily unavailable.';
+        paint(controller.signal.aborted?unavailable+' The refresh timed out.':unavailable);
       }
-    }finally{if(turn===sequence)running=null}
+    }finally{
+      clearTimeout(deadline);
+      if(turn===sequence)running=null;
+    }
   }
   function stop(){
     sequence++;running?.abort();running=null;root=null;snapshot=null;signature='';notice='';stamp=0;

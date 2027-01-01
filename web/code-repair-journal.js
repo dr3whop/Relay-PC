@@ -4,11 +4,15 @@
 // polls Relay, or renders a repair, approval, retry, or recovery control.
 const CodeRepairJournalView = (() => {
   const states = {
-    draft:"Draft", ready:"Ready to queue", running:"Checking candidates",
+    draft:"Draft", ready:"Ready to queue", running:"Repair in progress",
     review:"Ready for review", needs_reconnect:"Reconnect required",
     applying:"Waiting for file readback", reconcile_required:"Save needs reconciliation",
     applied:"Working file save verified", failed:"Repair stopped with an error",
     stopped:"Stopped", declined:"Declined", stale:"Repository inputs changed",
+  };
+  const activeLabels = {
+    drafting:"Writing a candidate", checking_original:"Checking the original",
+    checking_candidate:"Checking candidates",
   };
   const publicationStates = {
     draft:["none"], ready:["none"], running:["none"], review:["pending_approval"],
@@ -24,7 +28,7 @@ const CodeRepairJournalView = (() => {
   };
   const eventLabels = {
     goal_created:"Goal created", scope_selected:"Repository scope confirmed", child_attached:"Task linked",
-    run_started:"Check started", attempt_claimed:"Trial started", attempt_finished:"Trial finished",
+    run_started:"Repair started", attempt_claimed:"Attempt started", attempt_finished:"Attempt finished",
     review_ready:"Proposal ready for review", stopped:"Stopped", declined:"Proposal declined",
     restart_reconnect:"Relay restarted. Reconnect required.",
     restart_reconcile:"Relay restarted. Save needs reconciliation.",
@@ -110,7 +114,7 @@ const CodeRepairJournalView = (() => {
     if(count===null)return "Isolated unittest";
     return "Isolated unittest · "+count+(count===1?" case":" cases");
   }
-  function attempts(rows){
+  function attempts(rows,phase){
     if(!Array.isArray(rows) || rows.length>4)return "";
     const seen=new Set(),items=[];
     for(const row of rows){
@@ -118,8 +122,18 @@ const CodeRepairJournalView = (() => {
         !has(outcomes,row.status) || (row.case_count!==null && !natural(row.case_count,100000)))return "";
       seen.add(row.slot);
       const label=row.slot===0?"Original":("Candidate "+row.slot);
-      const count=row.check_kind==="syntax"?null:row.case_count;
-      items.push('<li>'+label+' · '+checkLabel(row.check_kind,count)+' · '+outcomes[row.status]+'</li>');
+      if(row.status==="claimed"){
+        const checking=(row.slot===0 && phase==="checking_original") ||
+          (row.slot>0 && phase==="checking_candidate");
+        const detail=checking?checkLabel(row.check_kind,null)+" · Trial started":
+          row.slot>0 && phase==="drafting"?"Writing":"Attempt in progress";
+        items.push('<li>'+label+' · '+detail+'</li>');
+      }else{
+        const count=row.check_kind==="syntax"?null:row.case_count;
+        const detail=row.status==="invalid_output"?outcomes[row.status]:
+          checkLabel(row.check_kind,count)+' · '+outcomes[row.status];
+        items.push('<li>'+label+' · '+detail+'</li>');
+      }
     }
     return items.length?'<h3>Attempts</h3><ol>'+items.join("")+'</ol>':"";
   }
@@ -127,6 +141,7 @@ const CodeRepairJournalView = (() => {
     const goal=bounded(receipt.goalText,2000) && receipt.goalText.trim()?receipt.goalText:"Project goal";
     const criteria=Array.isArray(receipt.criteria) && receipt.criteria.length<=8 &&
       receipt.criteria.every(value=>bounded(value,256))?receipt.criteria:[];
+    const phase=safe.state==="running" && has(activeLabels,receipt.activePhase)?receipt.activePhase:null;
     const diff=receipt.candidate?.diff;
     const check=safe.check.kind==="none"?"":'<p>'+checkLabel(safe.check.kind,safe.check.count)+
       ' · '+outcomes[safe.check.outcome]+' · '+time(safe.check.observedAtMs)+'</p>';
@@ -143,7 +158,7 @@ const CodeRepairJournalView = (() => {
     const copy=options?.copy?'<button type="button" class="secondary mini" data-journal-action="copy" data-journal-focus="copy">Copy receipt</button>':"";
     return '<h2 dir="auto">'+escape(goal)+'</h2>'+
       (criteria.length?'<ul aria-label="Acceptance criteria">'+criteria.map(value=>'<li dir="auto">'+escape(value)+'</li>').join("")+'</ul>':"")+
-      (details[safe.state]?'<p class="small">'+details[safe.state]+'</p>':"")+saved+check+attempts(receipt.attempts)+preview+
+      (details[safe.state]?'<p class="small">'+details[safe.state]+'</p>':"")+saved+check+attempts(receipt.attempts,phase)+preview+
       '<h3 tabindex="-1" data-journal-focus="activity">Activity</h3>'+activity+more+
       '<details data-journal-detail="receipt"><summary data-journal-focus="receipt">Shareable receipt</summary>'+
       '<pre dir="ltr" tabindex="0" data-journal-focus="json">'+escape(JSON.stringify(safe,null,2))+'</pre>'+copy+'</details>';
@@ -189,7 +204,8 @@ const CodeRepairJournalView = (() => {
           .find(item=>item.dataset.journalFocus===focus);
         (replacement || body.querySelector('[data-journal-focus="activity"]'))?.focus({preventScroll:true});
       }
-      announce(status,states[safe.state]);
+      announce(status,safe.state==="running" && has(activeLabels,receipt.activePhase)?
+        activeLabels[receipt.activePhase]:states[safe.state]);
     }
     function show(receipt){
       if(disposed)return false;

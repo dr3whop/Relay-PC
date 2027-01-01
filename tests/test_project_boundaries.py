@@ -112,13 +112,16 @@ class ProjectBoundaryTests(TestCase):
                        for c,t in self.tokens.items()}
         self.projects = {c:"owner" if c == "pc" else "paired-" + self.actors[c] for c in CLIENTS}
 
-    async def request(self, client, route, payload, on_receive=None):
+    async def request(self, client, route, payload, on_receive=None, *, selection=None):
         origin = LOCAL if client == "pc" else ORIGIN
         path, _, query = route.partition("?")
         headers = {"host":origin.split("//")[1], "origin":origin, "x-relay":"1",
                    "authorization":"Bearer " + self.tokens[client], "content-type":"application/json"}
         if client != "pc":
             headers["tailscale-user-login"] = USER
+        if selection is not None:
+            headers.update({"x-relay-project": selection["project"],
+                            "x-relay-version": str(selection["version"])})
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         if path == "import_snapshot" and isinstance(payload, bytes):
             headers["content-type"] = "application/octet-stream"
@@ -142,8 +145,10 @@ class ProjectBoundaryTests(TestCase):
         body = b"".join(m.get("body", b"") for m in messages[1:])
         return status, body if path == "download" and status == 200 else json.loads(body)
 
-    def api(self, client, route, *, expected=200, data=None, **body):
-        status, result = self.runner.run(self.request(client, route, data if data is not None else body))
+    def api(self, client, route, *, expected=200, data=None, selection=None, **body):
+        status, result = self.runner.run(
+            self.request(client, route, data if data is not None else body, selection=selection)
+        )
         self.assertEqual(status, expected, (client, route, result))
         return result
 
@@ -301,6 +306,70 @@ class ProjectBoundaryTests(TestCase):
         self.assertTrue(self.api("first","download",name=output))
         for other in ("pc", "second"):
             self.api(other,"download",name=output, expected=400)
+
+    def test_personal_gallery_download_is_bound_to_exact_bytes_session_and_selection(self):
+        name = "fixture.mp3"
+        personal = self.r.desk.files / name
+        personal.write_bytes(b"Personal bytes A")
+
+        def revision(selection=None):
+            response = self.api("pc", "media_gallery", selection=selection)
+            return next(row["downloadRevision"] for row in response["items"] if row["name"] == name)
+
+        first = revision()
+        self.assertEqual(self.api("pc", "download", name=name, galleryRevision=first), b"Personal bytes A")
+        personal.write_bytes(b"Personal bytes B")
+        self.api("pc", "download", name=name, galleryRevision=first, expected=400)
+        self.assertEqual(self.api("pc", "download", name=name), b"Personal bytes B")
+        for bad in (None, "", "g" * 64, 12):
+            self.api("pc", "download", name=name, galleryRevision=bad, expected=400)
+        current = revision()
+        self.api("pc", "download", name="../" + name, galleryRevision=current, expected=400)
+        self.api("first", "download", name=name, galleryRevision=current, expected=400)
+
+        owner_token = self.tokens["pc"]
+        try:
+            self.tokens["pc"] = self.r.login("desktop", self.r.pin)["token"]
+            self.api("pc", "download", name=name, galleryRevision=current, expected=400)
+            self.assertEqual(self.api("pc", "download", name=name), b"Personal bytes B")
+        finally:
+            self.tokens["pc"] = owner_token
+
+        other = self.api("pc", "spaces", op="create", version=0, name="Gallery isolation")
+        import space_files
+        owner = self.r.auth("desktop", owner_token)
+        saved = space_files.upload(self.r, owner, other["project"], other["version"], name, b"Project bytes")
+        self.assertEqual(saved, name)
+        self.api("pc", "download", name=name, galleryRevision=current, selection=other, expected=400)
+        self.assertEqual(self.api("pc", "download", name=name, selection=other), b"Project bytes")
+        gallery = self.api("pc", "media_gallery", selection=other)
+        self.assertNotIn("downloadRevision", gallery["items"][0])
+
+        home = self.api("pc", "spaces", op="select", version=other["version"], project="owner")
+        self.api("pc", "download", name=name, galleryRevision=current, selection=home, expected=400)
+        self.assertEqual(self.api("pc", "download", name=name, galleryRevision=revision(home), selection=home),
+                         b"Personal bytes B")
+
+    def test_personal_gallery_thumbnail_is_scoped_and_uses_selected_bytes(self):
+        name = "gallery-image.png"
+        source = self.r.desk.files / name
+        source.write_bytes(raster(color=(10, 20, 30)))
+
+        def revision():
+            return next(row["downloadRevision"] for row in self.api("pc", "media_gallery")["items"]
+                        if row["name"] == name)
+
+        selected = revision()
+        before = self.api("pc", "thumbnail", name=name)
+        self.assertTrue(before["src"].startswith("data:image/"))
+        self.assertEqual(self.api("pc", "thumbnail", name=name, galleryRevision=selected), before)
+        self.api("first", "thumbnail", name=name, galleryRevision=selected, expected=400)
+
+        source.write_bytes(raster(color=(30, 20, 10)))
+        self.api("pc", "thumbnail", name=name, galleryRevision=selected, expected=400)
+        after = self.api("pc", "thumbnail", name=name)
+        self.assertNotEqual(before, after)
+        self.assertEqual(self.api("pc", "thumbnail", name=name, galleryRevision=revision()), after)
 
     def test_upload_download_thumbnail_and_model_lookup_are_scoped(self):
         files = {}

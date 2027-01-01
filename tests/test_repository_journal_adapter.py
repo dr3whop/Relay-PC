@@ -432,3 +432,63 @@ class JournalAdapterTests(TestCase):
         self.assertEqual([attempt["status"] for attempt in receipt["attempts"]], ["failed"] * 4)
         self.assertIn("differ from the baseline", str(receipt["attempts"]))
         self.assertEqual(self.source.read_bytes(), ORIGINAL)
+
+
+    def test_live_phase_distinguishes_retry_draft_from_its_selected_trial(self):
+        task, goal = self.submit_repair()
+        self.assertNotIn("activePhase", self.receipt(goal))
+
+        def observe(phase):
+            receipt = self.receipt(goal)
+            self.assertEqual(receipt["activePhase"], phase)
+            shared = self.core.code_repairs.sanitized_receipt(
+                repository_journal.owner_for(self.pc), goal)
+            self.assertNotIn("activePhase", shared)
+            return receipt
+
+        def generate():
+            receipt = observe("drafting")
+            self.assertEqual(worker.call_count, 1)
+            self.assertEqual(receipt["attempts"][-1]["status"], "claimed")
+            self.assertEqual(receipt["check"]["outcome"], "invalid_output")
+            return CORRECT.decode()
+
+        def trial(*_args, **_kwargs):
+            if worker.call_count == 1:
+                observe("checking_original")
+                return FAIL
+            observe("checking_candidate")
+            raise TimeoutError
+
+        self.studio.steps = ["This is not a Python proposal.", generate]
+        with mock.patch("repository_worker.check_candidate", side_effect=trial) as worker:
+            self.assertTrue(self.core.process_one())
+        self.assertEqual(self.core.job(task["id"])["state"], "failed")
+        failed = self.receipt(goal)
+        self.assertNotIn("activePhase", failed)
+        self.assertEqual(failed["check"]["outcome"], "timed_out")
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+        self.assertFalse((self.profile / "Backups").exists())
+        self.restart()
+        resumed = self.receipt(goal)
+        self.assertNotIn("activePhase", resumed)
+        self.assertEqual(resumed["check"]["outcome"], "timed_out")
+
+    def test_stop_during_drafting_clears_live_phase_and_preserves_original(self):
+        task, goal = self.submit_repair()
+
+        def generate():
+            self.assertEqual(self.receipt(goal)["activePhase"], "drafting")
+            self.call("action", action="cancel", id=task["id"])
+            return CORRECT.decode()
+
+        self.studio.steps = [generate]
+        with mock.patch("repository_worker.check_candidate", return_value=FAIL) as worker:
+            self.assertTrue(self.core.process_one())
+        self.assertEqual(worker.call_count, 1)
+        receipt = self.receipt(goal)
+        self.assertEqual(receipt["state"], "stopped")
+        self.assertEqual(receipt["attempts"][-1]["status"], "cancelled")
+        self.assertNotIn("activePhase", receipt)
+        self.assertEqual(self.source.read_bytes(), ORIGINAL)
+        self.assertFalse((self.profile / "Backups").exists())

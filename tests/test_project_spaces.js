@@ -22,6 +22,12 @@ function fixture(){
       for(const key of Object.keys(nodes))delete nodes[key];
       for(const [,id] of body.matchAll(/\bid="([^"]+)"/g))
         nodes[id]={value:'',focus(){env.focused=id}};
+      if(nodes.spaceForm){
+        nodes.spaceForm.controls=Object.fromEntries(
+          [...body.matchAll(/data-do="(spaceSelect|spaceNew|spaceCreate)"/g)].map(([,op])=>[op,{disabled:false}])
+        );
+        nodes.spaceForm.querySelectorAll=()=>Object.values(nodes.spaceForm.controls);
+      }
     },
     closePop:()=>{env.liveDialog='';env.dialog=null},
     api:async(route,body)=>{calls.push([route,structuredClone(body)]);return env.pending},
@@ -181,4 +187,29 @@ test('project names and notes never render as active markup or actions',async()=
   assert.doesNotMatch(env.dialog.body,/data-do="send"/);
   await act('spaceDelete',note.id);
   assert.doesNotMatch(env.dialog.body,/data-do="send"/);
+});
+
+
+test('a pending note save disables project changes and explains the wait',async()=>{
+  const f=fixture();
+  await f.act('spaceAdd');
+  f.nodes.spaceNote.value='A pending note';
+  let finish;
+  f.env.pending=new Promise(resolve=>{finish=resolve});
+  const saving=f.act('spaceSave');
+  f.env.closePop();
+  await f.act('spacePicker');
+  f.nodes.spaceChoice.value=named;
+  const controls=f.nodes.spaceForm.controls;
+  assert.equal(controls.spaceSelect.disabled,true);
+  assert.equal(controls.spaceNew.disabled,true);
+  assert.match(f.nodes.spacePending.textContent,/Finish saving/);
+  await f.act('spaceSelect');
+  assert.deepEqual(f.calls.map(([route])=>route),['memory']);
+  finish({});
+  await saving;
+  assert.equal(controls.spaceSelect.disabled,false);
+  assert.equal(f.nodes.spacePending.textContent,'');
+  await f.act('spaceSelect');
+  assert.deepEqual(f.calls.at(-2),['spaces',{op:'select',version:0,project:named}]);
 });

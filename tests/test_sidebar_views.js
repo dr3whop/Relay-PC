@@ -9,6 +9,7 @@ const css=readFileSync(join(__dirname,'..','web','style.css'),'utf8');
 const memoryViews=app.slice(app.indexOf('function memory(){'),app.indexOf('function rich('));
 const pendingTurn=app.slice(app.indexOf('let pendingTurn='),app.indexOf('function responseDetails('));
 const navigate=app.slice(app.indexOf('async function navigate('),app.indexOf('async function updateChat('));
+const transferStatus=app.slice(app.indexOf('function clearWorkspaceTransferStatus('),app.indexOf('let uploadController;'));
 const repositoryStatus=app.slice(app.indexOf('function syncRepositoryJobStatus('),app.indexOf('function review('));
 
 function sidebar(analysisReady){
@@ -24,7 +25,8 @@ function sidebar(analysisReady){
       learningPanel={hidden:false};
     }}}
   };
-  const elements={page,compose:{},dock:{appendChild:noop},composeGuidance:{},repositoryJobStatus:{textContent:'Previous task'}};
+  const elements={page,compose:{},dock:{appendChild:noop},composeGuidance:{},repositoryJobStatus:{textContent:'Previous task'},
+    workspaceUploadStatus:{textContent:''},workspaceDownloadStatus:{textContent:''}};
   const sandbox={
     $:id=>id==='learningPanel'?learningPanel:elements[id],
     view:'tasks',current:'',mode:'chat',lastHome:Date.now(),pageGeneration:0,
@@ -40,7 +42,7 @@ function sidebar(analysisReady){
     autoRoute:()=>false,clearLiveAnswer:noop,syncMobileRunActions:noop,syncSidebarSelection:noop,tick:noop,
     notify:message=>assert.fail(message)
   };
-  runInNewContext(memoryViews+pendingTurn+repositoryStatus+navigate,sandbox);
+  runInNewContext(memoryViews+pendingTurn+repositoryStatus+transferStatus+navigate,sandbox);
   return {navigate:sandbox.navigate,status:()=>elements.repositoryJobStatus.textContent,visible:()=>[heading,...panels,...(learningPanel?.hidden?[]:improvements)]};
 }
 

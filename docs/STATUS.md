@@ -23,7 +23,7 @@ The [README](../README.md) distinguishes published v1.0.0 setup from the v1.1.0 
 
 ### Repository repair journal
 
-The opt-in Windows coding journal keeps proposed changes and recovery details scoped to the original PC session in Personal. The Code with Relay form opens a private receipt for review, reconnect and readback. Windows fixtures check durable approval claims, reconnect replay after restart, backup and checkpoint evidence, and read-only reconciliation. See [repository repair journal](BUILD.md#repository-repair-journal).
+The opt-in Windows coding journal keeps proposed changes and recovery details scoped to the original PC session in Personal. The Code with Relay form opens a private receipt for review, reconnect and readback. Refresh the receipt to see whether Relay is writing a candidate, checking the original or testing the candidate. Windows fixtures check durable approval claims, reconnect replay after restart, backup and checkpoint evidence, and read-only reconciliation. See [repository repair journal](BUILD.md#repository-repair-journal).
 
 ### Project Handoff
 
@@ -354,7 +354,7 @@ Personal Auto reports Ora routing passes, checks catalog contracts in a Windows 
 
 ### Workspace media gallery
 
-The PC drawer shows media and exports from the selected project. Downloads and previews use the existing authenticated file route. Remix prepares a draft with an attachment or opens the video-frame picker.
+The PC drawer shows media and exports from the selected project. Personal previews and downloads verify the selected revision. Reopen the gallery if a file changes. Named project downloads check the selected file ID. Remix prepares a draft with an attachment or opens the video-frame picker.
 
 ### Clipboard and screenshot history
 

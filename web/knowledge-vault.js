@@ -19,11 +19,11 @@ function mountKnowledgeVault(root, paired = false) {
   const status = root.querySelector('[data-vault-status]');
   const body = root.querySelector('[data-vault-body]');
   let snapshot, preview, editing, busy=false;
-  let questionId=null;
+  let questionId=null,expansion=0;
   const buttons = (label, action, index='') =>
     '<button type="button" class="secondary" data-vault="'+action+'" data-item="'+esc(index)+'">'+esc(label)+'</button>';
   const citation = (hit) => {
-    if (!active()) return;
+    if(!active()||(paired&&!details.open))return;
     popup('Verified source passage',
       '<h3><bdi>'+esc(hit.name)+'</bdi></h3><p>'+esc(hit.locator.label)+'</p>'+
       '<blockquote dir="auto">'+esc(hit.quote)+'</blockquote>'+
@@ -139,6 +139,7 @@ function mountKnowledgeVault(root, paired = false) {
   let sharedRefresh;
   details.addEventListener('toggle',()=>{
     clearTimeout(sharedRefresh);
+    if(paired)expansion++;
     if(details.open){
       run(refresh);
       if(paired)scheduleSharedRefresh();
@@ -180,8 +181,10 @@ function mountKnowledgeVault(root, paired = false) {
       if(action==='passage'){
         const [p,i]=item.split(':');
         if(paired){
-          const project=snapshot.projects[p], fact=project?.facts[i];
-          if(fact)citation(await call('shared-passage',{project:project.id,id:fact.id}));
+          const project=snapshot.projects[p],fact=project?.facts[i],turn=expansion;
+          if(!details.open||!fact)return;
+          const hit=await call('shared-passage',{project:project.id,id:fact.id});
+          if(turn===expansion)citation(hit);
         }else{
           const fact=snapshot.facts[i];
           if(fact)citation(await api('library',{op:'reopen',id:fact.source,passage:fact.passage}));

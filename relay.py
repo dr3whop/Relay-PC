@@ -2491,7 +2491,11 @@ class Relay:
             return self.progress(name,d,pc,session)
         if name=="thumbnail":
             filename=text(d.get("name"),110)
-            raw=space_files.download(self,session,project,session["_version"],filename) if named else projects.read(self,filename,project)
+            if "galleryRevision" in d:
+                check(pc and project==projects.OWNER,"Open the selected file in Personal on your PC.")
+                raw=media_files.download_gallery_revision(self,session,session["_version"],filename,d["galleryRevision"])
+            else:
+                raw=space_files.download(self,session,project,session["_version"],filename) if named else projects.read(self,filename,project)
             return {"src":image_url(raw,Path(filename).suffix.lower(),thumbnail=True)}
         if name=="link_candidates":
             search=d.get("search","")
@@ -3437,7 +3441,11 @@ def make_app(core, request_restart=None):
             if name=="download":
                 filename=text(d.get("name"),110)
                 project=projects.workspace(scope=="desktop",session)
-                if space_files.is_named(project):
+                if "galleryRevision" in d:
+                    check(scope=="desktop" and project==projects.OWNER,"Open the selected file in Personal on your PC.")
+                    b=await run_in_threadpool(media_files.download_gallery_revision,core,session,session["_version"],
+                                              filename,d["galleryRevision"])
+                elif space_files.is_named(project):
                     b=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
                 elif project==projects.OWNER and Path(filename).suffix.lower() in media_files._GALLERY_VIDEO:
                     b=await run_in_threadpool(media_files.download_personal_video,core,filename)

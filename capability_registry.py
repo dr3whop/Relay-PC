@@ -165,7 +165,7 @@ TOOLS = {
         downstream=('log_doctor', 'bambu_print_studio', 'web')),
     "media_gallery": _tool("List media and exports in the selected PC project gallery, including audio, "
                              "images, videos, print artifacts and Office files.",
-        output="Project name and a bounded list of media names and categories.",
+        output="Project name and a bounded list of media names, categories and optional Personal download revisions.",
         scope="The signed-in PC's selected project. Open the gallery to preview, download or choose an input for Chat.",
         downstream=('audio_mastering', 'image-question', 'bambu_print_studio', 'file')),
     "mesh_satellite_status": _tool(

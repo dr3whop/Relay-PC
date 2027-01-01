@@ -435,6 +435,7 @@ li{margin-bottom:7px}
 .qr{display:block;margin:auto;width:206px;max-width:100%}
 .phone-setup{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .pin{font:600 26px/1.25 Consolas,monospace;text-align:center;letter-spacing:2px}
+.workspace-transfer-status:not(:empty){flex:none;align-self:center;margin:4px 12px;padding:8px 12px;border-radius:8px;background:var(--panel);color:var(--ink);overflow-wrap:anywhere}
 #snack{flex:none;align-self:center;margin:0 12px max(8px,env(safe-area-inset-bottom));background:#1a4037;color:white;font-size:14px;padding:12px 22px;border-radius:14px;box-shadow:0 3px 13px #13292215;max-width:calc(100% - 24px);width:max-content;overflow-wrap:anywhere}
 #mobileRunActions{display:none}
 @media(max-width:1100px){aside{width:224px;padding:0 12px}#page .welcome .hero{min-height:224px;padding-left:29px}#page .welcome .idea{gap:10px;padding:12px}}

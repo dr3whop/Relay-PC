@@ -4,7 +4,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;', '<':'&lt;', '>':
 const I=(k,c='')=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[k]||''}</svg>`;
 const tile=(name,c="")=>`<span class="tile ${c}">${I(name)}</span>`;
 const btn=(name,msg,icon='',cls='secondary',id='')=>`<button type="button" class="${cls}" data-do="${name}" data-id="${esc(id)}">${icon?I(icon):''}${esc(msg)}</button>`;
-const mini=(action,icon,label,id='',extra='')=>`<button type="button" class="icon${extra ? ` ${extra}` : ''}" data-do="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${I(icon)}</button>`;
+const mini=(action,icon,label,id='',extra='',pressed)=>`<button type="button" class="icon${extra ? ` ${extra}` : ''}" data-do="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${I(icon)}</button>`;
 const when=t=>new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const empty=(icon,title,msg,action='')=>`<div class="empty">${tile(icon)}<h3>${title}</h3><p>${msg}</p>${action}</div>`;
 const modes={pdf:['PDF','FileText','Verified PDF copy.'],chat:['Chat','MessageSquare','Ask questions or work with attachments.'],agent:['Agent','Bot','Use calculation and file tools. Review PC actions.'],docx:['Word','FileText','Draft a Word document.'],xlsx:['Excel','FileSpreadsheet','Prepare a spreadsheet from rows of data.'],pptx:['Slides','Presentation','Make a PowerPoint outline with simple slides.'],comfy:['ComfyUI','Image','Prepare a prompt for a trusted workflow.'],launch:['Open app','Monitor','Propose a Windows app launch.']};
@@ -367,7 +367,7 @@ function clearWorkspace(){
   for(const id of ['nav','recent','foot','chips','dialogbody','title','model','snack'])$(id).replaceChildren();
   $('snack').hidden=true;
   desktopWindow=desktopReview=desktopAccess=null;
-  stopUpload();previews.clear();observer?.disconnect();
+  stopUpload();clearWorkspaceTransferStatus();previews.clear();observer?.disconnect();
   voice.cancel();voice.choices?.close();voice.clearReview?.('voice');
   drafts?.leave();editingDraft=false;resetDraft();
   appearance?.sync(null);
@@ -1222,9 +1222,10 @@ async function pickDesktop(){
 const isImage=name=>/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(name);
 const previews=new Map(),artifactPreviews=new Map();
 let observer;
-function imagePreview(name){
+function imagePreview(name,galleryRevision){
   const stamp=data?.files?.find(f=>f.name===name)?.ts;
-  return `<span class="image-preview" data-stamp="${esc(stamp)}" data-preview="${esc(name)}">${I('Image')}</span>`;
+  const revision=galleryRevision?` data-gallery-revision="${esc(galleryRevision)}"`:'';
+  return `<span class="image-preview" data-stamp="${esc(stamp)}" data-preview="${esc(name)}"${revision}>${I('Image')}</span>`;
 }
 function priorFile(name){
   if(!isImage(name))return btn('download',name,'Paperclip','chip cut',name);
@@ -1267,6 +1268,14 @@ async function preview(node){
   if(!name||!ticket||!node.isConnected)return;
   delete node.dataset.preview;
   const key=ticket,stamp=data.files.find(f=>f.name===name)?.ts;
+  const revision=node.dataset.galleryRevision;
+  if(revision){
+    const selected=galleryCache;
+    const src=await api('thumbnail',{name,galleryRevision:revision}).then(r=>r.src).catch(()=>'');
+    if(ticket===key&&node.isConnected&&selected===galleryCache&&liveDialog==='mediaGallery')
+      renderPreview(node,src);
+    return;
+  }
   let cached=previews.get(name);
   if(!cached||(cached.stamp&&stamp&&cached.stamp!==stamp)){
     const result=api('thumbnail',{name}).then(r=>r.src).catch(()=>'');
@@ -1276,7 +1285,11 @@ async function preview(node){
   }
   cached.stamp??=stamp;
   const src=await cached.result;
-  if(ticket!==key||!node.isConnected||previews.get(name)!==cached||!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(src))return;
+  if(ticket!==key||!node.isConnected||previews.get(name)!==cached)return;
+  renderPreview(node,src);
+}
+function renderPreview(node,src){
+  if(!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(src))return;
   const image=document.createElement('img');
   image.addEventListener('load',()=>node.replaceChildren(image),{once:true});
   image.alt='';image.src=src;
@@ -2433,9 +2446,9 @@ function deletableFile(row){
 }
 function fileRows(picking=false,rows=data.files){
   return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
-    ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach to chat',f.name)}
-    ${!picking&&meshArtifact(f.name)?mini('inspectMesh','Layers3','Inspect 3D',f.name):''}
-    ${!picking?mini('download','Download','Download',f.name):''}
+    ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach '+f.name+' to chat',f.name,'',picking?files.includes(f.name):undefined)}
+    ${!picking&&meshArtifact(f.name)?mini('inspectMesh','Layers3','Inspect 3D: '+f.name,f.name):''}
+    ${!picking?mini('download','Download','Download '+f.name,f.name):''}
     ${!picking&&deletableFile(f)?mini('deleteMedia','Trash2','Delete '+f.name+' from Relay Files',f.name,'danger'):''}
     ${!picking&&namedProject()&&f.id?mini('removeFile','Trash2','Remove '+f.name+' from this project',f.id):''}</div>`).join('')+'</div>':
     empty('FolderClosed','No files yet',namedProject()?'Upload a file for use in this project.':'Upload a trusted file or save a draft from a chat.')
@@ -2457,13 +2470,16 @@ function closeGallery(){
   for(const url of galleryURLs)URL.revokeObjectURL(url);
   galleryURLs.clear();
 }
-function galleryRows(items){
+const validGalleryRevision=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+function galleryRows(items,personal){
   const groups=new Map(galleryKinds.map(([kind])=>[kind,[]]));
   for(const [index,item] of items.entries()){
     const group=groups.get(item.kind);
     if(!group)continue;
     const player=item.kind==='audio'||item.kind==='video';
-    const media=item.kind==='images'?imagePreview(item.name):I(galleryKinds.find(row=>row[0]===item.kind)[2]);
+    const revision=personal?item.downloadRevision:undefined;
+    const media=item.kind==='images'&&(!personal||validGalleryRevision(revision))
+      ?imagePreview(item.name,revision):I(galleryKinds.find(row=>row[0]===item.kind)[2]);
     const download=btn('galleryDownload','Download','Download','secondary mini',String(index));
     const remix=item.size>8*1024*1024&&item.kind!=='video'?'':btn('galleryRemix','Remix / Chain','ArrowRight','mini',String(index));
     group.push(`<article class="gallery-card"><div class="gallery-art">${media}</div>
@@ -2482,10 +2498,13 @@ function drawGallery(snapshot){
   popup('Media gallery',`<div id="galleryGrid"><div class="split"><strong>${esc(snapshot.project.name)}</strong>${switcher}</div>${snapshot.html}</div>`,'mediaGallery');
   showPreviews();
 }
+const galleryIdentity=file=>JSON.stringify([file.id??null,file.name,file.size,file.ts]);
+const galleryRevision=file=>JSON.stringify([galleryIdentity(file),file.mediaVersion??null]);
 async function openGallery(){
   if(!data?.pc||!data.workspace)return;
   const scope=data.draftScope,revision=data.workspace.version,project=data.workspace.project;
-  const inventory=data.files.map(f=>[f.name,f.ts,f.size]).join('|');
+  const displayed=new Map(data.files.map(file=>[galleryIdentity(file),galleryRevision(file)]));
+  const inventory=JSON.stringify([...displayed.values()]);
   if(galleryCache?.scope===scope&&galleryCache.key===inventory&&Date.now()-galleryCache.at<15000)
     return drawGallery(galleryCache);
   popup('Media gallery','<p id="galleryGrid" role="status">Loading project media…</p>','mediaGallery');
@@ -2493,17 +2512,38 @@ async function openGallery(){
   const snapshot=await api('media_gallery');
   if(seq!==galleryRequest||liveDialog!=='mediaGallery'||scope!==data.draftScope||
      snapshot.project.id!==project||snapshot.project.version!==revision)return;
-  galleryCache={...snapshot,scope,key:inventory,at:Date.now(),html:galleryRows(snapshot.items)};
+  galleryCache={...snapshot,scope,key:inventory,displayed,at:Date.now(),html:galleryRows(snapshot.items,project==='owner')};
   drawGallery(galleryCache);
 }
 async function galleryAction(action,index,button){
   if(liveDialog!=='mediaGallery'||galleryCache?.scope!==data?.draftScope)return;
-  const item=galleryCache.items[Number(index)],scope=data.draftScope,seq=galleryRequest;
+  const selected=galleryCache,item=selected.items[Number(index)],seq=galleryRequest,session=ticket;
   if(!item)return;
-  if(action==='galleryDownload')return download(item.name);
+  const scope=selected.scope,identity=galleryIdentity(item),expected=selected.displayed.get(identity);
+  const active=()=>ticket===session&&seq===galleryRequest&&selected===galleryCache&&liveDialog==='mediaGallery'&&
+    scope===data?.draftScope&&selected.project.id===data?.workspace?.project&&selected.project.version===data?.workspace?.version;
+  const changed=()=>{galleryCache=null;notify('This file changed or is unavailable. Reopen the gallery and select it again.')};
+  const current=()=>{
+    if(!active())return false;
+    if(expected&&data.files.some(file=>galleryIdentity(file)===identity&&galleryRevision(file)===expected))return true;
+    changed();return false;
+  };
+  const requireRevision=selected.project.id==='owner'&&(action!=='galleryRemix'||item.kind==='video');
+  const revision=requireRevision?item.downloadRevision:undefined;
+  if(!current())return;
+  if(requireRevision&&!validGalleryRevision(revision))return changed();
+  const fresh=await api('media_gallery');
+  if(!current())return;
+  if(fresh.project.id!==selected.project.id||fresh.project.version!==selected.project.version||
+     !fresh.items.some(file=>galleryIdentity(file)===identity&&(!requireRevision||file.downloadRevision===revision)))
+    return changed();
+  const transfer=request=>request.catch(error=>{
+    if(active()){galleryCache=null;throw error}
+  });
+  if(action==='galleryDownload')return transfer(download(item.name,{id:item.id,current,galleryRevision:revision}));
   if(action==='galleryPreview'||item.kind==='video'){
-    const blob=await api('download',{name:item.name,id:item.id});
-    if(seq!==galleryRequest||scope!==data?.draftScope||liveDialog!=='mediaGallery')return;
+    const blob=await transfer(api('download',{name:item.name,id:item.id,...(revision?{galleryRevision:revision}:{})}));
+    if(!current())return;
     const mime=item.kind==='video'?('video/'+(item.name.toLowerCase().endsWith('.webm')?'webm':'mp4')):
       (item.name.toLowerCase().endsWith('.mp3')?'audio/mpeg':'audio/wav');
     if(action==='galleryPreview'){
@@ -3891,7 +3931,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
   if(mode==='live'||v!=='chat'||desktopWindow?.topic!==topic)desktopWindow=null;
   if(v!=='chat'||desktopAccess?.topic!==topic)desktopAccess=null;
   stopScreenCapture();
-  stopUpload();
+  stopUpload();clearWorkspaceTransferStatus();
   voice.cancel();voice.choices?.close();
   closePop();setSidebarOverlay(false);
   $('dock').appendChild($('compose'));$('compose').hidden=true;
@@ -4890,7 +4930,7 @@ function attach(screenshot=false){
   popup(screenshot?'Attach a screenshot':'Attach files',`${screenshot?'<p>Take a screenshot with your device, then paste it into Chat or choose the image file below.</p>':''}${help}
   ${btn('upload','Upload from this device','Upload','primary')}
   ${data.pc&&videoFrame&&['chat','agent'].includes(mode)&&!branchDraft?btn('videoFrame','Choose a video frame','Image'):''}
-  <p id="attachProgress" class="small" role="status" hidden></p>
+  <p id="attachProgress" class="small" role="status" aria-atomic="true"></p>
     ${data.pc&&!namedProject()?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
   <div class="split"><strong>${namedProject()?'Project files':'Relay Files'}</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
   showPreviews();
@@ -5185,12 +5225,23 @@ $('prompt').addEventListener('keydown',e=>{
     submit().catch(e=>notify(e.message))
   }
 });
+function clearWorkspaceTransferStatus(){
+  $('workspaceUploadStatus').textContent='';
+  $('workspaceDownloadStatus').textContent='';
+}
+function workspaceTransferStatus(id){
+  if(view!=='files')return;
+  const page=pageGeneration,session=ticket;
+  return message=>{
+    if(view==='files'&&page===pageGeneration&&session===ticket)$(id).textContent=message;
+  };
+}
 let uploadController;
 function stopUpload(){
   uploadController?.abort();
   uploadController=null;isUploading=false;
   $('uploadStatus').hidden=true;
-  if($('attachProgress'))$('attachProgress').hidden=true;
+  if($('attachProgress'))$('attachProgress').textContent='';
   $('box').classList.remove('file-drop');
   $('send').disabled=busy;
 }
@@ -5223,18 +5274,22 @@ async function uploadFiles(batch,paste=false,imageURL=''){
   if(imageURL&&!personalPC())return notify('Drop a local image file here. Web images need Personal on the online PC.');
   batch=[...new Set(batch)];
   if(isUploading){notify('Wait for the current upload to finish.');return}
-  const justStore=view==='files';
+  const workspaceStatus=workspaceTransferStatus('workspaceUploadStatus'),justStore=Boolean(workspaceStatus);
   if(!justStore&&(desktopMode()||mode==='music')){notify('Switch to Chat or Agent to attach a file.');return}
   if(!justStore&&branchDraft)return notify('Remove the branch history before attaching files.');
   if(!justStore&&$('compose').hidden)return;
   const controller=uploadController=new AbortController();
   const {signal}=controller;
   isUploading=true;$('send').disabled=true;
-  const status=$('uploadStatus');
+  const status=$('uploadStatus'),attachment=liveDialog==='attach'?$('attachProgress'):null;
+  const sameAttachment=()=>attachment&&liveDialog==='attach'&&$('attachProgress')===attachment;
+  let completed=0;
+  if(sameAttachment())$('msg').textContent='';
   try{
     const existing=justStore?0:files.length+pcFiles.request().targets.length;
     const movie=!justStore&&movieRender();
-    if(batch.length+existing+(imageURL?1:0)>(movie?shotFrames.length+1:4))throw Error(movie?movieFileHint:'Attach up to four files in total, including PC files.');
+    if(batch.length+existing+(imageURL?1:0)>(movie?shotFrames.length+1:4))
+      throw Error(justStore?'Upload up to four files at a time.':movie?movieFileHint:'Attach up to four files in total, including PC files.');
     if(batch.some(f=>f.size>8388608))throw Error('Each file must be 8 MB or smaller.');
     if(batch.some(f=>!f.size))throw Error('Choose a nonempty file.');
     const names=await Promise.all(batch.map(f=>uploadName(f,paste)));
@@ -5242,25 +5297,35 @@ async function uploadFiles(batch,paste=false,imageURL=''){
       if(signal.aborted)return;
       status.textContent=imageURL?'Checking web image…':'Uploading '+(i+1)+' of '+batch.length+'…';
       status.hidden=justStore;
-      if(liveDialog==='attach'){
-        $('attachProgress').hidden=false;
-        $('attachProgress').textContent=status.textContent;
-      }
+      workspaceStatus?.(status.textContent);
+      if(sameAttachment())attachment.textContent=status.textContent;
       const result=imageURL?await api('drop_image',{url:imageURL},null,signal):
         await api('upload?name='+encodeURIComponent(names[i]),{},file,signal);
       if(signal.aborted)return;
       if(imageURL&&!isImage(result.name))throw Error('Could not verify the image. Try dragging a saved image file.');
       previews.delete(result.name);
       if(!justStore&&!files.includes(result.name))useFile(result.name);
+      completed++;
     }
-    if(liveDialog==='attach')closePop();
-    if(!liveDialog)notify(justStore?(namedProject()?'Saved to this project.':'Saved to Relay Files.'):'Attached to this message.');
+    if(sameAttachment())closePop();
+    if(justStore)workspaceStatus(completed+' '+(completed===1?'file':'files')+' saved '+(namedProject()?'to this project.':'to Relay Files.'));
+    else if(!liveDialog)notify('Attached to this message.');
   }catch(e){
-    if(!signal.aborted)notify(e.name==='TypeError'?'Upload failed. Check the Relay connection.':e.message);
+    if(!signal.aborted){
+      const detail=e.name==='TypeError'?'Upload failed. Check the Relay connection.':e.message;
+      const partial=completed?completed+' of '+batch.length+' files '+(justStore?'saved. ':'attached. '):'';
+      if(justStore)workspaceStatus(partial+detail);
+      else if(!liveDialog||sameAttachment())notify(partial+detail);
+    }
   }finally{
     if(!signal.aborted){
+      const button=justStore?$('page').querySelector?.('[data-do="upload"]'):null;
+      const returnFocus=button&&document.activeElement===button;
+      const page=pageGeneration,session=ticket;
       stopUpload();
       await refresh(true).catch(e=>notify(e.message));
+      if(returnFocus&&!button.isConnected&&page===pageGeneration&&session===ticket&&document.activeElement===document.body)
+        $('page').querySelector?.('[data-do="upload"]')?.focus({preventScroll:true});
       if(!justStore&&editingDraft)saveDraft();
     }
   }
@@ -5415,11 +5480,13 @@ document.addEventListener('drop',event=>{
   const batch=transferFiles(event.dataTransfer);
   if(batch.length)return uploadFiles(batch);
 });
-async function download(name){
+async function download(name,{id,current=()=>true,galleryRevision}={}){
+  if(!current())return;
   const version=data.files.find(f=>f.name===name)?.mediaVersion;
-  const blob=await api('download',{name});
-  if(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version))return;
+  const blob=await api('download',{name,...(id?{id}:{}),...(galleryRevision?{galleryRevision}:{})});
+  if(!current()||(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version)))return;
   saveDownload(name,blob);
+  return true;
 }
 function saveDownload(name,blob){
   const a=document.createElement('a'),url=URL.createObjectURL(blob);
@@ -5770,7 +5837,15 @@ async function handleActionClick(ev){
       renderName=id;
       $('renderVideo').src=renderURL;
     }
-    if(a==='download')await download(id);
+    if(a==='download'){
+      const status=workspaceTransferStatus('workspaceDownloadStatus');
+      if(!status)return await download(id);
+      status('Preparing '+id+'…');
+      try{
+        status(await download(id)?'Download requested: '+id+'.':'This file changed. Select it again to download.');
+      }catch(error){status('Could not start the download for '+id+'. '+error.message)}
+      return;
+    }
     if(a==='crop')await cropFile(id);
     if(a==='cropSource')await showImageSource(id);
     if(a==='reattach'){
@@ -5804,9 +5879,19 @@ async function handleActionClick(ev){
     }
     if(a==='use'){
       if(view==='files'){await navigate('new');useFile(id);focusPrompt()}
-      else{useFile(id);attach()}
+      else if(liveDialog==='attach'){
+        useFile(id);
+        const attached=files.includes(id);
+        el.setAttribute('aria-pressed',String(attached));
+        el.innerHTML=I(attached?'Check':'Plus');
+        $('msg').textContent='';
+      }else{useFile(id);attach()}
     }
-    if(a==='upload'&&!isUploading&&!busy)$('pick').click();
+    if(a==='upload'){
+      if(isUploading)return notify('Wait for the current upload to finish.');
+      if(busy)return notify('Wait for the current task to finish before uploading.');
+      $('pick').click();
+    }
     if(a==='schedule'&&mode!=='music')schedule();
     if(a==='unschedule'){due=0;closePop();renderComposer()}
     if(a==='setTime'){
