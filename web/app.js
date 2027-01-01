@@ -412,7 +412,17 @@ async function api(route,body={},file=null,signal){
     const r=await fetch('/api/'+route,{method:'POST',credentials:'omit',cache:'no-store',keepalive:ending,signal:req.signal,headers,body:file||JSON.stringify(body)});
     const v=(route==='download'||route==='speak')&&r.ok?await r.blob():await r.json();
     if(req.signal.aborted||ticket!==session)throw Error('Request stopped.');
-    if(r.status===401&&route!=='login')lock();
+    if(r.status===401&&route!=='login'){
+      const message=localRelay?
+        'Your Relay session ended. Enter the connection code from this PC to reconnect.':
+        'Your Relay session ended. Open Pair phone on your PC for a new code.';
+      const focused=document.activeElement,dialog=$('dialog');
+      const focusWasInWorkspace=$('shell').contains(focused)||(dialog.open&&dialog.contains(focused));
+      lock();
+      $('gateError').textContent=message;
+      if(focusWasInWorkspace)$('gateTitle').focus({preventScroll:true});
+      throw Error(message);
+    }
     if(!r.ok){
       const error=Error(v.error||'Could not complete request.');
       if(route.startsWith('project-handoff/'))error.code=v.code;
@@ -484,8 +494,10 @@ async function unlock(code,fromLauncher=false){
     if(data?.pc&&!data.offline&&!namedProject()&&tailnetHost.test(phoneHost||'')){
       phones('https://'+phoneHost);phoneHost=null;
     }
-  }catch(e){$('gateError').textContent=e.message}
-  finally{$('connect').disabled=false}
+  }catch(e){
+    const alert=$('gateError');
+    if(alert.textContent!==e.message)alert.textContent=e.message;
+  }finally{$('connect').disabled=false}
 }
 $('unlock').onsubmit=e=>{
   e.preventDefault();
