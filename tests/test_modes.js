@@ -541,7 +541,7 @@ async function browser(storage = new Map(), workflows = ['scene.json'], withDict
       hasGrant:!!launch.hasGrant,auto:!!launch.auto })
   });
   await new Promise(resolve => setImmediate(resolve)); // Finish the initial unlock and home request.
-  async function click(action, id = '', button={dataset:{do:action,id},isConnected:true}) {
+  async function click(action, id = '', button={dataset:{do:action,id},isConnected:true,closest:()=>null}) {
     await events.click({ target: { closest: () => button } });
     while (pending.length) pending.shift()(); // The dialog close event fires after the click.
   }
@@ -1027,6 +1027,26 @@ test('Word and PowerPoint files stay until their own permanent deletion is confi
   await click('chat','one');
   assert.match(el('page').innerHTML,/File removed from Relay Files/);
   assert.doesNotMatch(el('page').innerHTML,/data-do="retry"|data-do="download"/);
+});
+
+test('Personal Workspace uses the displayed revision and refuses an unverified row',async()=>{
+  const name='Example.docx',revision='a'.repeat(64);
+  const {el,click,calls,server}=await browser(new Map(),[],false,true,{home:{
+    ...projectHome('owner'),files:[{name,size:1024,ts:1,workspaceRevision:revision}]
+  }});
+  await click('files');
+  assert.ok(el('page').innerHTML.includes('data-workspace-revision="'+revision+'"'));
+  const select=workspaceRevision=>click('download',name,{
+    dataset:{do:'download',id:name},isConnected:true,
+    closest:selector=>selector==='[data-workspace-revision]'?{dataset:{workspaceRevision}}:null
+  });
+  const downloads=()=>calls.filter(call=>call.path==='/api/download').map(call=>call.body);
+  await select('');
+  assert.match(el('workspaceDownloadStatus').textContent,/Could not verify/);
+  assert.deepEqual(downloads(),[]);
+  await select(revision);
+  assert.deepEqual(downloads(),[{name,workspaceRevision:revision}]);
+  assert.equal(server.urls.length,1);
 });
 
 test('Permanent deletion requires confirmation of the exact name and displayed version, revoking only matching downloads',async()=>{

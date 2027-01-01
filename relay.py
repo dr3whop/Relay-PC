@@ -634,7 +634,7 @@ class Relay:
                          " ORDER BY state IN ('queued','running','review','applying') DESC,created DESC LIMIT 350",
                          project,project)
 
-    def home(self,is_pc,session=None):
+    def home(self,is_pc,session=None,*,workspace_revisions=False):
         workspace=project_spaces.view(self,session) if is_pc and session and self.desktop_session(session.get("id")) else None
         project=workspace["project"] if workspace else projects.workspace(is_pc,session or {"id":"anonymous"})
         named=space_files.is_named(project)
@@ -649,6 +649,8 @@ class Relay:
         files=space_files.listing(self,project) if named else [f for f in self.desk.listing() if projects.can_read(self,f["name"],project)]
         if personal and workspace and project==projects.OWNER:
             media_files.mark(self,session["id"],files)
+            if workspace_revisions:
+                media_files.mark_workspace_downloads(self,session,workspace["version"],files)
         copies=personal and bool(self.one("SELECT enabled FROM workbook_grant WHERE project='owner'")["enabled"])
         selected_packs=tool_provisioner.enabled(self)
         windows_personal=bool(personal and workspace and not self.offline and sys.platform=="win32")
@@ -2547,7 +2549,7 @@ class Relay:
                 return {"Connection": "This paired browser is connected to Relay."}
             return snapshot(self.desk.root)
         if name=="home":
-            return self.home(pc,session)
+            return self.home(pc,session,workspace_revisions=d.get("workspaceRevisions") is True)
         if name=="thread":
             tid=text(d.get("topic"),64)
             with self.lock:
@@ -3526,6 +3528,10 @@ def make_app(core, request_restart=None):
                     check(scope=="desktop" and project==projects.OWNER,"Open the selected file in Personal on your PC.")
                     b=await run_in_threadpool(media_files.download_gallery_revision,core,session,session["_version"],
                                               filename,d["galleryRevision"])
+                elif "workspaceRevision" in d:
+                    check(scope=="desktop" and project==projects.OWNER,"Open the selected file in Personal on your PC.")
+                    b=await run_in_threadpool(media_files.download_personal_revision,core,session,session["_version"],
+                                              filename,d["workspaceRevision"])
                 elif space_files.is_named(project):
                     b=await run_in_threadpool(space_files.download,core,session,project,session["_version"],filename,d.get("id"))
                 elif project==projects.OWNER and Path(filename).suffix.lower() in media_files._GALLERY_VIDEO:

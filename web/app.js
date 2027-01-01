@@ -2460,7 +2460,7 @@ function deletableFile(row){
     !/^[.]|[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(row.name);
 }
 function fileRows(picking=false,rows=data.files){
-  return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow">${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
+  return rows.length?'<div class="list">'+rows.map(f=>`<div class="listrow"${!picking&&data?.workspace?.project==='owner'?` data-workspace-revision="${esc(f.workspaceRevision||'')}"`:''}>${isImage(f.name)?imagePreview(f.name):tile(/(csv|xlsx|tsv)$/i.test(f.name)?'FileSpreadsheet':soundtrack(f.name)?'Play':'FileText','blue')}<div class="grow"><p class="cut" title="${esc(f.name)}">${esc(f.name)}</p><small>${(f.size/1024).toFixed(1)} KB · ${when(f.ts)}</small></div>
     ${oversizedTrack(f)?'<small>Over 8 MB · Download only</small>':mini('use',files.includes(f.name)&&picking?'Check':'Plus','Attach '+f.name+' to chat',f.name,'',picking?files.includes(f.name):undefined)}
     ${!picking&&meshArtifact(f.name)?mini('inspectMesh','Layers3','Inspect 3D: '+f.name,f.name):''}
     ${!picking?mini('download','Download','Download '+f.name,f.name):''}
@@ -4002,7 +4002,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
     void today?.mount();
   }
   if(v==='tasks')tasks();
-  if(v==='files')filePage();
+  if(v==='files'){filePage();tick(0)}
   if(v==='memory')memory();
   const module={library,recurrences,analysis}[v];
   if(module){
@@ -4013,7 +4013,7 @@ async function navigate(v,topic='',preserve=false,gameId=null){
       if(generation===pageGeneration)notify(error.message);
     });
   }
-  if(['today','tasks','files','memory','library','recurrences','analysis'].includes(v)&&Date.now()-lastHome>1000)tick(0);
+  if(['today','tasks','memory','library','recurrences','analysis'].includes(v)&&Date.now()-lastHome>1000)tick(0);
   if(v==='chat'){
     $('title').textContent='Chat';renderComposer();
     if(visiblePendingTurn())$('compose').hidden=false;
@@ -4375,7 +4375,7 @@ $('quickDeckForm')?.addEventListener('submit',async event=>{
 
 async function refresh(force=false,skipThread=false){
   const seq=++homeRequest,voiceAtRequest=voiceVersion,countAtRequest=++countSequence;
-  const info=await api('home');
+  const info=await api('home',view==='files'&&data?.workspace?.project==='owner'?{workspaceRevisions:true}:{});
   if(!ticket||seq!==homeRequest)return;
   let prev=data;
   if(prev&&(prev.workspace?.project!==info.workspace?.project||prev.workspace?.version!==info.workspace?.version
@@ -5550,11 +5550,11 @@ document.addEventListener('drop',event=>{
   const batch=transferFiles(event.dataTransfer);
   if(batch.length)return uploadFiles(batch);
 });
-async function download(name,{id,current=()=>true,galleryRevision,receiptJob}={}){
+async function download(name,{id,current=()=>true,galleryRevision,receiptJob,workspaceRevision}={}){
   if(!current())return;
   const version=data.files.find(f=>f.name===name)?.mediaVersion;
   const blob=await api('download',{name,...(id?{id}:{}),...(galleryRevision?{galleryRevision}:{}),
-    ...(receiptJob?{receiptJob}:{})});
+    ...(receiptJob?{receiptJob}:{}),...(workspaceRevision?{workspaceRevision}:{})});
   if(!current()||(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version)))return;
   saveDownload(name,blob);
   return true;
@@ -5916,9 +5916,11 @@ async function handleActionClick(ev){
     if(a==='download'){
       const status=workspaceTransferStatus('workspaceDownloadStatus');
       if(!status)return await download(id);
+      const workspaceRevision=el.closest('[data-workspace-revision]')?.dataset.workspaceRevision;
+      if(workspaceRevision==='')return status('Could not verify this file. Reopen Files and check it again.');
       status('Preparing '+id+'…');
       try{
-        status(await download(id)?'Download requested: '+id+'.':'This file changed. Select it again to download.');
+        status(await download(id,{workspaceRevision})?'Download requested: '+id+'.':'This file changed. Select it again to download.');
       }catch(error){status('Could not start the download for '+id+'. '+error.message)}
       return;
     }
