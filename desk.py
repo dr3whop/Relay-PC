@@ -14,6 +14,7 @@ import sys
 import zipfile
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 from maker_assistant import PRINT_TYPES
 from vision_images import IMAGE_TYPES, validate_image
@@ -549,6 +550,11 @@ def calculate(expr):
     return calc(ast.parse(expr.strip(),mode="eval").body)
 
 
+class VerifiedFileSave(NamedTuple):
+    filename: str
+    sha256: str
+
+
 class UnconfirmedFileSave(ValueError):
     def __init__(self):
         super().__init__("The saved file could not be verified. Check Relay Files before trying again.")
@@ -684,8 +690,9 @@ class Desk:
             return dict(kind=kind,name=name,content=prompt,version=version,node=node)
         raise ValueError("Unsupported PC action.")
 
-    def perform(self, plan, *, literal_links=()):
-        """Only called by explicit user approval. Never execute model-produced commands."""
+    def perform(self, plan, *, literal_links=(),
+                on_verified_save: Callable[[VerifiedFileSave], None] | None = None):
+        """Perform an approved action. Never execute model-produced commands."""
         kind=plan["kind"]
         check(not self.offline or kind=="write_file","App launches and workflows are unavailable in offline mode.")
         name=plan["name"]
@@ -699,6 +706,8 @@ class Desk:
             else:
                 raw=make_file(name,plan["content"])
             filename=self.store_verified(name,raw)
+            if on_verified_save is not None:
+                on_verified_save(VerifiedFileSave(filename, hashlib.sha256(raw).hexdigest()))
             return "Created "+filename+" in Relay Files.",filename
         if kind=="open_app":
             check(sys.platform=="win32" and name in APPS, "This action is available on Windows only.")

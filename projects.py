@@ -139,6 +139,24 @@ def read(core, name, project):
         return raw
 
 
+def read_reviewed_document(core, session, filename, job_id):
+    import project_spaces
+
+    unavailable = "The reviewed copy changed or is unavailable. Open its receipt and check the file."
+    with core.lock:
+        version = session["_version"]
+        project_spaces.require_current(core, session, OWNER, version)
+        check(core.one("SELECT 1 FROM jobs WHERE id=? AND project=? AND mode='docx' "
+                       "AND origin='desktop' AND state='done' AND output=?", job_id, OWNER, filename), unavailable)
+        receipt = core.job(job_id)["context"].get("approvedOutput")
+        registered = core.one("SELECT id,revision,sha256 FROM artifacts WHERE name=? AND project=?",filename,OWNER)
+        check(receipt and receipt == registered, unavailable)
+        raw = core.desk.read(filename)
+        check(sha256(raw).hexdigest() == receipt["sha256"], unavailable)
+        project_spaces.require_current(core, session, OWNER, version)
+        return raw
+
+
 class ProjectDesk:
     """Check the job's workspace again at execution, including on retry."""
     def __init__(self,core,project,*,inputs=None):

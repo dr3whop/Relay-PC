@@ -3578,10 +3578,12 @@ function artifactCard(job){
     const office=job.state==='done'&&officeArtifact(job.output);
     if(!office)return '';
     const preview=job.answer?.trim();
+    const action=job.outputReceipt?btn('downloadReceipt','Download '+office,'Download','secondary mini',job.id)
+      :btn('download','Download '+office,'Download','secondary mini',job.output);
     return `<section class="artifact-card" aria-label="${office} file">
       <div class="artifact-title">${office}</div><bdi class="artifact-filename">${esc(job.output)}</bdi>
       ${preview?`<details class="artifact-text"><summary>Preview response</summary><p>${esc(preview.slice(0,600))}</p></details>`:''}
-      <footer>${btn('download','Download '+office,'Download','secondary mini',job.output)}</footer></section>`;
+      <footer>${action}</footer></section>`;
   }
   const label=kind==='diagram'?'Architecture diagram':'SVG outline';
   return '<section class="artifact-card" aria-label="'+label+'"><div class="artifact-title">'+label+'</div>'+
@@ -5548,10 +5550,11 @@ document.addEventListener('drop',event=>{
   const batch=transferFiles(event.dataTransfer);
   if(batch.length)return uploadFiles(batch);
 });
-async function download(name,{id,current=()=>true,galleryRevision}={}){
+async function download(name,{id,current=()=>true,galleryRevision,receiptJob}={}){
   if(!current())return;
   const version=data.files.find(f=>f.name===name)?.mediaVersion;
-  const blob=await api('download',{name,...(id?{id}:{}),...(galleryRevision?{galleryRevision}:{})});
+  const blob=await api('download',{name,...(id?{id}:{}),...(galleryRevision?{galleryRevision}:{}),
+    ...(receiptJob?{receiptJob}:{})});
   if(!current()||(version&&!data.files.some(f=>f.name===name&&f.mediaVersion===version)))return;
   saveDownload(name,blob);
   return true;
@@ -5904,6 +5907,11 @@ async function handleActionClick(ev){
       renderURL=URL.createObjectURL(new Blob([clip],{type:'video/mp4'}));
       renderName=id;
       $('renderVideo').src=renderURL;
+    }
+    if(a==='downloadReceipt'){
+      const job=topicData.find(row=>row.id===id&&row.topic===current&&row.state==='done'&&row.outputReceipt);
+      if(job)await download(job.output,{receiptJob:id});
+      return;
     }
     if(a==='download'){
       const status=workspaceTransferStatus('workspaceDownloadStatus');

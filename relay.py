@@ -28,7 +28,7 @@ from starlette.requests import Request
 from starlette.responses import Response, JSONResponse, StreamingResponse, HTMLResponse
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
-from desk import APPS, Desk, SIZES, UnconfirmedFileSave, check
+from desk import APPS, Desk, SIZES, UnconfirmedFileSave, VerifiedFileSave, check
 from status import snapshot
 from speech import MAX_BYTES as MAX_AUDIO_BYTES, MODEL as SPEECH_MODEL, transcribe
 from voice_service import VoiceService
@@ -466,6 +466,8 @@ class Relay:
                     if restore["backup"]:
                         receipt+=f" Original in Relay Backups as {restore['backup']}."
                     r["error"]=" ".join(filter(None,(r["error"],receipt)))
+            if r["state"] == "done" and r["output"] and meta.get("approvedOutput"):
+                r["outputReceipt"] = True
             if r["state"] == "done" and meta.get("toolResult"):
                 r["toolResult"] = meta["toolResult"]
             if meta.get("removedMedia"):
@@ -603,6 +605,11 @@ class Relay:
     def register_artifact(self,name,project,sha256):
         with self.lock:
             projects.register(self.db,name,project,sha256)
+
+    def _register_reviewed_save(self, filename: str, project: str, saved: VerifiedFileSave):
+        if saved.filename != filename or hashlib.sha256(self.desk.read(filename)).hexdigest() != saved.sha256:
+            raise UnconfirmedFileSave()
+        self.register_artifact(saved.filename, project, saved.sha256)
 
     def upload(self,name,content,project):
         with self.lock:
@@ -2833,17 +2840,44 @@ class Relay:
                             check("artifact" not in source or current==source["artifact"],
                                   "The source changed after review. Attach the current file.")
                             projects.ProjectDesk(self,projects.OWNER,inputs=[source]).read(source["name"])
+                        plan = job["plan"]
+                        mode = job["mode"]
+                        extension = Path(plan["name"]).suffix.lower()
+                        links = ()
                         if link_review is not None:
                             from presentation_media import confirmed_links
 
-                            links=confirmed_links(self,session,self.job(jid),link_review)
-                            status,filename=self.desk.perform(job["plan"],literal_links=links)
+                            links = confirmed_links(self, session, self.job(jid), link_review)
+                        verify_save = (pc and project == projects.OWNER and job["origin"] == "desktop"
+                                       and kind == "write_file" and (mode, extension) in {
+                                           ("docx", ".docx"), ("xlsx", ".xlsx"), ("pptx", ".pptx"), ("agent", ".txt"),
+                                       })
+                        verified_saves: list[VerifiedFileSave] = []
+                        if verify_save:
+                            status,filename=self.desk.perform(
+                                plan,literal_links=links,on_verified_save=verified_saves.append)
+                            if not filename or len(verified_saves) != 1:
+                                raise UnconfirmedFileSave()
+                            self._register_reviewed_save(filename, project, verified_saves[0])
+                        elif links:
+                            status,filename=self.desk.perform(plan,literal_links=links)
                         else:
-                            status,filename=self.desk.perform(job["plan"])
+                            status,filename=self.desk.perform(plan)
                         if filename:
-                            self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())
+                            if not verify_save:
+                                self.register_artifact(filename,project,hashlib.sha256(self.desk.read(filename)).hexdigest())
                             # Keep the new copy protected until this approval finishes.
-                            self.update(jid,output=filename)
+                            fields = {"output": filename}
+                            if verify_save and mode == "docx":
+                                context = self.job(jid)["context"]
+                                receipt = self.one(
+                                    "SELECT id,revision,sha256 FROM artifacts WHERE name=? AND project=?",
+                                    filename, project)
+                                if not receipt or receipt["sha256"] != verified_saves[0].sha256:
+                                    raise UnconfirmedFileSave()
+                                context["approvedOutput"] = receipt
+                                fields["context"] = json.dumps(context)
+                            self.update(jid,**fields)
                 if d.get("allowChat") is True:
                     with self.lock:
                         live=self.grants.get((session["id"],job["topic"]))
@@ -3483,7 +3517,12 @@ def make_app(core, request_restart=None):
             if name=="download":
                 filename=text(d.get("name"),110)
                 project=projects.workspace(scope=="desktop",session)
-                if "galleryRevision" in d:
+                if "receiptJob" in d:
+                    check(d.keys() == {"name", "receiptJob"} and scope=="desktop" and project==projects.OWNER,
+                          "Open the reviewed copy in Personal on your PC.")
+                    b=await run_in_threadpool(projects.read_reviewed_document,core,session,filename,
+                                              text(d["receiptJob"],64))
+                elif "galleryRevision" in d:
                     check(scope=="desktop" and project==projects.OWNER,"Open the selected file in Personal on your PC.")
                     b=await run_in_threadpool(media_files.download_gallery_revision,core,session,session["_version"],
                                               filename,d["galleryRevision"])
