@@ -401,6 +401,35 @@ class ProjectBoundaryTests(TestCase):
         for other in ("pc", "second"):
             self.api(other,"download",name=output, expected=400)
 
+    def test_reviewed_word_download_rejects_same_name_replacement(self):
+        from hashlib import sha256
+
+        def approved(content):
+            ticket = self.api("pc","submit",mode="docx",prompt="Prepare a project note.",saveCopy=False)
+            self.model.steps.append(content)
+            self.assertTrue(self.r.process_one())
+            job = self.r.job(ticket["id"])
+            self.assertEqual(job["state"],"review")
+            self.api("pc","action",id=job["id"],action="approve")
+            return self.r.job(job["id"])
+
+        first = approved("Original reviewed report")
+        second = approved("Other valid report")
+        row, = self.api("pc","thread",topic=first["topic"])["messages"]
+        self.assertIs(row["outputReceipt"],True)
+        receipt = first["context"]["approvedOutput"]
+        raw = self.r.desk.read(first["output"])
+        self.assertEqual(sha256(raw).hexdigest(),receipt["sha256"])
+        request = {"name": first["output"], "receiptJob": first["id"]}
+        self.assertEqual(self.api("pc","download",**request),raw)
+        self.api("first","download",expected=400,**request)
+        self.api("pc","download",expected=400,**dict(request,receiptJob=second["id"]))
+        alternate = self.r.desk.read(second["output"])
+        self.assertNotEqual(raw,alternate)
+        (self.r.desk.files / first["output"]).write_bytes(alternate)
+        self.api("pc","download",expected=400,**request)
+        self.assertEqual(self.api("pc","download",name=first["output"]),alternate)
+
     def test_personal_gallery_download_is_bound_to_exact_bytes_session_and_selection(self):
         name = "fixture.mp3"
         personal = self.r.desk.files / name
