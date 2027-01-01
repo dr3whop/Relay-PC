@@ -1,6 +1,6 @@
 """Exercise Relay with simulated services. Never publish logs or test inputs."""
 from collections import Counter
-from contextlib import chdir, redirect_stderr, redirect_stdout
+from contextlib import chdir, contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 from hashlib import sha256
 from importlib import metadata
@@ -69,16 +69,87 @@ def summarize(required_ids, discovered_ids, outcomes):
                 incomplete=incomplete, results=results)
 
 
+def emit_python_timing(required, names, result, discovery_ns, execution_ns):
+    """Summarize existing unittest durations without emitting raw test labels."""
+    static_ids = {name for name in required if len(name) <= 160 and
+                  re.fullmatch(r"tests(?:\.[A-Za-z_][A-Za-z_0-9]*)+\.test_[A-Za-z_0-9]+", name)}
+    static_modules = {name.rsplit(".", 2)[0] for name in static_ids}
+    discovered = Counter(names)
+    durations = {}
+    duplicates = set()
+    for label, seconds in getattr(result, "collectedDurations", ()):
+        if not isinstance(label, str) or len(label) > 322 or not 0 <= seconds < 10**8:
+            continue
+        method, separator, rest = label.partition(" (")
+        if not separator or not rest.endswith(")"):
+            continue
+        test_id = rest[:-1]
+        module, _, actual_method = test_id.rsplit(".", 2) if test_id.count(".") >= 2 else ("", "", "")
+        if (method != actual_method or module not in static_modules or discovered[test_id] != 1
+                or not re.fullmatch(r"tests(?:\.[A-Za-z_][A-Za-z_0-9]*)+\.test_[A-Za-z_0-9]+", test_id)):
+            continue
+        if test_id in durations:
+            duplicates.add(test_id)
+        durations[test_id] = int(seconds * 10**9)
+    modules = Counter()
+    tests = {}
+    for test_id, ns in durations.items():
+        if test_id in duplicates:
+            continue
+        modules[test_id.rsplit(".", 2)[0]] += ns
+        if test_id in static_ids:
+            tests[test_id] = ns
+
+    def slowest(items):
+        return [[label, ns // 1_000_000] for label, ns in
+                sorted(items.items(), key=lambda item: (-item[1], item[0]))[:10]]
+
+    covered = sum(modules.values())
+    payload = dict(event="relay_python_slow_tests_v1", discovery_ms=discovery_ns // 1_000_000,
+                   execution_ms=execution_ns // 1_000_000, discovered_cases=len(names),
+                   timed_cases=len(durations) - len(duplicates), covered_case_ms=covered // 1_000_000,
+                   unattributed_ms=(execution_ns - covered) // 1_000_000 if covered <= execution_ns else None,
+                   slow_modules=slowest(modules), slow_tests=slowest(tests))
+    print(json.dumps(payload, separators=(",", ":")), flush=True)
+
+
 def run_python(required):
+    diagnose = os.getenv("RELAY_CHECK_PYTHON_TIMINGS") == "1"
+
+    @contextmanager
+    def optional_clock():
+        nonlocal diagnose
+        try:
+            yield
+        except Exception:
+            diagnose = False
+
     loader = unittest.TestLoader()
     with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        if diagnose:
+            with optional_clock():
+                start = perf_counter_ns()
         suite = loader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+        if diagnose:
+            with optional_clock():
+                discovery_ns = perf_counter_ns() - start
         names = list(test_ids(suite))
         result = Checks()
+        if diagnose:
+            with optional_clock():
+                start = perf_counter_ns()
         suite.run(result)
+        if diagnose:
+            with optional_clock():
+                execution_ns = perf_counter_ns() - start
     summary = summarize(required, names, result.outcomes())
     if loader.errors or not result.wasSuccessful() or len(names) != result.testsRun:
         summary["ok"] = False
+    if diagnose:
+        try:
+            emit_python_timing(required, names, result, discovery_ns, execution_ns)
+        except Exception:
+            pass  # Optional diagnostics never decide the check result.
     return summary
 
 
