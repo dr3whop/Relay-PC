@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Check phase timings
+
+The check command prints separate elapsed times for dependency checks, Python and Node. See [timing fields and limits](BUILD.md#check-phase-timings). All existing checks remain required.
+
 ### Chat summaries of an existing file
 
 A chat-only summary with one quoted source can now use the exact readable file in Personal. Scripted tests check the input delivered to the model, refusals and additional actions. They do not establish summary accuracy. See [chat summary checks](BUILD.md#chat-summaries-of-a-quoted-source).
