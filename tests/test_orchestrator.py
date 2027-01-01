@@ -637,6 +637,48 @@ class Jobs(TestCase):
         with self.assertRaisesRegex(ValueError, "couldn't find"):
             resolve('Read "missing rates.txt" and notes.txt')
 
+    def test_chat_summary_named_input_uses_only_readable_exact_source(self):
+        self.core.upload("plan.txt", b"Excluded suffix", "owner")
+        full = self.core.upload("May plan.txt", b"Verified marker", "owner")
+        for prompt in (
+            'Write a summary of "MAY PLAN.txt" in chat only.',
+            "Write a brief overview of “May plan.txt” with dates and the status in chat only.",
+            "Write a short summary of `May plan.txt` in chat only!",
+        ):
+            with self.subTest(prompt=prompt), mock.patch("orchestrator._semantic_utility", return_value=None) as semantic:
+                row = self.finish(self.submit(prompt), "Summary.")
+                self.assertEqual((row["mode"], row["files"], row["prompt"]), ("chat", [full], prompt))
+                messages, tools = self.studio.requests[-1]
+                self.assertIn("Verified marker", str(messages))
+                self.assertNotIn("Excluded suffix", str(messages))
+                self.assertFalse(tools or row["output"] or row["plan"])
+                semantic.assert_not_called()
+
+    def test_chat_summary_unavailable_input_requires_attachment_before_generation(self):
+        other = self.core.upload("plan.txt", b"Suffix", "owner")
+        hidden = self.core.desk.store("June plan.txt", b"Hidden", upload=True)
+        self.core.register_artifact(hidden, "paired-fixture", sha256(b"Hidden").hexdigest())
+        for name, selected in (("June plan.txt", []), ("July plan.txt", []), ("July plan.txt", [other])):
+            with self.subTest(name=name, selected=selected), self.assertRaisesRegex(ValueError, "attach"):
+                self.submit(f'Write a short summary of "{name}" in chat only.', files=selected)
+        self.assertFalse(self.studio.requests)
+        self.assertFalse(self.core.many("SELECT id FROM jobs"))
+
+    def test_chat_summary_preserves_explicit_selection_and_other_actions(self):
+        full = self.core.upload("May plan.txt", b"Selected marker", "owner")
+        for prompt, selected in (
+            ('Write a summary of "May plan.txt" in chat only.', [full]),
+            ('Write a summary of "May plan.txt" and save the result in chat only.', []),
+            ('Write a summary of "May plan.txt" and open Calculator in chat only.', []),
+            ('Write a summary of "May plan.txt" with dates and open Calculator in chat only.', []),
+            ('Write a summary of "May plan.txt".', []),
+        ):
+            with self.subTest(prompt=prompt):
+                row = self.finish(self.submit(prompt, files=selected), "Draft.")
+                self.assertEqual((row["mode"], row["files"]), ("agent", selected))
+                self.assertTrue(self.studio.requests[-1][1])
+                self.assertFalse(row["output"] or row["plan"])
+
     def test_terminal_chat_only_writing_disables_agent_tools(self):
         for prompt in (
             "Write a single report.py+notes.txt in chat only.",
@@ -662,10 +704,8 @@ class Jobs(TestCase):
             ('Write a short letter.txt with the heading "in chat only".', []),
             ("Write a short letter.txt.\n> in chat only.", []),
             ("Write a summary of notes.txt in chat only.", []),
-            ('Write a summary of "notes.txt" in chat only.', []),
             ('Write a short letter.txt summarizing "notes.txt" in chat only.', []),
             ("Write a document about 'reading notes.txt' in chat only.", []),
-            ("Write a summary of `reading notes.txt` in chat only.", []),
             ("Write a report using the existing document in chat only.", []),
             ("Write a letter.txt and save it in chat only.", []),
             ("Write a short letter.txt in chat only.", [notes]),
@@ -675,6 +715,13 @@ class Jobs(TestCase):
                 self.assertEqual(row["mode"], "agent")
                 self.assertTrue(self.studio.requests[-1][1])
                 self.assertFalse(row["output"] or row["plan"])
+
+        row = self.finish(self.submit('Write a summary of "notes.txt" in chat only.'), "Draft.")
+        self.assertEqual((row["mode"], row["files"]), ("chat", [notes]))
+        self.assertIn("Fixture source marker", str(self.studio.requests[-1][0]))
+        self.assertFalse(self.studio.requests[-1][1])
+        with self.assertRaisesRegex(ValueError, "attach"):
+            self.submit("Write a summary of `reading notes.txt` in chat only.")
 
         for prompt in (
             "Find notes.txt in Relay Files in chat only.",

@@ -40,6 +40,14 @@ Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tes
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Chat summaries of a quoted source
+
+A request to write a summary can look like a new writing task and reach Agent without its input. In `orchestrator._decide`, check the existing Agent decision for a single quoted summary or overview input with a final chat-only instruction. `_chat_summary_source` returns a supported filename or no match. Keep linked, research, targeted, profile and draft requests on their existing paths. Share `_other_writing_action` with `_terminal_chat_writing` to exclude additional operations.
+
+For a match without attachments, return the existing file decision. Under the submission lock, `source_files` checks the full quoted name against readable inventory. Missing and denied names receive the same guidance before generation. An explicit selection must include the requested name and keeps its existing route. No new capability, permission or model is needed.
+
+Run `python -E -s -B -m unittest tests.test_orchestrator`. Check attached and detached cases with distinct markers for the long name and its suffix. Check absent, inaccessible and mismatched sources before generation. Verify compound requests still use their previous route. In disposable Chrome, compare the rendered summary with the selected source separately from file selection. Revert the summary decision and its tests together to roll back, retaining exact filename matching.
+
 ## Quoted source names in Relay Files
 
 When the PC request already calls for a file lookup, `orchestrator.source_files` receives the source prompt, mode and existing attachments. Explicit attachments take precedence. Otherwise filter inventory through `projects.can_read` and the existing mode restrictions. For quoted names with a supported extension, compare the entire name using case folding. Remove resolved spans from the text used for loose matching so a shorter suffix cannot add another source. Keep unquoted references available for mixed requests. An unavailable name stops submission without revealing whether a private file exists. Ambiguous names require an explicit attachment.
