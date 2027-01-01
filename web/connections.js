@@ -116,7 +116,17 @@ function setupConnections(ready=()=>true){
     </fieldset>`;
   }
 
-  function repository(r,editable,codeOnly){
+  function manifestForm(){
+    return `<fieldset class="stack"><legend>Inspect selected files</legend>
+      <label>Two to four relative Python paths, one per line
+        <textarea id="connectionManifestPaths" rows="4" maxlength="1800"></textarea>
+      </label>
+      ${action('git-manifest','Read file manifest','FileText')}
+      <div id="connectionManifestResult" role="status"></div>
+    </fieldset>`;
+  }
+
+  function repository(r,editable,codeOnly,manifestAvailable){
     return `<div>${back(codeOnly)}</div>
       <div><p><strong>Local Git · <bdi>${esc(r.target)}</bdi></strong></p>
         <p class="small">${editable?'Working files writable':'Read only'} · Checked ${stamp(r.last_access)}</p>
@@ -124,6 +134,7 @@ function setupConnections(ready=()=>true){
         ${r.commit?`<p><code>${esc(r.commit)}</code></p>`:'<p class="small">No local commit ID for this branch.</p>'}
       </div>
       ${editable?codeForm():coding()?'<p class="hint">To code here, grant read and write access to a repository on a branch with at least one commit.</p>':''}
+      ${manifestAvailable?manifestForm():''}
       <p class="small">Local pointers only. Relay did not fetch remotes, verify objects or check unsaved changes.</p>
       ${r.refs.length?`<details ${editable?'':'open'}><summary>Local branches${r.truncated?' · First '+r.refs.length:''}</summary>
         ${r.refs.map(ref=>`<p><bdi>${esc(ref.name)}</bdi> · <code>${esc(ref.commit.slice(0,12))}</code></p>`).join('')}</details>`:''}`;
@@ -137,7 +148,7 @@ function setupConnections(ready=()=>true){
     popup(codeOnly?'Code with Relay':'Connections','<div><div class="hint" id="connectionGitStatus" role="status"></div>'+
       '<div class="stack" id="connectionPanel" tabindex="-1"></div></div>','connections');
     const panel=$('connectionPanel'),gitStatus=$('connectionGitStatus');
-    let rows=[], roots=[], pending=false, inspected=null, submission=null;
+    let rows=[], roots=[], pending=false, inspected=null, submission=null, manifestRoot=null;
     function sameChat(){
       if(seq!==generation||session!==ticket||!data?.pc||
          version!==data.workspace?.version||project!==data.workspace?.project)return false;
@@ -302,6 +313,30 @@ function setupConnections(ready=()=>true){
       finally{pending=false;form.disabled=false}
     }
 
+    async function readManifest(){
+      if(!manifestRoot||codeOnly||project!=='owner')return;
+      const paths=$('connectionManifestPaths'),result=$('connectionManifestResult');
+      const selection=paths.value;
+      const files=selection.split(/\r?\n/).map(path=>path.trim()).filter(Boolean);
+      result.textContent='';
+      if(files.length<2||files.length>4){
+        result.textContent='Enter two to four relative Python paths.';
+        return;
+      }
+      pending=true;
+      try{
+        const snapshot=await api('connections',{op:'git-manifest',...context,...manifestRoot,files});
+        if(!active()||paths.value!==selection)return;
+        if(snapshot.kind!=='observed_snapshot')throw Error('File manifest unavailable.');
+        result.innerHTML=`<p>Observed snapshot · <bdi>${esc(snapshot.branch)}</bdi> · <code>${esc(snapshot.commit)}</code></p>
+          <ul>${snapshot.files.map(file=>`<li><bdi>${esc(file.path)}</bdi> · ${esc(file.bytes)} bytes · SHA-256 <code>${esc(file.sha256)}</code></li>`).join('')}</ul>`;
+      }catch(error){
+        if(active()&&paths.value===selection)result.textContent=error.message||'Could not read the file manifest.';
+      }finally{
+        pending=false;
+      }
+    }
+
     async function run(op,index,file){
       if(!active()||pending)return;
       if(op.startsWith('mcp-'))return mcpAction(op.slice(4));
@@ -309,6 +344,7 @@ function setupConnections(ready=()=>true){
       if(op.startsWith('local-api-'))return localApiAction(op.slice(10));
       if(op==='pick'||op==='grant'||op==='self')return connect(op);
       if(op==='code')return startCode();
+      if(op==='git-manifest')return readManifest();
       const row=rows[index],root=roots[index];
       if(op==='import')return $('connectionFile').click();
       if(op==='upload'){
@@ -319,7 +355,7 @@ function setupConnections(ready=()=>true){
       if((op==='preview'||op==='disconnect')&&!row)return;
       if(op==='git'&&root?.full!==false)return;
       pending=true;
-      inspected=submission=null;
+      inspected=submission=manifestRoot=null;
       $('msg').textContent='';
       const gitButtons=op==='git'?[...(panel.querySelectorAll?.('button[data-connection]:enabled')||[])]:null;
       let retryGit=false;
@@ -339,7 +375,9 @@ function setupConnections(ready=()=>true){
           if(result.id!==root.id)throw Error('Folder access changed. Check the '+(codeOnly?'Folders':'Connections')+' list.');
           if(coding()&&root.write===true&&result.branch&&!result.detached&&result.commit)
             inspected={root:root.id,branch:result.branch,commit:result.commit};
-          show(repository(result,!!inspected,codeOnly));
+          if(!codeOnly&&project==='owner'&&result.branch&&!result.detached&&result.commit)
+            manifestRoot={root:root.id,branch:result.branch,commit:result.commit};
+          show(repository(result,!!inspected,codeOnly,!!manifestRoot));
           if(inspected&&handoff){
             $('repoGoal').value=handoff.goal;
             $('repoGoal').readOnly=true;
@@ -374,7 +412,12 @@ function setupConnections(ready=()=>true){
       if(button&&!button.disabled&&panel.contains(button))return run(button.dataset.connection,button.dataset.index);
     });
     panel.addEventListener('input',event=>{
-      if(!active()||!inspected)return;
+      if(!active())return;
+      if(event.target===$('connectionManifestPaths')){
+        $('connectionManifestResult').textContent='';
+        return;
+      }
+      if(!inspected)return;
       const save=$('repoSave');
       if(event.target!==save)save.checked=false;
       save.disabled=Boolean(handoff)||$('repoJournal')?.checked===true||!$('repoTest').value.trim();

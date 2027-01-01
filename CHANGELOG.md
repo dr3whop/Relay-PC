@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Connections.** Inspect a read-only manifest for two to four explicitly selected Python files using the current chat's existing folder grant.
+
 - **Chat.** Keep the most recent decoded draft when the model response times out during a read. Preserve indentation and the failed status without retrying automatically.
 
 - **Checks.** Print dependency, Python and Node durations in milliseconds so slow phases can be identified without changing test requirements or the saved report format.

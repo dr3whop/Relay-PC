@@ -2,6 +2,12 @@
 
 [Status](STATUS.md) · [Roadmap](PLAN.md) · [First build](FIRST_BUILD.md) · [Tools and downloads](RESOURCES.md) · [Contributing](../CONTRIBUTING.md)
 
+## Selected-file manifest
+
+Connections operation `git-manifest` takes the original root and chat or draft locator, branch and commit from **Inspect Git**, and two to four distinct relative Python paths. `repository_manifest.inspect` uses the authenticated Personal workspace version and the existing actor-scoped grant. It checks regular-file sizes before reading, budgets two passes independently at 24,000 bytes, compares the exact selected bytes and revalidates the selected metadata, grant, root, branch and HEAD before returning a private observed snapshot. Only relative paths, byte counts and digests are returned. External edits remain possible after the final observation. The manifest carries no save authority and the native editor and repair journal use their existing paths.
+
+Run `python -E -s -B -m unittest tests.test_repository_manifest` and `node --test tests/test_connections.js`. To roll back, remove the Connections action and its dispatcher and reader together. There is no state migration.
+
 ## Repository repair journal
 
 In `code_repair_journal.Journal._receipt`, private `requirementCoverage` references the goal and criteria in order. Only a finished trial for the reviewed candidate supplies check evidence. A criterion can end with one space and `[selected-test:checks.test_maths.py]` to cite the already selected `checks/test_maths.py`. Compare the dotted spelling with the frozen scope and require a passing unittest on the same manifest. The annotation never opens a path, selects tests or proves an individual requirement. Missing, ambiguous or mismatched links remain unverified. A stale scope retains historical results only. Shared summaries omit coverage.

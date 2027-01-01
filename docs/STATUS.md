@@ -15,6 +15,8 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 | Ask what share of the total extra grams came from the parts tray | The source rows give 66 of 90 g, or 73.3%. The tray itself went 27.5% over its own plan. |
 | Pair another browser | It starts with its own workspace. Previous chats, files and notes remain accessible on the PC. |
 
+Connections can show a read-only observed manifest for two to four selected Python files in a repository already granted to the current Personal chat. See [selected-file manifest](BUILD.md#selected-file-manifest).
+
 ## Implementation checkpoint
 
 ### Chat draft recovery
