@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from desk import check
@@ -170,7 +170,7 @@ _SERVICES = {
     "LM Studio": (1234, "/v1/models", "data", list, "Start the local server in LM Studio and load the Relay model."),
     "Ollama": (11434, "/api/tags", "models", list, "Start Ollama and pull a supported local model."),
     "ComfyUI": (8188, "/system_stats", "system", dict, "Start ComfyUI and check its Models folder."),
-    "ACE Music": (23765, "/identity", "service", str, "Start the configured ACE Music worker from Media Studio."),
+    "ACE Music": (23765, "/api/identity", "service", str, "Start the configured ACE Music worker from Media Studio."),
 }
 
 
@@ -180,6 +180,15 @@ def probe_services(names=None):
     for name, (port, path, key, shape, hint) in _SERVICES.items():
         if names is not None and name not in names:
             continue
+        if name == "ComfyUI":
+            from comfy_runtime import external_port
+
+            try:
+                port = external_port()
+            except ValueError:
+                rows.append(dict(name=name, port=None, ready=False, status="invalid_port",
+                                 hint="Check the configured external ComfyUI port."))
+                continue
         try:
             with opener.open(f"http://127.0.0.1:{port}{path}", timeout=1) as reply:
                 payload = reply.read(512_001)
@@ -192,9 +201,18 @@ def probe_services(names=None):
             if ready and name in ("LM Studio", "Ollama"):
                 field = "id" if name == "LM Studio" else "name"
                 ready = all(isinstance(item, dict) and isinstance(item.get(field), str) for item in data[key])
-        except (OSError, ValueError):
-            ready = False
-        rows.append(dict(name=name, port=port, ready=ready, hint=hint))
+            status = "responded" if ready else "unexpected"
+        except (HTTPError, ValueError, RecursionError):
+            status = "unexpected"
+        except OSError as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            if isinstance(cause, ConnectionRefusedError):
+                status = "refused"
+            elif isinstance(cause, TimeoutError):
+                status = "timeout"
+            else:
+                status = "unconfirmed"
+        rows.append(dict(name=name, port=port, ready=status == "responded", status=status, hint=hint))
     return rows
 
 
@@ -228,12 +246,32 @@ def pack_readiness(core, selected):
     windows = os.name == "nt"
     media = [packages("Media processing", ("av",))]
     if "media" in selected and not (core.offline or os.getenv("RELAY_OFFLINE") == "1"):
-        for service in probe_services(("ComfyUI", "ACE Music")):
-            detail = ("Compatible local API responded. Models and jobs were not tested" if service["ready"]
-                      else "Compatible local API did not respond")
-            media.append(dict(label=service["name"], detail=detail))
+        from comfy_runtime import stock_endpoint_status
+
+        external, ace = probe_services(("ComfyUI", "ACE Music"))
+        port, stock = stock_endpoint_status()
+        statuses = {
+            "responded": "Compatible local API responded. Models and jobs were not tested.",
+            "refused": "Connection refused.",
+            "timeout": "The endpoint did not respond in time.",
+            "unexpected": "The response did not confirm compatibility.",
+            "unconfirmed": "The endpoint could not be verified.",
+            "invalid_port": "Invalid port setting.",
+            "setup": "Set a valid local ComfyUI installation folder.",
+        }
+        stock_detail = statuses[stock]
+        if stock == "refused":
+            stock_detail += " Relay can try to start the worker when a render is queued."
+        for label, number, detail in (
+            ("External ComfyUI workflow endpoint", external["port"], statuses[external["status"]]),
+            ("Relay stock ComfyUI worker", port, stock_detail),
+            ("ACE Music worker", ace["port"], statuses[ace["status"]]),
+        ):
+            port_label = f"{label} (port {number})" if number is not None else label
+            media.append(dict(label=port_label, detail=detail))
     else:
-        media.extend(dict(label=name, detail="Not checked") for name in ("ComfyUI", "ACE Music"))
+        media.extend(dict(label=name, detail="Not checked") for name in
+                     ("External ComfyUI workflow endpoint", "Relay stock ComfyUI worker", "ACE Music worker"))
     return {
         "maker": [packages("Local mesh tools", ("trimesh", "networkx", "shapely")), device("bambu", "Bambu printer")],
         "voice": [packages("Dictation packages", ("pywhispercpp",)),

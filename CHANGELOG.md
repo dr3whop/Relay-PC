@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Creative Studio and Settings.** Check the stock Wan Text to video pair against the reviewed installation before submission. Show separate local media service results, including timeouts and incompatible responses.
+
 - **Workspace and Gallery.** Verify the selected Personal file before preview or download, keep transfers in the current project and discard stale replies after switching views.
 - **Repair journal.** The private receipt distinguishes drafting from checking the original or testing a candidate.
 

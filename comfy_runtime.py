@@ -39,6 +39,12 @@ def port():
     return int(value)
 
 
+def external_port():
+    value = os.getenv("RELAY_COMFY_PORT", "8188")
+    check(re.fullmatch("[0-9]{1,5}", value) and 1 <= int(value) <= 65535, "Check the local ComfyUI port.")
+    return int(value)
+
+
 def home():
     base = Path(os.environ.get("LOCALAPPDATA",""))
     check(base.is_absolute(),"Start Relay from your Windows account.")
@@ -144,6 +150,29 @@ def release_idle():
         return False
     finally:
         _STARTING.release()
+
+
+def stock_endpoint_status():
+    """Read only the stock endpoint for Settings, without starting a worker."""
+    try:
+        root()
+    except (OSError, ValueError):
+        return None, "setup"
+    try:
+        number = port()
+    except ValueError:
+        return None, "invalid_port"
+    try:
+        _worker_args(request("/system_stats", timeout=1))
+    except ConnectionRefusedError:
+        return number, "refused"
+    except TimeoutError:
+        return number, "timeout"
+    except ValueError:
+        return number, "unexpected"
+    except (OSError, HTTPException):
+        return number, "unconfirmed"
+    return number, "responded"
 
 
 def worker_status():
@@ -474,9 +503,11 @@ def prepare(core,job,guard,stage,cancelled):
     seconds = comfy_auto.validate_video_seconds(kind,job["context"].get("videoSeconds"))
     settings=job["context"].get("creativeRender")
     if settings is not None:
-        from creative_presets import VERSION
+        from creative_presets import VERSION, compile_graph, recheck_stock_inventory
 
         check(settings.get("version")==VERSION,"This Studio preset changed. Review and start a new render.")
+        guard()
+        recheck_stock_inventory(settings)
     ready(guard,stage)
     guard()
     stage("Matching installed models and built-in ComfyUI nodes")
@@ -491,10 +522,10 @@ def prepare(core,job,guard,stage,cancelled):
         guard()
         source = _source(raw,ext)
     if settings is not None:
-        from creative_presets import compile_graph
-
         stage("Compiling the reviewed stock preset")
         info=_metadata("/object_info",timeout=20)
+        guard()
+        recheck_stock_inventory(settings)
         seed=settings["seed"] if settings["seed"] is not None else secrets.randbits(53)
         graph=compile_graph(info,dict(settings,seed=seed),source)
         guard()

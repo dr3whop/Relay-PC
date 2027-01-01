@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import secrets
 from shutil import disk_usage
+from stat import S_ISREG
 import time
 
 from access import active_paired_session
@@ -22,6 +23,12 @@ import tool_provisioner
 VERSION = 1
 REVIEW_LIMIT = 120
 GONE = "Review this Studio draft again before starting the render."
+
+
+class _StockPairUnavailable(ValueError):
+    def __init__(self, missing):
+        self.missing=missing
+        super().__init__("ComfyUI is not listing the reviewed stock Wan Text to video pair in its diffusion model root.")
 
 
 @dataclass(frozen=True)
@@ -122,6 +129,11 @@ def compile_graph(info, settings, source):
     preset=PRESETS[settings["preset"]]
     check(all(name in info for name in preset.nodes),
           "The stock ComfyUI worker is missing one or more nodes for this preset.")
+    if settings["preset"]=="wan-motion":
+        choices=comfy_auto._choices(info,"UNETLoader","unet_name")
+        missing=[asset.name for asset in preset.assets[:2] if asset.name not in choices]
+        if missing:
+            raise _StockPairUnavailable(missing)
     opts=prepare_metadata(settings)
     seed=opts.pop("seed")
     if opts.pop("backend")=="ltx":
@@ -130,29 +142,76 @@ def compile_graph(info, settings, source):
                             video_seconds=settings["seconds"],studio=opts)
 
 
+def _asset_inventory(app,preset):
+    """Read metadata for the preset's exact installed paths."""
+    missing=[]
+    inventory=[]
+    for asset in preset.assets:
+        path=app/"models"/asset.folder/asset.name
+        try:
+            entry=path.stat()
+        except OSError:
+            missing.append(asset.name)
+            continue
+        if not S_ISREG(entry.st_mode) or entry.st_size!=asset.size:
+            missing.append(asset.name)
+            continue
+        inventory.append((asset.folder,asset.name,entry.st_size,entry.st_dev,entry.st_ino,
+                          entry.st_mtime_ns,entry.st_ctime_ns))
+    return missing,inventory
+
+
+def _inventory_stamp(app,inventory):
+    return sha256(json.dumps((str(app),inventory)).encode()).hexdigest()
+
+
+def recheck_stock_inventory(settings):
+    if not settings or settings["preset"]!="wan-motion":
+        return
+    message=("The reviewed ComfyUI installation or Wan Text to video files changed or could not be verified. "
+             "Check Settings → Connections and the reviewed files, then review the Studio draft again.")
+    try:
+        app=comfy_runtime.root()
+    except (OSError,ValueError,RuntimeError):
+        raise ValueError(message) from None
+    missing,inventory=_asset_inventory(app,PRESETS["wan-motion"])
+    check(not missing and settings.get("stockInventory")==_inventory_stamp(app,inventory),message)
+
+
 def _preflight(core,settings):
     preset=PRESETS[settings["preset"]]
     try:
         app=comfy_runtime.root()
     except (ValueError,OSError):
-        return {"state":"setup","message":"Configure the local ComfyUI installation in Settings → Connections."}
+        return {"state":"setup","message":"Choose a local ComfyUI installation containing main.py and models/ in Settings → Connections."}
     if disk_usage(core.desk.files).free<5*2**30:
         return {"state":"space","message":"Free at least 5 GiB on the workspace drive before rendering."}
-    missing = []
-    for asset in preset.assets:
-        path=app/"models"/asset.folder/asset.name
-        if not path.is_file() or path.stat().st_size!=asset.size:
-            missing.append(asset.name)
+    missing,inventory=_asset_inventory(app,preset)
     if missing:
-        return {"state":"assets","message":"Install the complete reviewed model set on the PC.","missing":missing}
+        message=("Creative Studio needs the reviewed Wan Text to video files listed below."
+                 if settings["preset"]=="wan-motion" else "Install the complete reviewed model set on the PC.")
+        return {"state":"assets","message":message,"missing":missing}
+    binding={"stockInventory":_inventory_stamp(app,inventory)} if settings["preset"]=="wan-motion" else {}
+    try:
+        port=comfy_runtime.port()
+    except ValueError:
+        return {"state":"setup","message":"Check the automatic stock ComfyUI port setting before reviewing again."}
     try:
         stats=comfy_runtime.request("/system_stats",timeout=4)
+    except ConnectionRefusedError:
+        return dict(binding,state="stopped",message=f"The stock ComfyUI endpoint on port {port} refused the connection. Relay can try to start the worker when queued.")
+    except (OSError,HTTPException,ValueError):
+        return {"state":"worker","message":f"Relay could not verify the stock ComfyUI endpoint on port {port}. Recheck before queuing."}
+    if not isinstance(stats,dict):
+        return {"state":"worker","message":f"Relay could not verify the stock ComfyUI endpoint on port {port}. Recheck before queuing."}
+    try:
         comfy_runtime._worker_args(stats)
-        info=comfy_runtime.request("/object_info",timeout=6)
-    except (OSError,HTTPException):
-        return {"state":"stopped","message":"The stock worker is stopped. Relay will check available nodes when it starts the render."}
     except ValueError:
-        return {"state":"worker","message":"Check that the automatic port is serving Relay's stock ComfyUI worker."}
+        return {"state":"worker","message":f"The endpoint on port {port} responded with an incompatible stock ComfyUI configuration."}
+    try:
+        info=comfy_runtime.request("/object_info",timeout=6)
+    except (OSError,HTTPException,ValueError):
+        return {"state":"worker","message":f"The stock ComfyUI node inventory on port {port} could not be verified. Recheck before queuing."}
     if not isinstance(info,dict):
         return {"state":"worker","message":"The stock worker did not return its node inventory."}
     source=None
@@ -169,6 +228,8 @@ def _preflight(core,settings):
             return {"state":"nodes","message":"Update the stock LoadImage node on the PC."}
     try:
         compile_graph(info,settings,source)
+    except _StockPairUnavailable as error:
+        return {"state":"assets","message":str(error),"missing":error.missing}
     except comfy_auto.MissingModels as error:
         return {"state":"assets","message":"The stock worker cannot see all required model files.",
                 "missing":[comfy_auto.FILES[role] for role in error.roles]}
@@ -179,7 +240,7 @@ def _preflight(core,settings):
         totals=[item.get("vram_total",0) for item in cards if isinstance(item,dict)]
         if totals and all(type(size) is int and size<preset.required_mib*2**20 for size in totals):
             return {"state":"memory","message":"The configured GPU is below this preset's memory requirement."}
-    return {"state":"ready","message":"Stock node and model inventory checked. Relay will validate the actual render receipt."}
+    return dict(binding,state="ready",message="Stock node and model inventory checked. Relay will validate the actual render receipt.")
 
 
 def _fingerprint(core,project,source):
@@ -196,7 +257,10 @@ def _review(core,session,pc,project,settings):
     with core.lock:
         guard()
         digest=_fingerprint(core,project,settings["source"])
-    readiness=_preflight(core,settings)
+    readiness=dict(_preflight(core,settings))
+    binding=readiness.pop("stockInventory",None)
+    if binding:
+        settings=dict(settings,stockInventory=binding)
     with core.lock:
         guard()
         check(_fingerprint(core,project,settings["source"])==digest,GONE)
