@@ -119,6 +119,7 @@ const drafts=typeof setupDrafts==='function'?setupDrafts({onError:notify}):null;
 const appearance=typeof setupAppearance==='function'?setupAppearance({defaultTheme:'midnight'}):null;
 const gpuPanel=typeof setupGPU==='function'?setupGPU():null;
 const projectSpaces=typeof setupProjectSpaces==='function'?setupProjectSpaces():null;
+const previousSources=typeof setupPreviousSources==='function'?setupPreviousSources():null;
 // Only authenticated read views use these tab-local caches.
 const viewPayloads=new Map(), homeViews=new Map();
 const library=typeof setupLibrary==='function'?setupLibrary(viewPayloads):null;
@@ -198,7 +199,8 @@ async function exportCopy(payload){
 function saveDraft(pendingRevision){
   if(!drafts||!data?.draftScope||!['chat','new','today'].includes(view))return null;
   editingDraft=true;
-  return drafts.save(data,{topic:current,prompt:$('prompt'),files,links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
+  return drafts.save(data,{topic:current,prompt:$('prompt'),files:previousSources?.draftFiles(files)||files,
+    links:chatLinks.ids(),mode,branch:branchDraft},pendingRevision);
 }
 $('prompt').addEventListener('input',()=>{
   sizeMobilePrompt();
@@ -894,6 +896,7 @@ function resetDraft(){
   voice.clearReview?.('voice');
   shotFrames.fill('');moviePanelOpen=false;movieQuality=null;movieScore=null;movieVoice='';reuseMovie='';
   musicSeconds='30';musicLyrics='';
+  previousSources?.reset();
   files=[];due=0;videoSeconds=0;generateFrame=false;$('prompt').value='';
 }
 const personalPC=()=>data?.pc===true&&!data.offline&&!namedProject()&&location.hostname==='127.0.0.1';
@@ -4947,7 +4950,9 @@ function attach(screenshot=false){
   ${data.pc&&videoFrame&&['chat','agent'].includes(mode)&&!branchDraft?btn('videoFrame','Choose a video frame','Image'):''}
   <p id="attachProgress" class="small" role="status" aria-atomic="true"></p>
     ${data.pc&&!namedProject()?btn('accessPicker','Browse PC files and permissions','HardDrive'):''}
+  ${previousSources?.markup()||''}
   <div class="split"><strong>${namedProject()?'Project files':'Relay Files'}</strong>${btn('close','Done','Check','secondary mini')}</div>${fileRows(true)}`,'attach')
+  previousSources?.mount();
   showPreviews();
 }
 function setComposerTools(open){
@@ -5073,9 +5078,11 @@ async function submit(options={}){
       if(narratedScore(body.movieScore))body.movieVoice=movieVoice;
       if(reuseMovie&&reuseMovie===previousMovie())body.reuseMovie=reuseMovie;
     }
+    const exactSources=previousSources?.request(body.files,!options.prompt)||[];
+    if(exactSources.length)body.previousSources=exactSources;
     if(namedProject()){
       delete body.draft;delete body.targets;delete body.due;delete body.option;
-      if(data.projectSkills&&kind==='chat'&&!plainChat&&!branchDraft&&!body.links?.length&&!options.prompt)body.skillAuto=true;
+      if(data.projectSkills&&kind==='chat'&&!plainChat&&!branchDraft&&!body.links?.length&&!options.prompt&&!exactSources.length)body.skillAuto=true;
     }
     // If the acknowledgment was lost, the unchanged draft identifies the same request.
     if(data.pc&&['docx','pptx'].includes(kind)){
@@ -5112,14 +5119,14 @@ async function submit(options={}){
     }
     // An ordinary Chat can create an Office copy or render. Reuse its request
     // ID on a retry even when the browser cannot save local drafts.
-    const tracked=copy||route||render;
+    const tracked=copy||route||render||exactSources.length>0;
     const content=tracked?JSON.stringify(body):null;
     const pending=tracked&&copySubmission?.content===content?copySubmission.id:null;
     // Draft revisions omit render settings. A change of quality, shot order, score or voice
     // is a distinct submission even when the text and filenames are identical.
     const receipt=options.prompt?null:saveDraft(render?null:pending);
     if(tracked){
-      const id=pending||(!render&&receipt?.revision)||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      const id=pending||(!render&&!exactSources.length&&receipt?.revision)||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       copySubmission={content,id};
       body.requestId=id;
     }else if(receipt&&simple)body.requestId=receipt.revision;
@@ -5220,8 +5227,10 @@ async function submit(options={}){
 function useFile(name){
   if(desktopMode()||mode==='music')throw Error('Switch to Chat or Agent to attach a file.');
   if(data.files.some(f=>f.name===name&&oversizedTrack(f)))throw Error('WAV attachments must be 8 MB or smaller.');
-  if(files.includes(name))files=files.filter(x=>x!==name);
-  else if(files.length+pcFiles.request().targets.length<(movieRender()?shotFrames.length+1:4))files.push(name);
+  if(files.includes(name)){
+    files=files.filter(x=>x!==name);
+    previousSources?.forget(name);
+  }else if(files.length+pcFiles.request().targets.length<(movieRender()?shotFrames.length+1:4))files.push(name);
   else throw Error(movieRender()?movieFileHint:'Attach up to four files.');
   if(frameImage(name))frameChanged();
   saveDraft();
@@ -5889,6 +5898,7 @@ async function handleActionClick(ev){
     if((a==='attach'||a==='analyze')&&mode!=='music')attach();
     if(a==='detach'){
       const [name]=files.splice(Number(id),1);
+      previousSources?.forget(name);
       if(frameImage(name))frameChanged();
       saveDraft();renderComposer();
     }
