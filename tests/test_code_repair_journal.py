@@ -89,6 +89,30 @@ class JournalTests(unittest.TestCase):
     def create(self, number=1):
         return self.journal.create_goal(self.owner, request(number), CANARY)
 
+    def test_queued_work_binds_an_existing_private_draft_once_and_preserves_criteria(self):
+        other = Owner("pc-session-b", "owner", 0)
+        self.current.add(other)
+        draft = self.journal.create_goal(self.owner, request(1), CANARY, criteria=("Keep the selected path.",))["goalId"]
+        with transaction(self.db):
+            self.assert_code("not_found", self.journal.register_queued_child,
+                             other, "ordinary-job", CANARY, self.scope, draft_id=draft)
+            self.assert_code("invalid_transition", self.journal.register_queued_child,
+                             self.owner, "ordinary-job", "Changed goal", self.scope, draft_id=draft)
+        self.assertEqual(self.journal.owner_receipt(self.owner, draft)["state"], "draft")
+        with transaction(self.db):
+            result = self.journal.register_queued_child(self.owner, "ordinary-job", CANARY, self.scope, draft_id=draft)
+        self.assertEqual(result, draft)
+        receipt = self.journal.owner_receipt(self.owner, draft)
+        self.assertEqual((receipt["state"], receipt["revision"]), ("ready", 3))
+        self.assertEqual(receipt["criteria"], ["Keep the selected path."])
+        self.assertEqual(receipt["scope"]["jobId"], "ordinary-job")
+        self.assertEqual([event["code"] for event in receipt["events"]],
+                         ["goal_created", "scope_selected", "child_attached"])
+        with transaction(self.db):
+            self.assert_code("invalid_transition", self.journal.register_queued_child,
+                             self.owner, "second-job", CANARY, self.scope, draft_id=draft)
+        self.assertEqual(self.journal.owner_receipt(self.owner, draft)["scope"]["jobId"], "ordinary-job")
+
     def running(self, scope=None):
         scope = scope or self.scope
         created = self.create()

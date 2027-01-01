@@ -1,0 +1,128 @@
+{
+  "goal": {
+    "schemaVersion": 1,
+    "kind": "relay-project-goal",
+    "taskId": "task-00000000000040008000000000000001",
+    "repoAlias": "math-utils",
+    "issuedAtMs": 1797999999999,
+    "expiresAtMs": 1798086400000,
+    "goal": "Repair the addition function and run the selected checks.",
+    "desiredOutputs": [
+      "repair_preview",
+      "selected_test_result"
+    ],
+    "acceptanceCriteria": [
+      "Both arguments contribute to the total.",
+      "The existing tests pass."
+    ]
+  },
+  "results": {
+    "planned": {
+      "schemaVersion": 1,
+      "kind": "relay-project-result",
+      "taskId": "task-00000000000040008000000000000001",
+      "status": "planned",
+      "evidence": {
+        "journalState": "draft",
+        "journalRevision": 5,
+        "check": {
+          "kind": "none"
+        },
+        "publication": {
+          "state": "none"
+        }
+      },
+      "nextTasks": [
+        "choose_repository_on_pc"
+      ]
+    },
+    "attempted": {
+      "schemaVersion": 1,
+      "kind": "relay-project-result",
+      "taskId": "task-00000000000040008000000000000001",
+      "status": "attempted",
+      "evidence": {
+        "journalState": "running",
+        "journalRevision": 5,
+        "check": {
+          "kind": "none"
+        },
+        "publication": {
+          "state": "none"
+        }
+      },
+      "nextTasks": [
+        "wait_for_check"
+      ]
+    },
+    "reviewed": {
+      "schemaVersion": 1,
+      "kind": "relay-project-result",
+      "taskId": "task-00000000000040008000000000000001",
+      "status": "reviewed",
+      "evidence": {
+        "journalState": "review",
+        "journalRevision": 5,
+        "check": {
+          "kind": "isolated_unittest",
+          "outcome": "passed",
+          "count": 2,
+          "observedAtMs": 1798000000000
+        },
+        "publication": {
+          "state": "pending_approval"
+        }
+      },
+      "nextTasks": [
+        "review_candidate_on_pc"
+      ]
+    },
+    "blocked": {
+      "schemaVersion": 1,
+      "kind": "relay-project-result",
+      "taskId": "task-00000000000040008000000000000001",
+      "status": "blocked",
+      "evidence": {
+        "journalState": "reconcile_required",
+        "journalRevision": 5,
+        "check": {
+          "kind": "isolated_unittest",
+          "outcome": "passed",
+          "count": 2,
+          "observedAtMs": 1798000000000
+        },
+        "publication": {
+          "state": "reconcile_required"
+        }
+      },
+      "nextTasks": [
+        "reconcile_save_on_pc"
+      ]
+    },
+    "verified": {
+      "schemaVersion": 1,
+      "kind": "relay-project-result",
+      "taskId": "task-00000000000040008000000000000001",
+      "status": "verified",
+      "evidence": {
+        "journalState": "applied",
+        "journalRevision": 5,
+        "check": {
+          "kind": "isolated_unittest",
+          "outcome": "passed",
+          "count": 2,
+          "observedAtMs": 1798000000000
+        },
+        "publication": {
+          "state": "applied",
+          "readback": "verified",
+          "method": "initial_readback",
+          "observedAtMs": 1798000000500
+        }
+      },
+      "nextTasks": [
+        "inspect_verified_result"
+      ]
+    }
+  }
+}

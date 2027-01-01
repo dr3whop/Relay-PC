@@ -69,11 +69,11 @@ def scope_for(spec, topic, stamp=None):
     )
 
 
-def register(core, session, job_id, topic, prompt, spec):
+def register(core, session, job_id, topic, prompt, spec, *, handoff_task=None):
     """Inside the existing Relay submission transaction. Grant was checked by prepare."""
-    return core.code_repairs.register_queued_child(
-        owner_for(session), job_id, prompt, scope_for(spec, topic),
-    )
+    draft = None if handoff_task is None else core.project_handoff.linked_draft(session, handoff_task, prompt)
+    return core.code_repairs.register_queued_child(owner_for(session), job_id, prompt, scope_for(spec, topic),
+                                                  draft_id=draft)
 
 
 def _job_owner(job):
@@ -89,6 +89,8 @@ class RunEvents:
         receipt = self.journal.owner_receipt(self.owner, self.goal)
         self.revision = receipt["revision"] + 1
         self.goal_text = receipt["goalText"]
+        if receipt["criteria"]:
+            self.goal_text += "\n\nAccepted criteria:\n" + "\n".join("- " + item for item in receipt["criteria"])
         self.lease = self.journal.begin_run(self.owner, self.goal, receipt["revision"], self.job_id)
 
     def claim(self, slot):

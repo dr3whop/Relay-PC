@@ -129,7 +129,7 @@ function setupConnections(ready=()=>true){
         ${r.refs.map(ref=>`<p><bdi>${esc(ref.name)}</bdi> · <code>${esc(ref.commit.slice(0,12))}</code></p>`).join('')}</details>`:''}`;
   }
 
-  async function open(codeOnly=false){
+  async function open(codeOnly=false,handoff=null){
     if(!ticket||!data?.pc)return;
     const session=ticket, context=scope(), version=data.workspace?.version, project=data.workspace?.project;
     if(codeOnly&&(!coding()||!(context.topic||context.draft)))return;
@@ -283,9 +283,10 @@ function setupConnections(ready=()=>true){
       const support=$('repoSupport').value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
       if(!prompt||!path)return notify('Enter the change and a relative Python file path.');
       if(support.length>4)return notify('Choose up to four other Python files.');
-      const journal=$('repoJournal')?.checked===true;
+      const journal=Boolean(handoff)||$('repoJournal')?.checked===true;
       const save=!journal&&!!test&&!$('repoSave').disabled&&$('repoSave').checked;
-      const body={...context,...inspected,prompt,path,symbol,test,support,save,...(journal?{journal:true}:{})};
+      const body={...context,...inspected,prompt,path,symbol,test,support,save,...(journal?{journal:true}:{}),
+        ...(handoff?{handoffTaskId:handoff.taskId}:{})};
       const signature=JSON.stringify(body);
       if(submission?.signature!==signature)submission={signature,
         requestId:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
@@ -339,6 +340,12 @@ function setupConnections(ready=()=>true){
           if(coding()&&root.write===true&&result.branch&&!result.detached&&result.commit)
             inspected={root:root.id,branch:result.branch,commit:result.commit};
           show(repository(result,!!inspected,codeOnly));
+          if(inspected&&handoff){
+            $('repoGoal').value=handoff.goal;
+            $('repoGoal').readOnly=true;
+            $('repoJournal').checked=true;
+            $('repoJournal').disabled=true;
+          }
         }else if(op==='preview'||op==='disconnect'){
           const result=await api('connections',{op,id:row.id,revision:row.revision});
           if(!active())return;
@@ -370,7 +377,7 @@ function setupConnections(ready=()=>true){
       if(!active()||!inspected)return;
       const save=$('repoSave');
       if(event.target!==save)save.checked=false;
-      save.disabled=$('repoJournal')?.checked===true||!$('repoTest').value.trim();
+      save.disabled=Boolean(handoff)||$('repoJournal')?.checked===true||!$('repoTest').value.trim();
       $('repoRun').textContent=save.checked?'Test & save':'Check & review';
     });
     panel.addEventListener('change',event=>{

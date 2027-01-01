@@ -68,6 +68,15 @@
 !/repository_coding.py
 !/repository_worker.py
 !/code_repair_journal.py
+!/project_handoff.py
+!/project_handoff_host.py
+!/project_handoff_http.py
+!/web/project-handoff.js
+!/web/project-handoff-entry.js
+!/tests/test_project_handoff_http.py
+!/tests/test_project_handoff_view.js
+!/tests/test_project_handoff_entry.js
+!/tests/fixtures/project-handoff-v1.fixture.json
 !/repository_journal.py
 !/tests/test_code_repair_journal.py
 !/tests/test_repository_journal_adapter.py

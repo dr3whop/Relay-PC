@@ -356,6 +356,8 @@ In **Personal → Auto → Code with Relay**, select a trusted local Git folder 
 
 Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
 
+Open **Workspace → Files → Project Handoff** in Personal to review a local goal file and start a linked coding journal. Grant the intended repository before work begins. Download the sanitized result only after reviewing its evidence. [Project Handoff](docs/APPS.md#project-handoff)
+
 ## Connect GitHub for issue reading
 
 Relay can read recent issues from a repository you choose. On your signed-in Windows PC, use a separate online session and create a dedicated GitHub App with device sign-in, expiring tokens and read-only Issues and Metadata access. Install it for one repository. Set `RELAY_ENABLE_GITHUB=1`, `RELAY_GITHUB_APP_ID` and `RELAY_GITHUB_CLIENT_ID` before launching Relay. In Personal, open **Settings → Advanced → GitHub issues**, confirm the repository and its numeric ID, then complete device sign-in and select **Read recent issues**.
