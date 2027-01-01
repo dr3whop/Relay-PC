@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Relay Files.** Match a quoted source by its entire filename. Stop if the file is missing, inaccessible or ambiguous so a shorter name cannot supply unintended content.
+
 - **Project Chat attachments.** Choose a previous source by message number in the same project chat on the PC. Relay verifies the selection again before sending and rejects changed or replaced sources.
 
 - **Chat and repair review.** Honor explicit in-chat delivery on standalone writing requests while retaining quoted source references. Distinguish selected suite evidence from individual requirements. Block stale review controls after contradictory save activity.
