@@ -1,5 +1,7 @@
 # Upgrade one model at a time
 
+**Model status.** This guide covers existing Windows role settings and their development plan. See [current model status](MODEL_STATUS.md) for Ora, Muse and the intended explicit load, use and unload workflow.
+
 [Roadmap](PLAN.md) · [Initial downloads](LOCAL_STACK.md) · [Tests](EVALUATION.md) · [Model manager #20](https://github.com/dr3whop/Relay-PC/issues/20) · [Personalization #21](https://github.com/dr3whop/Relay-PC/issues/21)
 
 **Available on Windows.** In Settings, choose **Chat & documents**, **Agent** and **Vision**. After a change, use **Restore** for that role while the previous choice is still available. Queued jobs retain their selections. The [offline profile](OFFLINE.md) keeps separate choices. Run [the local comparison](MEASURE.md) to populate **Results on this PC** from complete reports. **Top pick** estimates model suitability from metadata. See [Windows build notes](WINDOWS_BUILD.md) for details.
@@ -8,7 +10,7 @@
 
 **Settings → Saved model roles** shows the current profile, revision and previous choices. Each PC request keeps its role revision. An ID here identifies a selection and any configuration fields reported by the local server. A changed context limit can create a new revision. File hashes and quality checks require separate measurements.
 
-Leave **Reasoning** on **Automatic** for everyday use. In online Personal, complex text requests can use a larger local reasoning model. To try it, say “Use the reasoning model to compare these options.” The activity log shows loading, handoff or fallback. You can also select the model yourself. Automatic uses reported capabilities and size as estimates. Compare actual quality and speed in [Results on this PC](MEASURE.md). [How loading works](BUILD.md#follow-up-requests-model-selection-and-timed-video).
+Treat Automatic settings and model capability estimates as configuration. Verify which model is active and what the installed runtime supports before measuring a result. Compare accepted outcomes and load time in [Results on this PC](MEASURE.md). See the [current model guidance](MODEL_STATUS.md) before planning a switch.
 
 On a completed text-only Chat answer, choose **Second opinion**. Relay sends the original question and answer together once, without tools, notes or chat history. This manual check requires a loaded model. If you saved a different Reasoning choice, select the corresponding button to use it. Stop cancels the check. Dismiss, leaving the chat or reloading removes the review.
 

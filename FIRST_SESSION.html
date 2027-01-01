@@ -50,7 +50,7 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <div class="step"><input id="one" type="checkbox"><div><label for="one">Protect the current setup</label>
 <p>If you have used Relay, stop it and back up the app folder and <code>%LOCALAPPDATA%\RelayPC</code> outside the project. All copies use that same Windows data. Compare local edits before switching. Leave the old folder intact.</p></div></div>
 <div class="step"><input id="two" type="checkbox"><div><label for="two">Start the model download</label>
-<p>Use LM Studio Discover to get Qwen4 35B Ora or use the smaller Qwen3.5 9B model and matching vision file linked here. Reuse matching files you already have. Close games and pause ComfyUI for the test. Start with just one model.</p></div></div>
+<p>Use LM Studio Discover for Qwen4 35B Ora, or reuse the matching files you already have. Close games and pause ComfyUI for the test. Start with one model. <a href="docs/MODEL_STATUS.md">Current model guidance</a> explains the intended Ora and Muse workflow.</p></div></div>
 <div class="step"><input id="three" type="checkbox"><div><label for="three">Check the working folder</label>
 <p>For the source setup, use your existing clone, clone into a new empty folder with GitHub Desktop, or extract a source ZIP. Look for <code>Start Relay.cmd</code> and <code>Check.cmd</code> together. If you plan to use Setup, follow the installer instructions in <a href="START_HERE.html">the Windows setup guide</a>.</p></div></div>
 <div class="step"><input id="four" type="checkbox"><div><label for="four">Start Relay and collect the first report</label>
@@ -66,9 +66,7 @@ footer{padding:18px 0;color:var(--soft);font-size:13px;flex-wrap:wrap}
 <ul><li><a target="_blank" rel="noopener" href="https://lmstudio.ai/download?os=windows">LM Studio</a><span>Local model host</span></li>
 <li><a target="_blank" rel="noopener" href="https://www.python.org/downloads/windows/">Python for Windows</a><span>64-bit · 3.11 or newer for v1.0.0 and source</span></li>
 <li><a target="_blank" rel="noopener" href="https://github.com/apps/desktop">GitHub Desktop</a><span>Optional source control</span></li></ul></section>
-<section class="plain"><h3>Qwen3.5 9B · 6.55 GB</h3>
-<ul><li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf">Q4_K_M model</a><span>5.63 GB</span></li>
-<li><a target="_blank" rel="noopener" href="https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/blob/main/mmproj-Qwen3.5-9B-BF16.gguf">BF16 vision file</a><span>922 MB</span></li></ul><p>Keep these together in LM Studio’s model storage, outside the Git project.</p></section>
+<section class="plain"><h3>Local model guidance</h3><p>Start with Qwen4 35B Ora for this checklist. Earlier Qwen3.5 9B files are documented under <a href="docs/RESOURCES.md#historical-qwen35-9b-file-checksums">historical file checksums</a>.</p></section>
 <section class="note"><h3>Vision and workbook checks</h3>
 <p>Attach <a href="docs/samples/covered.png" target="_blank" rel="noopener">covered.png</a> first. Ask what exact used weight is visible for the tray and whether any digit is hidden.</p>
 <p>In a fresh chat, attach <a href="docs/samples/clear.png" target="_blank" rel="noopener">clear.png</a>. Ask which part went furthest over plan and by how much.</p>

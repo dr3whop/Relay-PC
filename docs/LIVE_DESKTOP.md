@@ -130,8 +130,8 @@ It does not import existing chats, pairing codes, scheduled work or permissions.
 The browser origin is shared. Save unsent drafts and use a separate browser
 profile if you want separate browser storage.
 
-Keep the LM Studio server local with a vision model loaded. Select Qwen3.5 9B in
-Settings if prompted. In **Personal → Live Desktop**, select one uncovered
+Keep the LM Studio server local with a model whose vision support is verified
+for this setup. See [current model status](MODEL_STATUS.md) before selecting it. In **Personal → Live Desktop**, select one uncovered
 window and check **Guide me** first. In **Chat**, attach one screenshot and
 select **Read exact text** to prepare a transcription. Stop the preview before
 using the usual launcher again.

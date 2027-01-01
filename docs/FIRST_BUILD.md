@@ -25,7 +25,7 @@ From PowerShell in the cloned project, after first launch, these commands use th
 | --- | --- |
 | No unlock page | Check the launcher error, Python version and whether the original instance already uses port 8765. Run one copy. Avoid deleting the private data folder. |
 | Model list empty or authentication error | Confirm local LM Studio port 1234, loaded model and token requirements. Refresh Settings. Never include the token in a report. |
-| Wrong model chosen | The current client can prefer a Heretic name if there is no saved choice. Select Qwen3.5 9B explicitly and save. |
+| Wrong model chosen | Confirm the exact local Ora model and server in the [Windows quick start](../README.md#first-run-on-windows). Use [model status](MODEL_STATUS.md) to distinguish current setup from historical configurations. |
 | Slow load or memory failure | Release unrelated GPU work, reduce context or image size one setting at a time, retry and record the change. Retain the old configuration. |
 | A check fails on Windows only | Compare package versions and failing test names to the baseline. Reproduce in an isolated folder. Defer model changes until the cause is understood. |
 

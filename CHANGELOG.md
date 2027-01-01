@@ -2,6 +2,13 @@
 
 ## Development
 
+- **Repository diagnostics and build checks.** Measure optional repository queue, dispatch and publication phases. Use the opt-in local Python timing summary to identify slow checks. Required outcomes stay the same. [#394](https://github.com/dr3whop/Relay-PC/pull/394) · [#383](https://github.com/dr3whop/Relay-PC/pull/383)
+- **Personal Chat.** Recognize explicit read-only clipboard summary requests and retain a complete reattached source group with its correction. [#393](https://github.com/dr3whop/Relay-PC/pull/393) · [#386](https://github.com/dr3whop/Relay-PC/pull/386)
+- **Navigation and recovery.** Keep keyboard navigation at the end of Chat after Jump to latest, explain a stale Guide selection and show device-specific reconnect steps after expiry. [#392](https://github.com/dr3whop/Relay-PC/pull/392) · [#391](https://github.com/dr3whop/Relay-PC/pull/391) · [#385](https://github.com/dr3whop/Relay-PC/pull/385)
+- **Integration Studio.** Keep Test disabled until setup is saved. [#390](https://github.com/dr3whop/Relay-PC/pull/390)
+- **Reviewed files.** Verify the selected Personal Workspace revision before download, check saved output before registration, and bind reviewed Word downloads to their original saved artifact. [#388](https://github.com/dr3whop/Relay-PC/pull/388) · [#387](https://github.com/dr3whop/Relay-PC/pull/387)
+- **PowerPoint.** Leave supplied links inactive unless approved from the exact review on the original signed-in PC. [#384](https://github.com/dr3whop/Relay-PC/pull/384)
+
 - **Connections.** Inspect a read-only manifest for two to four explicitly selected Python files using the current chat's existing folder grant.
 
 - **Chat.** Keep the most recent decoded draft when the model response times out during a read. Preserve indentation and the failed status without retrying automatically.

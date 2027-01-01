@@ -5,7 +5,8 @@
 ## For someone trying Relay
 
 - [Windows setup, backups and restore](RELEASES.md) and [interactive checklist](../FIRST_SESSION.html)
-- [Install sources, model checksums and offline preparation](RESOURCES.md)
+- [Current model status and native lifecycle work](MODEL_STATUS.md)
+- [Install sources, historical model checksums and offline preparation](RESOURCES.md)
 - [Example workbook, CSV and two image tests](samples/README.md)
 - [Interface examples](WORKSPACE.md#try-the-designs) and [how to follow updates](STATUS.md#get-updates)
 
