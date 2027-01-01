@@ -95,6 +95,59 @@ test("renders an escaped owner goal, attempts, proposal and historical activity"
   assert.equal(page.status.textContent,"Ready for review");
 });
 
+test("a three-case review stays scoped to selected tests",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
+  const initial=receipt();
+  const review={...initial,check:{...initial.check,count:3},criteria:[
+    "Reject contradictory older updates at the same revision.",
+    "Reject an event with an extra key.",
+  ],attempts:[
+    {slot:0,check_kind:"isolated_unittest",status:"failed",case_count:3},
+    {slot:1,check_kind:"isolated_unittest",status:"passed",case_count:3},
+  ]};
+  assert.equal(mounted.show(review),true);
+  assert.equal(page.status.textContent,"Ready for review");
+  assert.match(page.body.innerHTML,/Original · Isolated unittest · 3 cases · Failed/);
+  assert.match(page.body.innerHTML,/Candidate 1 · Isolated unittest · 3 cases · Passed/);
+  assert.match(page.body.innerHTML,/Only the selected tests ran\. Review requirements outside their assertions\./);
+  assert.match(page.body.innerHTML,/The diff is a proposal\. Approval is pending\./);
+  assert.doesNotMatch(page.body.innerHTML,/file save verified|Saved bytes verified/);
+});
+
+test("an unavailable worker or missing test count does not claim tests ran",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
+  const original=receipt();
+  const failed=changed(original,"failed",{state:"none"},"attempt_finished");
+  for(const [kind,outcome,count,label] of [
+    ["isolated_unittest","worker_unavailable",null,"Worker unavailable"],
+    ["isolated_unittest","worker_unavailable",0,"Worker unavailable"],
+    ["isolated_unittest","failed",0,"Failed"],
+    ["isolated_unittest","failed",null,"Failed"],
+    ["isolated_unittest","failed",3,"Failed"],
+    ["isolated_unittest","timed_out",2,"Timed out"],
+    ["syntax","worker_unavailable",null,"Worker unavailable"],
+  ]){
+    assert.equal(mounted.show({...failed,candidate:null,attempts:[],
+      check:{kind,outcome,count,observedAtMs:1009}}),true);
+    assert.ok(page.body.innerHTML.includes(label));
+    assert.match(page.body.innerHTML,/The journal could not confirm that the check ran\./);
+    assert.doesNotMatch(page.body.innerHTML,/Only the selected tests ran|No behavior tests ran|file save verified/);
+  }
+});
+
+test("declining an unsaved proposal confirms no save and keeps the check scope",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
+  const review=receipt();
+  assert.equal(mounted.show(review),true);
+  const declined=changed(review,"declined",{state:"none"},"declined");
+  assert.equal(mounted.show(declined),true);
+  assert.equal(page.status.textContent,"Declined. Relay did not save the proposed change.");
+  assert.match(page.body.innerHTML,/Proposal declined/);
+  assert.match(page.body.innerHTML,/Only the selected tests ran/);
+  assert.doesNotMatch(page.body.innerHTML,/Proposed diff|file save verified|Saved bytes verified/);
+  assert.deepEqual(JSON.parse(JSON.stringify(view.summary(declined).publication)),{state:"none"});
+});
+
 test("verified readback, applying and reconciliation remain distinct from proposal",()=>{
   const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
   const review=receipt();
@@ -128,7 +181,8 @@ test("syntax-only evidence and restart keep check, preview and save states separ
   const syntax={...receipt(),check:{kind:"syntax",outcome:"passed",count:0,observedAtMs:1009},attempts:[]};
   assert.equal(mounted.show(syntax),true);
   assert.match(page.body.innerHTML,/Python syntax · Passed/);
-  assert.doesNotMatch(page.body.innerHTML,/Isolated unittest|file save verified/);
+  assert.match(page.body.innerHTML,/No behavior tests ran\./);
+  assert.doesNotMatch(page.body.innerHTML,/Isolated unittest|selected tests|file save verified/);
   assert.equal(mounted.show(changed(syntax,"needs_reconnect",{state:"none"},"restart_reconnect")),true);
   assert.equal(page.status.textContent,"Reconnect required");
   assert.match(page.body.innerHTML,/earlier checks/);

@@ -356,7 +356,7 @@ For a single silent shot, **Text to video** and **Image to video** default to fi
 
 In **Personal → Auto → Code with Relay**, select a trusted local Git folder and grant access for the chat. Choose **Inspect Git** to check the branch before editing. Pick one UTF-8 Python file to create or edit, optionally name a function or method, and describe the change. You can select a separate unittest file and supporting modules to check the proposed change.
 
-Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
+Choose **Check & review** to inspect the diff. With a selected unittest file, Relay can try up to three versions in a disposable copy. Without a test file it checks syntax and waits for review. In the repair journal, a pass covers the selected tests. Compare the diff with the rest of your requirements before saving. Declining leaves the proposed edit unsaved. Check the saved changes in Git. You control commits and pushes. [Walkthrough, limits and recovery](docs/APPS.md#code-with-relay)
 
 Open **Workspace → Files → Project Handoff** in Personal to review a local goal file and start a linked coding journal. Grant the intended repository before work begins. Download the sanitized result only after reviewing its evidence. [Project Handoff](docs/APPS.md#project-handoff)
 

@@ -134,6 +134,10 @@ class CodingTests(TestCase):
         self.assertIn("+    return a + b", messages[-1]["codeDiff"])
         self.assertNotIn("return a + b", result["answer"])
         self.assertNotIn("codeDiff", self.core.thread_data(job["topic"], self.login())[0])
+        for messages, _ in self.studio.requests:
+            system = messages[0]["content"]
+            self.assertIn("Before returning any draft, trace the candidate against the full checklist", system)
+            self.assertIn("check invalid inputs before they can be discarded or normalized", system)
 
     def test_invalid_retry_retains_last_tested_source_and_diagnostics(self):
         job = self.submit()
@@ -145,6 +149,9 @@ class CodingTests(TestCase):
         prompt = json.loads(messages[-1]["content"])
         self.assertFalse(tools)
         self.assertEqual(prompt["current_code"].splitlines(), draft.splitlines())
+        self.assertIn("enforce exact input shapes and boundaries", messages[0]["content"])
+        self.assertIn("precedence rules preserve required validation and conflict checks", messages[0]["content"])
+        self.assertIn("Treat unexecuted assertions", messages[0]["content"])
         self.assertIn("did not parse", prompt["last_check"])
         self.assertEqual(prompt["last_trial"]["diagnostic"], FAIL["output"])
         self.assertTrue(prompt["last_trial"]["matches_current_code"])

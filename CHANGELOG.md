@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Code with Relay.** Ask Ora to check each draft against the entire request. Clarify what the selected tests establish and confirm that declining a proposal leaves it unsaved.
+
 - **Coding replies in Chat.** Check the full filename before applying coding guidance, explain how to continue an interrupted draft and add optional local stage timings without message text.
 
 - **Creative Studio and Settings.** Check the stock Wan Text to video pair against the reviewed installation before submission. Show separate local media service results, including timeouts and incompatible responses.
