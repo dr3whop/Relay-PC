@@ -448,7 +448,7 @@ def approve(core, job):
 
 def execute(core, job, stage, log, cancelled):
     events = None
-    timing = RepositoryTiming()
+    timing = RepositoryTiming(created=job.get("created"), worker_started=job.get("_started"))
     try:
         if job["context"].get("repairGoal"):
             from repository_journal import RunEvents
@@ -632,7 +632,7 @@ def _execute(core, job, stage, log, cancelled, events, timing):
                     content=candidate, diff=preview.pop("diff"), patchSummary=preview)
         answer = (f"{path} · {spec['branch']} at {spec['commit'][:12]}\n\n"
                   f"{detail} {label}. Risk: {preview['risk']}.")
-        with core.lock:
+        with timing.phase("publication_ms"), core.lock:
             root = guard()
             if events:
                 _snapshot(root, spec)
