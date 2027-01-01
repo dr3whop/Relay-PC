@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Chat draft recovery
+
+A response read timeout preserves decoded visible Chat text up to the last received chunk. The task stays failed. Controlled stream checks cover whitespace, cancellation, callback failure and explicit Retry. See [recovery checks](BUILD.md#chat-drafts-after-a-read-timeout).
+
 ### Check phase timings
 
 The check command prints separate elapsed times for dependency checks, Python and Node. See [timing fields and limits](BUILD.md#check-phase-timings). All existing checks remain required.

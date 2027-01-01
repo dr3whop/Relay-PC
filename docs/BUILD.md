@@ -40,6 +40,12 @@ Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tes
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Chat drafts after a read timeout
+
+A reply can stall between progress updates. In `model.Studio.generate`, catch a timeout only when iterating response lines. Stop takes precedence. Carry the decoded visible text without trimming in `_TimedOutStream`, a `TimeoutError` with no server message. Keep callback failures outside the read handler. In `model.run_job`, send any recovered Chat draft to the existing progress callback and propagate the timeout. Keep the failed state and existing timeout settings. A failed draft does not create an output or authorize a tool.
+
+Run `python -E -s -B -m unittest tests.test_model_recovery`. Check trailing whitespace, hidden text, Stop, explicit Retry and a callback timeout. Verify the original failed job stays unchanged after retry. Revert the stream reader and Chat recovery change with its regression test to roll back. No migration is needed.
+
 ## Check phase timings
 
 Run `Check.cmd --no-pause`. In `tools/patch_report.py`, `main` wraps the existing dependencies, Python and Node calls with `perf_counter_ns` and prints one `relay_check_phases_v1` JSON line. Each field reports elapsed whole milliseconds. A null value means that phase did not start. A failed phase can have a duration. Use the existing results and exit code to decide whether the check passed. Setup, report writing and separate browser checks fall outside these three timings.

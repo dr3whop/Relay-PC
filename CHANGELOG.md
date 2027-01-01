@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Chat.** Keep the most recent decoded draft when the model response times out during a read. Preserve indentation and the failed status without retrying automatically.
+
 - **Checks.** Print dependency, Python and Node durations in milliseconds so slow phases can be identified without changing test requirements or the saved report format.
 
 - **Chat summaries.** Resolve a single quoted summary source in Personal before generation when the request ends with an instruction to reply in chat only. Ask for the named attachment if a different file is selected.

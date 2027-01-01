@@ -284,6 +284,38 @@ class GenerationRecoveryTests(Base):
                 self.assertFalse(result["plan"] or result["output"])
                 self.assertEqual(len(self.payloads()), len(packets))
 
+    def test_stream_timeout_keeps_all_decoded_chat_text_as_a_failed_draft(self):
+        import time
+
+        first = "~~~python\nif True:\n"
+        last = "    value = \t"
+        class TimedOutResponse(io.BytesIO):
+            def __iter__(self):
+                yield from iter(self.readline, b"")
+                raise TimeoutError("private fixture transport detail")
+
+        def packets(*frames):
+            reply = TimedOutResponse(response(*frames).getvalue())
+            reply.status = 200
+            reply.getheader = lambda *_: "text/event-stream"
+            return reply
+
+        reply = packets(delta(content=first), delta(content=last + "<think>private draft"))
+        self.http.getresponse.side_effect = [reply]
+        job = self.dispatch("submit", mode="chat", prompt="Show a short example in chat.")
+        with (mock.patch.object(self.client, "routing_catalog", return_value=[]),
+              mock.patch("relay.time", wraps=time) as clock):
+            clock.monotonic.return_value = 100.0
+            self.assertTrue(self.r.process_one())
+        result = self.r.job(job["id"])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("Timed out while waiting for the model", result["error"])
+        self.assertNotIn("private", result["error"])
+        self.assertEqual(result["answer"], first + last)
+        self.assertFalse(result["plan"] or result["output"])
+        self.assertEqual(len(self.payloads()), 1)
+        self.assertTrue(reply.closed)
+
     def test_stream_cancellation_wins_over_a_missing_finish_reason(self):
         stopped = False
 
