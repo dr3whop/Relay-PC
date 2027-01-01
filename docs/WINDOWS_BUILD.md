@@ -4,6 +4,8 @@
 
 ## Try the owner workflow
 
+If a session expires, follow the device-specific sign-in instructions. In a paired browser, use the phone reconnect guidance. On the PC, use the local sign-in guidance. The workspace locks before reconnecting. See [the change and browser verification](https://github.com/dr3whop/Relay-PC/pull/385).
+
 1. Before upgrading, stop work and back up the app folder and the entire stopped `%LOCALAPPDATA%\RelayPC` directory. Keep the old runtime, model files and their matching vision projectors.
 2. Run `Start.cmd`. In Settings choose a Chat model. **Same as chat** lets Agent use that model. **Vision → Automatic** prefers the current model when it can read images. Save the selection.
 3. In a new Chat, Agent or Excel conversation on the PC, attach only [print-log.xlsx](samples/print-log.xlsx) or [print-log.csv](samples/print-log.csv). Choose **Calculate print log differences**. Check the prompt and send it. Remove the request to open the copy if you only want the file.
@@ -17,20 +19,20 @@
 | Order | Entry points | Behavior |
 | --- | --- | --- |
 | 1. Check the build | [Check.cmd](../Check.cmd), [patch_report.py](../tools/patch_report.py), [required_tests.json](../tools/required_tests.json) | Discover Python and Node cases and account for IDs, skips, duplicate results and dependencies. A missing suite or incomplete report fails the check. Review new IDs before adding them. |
-| 2. Select the runtime | [bootstrap.startup_preset and preload_ora](../bootstrap.py), [Start with Qwen.cmd](../Start%20with%20Qwen.cmd) | The shortcut checks the running profile and starts the local LM Studio server. New loads use one slot. The exact Chat IDs `qwen4-35b-a3b-ora` and `qwen3.5-9b` select 8,192 tokens and maximum GPU offload. The exact ID `qwen4-35b-a3b-uncensored-heretic-v3` or no saved choice selects 32,768 tokens and `--gpu 0.28`. Any other saved value or an unreadable preference skips preload. Load custom models in LM Studio. The [offline launcher](OFFLINE.md) verifies the kit before setup. |
+| 2. Select the runtime | [bootstrap.preload_ora](../bootstrap.py), [Start with Qwen.cmd](../Start%20with%20Qwen.cmd) | Current main uses the local LM Studio Ora path. The shortcut checks for one unambiguous local Ora instance and only unloads idle, identified extra instances. It stops on ambiguous, busy or uncertain state. Use the [offline launcher](OFFLINE.md) for the separate offline kit. |
 | 3. Prepare user data | [Relay.__init__](../relay.py), [projects.migrate](../projects.py) | Schema version 1 adds a PC-only legacy workspace, artifact ownership, operation receipts and a revocable workbook grant. The migration runs in a transaction. Unknown future schema versions stop startup. Old queued work gains no automatic write authority. |
 | 4. Check the requester | [Relay.dispatch, submit, process_one and make_app](../relay.py), [ProjectDesk](../projects.py) | The server derives workspace scope from the authenticated connection. A paired browser sees its own jobs and uploads. Re-pairing starts a new workspace. File checks run again at read time. The PC can still access its earlier local records. A PC greeting is optional under Settings. |
 | 5. Calculate | [workbook.py](../workbook.py), [run_job](../model.py) | Accept up to 10,000 data rows in a CSV or a single visible XLSX sheet named `Report`. Require `Part, Planned_g, Used_g` in order, literal nonnegative gram values and no blanks or formulas. Cross-check row differences against column totals. A separate read-only path handles recognized share and over-plan questions in Chat and Agent. It cites the cells, handles zero denominators and asks about ambiguous rows. Other questions use normal model handling. |
 | 6. Save and reopen | [operations.execute](../operations.py), [web/app.js](../web/app.js) | Match the complete user request and recheck the source revision, grant and session. Stage, reopen, verify each row, publish without replacement and check the saved bytes. Retain the request ID for an unacknowledged send. A retry uses the same receipt. If the launch result is uncertain, check the saved copy in Files before opening it manually. Stop cannot undo a completed save. |
 | 7. Compare and restore | [evaluate.py](../tools/evaluate.py), [model_results.py](../model_results.py), [model_choices.py](../model_choices.py) | Read aggregate results from eligible local reports for recognized models. Settings shows the sample score, warm medians and observed peak device memory. Save one previous choice per role. Restore validates availability before changing that role and keeps queued job selections. Offline choices have separate keys. |
 
-**When Ora is selected**, the shortcut checks [installed models](https://lmstudio.ai/docs/cli/local-models/ls) and [loaded instances](https://lmstudio.ai/docs/cli/local-models/ps). It reuses a single local Ora or 9B under its original ID. With no models loaded, it tries Ora first. If Ora is missing or its load fails, the shortcut tries the installed 9B once, provided LM Studio still reports no loaded models. Ora stays selected. To return to Ora, wait for active work to finish, unload 9B in LM Studio and run the shortcut again.
+**When Ora is selected**, the shortcut checks the local model inventory and reuses or loads the exact Ora model. It does not load Qwen3.5 9B as a fallback. [Startup tests](../tests/test_startup.py) · [Current model status](MODEL_STATUS.md)
 
-The Ora shortcut stops if another model is loaded, the inventory is unclear or a load times out. Check LM Studio before retrying. Use `Start.cmd` to open Relay without preloading a model. [Fallback rules and tests](BUILD.md#ora-startup-and-fallback)
+If the shortcut stops, check the local inventory and whether work is in progress before retrying. Use Start.cmd to open Relay without preloading a model.
 
-**Reasoning → Automatic** can borrow a larger model for a complex Personal request. A larger file for another Qwen4 35B variant alone does not trigger a switch. Choose a specific Reasoning model to request that variant. If no suitable model is available, Relay continues with the queued model. [Selection rules and tests](BUILD.md#planning-requests-across-turns)
+Model selection and reasoning controls depend on the current profile and runtime. The verified online routing baseline uses Ora. See [current model status](MODEL_STATUS.md) before comparing another model.
 
-Qwen3.5 Quick mode limits reasoning where supported. Worksheet previews include their real cell coordinates. Image instructions flag unreadable characters. A generated answer can still be wrong. Compare the cited data to the original.
+Quick mode requests shorter reasoning where the configured runtime supports it. Worksheet previews include their real cell coordinates. Image instructions flag unreadable characters. A generated answer can still be wrong. Compare the cited data to the original.
 
 ## Reproduce and recover
 

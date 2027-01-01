@@ -1,5 +1,7 @@
 # Compare local OCR and desktop proposals
 
+**Historical comparison.** The model and projector variants below are specific to this trial. See [current model status](MODEL_STATUS.md) for the intended integrated options, with Qwen4 35B Ora primary and Muse Glimmer 1.5 30B IQ3_XXS secondary. Load and use one model at a time and unload it before switching. Live native switching remains unverified.
+
 For [#7](https://github.com/dr3whop/Relay-PC/issues/7), [#15](https://github.com/dr3whop/Relay-PC/issues/15) and [#20](https://github.com/dr3whop/Relay-PC/issues/20).
 
 ## Windows results

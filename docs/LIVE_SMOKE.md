@@ -1,5 +1,7 @@
 # Local Guide and Act exercise
 
+**Historical live harness.** The model-bound command below targets the earlier Qwen3.5 9B configuration. Use the scripted variant for a deterministic rehearsal. Current live coverage requires a model and receipt from the [current setup](MODEL_STATUS.md).
+
 [Live Desktop](LIVE_DESKTOP.md) · [Desktop control](BUILD.md#issue-7)
 
 ## Plan

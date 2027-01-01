@@ -77,7 +77,7 @@ This broader policy remains a goal. The current build enables verified print-log
 ## Where to begin
 
 1. Follow [the clone and backup guide](RELEASES.md). Preserve the stopped data directory. Open `FIRST_SESSION.html` from the cloned folder.
-2. Try Qwen3.5 9B with its matching vision file in LM Studio. Begin at 8,192 context tokens. Keep only one model active and pause ComfyUI. Run `Start.cmd` and `Check.cmd`. The latter simulates app behavior and does not test the GPU.
+2. Follow the [current model guidance](MODEL_STATUS.md) and Windows quick start. Start with Ora, keep one model active and pause competing GPU work for a comparison. Run Start.cmd and Check.cmd. The latter simulates app behavior and does not test the GPU.
 3. Test the images directly and through Relay, run the calculation and decline a Calculator launch. Record scores, failures, cold and warm wait times, and peak dedicated GPU memory. Use [the trial sheet](EVALUATION.md).
 4. Verify the offline kit and repeat the image trial in the offline profile. Postpone the second model until the single-model result is reproducible.
 

@@ -19,6 +19,22 @@ Connections can show a read-only observed manifest for two to four selected Pyth
 
 ## Implementation checkpoint
 
+### Merged through PR #394
+
+- [#394](https://github.com/dr3whop/Relay-PC/pull/394) adds optional repository queue, dispatch and publication timing. Publication timing ends at the review handoff or completed save. It excludes manual approval time. Synthetic checks cover diagnostic failures and unchanged provider requests.
+- [#393](https://github.com/dr3whop/Relay-PC/pull/393) recognizes explicit read-only clipboard summary requests in Personal Chat. Tests use scripted clipboard and model responses.
+- [#392](https://github.com/dr3whop/Relay-PC/pull/392) preserves keyboard navigation at the end of a conversation after Jump to latest. Physical phone and screen-reader behavior remain unverified.
+- [#391](https://github.com/dr3whop/Relay-PC/pull/391) explains a stale Guide window selection without expanding input permissions. Regression coverage uses mocked Windows observations.
+- [#390](https://github.com/dr3whop/Relay-PC/pull/390) keeps Integration Studio Test disabled when the current snapshot reports unsaved setup. Setup and Capabilities stay available.
+- [#388](https://github.com/dr3whop/Relay-PC/pull/388) binds a Personal Workspace download to the selected file revision. If the file changed, reopen Workspace and select it again. This check stays separate from Gallery and reviewed Word receipts.
+- [#387](https://github.com/dr3whop/Relay-PC/pull/387) checks the saved bytes before registering reviewed output and binds reviewed Word downloads to the saved artifact. Later external replacement can leave a historical job marked complete while its verified download fails.
+- [#386](https://github.com/dr3whop/Relay-PC/pull/386) keeps a complete explicitly reattached source group with its correction. Changed or incomplete groups still fail the check.
+- [#385](https://github.com/dr3whop/Relay-PC/pull/385) shows device-specific reconnect guidance after session expiry. It preserves focus outside the workspace and ignores replies from superseded sessions.
+- [#384](https://github.com/dr3whop/Relay-PC/pull/384) keeps supplied PowerPoint links inactive unless approved in a scoped review on the original signed-in PC. Verified research citations keep their existing behavior.
+- [#383](https://github.com/dr3whop/Relay-PC/pull/383) adds local opt-in Python discovery and test timing with the existing gate and report format. Missing timings remain unknown.
+
+See [local model status](MODEL_STATUS.md) for the shipped baseline and native lifecycle qualification limits.
+
 ### Chat draft recovery
 
 A response read timeout preserves decoded visible Chat text up to the last received chunk. The task stays failed. Controlled stream checks cover whitespace, cancellation, callback failure and explicit Retry. See [recovery checks](BUILD.md#chat-drafts-after-a-read-timeout).

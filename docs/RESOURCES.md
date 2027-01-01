@@ -8,13 +8,15 @@
 
 | Get or reuse | Why and how to verify |
 | --- | --- |
-| [GitHub Desktop](https://github.com/apps/desktop) · [Clone instructions](https://docs.github.com/en/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop) | Clone the private repository or update an existing clean clone. Open the HTML checklist locally. |
+| [GitHub Desktop](https://github.com/apps/desktop) · [Clone instructions](https://docs.github.com/en/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop) | Clone Relay-PC or update an existing clean clone. Open the HTML checklist locally. |
 | [Windows x64 Python](https://www.python.org/downloads/windows/) | The launcher requires 3.11 or newer. Pick one standard 64-bit interpreter. Record the actual version selected by the launcher. Verify every wheel on Windows. |
 | [LM Studio for Windows](https://lmstudio.ai/download?os=windows) · [Server settings](https://lmstudio.ai/docs/cli/serve/server-start) | Start the local server on 127.0.0.1 port 1234. Equivalent CLI if available is `lms server start --bind 127.0.0.1 --port 1234`. Leave network sharing off. |
-| [Qwen3.5 9B model card](https://lmstudio.ai/models/qwen/qwen3.5-9b) | First candidate for text and vision. Use the two files below from the same repository. Confirm a real image answer and tool response on the installed runtime. |
+| [Current local model guidance](MODEL_STATUS.md) | Start with Qwen4 35B Ora for the documented Windows workflow. Check the setup guide for the published release or current source. |
 | [NVIDIA measurements](https://docs.nvidia.com/deploy/nvidia-smi/index.html) | Record driver, highest observed dedicated memory and load time. Use Windows Task Manager as a manual cross-check. The current status snapshot cannot measure an entire run. |
 
-**Matching files · approximately 6.55 GB on disk.** Use LM Studio Discover first, avoid duplicate downloads. The SHA-256 values below are the publisher's file digests observed on the review date. A different revision requires a fresh comparison. In PowerShell use [Get-FileHash](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/get-filehash) with `-Algorithm SHA256` on each local file.
+### Historical Qwen3.5 9B file checksums
+
+These files are retained for reproduction of the December 23 trials. Qwen3.5 9B is outside the current workflow. **Historical size · approximately 6.55 GB on disk.** Use LM Studio Discover first, avoid duplicate downloads. The SHA-256 values below are the publisher's file digests observed on the review date. A different revision requires a fresh comparison. In PowerShell use [Get-FileHash](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/get-filehash) with `-Algorithm SHA256` on each local file.
 
 | File | Size | Published SHA-256 |
 | --- | --- | --- |

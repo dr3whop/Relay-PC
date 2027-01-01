@@ -2,7 +2,13 @@
 
 [Roadmap](PLAN.md) · [Upgrading models](MODEL_UPGRADES.md) · [App connections](APPS.md) · [Tests](EVALUATION.md) · Research checked December 23, 2026
 
-## Recommended starting point
+## Current starting point
+
+Start with [current model status](MODEL_STATUS.md) and the [Windows quick start](../README.md#first-run-on-windows). The intended integrated options are Qwen4 35B Ora as primary and Muse Glimmer 1.5 30B IQ3_XXS as secondary. Load and use one model at a time, then unload it before switching. Live native switching remains unverified.
+
+## Historical model comparison plan
+
+The December 23 recommendations and file pairs below are retained for reproducing earlier work. They include the previous Qwen3.5 9B starting point and a different Muse vision variant.
 
 Keep Relay as the Windows interface and coordinator, LM Studio as the local inference server, SQLite for state and ComfyUI for local graphics. Make **one reliable tool-using model** the first goal. A larger model, image specialist or extra pass is a candidate for a specific failure. Neither a brand name nor an advertised context window predicts the result on this PC.
 
