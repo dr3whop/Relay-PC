@@ -2442,6 +2442,10 @@ class Relay:
                     access=self.grants.get((session["id"],scope)) if draft or topic else None
                     return dict(snapshots=connections.list_snapshots(self,session),
                                 folders=access.status()["roots"] if access else [])
+            if op=="git-manifest":
+                check(project==projects.OWNER,"Switch to Personal to use this feature.")
+                from repository_manifest import inspect
+                return inspect(self,session,d)
             if op=="git":
                 return git_connection.inspect_repository(self,session,{k:v for k,v in d.items() if k!="op"})
             check(op in ("preview","disconnect") and type(d.get("revision")) is int,"Refresh Connections.")

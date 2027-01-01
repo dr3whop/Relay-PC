@@ -29,6 +29,8 @@ Use the signed-in PC to inspect the current chat’s folders, check document cop
 
 **Git.** Grant an ordinary repository folder in File access, then choose **Inspect Git**. Relay reads HEAD, local branches and packed refs directly. It skips configuration, hooks and remotes. The [coding tool](#code-with-relay) compares a proposed edit to the selected working file. Branch pointers do not establish whether your files match the last commit. Whole-drive grants and linked worktrees are unsupported.
 
+**Selected-file manifest.** On the signed-in PC in Personal, open Connections and choose **Inspect Git** for a folder already shared with this chat. Enter two to four relative Python paths and choose **Read file manifest**. The result is an observed snapshot of the listed working files, with sizes and SHA-256 digests. The total selected content limit is 24,000 bytes. This action uses existing read access and does not run tests or send source to a model.
+
 **Mail and calendar.** Import one EML, MBOX or ICS export up to 8 MiB. Relay keeps a dated, read-only preview of up to 100 entries per snapshot. Limits include 4,000 characters per body and 64,000 characters per snapshot. Attachments, recurrence expansion and remote resources are omitted. The cache holds at most 20 snapshots and 2 MiB of serialized entries. The active workspace is shared across signed-in PC sessions. Paired devices cannot use these controls.
 
 **Disconnect & clear** removes the snapshot from the active database and invalidates its revision. The original file, backups and already displayed text in other browsers can remain. Refresh older tabs. Use a new name or disconnect first if the export changes.

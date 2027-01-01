@@ -469,3 +469,33 @@ test('Reopening Connections supersedes an older pending import response',async()
   assert.equal(p.html(),latest);
   assert.equal(p.calls.length,3);
 });
+
+test('Selected-file manifests use the inspected grant and render observations only after a click',async()=>{
+  const p=panel();
+  p.ctx.data.workspace={project:'owner',version:0};
+  p.ctx.current='chat1';
+  await p.open();
+  await p.click('git',1);
+  assert.match(p.html(),/Read file manifest/);
+  assert.equal(p.calls.filter(call=>call.body.op==='git-manifest').length,0);
+  p.nodes.connectionManifestPaths={value:'app.py\nlib/helpers.py'};
+  p.nodes.connectionManifestResult={textContent:'',innerHTML:''};
+  const request=deferred();
+  p.server.intercept=()=>request.promise;
+  const pending=p.click('git-manifest');
+  assert.deepEqual(p.calls.at(-1).body,{op:'git-manifest',topic:'chat1',draft:'',root:'folder',
+    branch:'main&feature',commit:'abc123',files:['app.py','lib/helpers.py']});
+  request.resolve({kind:'observed_snapshot',branch:'main&feature',commit:'abc123',
+    files:[{path:'<app>.py',bytes:3,sha256:'digest'}]});
+  await pending;
+  assert.match(p.nodes.connectionManifestResult.innerHTML,/Observed snapshot/);
+  assert.match(p.nodes.connectionManifestResult.innerHTML,/&lt;app&gt;\.py/);
+  const late=deferred();
+  p.server.intercept=()=>late.promise;
+  const before=p.nodes.connectionManifestResult.innerHTML;
+  const switched=p.click('git-manifest');
+  p.ctx.current='chat2';
+  late.resolve({kind:'observed_snapshot',branch:'unexpected',commit:'abc123',files:[]});
+  await switched;
+  assert.equal(p.nodes.connectionManifestResult.innerHTML,before);
+});
