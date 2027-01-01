@@ -148,6 +148,26 @@ class LifetimeTests(unittest.TestCase):
         self.assertTrue(self.closed.is_set())
         self.stop.assert_not_called()
 
+    def test_stale_guide_reports_selected_window_change_before_entry(self):
+        display = overlay._Windows.__new__(overlay._Windows)
+        display.target = Mock(handle=10, pid=77)
+        display.api = Mock()
+        user = display.api._user32
+        user.IsWindowVisible.return_value = False
+        user.IsIconic.return_value = False
+        self.display.draw.side_effect = display._geometry
+        user.GetWindowThreadProcessId.return_value = 0
+        user.IsWindow.return_value = False
+        with patch.object(overlay.windows, "client_rect") as measure:
+            with self.assertRaisesRegex(ValueError, "The selected window changed"):
+                with overlay.watch(display.target, self.stop):
+                    self.fail("A closed window was admitted to Guide")
+            measure.assert_not_called()
+        self.assertTrue(self.closed.is_set())
+        self.stop.assert_not_called()
+        user.SetForegroundWindow.assert_not_called()
+
+
     def test_watchdog_rejects_stalled_listener(self):
         monitor = overlay._Watch()
         monitor.beat -= 2
