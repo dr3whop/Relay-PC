@@ -17,6 +17,10 @@ Use Chat or Agent to read an image, link related conversations or work with atta
 
 ## Implementation checkpoint
 
+### Previous project sources
+
+The PC attachment dialog in a named project Chat can reopen a source from a completed message in the same chat and session. Selection and Send both check the stored file. Isolated Chrome checks at 390 and 1440 pixels exercised the picker with synthetic sources, including a change after selection. See [previous project attachments](BUILD.md#reuse-a-previous-project-chat-attachment).
+
 ### Windows setup and sample screenshots
 
 The [README](../README.md) distinguishes published v1.0.0 setup from the v1.1.0 development installer recipe. Screenshots show the Today page and the bundled print-log Word export in Edge on Windows at development revision `b064b40`. The downloaded report was reopened and verified against the sample. Full physical iPhone acceptance remains pending.

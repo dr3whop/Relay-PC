@@ -4,6 +4,7 @@ Only the catalog and stored jobs supply project keys. Request handlers must use
 the session-bound functions below. Filenames are display labels, never paths.
 """
 from hashlib import sha256
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,10 @@ from vision_images import IMAGE_TYPES, validate_image
 
 _CHANGED = "This project file is unavailable or changed. Check the original and upload it again."
 _INVALID = "Choose a file from the current project."
+_PREVIOUS = "This previous source is unavailable or changed. Attach the intended file again."
+_ID = re.compile(r"[0-9a-f]{24}")
+_PRIOR_JOBS = """FROM jobs WHERE topic=? AND project=? AND actor=?
+                 AND mode='chat' AND origin='desktop' AND state='done'"""
 _QUOTA = 512 * 1024 * 1024
 
 
@@ -239,17 +244,124 @@ def remove(core, session, project, version, name, file_id):
         return {}
 
 
-def snapshot(core, session, project, version, names):
+def _valid_id(value):
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+def _historical_sources(job):
+    if not job:
+        return []
+    try:
+        attached = json.loads(job["files"])
+        context = json.loads(job["context"])
+    except (ValueError, TypeError):
+        return []
+    rows = context.get("spaceFiles") if isinstance(context, dict) else None
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 4:
+        return []
+    if not all(isinstance(row, dict) and _valid_id(row.get("id"))
+               and isinstance(row.get("name"), str) and isinstance(row.get("sha256"), str)
+               and re.fullmatch(r"[0-9a-f]{64}", row["sha256"])
+               and type(row.get("version")) is int for row in rows):
+        return []
+    names = [row["name"] for row in rows]
+    if attached != names or len(set(names)) != len(rows) or len({row["id"] for row in rows}) != len(rows):
+        return []
+    try:
+        for name in names:
+            safe_name(name, TYPES)
+    except ValueError:
+        return []
+    return rows
+
+
+def _previous_source(core, project, actor, topic, turn, file_id):
+    check(_valid_id(turn) and _valid_id(file_id), _PREVIOUS)
+    job = core.one("SELECT files,context " + _PRIOR_JOBS + " AND id=?", topic, project, actor, turn)
+    source = next((row for row in _historical_sources(job) if row["id"] == file_id), None)
+    check(source, _PREVIOUS)
+    return source
+
+
+def _previous_inventory(core, project, source, *, read):
+    try:
+        row = _lookup(core, project, source["name"], source["id"])
+        check(row["sha256"] == source["sha256"], _PREVIOUS)
+        if read:
+            _bytes(core, row)
+        else:
+            _verified_path(core, row)
+    except (OSError, ValueError):
+        raise ValueError(_PREVIOUS) from None
+    return row
+
+
+def previous_sources(core, session, project, data):
+    """List or verify explicit source references within an authorized existing project Chat."""
+    check(is_named(project) and isinstance(data, dict), _PREVIOUS)
+    op = data.get("op")
+    select = op == "select"
+    fields = {"op", "topic", "workspaceVersion"}
+    check((select and data.keys() == fields | {"turnId", "fileId"})
+          or (op == "list" and data.keys() == fields), _PREVIOUS)
+    topic, version = data["topic"], data["workspaceVersion"]
+    check(_valid_id(topic) and type(version) is int and version == session.get("_version", 0), _PREVIOUS)
+    with core.lock:
+        project_spaces.require_current(core, session, project, version)
+        check(core.topic_allowed(topic, project), _PREVIOUS)
+        actor = session["id"]
+        response = dict(topic=topic, workspaceVersion=version)
+        if select:
+            turn, file_id = data["turnId"], data["fileId"]
+            source = _previous_source(core, project, actor, topic, turn, file_id)
+            _previous_inventory(core, project, source, read=True)
+            response.update(turnId=turn, fileId=file_id, name=source["name"])
+        else:
+            sources = []
+            jobs = core.many("SELECT id,files,context " + _PRIOR_JOBS
+                             + " AND files!='[]' ORDER BY created DESC,rowid DESC LIMIT 100", topic, project, actor)
+            records = ((job["id"], row) for job in jobs for row in _historical_sources(job))
+            for turn, row in islice(records, 16):
+                try:
+                    _previous_inventory(core, project, row, read=False)
+                except ValueError:
+                    available = False
+                else:
+                    available = True
+                sources.append(dict(turnId=turn, fileId=row["id"], name=row["name"], available=available))
+            response["sources"] = sources
+        project_spaces.require_current(core, session, project, version)
+        return response
+
+
+def _selected_previous(core, session, project, topic, names, refs):
+    check(type(refs) is list and len(refs) <= len(names), _PREVIOUS)
+    check(not refs or _valid_id(topic), _PREVIOUS)
+    selected = {}
+    for ref in refs:
+        check(type(ref) is dict and ref.keys() == {"turnId", "fileId"}, _PREVIOUS)
+        source = _previous_source(core, project, session["id"], topic, ref["turnId"], ref["fileId"])
+        name = source["name"]
+        check(name in names and name not in selected, _PREVIOUS)
+        selected[name] = source
+    return selected
+
+
+def snapshot(core, session, project, version, names, *, topic=None, previous=None):
     """Bind these rows to job.context.spaceFiles at submission, never accept client rows."""
     with core.lock:
         project_spaces.require_current(core, session, project, version)
         _named(core, project)
         check(isinstance(names, list) and len(names) <= 4 and all(isinstance(n, str) for n in names)
               and len(set(names)) == len(names), _INVALID)
+        selected = _selected_previous(core, session, project, topic, names, previous) if previous is not None else {}
         result = []
         for name in names:
-            row = _lookup(core, project, name)
-            _bytes(core, row)
+            if name in selected:
+                row = _previous_inventory(core, project, selected[name], read=True)
+            else:
+                row = _lookup(core, project, name)
+                _bytes(core, row)
             result.append(dict(id=row["id"], name=name, sha256=row["sha256"], version=version))
         project_spaces.require_current(core, session, project, version)
         return result

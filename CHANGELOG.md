@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Project Chat attachments.** Choose a previous source by message number in the same project chat on the PC. Relay verifies the selection again before sending and rejects changed or replaced sources.
+
 - **Chat and repair review.** Honor explicit in-chat delivery on standalone writing requests while retaining quoted source references. Distinguish selected suite evidence from individual requirements. Block stale review controls after contradictory save activity.
 
 - **Code with Relay.** Ask Ora to check each draft against the entire request. Clarify what the selected tests establish and confirm that declining a proposal leaves it unsaved.

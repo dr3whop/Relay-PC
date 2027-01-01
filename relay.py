@@ -667,7 +667,8 @@ class Relay:
                     movieDefaultQuality=comfy_runtime.default_movie_quality(getattr(self.studio,"hardware_limits",None))
                                         if media_available else "",
                     movieNarrator=movie_jobs.movie_sound.installed() if media_available else "",
-                    workspace=workspace,draftSession=digest("draft-session|"+session["id"]) if workspace else "",
+                    workspace=workspace,previousSources=bool(named and workspace),
+                    draftSession=digest("draft-session|"+session["id"]) if workspace else "",
                     draftScope=digest("drafts|"+project+"|"+session["id"]) if is_pc and session and session.get("id") else "",
                     displayName=self.pref("display_name") if is_pc else "",
                     identity=personal_identity.view(self,session,is_pc),
@@ -715,6 +716,10 @@ class Relay:
         origin="paired" if paired else "desktop" if session else "legacy"
         mode=d.get("mode","chat")
         tool_provisioner.require(self,tool_provisioner.MODES.get(mode) if isinstance(mode,str) else None)
+        if "previousSources" in d:
+            check(origin=="desktop" and named and mode=="chat" and not retrying and not d.get("branch")
+                  and type(d["previousSources"]) is list,
+                  "Choose previous sources in the current project Chat.")
         if "assistantProfile" in d:
             check(origin=="desktop" and mode=="chat" and not retrying,
                   "Choose a profile in Memory for a new text Chat on this PC.")
@@ -871,7 +876,8 @@ class Relay:
             table_sources=[]
             office_inputs=[]
             if named:
-                inputs=space_files.snapshot(self,session,project,session["_version"],files)
+                inputs=space_files.snapshot(self,session,project,session["_version"],files,
+                                            topic=topic,previous=d.get("previousSources"))
             else:
                 if (not routed_key and not retrying and origin=="desktop" and project==projects.OWNER
                         and not (setting or utility or search or research_from or coding)):
@@ -2619,7 +2625,14 @@ class Relay:
                     self.creative_reviews.pop(actor,None)
                 revoke_paired_session(self.db,actor)
             return {}
+        if name=="previous_sources":
+            check(pc and session and named,"Choose previous sources from your signed-in project Chat.")
+            return space_files.previous_sources(self,session,project,d)
         if name=="submit":
+            if "previousSources" in d:
+                check(pc and named and "autoRoute" not in d and "allowDesktopOnce" not in d,
+                      "Choose previous sources in the current project Chat.")
+                return self.submit(d,session)
             if "skillAuto" in d:
                 check(pc and named,"Use this skill selector from an authorized project chat.")
             if pc and named:

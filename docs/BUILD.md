@@ -40,6 +40,14 @@ Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tes
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Reuse a previous project Chat attachment
+
+On a signed-in PC, `web/project-spaces.js` mounts `setupPreviousSources` in the attachment dialog for a current named project Chat. `project_spaces` and `Relay.dispatch` limit `previous_sources` to that scope. The list request carries a topic and workspace version. `space_files.previous_sources` considers up to 100 completed desktop Chat messages with files from the same session, project and topic, returning up to 16 source references. Selection adds a turn ID and file ID. Relay checks those references against the stored message and project inventory before returning a verified filename.
+
+`web/app.js` sends only explicitly selected ID pairs with the normal filenames. `Relay.submit` calls `space_files.snapshot` to recheck the current selection, record identity, file hash and contents before queueing. Four files total can be attached. No new model tool or folder grant is involved. Replacement, deletion or a changed project requires a fresh selection. Existing manual attachments still work. Roll back the picker and dispatch changes together. No data migration is needed.
+
+Run `python -E -s -B -m unittest tests.test_project_boundaries tests.test_space_files`. In a disposable PC project, attach a file, complete a Chat message, then choose it again by message number alongside a new file. Confirm both inputs, an empty unselected follow-up, refusal after replacement and isolation from other projects, chats, sessions and paired browsers.
+
 ## Project Handoff
 
 `project_handoff_http.respond` handles bounded local Personal preview, import, draft and release commands. `ProjectHandoffHost` maintains actor-bound, short-lived, single-use preview references. Imports validate the versioned goal, expiry and credential screen before persistence. Creating the journal draft only records the accepted goal and criteria. The browser sends the reviewed task ID alongside the ordinary Code with Relay request after the owner selects a writable repository and target.
