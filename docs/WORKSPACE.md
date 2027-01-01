@@ -228,5 +228,6 @@ The operation runs locally without submitting another ComfyUI job. Generative in
 ## Canvas and reusable artifacts
 
 Choose **Open in Canvas** below a completed reply. On a wider display, a reply with code or a supported file can open Canvas beside Chat. On a narrow display, use **Back to chat** to close the pane. The artifact picker switches between code blocks, a returned text file and the full response. HTML, Markdown and supported local Mermaid flowcharts have previews. HTML previews show document structure and simple inline styling with scripts, external resources and form submissions disabled. OpenSCAD opens as editable source.
+Replies interrupted inside a fence remain in Chat. Canvas lists closed top-level blocks and opens valid UTF-8 text. If Relay reports an unconfirmed save, check Relay Files before sending another request.
 
 To change one passage on the PC, select it in the editor, describe the change and choose **Rewrite selection**. Use **Undo** to go back. **Save as reusable artifact** saves a separate file in the current workspace. Attach that copy to a future chat from Relay Files. Some code formats are stored as text for attachment and use their usual extension when downloaded directly from Canvas. **Edit draft** still provides Word, Slides and PDF copy controls on eligible replies.

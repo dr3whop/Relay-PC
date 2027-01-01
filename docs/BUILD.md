@@ -18,6 +18,14 @@ Run `python -E -s -B -m unittest tests.test_code_repair_journal tests.test_repos
 
 Run `python -E -s -B -m unittest tests.test_ocr_worker tests.test_code_worker tests.test_repository_worker tests.test_repository_coding tests.test_approved_code`. The cleanup tests use mocked termination, local anonymous pipes and a disposable locked file. In the real Windows worker test, recognize a synthetic page, run a small selected unittest and cancel a separate trial after the native process starts. Verify process exit, pipe-thread drainage and removal of its temporary directory. The packaged host derives an AppContainer identity without registering a profile. Revert the shared worker change and its matching tests together. No profile migration is needed.
 
+## Generated artifact completion
+
+`model.run_job` preserves a completed fence when trailing prose reaches the output limit. If the transport ends with an open fence, the partial reply remains visible in Chat. File tool calls require an explicit terminal status before review or saving. Canvas lists explicitly closed top-level blocks from completed replies. Its importer preserves a valid UTF-8 BOM and rejects malformed UTF-8 and NUL bytes.
+
+`Desk.store_verified` reopens generated Relay Files and Personal uploads and compares their bytes to the prepared payload. An unconfirmed save leaves the copy for inspection. The Agent treats this error as terminal. `Relay._unconfirmed_file_save` records the failure on the job, and Retry respects it after restart. A crash before this record, a fresh submission and an upload without an operation ID fall outside that guard. Named workspace storage retains its existing verification. Verification describes the bytes observed immediately after writing. Later external edits remain possible.
+
+Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tests.test_canvas_rewrite tests.test_temporary_chat tests.test_repository_coding` and `node --test tests/test_workpanel.js tests/test_modes.js`. The transport and file tests use temporary profiles or a synthetic DOM. Revert the model, save and Canvas changes together to restore the prior behavior. No migration is required.
+
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
 ## Project Handoff

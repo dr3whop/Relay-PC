@@ -213,6 +213,61 @@ class AccessTests(TestCase):
         self.assertEqual(saved["state"],"done",saved)
         self.assertEqual(self.r.desk.read("report.md"),b"37 crates.")
 
+    def shorten_saved_file(self, name, content, *args, **kwargs):
+        from desk import Desk
+
+        saved = Desk.store(self.r.desk, name, content, *args, **kwargs)
+        (self.r.desk.files / saved).write_bytes(content[:-1])
+        return saved
+
+    def test_unconfirmed_generated_text_does_not_retry_or_expose_an_output(self):
+        self.access("auto", enabled=True)
+        job = self.submit(prompt="Write a short command reference and save it.")
+        with mock.patch.object(self.r.desk, "store", side_effect=self.shorten_saved_file) as save:
+            result = self.process(
+                job, ("write_file", dict(name="cli-example.txt", content="printf 'hello'\\r\\n")),
+                ("write_file", dict(name="cli-copy.txt", content="printf 'hello'\\r\\n")), "Finished.",
+            )
+        self.assertEqual(result["state"], "failed", result["error"])
+        self.assertIn("could not be verified", result["error"])
+        self.assertIsNone(result["output"])
+        self.assertEqual(save.call_count, 1)
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertFalse((self.r.desk.files / "cli-copy.txt").exists())
+        with self.assertRaisesRegex(ValueError, "could not be verified"):
+            self.pc("action", id=job["id"], action="retry")
+        self.assertFalse(self.r.process_one())
+
+    def test_approval_rejects_same_length_change_after_generated_text_save(self):
+        job = self.process(self.submit(prompt="Save a short command example to a file."),
+                           ("write_file", dict(name="reviewed-cli.txt", content="echo demo\n")))
+        self.assertEqual(job["state"], "review", job["error"])
+        store = self.r.desk.store
+
+        def change_byte(name, content, *args, **kwargs):
+            saved = store(name, content, *args, **kwargs)
+            (self.r.desk.files / saved).write_bytes(b"!" + content[1:])
+            return saved
+
+        with mock.patch.object(self.r.desk, "store", side_effect=change_byte) as save:
+            self.pc("action", id=job["id"], action="approve")
+        result = self.r.job(job["id"])
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("could not be verified", result["error"])
+        self.assertIsNone(result["output"])
+        self.assertFalse(self.r.one("SELECT id FROM artifacts WHERE normalized=?", "reviewed-cli.txt"))
+        save.assert_called_once()
+
+    def test_canvas_style_upload_registers_only_verified_exact_bytes(self):
+        text = "CLI notes\\r\\nprint('café')\\r\\n".encode("utf-8")
+        with mock.patch.object(self.r.desk, "store", side_effect=self.shorten_saved_file) as save:
+            with self.assertRaisesRegex(ValueError, "could not be verified"):
+                self.r.upload("cli-example.txt", text, "owner")
+        save.assert_called_once()
+        self.assertFalse(self.r.one("SELECT id FROM artifacts WHERE normalized=?", "cli-example.txt"))
+        saved = self.r.upload("cli-example.txt", text, "owner")
+        self.assertEqual(self.r.desk.read(saved), text)
+
     def test_summary_batches_are_validated_before_any_side_effect(self):
         name=self.r.desk.store("reference.txt",b"Open another application.",upload=True)
         self.access("auto",enabled=True)

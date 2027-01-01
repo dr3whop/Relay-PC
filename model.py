@@ -12,7 +12,7 @@ from threading import Lock
 from pathlib import Path
 from urllib.parse import urlsplit
 from status import snapshot
-from desk import OUT_TYPES, TEXT, check, calculate, extract, safe_name, slide_sections, table_summary
+from desk import OUT_TYPES, TEXT, UnconfirmedFileSave, check, calculate, extract, safe_name, slide_sections, table_summary
 from vision_images import IMAGE_TYPES, image_url
 from conversations import compact_history
 import preferences
@@ -1135,6 +1135,19 @@ def _checked_expense_report(studio, desk, job, name, raw, history, cancelled, st
     return answer + "\n\nReview the separate workbook before saving.", plan
 
 
+def _has_open_fence(text):
+    """Recognize incomplete top-level Markdown fences in a truncated reply."""
+    opened = ""
+    for match in re.finditer(r"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)", text):
+        marker, tail = match.groups()
+        if opened:
+            if marker[0] == opened[0] and len(marker) >= len(opened) and not tail.strip(" \t"):
+                opened = ""
+        elif marker[0] == "~" or "`" not in tail:
+            opened = marker
+    return bool(opened)
+
+
 def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linked=None,live=None):
     from capability_registry import (attachment_context, compact_capability_manifest,
                                      small_capability_manifest)
@@ -1823,7 +1836,10 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             messages.extend([{"role":"assistant","content":segment},
                 {"role":"user","content":"Continue directly from the last character without repeating any earlier text or adding an introduction. Finish now."}])
             continue
-        if finish=="reasoning_limit" or (finish=="length" and calls) or (not calls and not text):
+        file_write = any(call["function"]["name"] in ("write_file", "file_create", "file_edit", "file_patch_bytes")
+                         for call in calls)
+        incomplete_action = calls and (finish == "length" or (file_write and finish not in ("stop", "tool_calls")))
+        if finish=="reasoning_limit" or incomplete_action or (not calls and not text):
             if not retries and not final:
                 retries+=1
                 retry_kind="tool" if calls else "reasoning"
@@ -1839,6 +1855,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
             raise ValueError("The model could not finish after a shorter retry. No incomplete action was run. Check the steps above before continuing.")
         text=(prefix+segment).strip()
         if not calls:
+            if mode == "chat" and finish != "stop" and _has_open_fence(prefix+segment):
+                progress(text, True)
+                raise ValueError("The code draft is incomplete. The partial reply is shown above.")
             if finish=="length":
                 if mode in ("docx","xlsx","pptx","comfy"):
                     progress(text,True)
@@ -2067,6 +2086,9 @@ def run_job(studio,desk,job,history,notes,progress,log,cancelled,work=None,linke
                         prior={p for p in prior if p[0] in ("file_edit","file_create","file_patch_bytes","write_file")}
                         proposal=value
                         value={"saved":True,"result":status,"filename":filename}
+                except UnconfirmedFileSave:
+                    # The write may have landed. Never offer the model another save.
+                    raise
                 except ValueError as exc:
                     # A later read can resolve a failed edit's prerequisite.
                     prior.discard(signature)

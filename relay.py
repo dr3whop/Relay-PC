@@ -28,7 +28,7 @@ from starlette.requests import Request
 from starlette.responses import Response, JSONResponse, StreamingResponse, HTMLResponse
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
-from desk import APPS, Desk, SIZES, check
+from desk import APPS, Desk, SIZES, UnconfirmedFileSave, check
 from status import snapshot
 from speech import MAX_BYTES as MAX_AUDIO_BYTES, MODEL as SPEECH_MODEL, transcribe
 from voice_service import VoiceService
@@ -592,7 +592,7 @@ class Relay:
 
     def upload(self,name,content,project):
         with self.lock:
-            saved=self.desk.store(name,content,True)
+            saved=self.desk.store_verified(name,content,upload=True)
             self.register_artifact(saved,project,hashlib.sha256(content).hexdigest())
             return saved
 
@@ -1609,6 +1609,13 @@ class Relay:
                 if not cancelled():
                     self.update(job["id"], state="done", answer=answer, output=filename, plan=None)
 
+    def _unconfirmed_file_save(self, jid, error):
+        with self.lock:
+            current=self.job(jid)
+            meta=json.dumps(dict(current["context"], unconfirmedFileSave=True))
+            state="cancelled" if current["state"]=="cancelled" else "failed"
+            self.update(jid,state=state,error=readable(error),plan=None,context=meta)
+
     def process_one(self):
         self.expire_desktop()
         if not self.offline and not self.stopping.is_set():
@@ -2095,6 +2102,8 @@ class Relay:
                     self.update(jid,answer=result,plan=json.dumps(plan) if plan else None,state="review" if plan else "done")
         except (Stopped,GPUCancelled):
             pass
+        except UnconfirmedFileSave as e:
+            self._unconfirmed_file_save(jid,e)
         except Exception as e:
             if (route := job["context"].get("capabilityRoute")) and isinstance(e, (ValueError, OSError)):
                 reservation.close()
@@ -2654,6 +2663,8 @@ class Relay:
                     self.wake.set()
                     return {}
                 if op=="retry":
+                    if job["context"].get("unconfirmedFileSave"):
+                        raise UnconfirmedFileSave()
                     check(not job["context"].get("removedMedia"),"A file used by this task was deleted. Send a new request.")
                     check(not any(key in job["context"] for key in ("recurrence","assistantProfile")),
                           "Review the schedule or profile before starting a new task.")
@@ -2786,6 +2797,8 @@ class Relay:
                 answer=job["answer"] or (job["plan"]["content"] if job["plan"]["kind"]=="write_file" else "")
                 self.update(jid,state="done",output=filename,answer=(answer+"\n\n"+status).strip(),plan=None,
                             events=json.dumps(job["events"]+["Approved on "+("PC" if pc else "paired device")]))
+            except UnconfirmedFileSave as e:
+                self._unconfirmed_file_save(jid,e)
             except Exception as e:
                 err="The action could not be confirmed. Check ComfyUI on your PC before resubmitting." if job["plan"]["kind"]=="comfy" else readable(e)
                 self.update(jid,state="failed",error=err,plan=None)
