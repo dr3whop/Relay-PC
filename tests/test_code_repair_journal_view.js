@@ -176,6 +176,102 @@ test("verified readback, applying and reconciliation remain distinct from propos
   assert.equal(page.status.textContent,"Journal unavailable.");
 });
 
+test("contradictory approval or save events cannot claim an effect in a proposal",()=>{
+  const page=surface(),mounted=view.mount(page.root,{isOwner:()=>true});
+  const proposal=receipt(), pending=proposal.publication, none={state:"none"};
+  for(const [state,publication] of [["review",pending],["failed",none]]){
+    for(const code of ["approval_recorded","save_claimed","publication_verified","publication_no_write"]){
+      const forged=changed(proposal,state,publication,code);
+      assert.equal(view.summary(forged),null);
+      assert.equal(mounted.show(proposal),true);
+      assert.equal(mounted.show(forged),false);
+      assert.equal(page.body.innerHTML,"");
+      assert.equal(page.status.textContent,"Journal unavailable.");
+    }
+  }
+
+  const applying=changed(proposal,"applying",{state:"pending_readback"},"approval_recorded");
+  const restart=changed(applying,"reconcile_required",{state:"reconcile_required"},"restart_reconcile");
+  const stopped=changed(restart,"stopped",{state:"confirmed_no_write"},"publication_no_write");
+  assert.equal(mounted.show(stopped),true);
+  assert.match(page.body.innerHTML,/Approval recorded/);
+  assert.match(page.body.innerHTML,/Save stopped before writing/);
+  assert.doesNotMatch(page.body.innerHTML,/Saved bytes verified/);
+});
+
+test("continuation pages cannot contradict approval already in the activity history",async()=>{
+  const page=surface(),proposal=receipt();
+  const applying=changed(proposal,"applying",{state:"pending_readback"},"approval_recorded");
+  const forged=changed(applying,"review",{state:"pending_approval"},"review_reconnected");
+  const mounted=view.mount(page.root,{isOwner:()=>true,readPage:async()=>({...forged,
+    events:forged.events.slice(-1),
+  })});
+  assert.equal(mounted.show({...applying,revision:forged.revision,hasMore:true}),true);
+  await page.click("more");
+  assert.equal(page.status.textContent,"Journal unavailable.");
+  assert.equal(page.feedback.textContent,"Activity could not be loaded. Refresh the journal.");
+  assert.doesNotMatch(page.body.innerHTML,/Review restored|Proposed diff/);
+});
+
+
+test("same-revision disputes clear publication evidence and disable copy until refresh",async()=>{
+  const review=receipt();
+  const applying=changed(review,"applying",{state:"pending_readback"},"approval_recorded");
+  const claimed=changed(applying,"applying",applying.publication,"save_claimed");
+  const saved=changed(claimed,"applied",{state:"applied",readback:"verified",
+    method:"initial_readback",observedAtMs:1040},"publication_verified");
+  for(const [full,cursor,overrides,code] of [
+    [review,10,{state:"applied",publication:saved.publication},"publication_verified"],
+    [saved,11,{state:"review",publication:review.publication},"review_reconnected"],
+    [saved,12,{state:"review",publication:review.publication},"review_reconnected"],
+    [saved,12,{publication:{...saved.publication,observedAtMs:1041}},"publication_verified"],
+    [saved,12,{publication:{...saved.publication,method:"recovered_readback"}},"publication_verified"],
+    [review,10,{},"publication_verified"],
+    [review,10,{state:"failed",publication:{state:"none"}},"run_failed"],
+  ]){
+    const page=surface(),copies=[],receipts=[];
+    const mounted=view.mount(page.root,{isOwner:()=>true,copySummary:async text=>copies.push(text),
+      onPageReceipt:next=>receipts.push(next),
+      readPage:async()=>({...full,...overrides,events:full.events.slice(cursor).map(e=>({...e,code}))})});
+    assert.ok(mounted.show({...full,nextCursor:cursor,hasMore:true,events:full.events.slice(0,cursor)}));
+    const oldCopy=page.node("copy");
+    await page.click("more");
+    assert.equal(page.status.textContent,"Journal unavailable.");
+    assert.equal(page.body.innerHTML,"");
+    assert.deepEqual(receipts,[null]);
+    assert.match(page.feedback.textContent,/Refresh the journal/);
+    await page.listeners.get("click")({target:oldCopy});
+    assert.equal(copies.length,0);
+    assert.ok(mounted.show(full));
+    await page.click("copy");
+    assert.equal(copies.length,1);
+    assert.equal(JSON.parse(copies[0]).publication.state,full.publication.state);
+  }
+});
+
+test("consistent approval, save and confirmed no-write pages remain copyable",async()=>{
+  const review=receipt();
+  const applying=changed(review,"applying",{state:"pending_readback"},"approval_recorded");
+  const claimed=changed(applying,"applying",applying.publication,"save_claimed");
+  const saved=changed(claimed,"applied",{state:"applied",readback:"verified",
+    method:"initial_readback",observedAtMs:1040},"publication_verified");
+  const stopped=changed(claimed,"stopped",{state:"confirmed_no_write"},"publication_no_write");
+  for(const [first,full] of [[review,review],[applying,applying],[saved,saved],[stopped,stopped],[applying,saved]]){
+    const page=surface(),copies=[],receipts=[];
+    const mounted=view.mount(page.root,{isOwner:()=>true,copySummary:async text=>copies.push(text),
+      onPageReceipt:next=>receipts.push(next),
+      readPage:async()=>({...full,events:full.events.slice(10)})});
+    assert.ok(mounted.show({...first,nextCursor:10,hasMore:true,events:first.events.slice(0,10)}));
+    await page.click("more");
+    assert.equal(page.feedback.textContent,"Activity loaded.");
+    assert.deepEqual(receipts.map(next=>next.publication.state),[full.publication.state]);
+    assert.equal(page.body.innerHTML.includes("Saved bytes verified"),full===saved);
+    if(full===stopped)assert.match(page.body.innerHTML,/Save stopped before writing/);
+    await page.click("copy");
+    assert.equal(JSON.parse(copies[0]).publication.state,full.publication.state);
+  }
+});
+
 test("syntax-only evidence and restart keep check, preview and save states separate",()=>{
   const page=surface(),mounted=view.mount(page.root,{isOwner:()=>true});
   const syntax={...receipt(),check:{kind:"syntax",outcome:"passed",count:0,observedAtMs:1009},attempts:[]};
@@ -286,6 +382,121 @@ test("scope change clears a mounted private proposal and rejects its late page",
 });
 
 
+function coverageReceipt(){
+  const row=receipt(), observedAtMs=row.check.observedAtMs;
+  return {...row,
+    criteria:["Reject contradictory updates.","Reject an extra <key>."],
+    candidate:{...row.candidate,slot:2},
+    attempts:[{slot:2,check_kind:"isolated_unittest",status:"passed",case_count:2,finished_ms:observedAtMs}],
+    requirementCoverage:{
+      requirements:[{source:"goal",status:"not_separately_tested"},
+        {source:"criterion",index:0,status:"not_separately_tested"},
+        {source:"criterion",index:1,status:"not_separately_tested"}],
+      reviewedCandidateCheck:{attemptSlot:2,...row.check},
+    },
+  };
+}
+
+test("owner coverage labels every requirement and separates exact candidate suite evidence",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true}), row=coverageReceipt();
+  assert.equal(mounted.show(row),true);
+  const html=page.body.innerHTML;
+  assert.match(html,/Goal · Not separately tested/);
+  assert.match(html,/Reject contradictory updates\.<span[^>]+> · Not separately tested/);
+  assert.match(html,/Reject an extra &lt;key&gt;\.<span[^>]+> · Not separately tested/);
+  assert.match(html,/Reviewed candidate suite · Candidate 2 · Isolated unittest · 2 cases · Passed · <time/);
+  assert.doesNotMatch(html,/Requirements satisfied|criteria passed|<key>/);
+  assert.equal(Object.hasOwn(view.summary(row),"requirementCoverage"),false);
+  assert.doesNotMatch(html.split("Shareable receipt")[1],/requirementCoverage|Reject an extra/);
+
+  const applied=changed(row,"applied",{state:"applied",readback:"verified",
+    method:"initial_readback",observedAtMs:1040},"publication_verified");
+  assert.equal(mounted.show(applied),true);
+  assert.match(page.body.innerHTML,/Goal · Not separately tested/);
+  assert.match(page.body.innerHTML,/Reviewed candidate suite/);
+  assert.equal(page.status.textContent,"Working file save verified");
+});
+
+test("a selected-suite link keeps every criterion untested individually and requires an exact binding",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true}), base=coverageReceipt();
+  const manifestSha256="a".repeat(64);
+  const selectedTest="checks/test_maths.py";
+  const coverage=base.requirementCoverage;
+  const requirements=coverage.requirements.map((row,index)=>index===1?
+    {...row,status:"linked_selected_suite",attemptSlot:2}:row);
+  const row={...base,criteria:["Keep totals. [selected-test:checks.test_maths.py]","Reject extra keys."],
+    attempts:[{...base.attempts[0],manifest_sha256:manifestSha256}],
+    scope:{manifest:{test:{path:selectedTest}},manifestSha256},
+    requirementCoverage:{...coverage,requirements},
+  };
+  assert.equal(mounted.show(row),true);
+  assert.match(page.body.innerHTML,/Goal · Not separately tested/);
+  assert.match(page.body.innerHTML,/Keep totals\..*Not separately tested · Selected suite linked/);
+  assert.match(page.body.innerHTML,/Reject extra keys\.<span[^>]+> · Not separately tested<\/span>/);
+  assert.match(page.body.innerHTML,/Reviewed candidate suite · Candidate 2 · Isolated unittest · 2 cases · Passed/);
+  assert.doesNotMatch(page.body.innerHTML.split("Shareable receipt")[1],/requirementCoverage|Selected suite linked/);
+
+  const root={...row,criteria:["Keep totals. [selected-test:test_maths.py]",row.criteria[1]],
+    scope:{manifest:{test:{path:"test_maths.py"}},manifestSha256}};
+  assert.equal(mounted.show(root),true);
+  assert.match(page.body.innerHTML,/Selected suite linked/);
+  const corrupt=[
+    ...["checks/test_maths.py","test_maths.py","Checks.test_maths.py","checks.test_maths.py ",
+      "checks..test_maths.py","checks.test_maths.py] [selected-test:checks.test_maths.py"].map(ref=>
+      ({...row,criteria:["Keep totals. [selected-test:"+ref+"]",row.criteria[1]]})),
+    {...row,criteria:["Bad.[selected-test:x.py] [selected-test:checks.test_maths.py]",row.criteria[1]]},
+    {...row,criteria:["Bad.  [selected-test:checks.test_maths.py]",row.criteria[1]]},
+    {...row,scope:{manifest:{test:{path:"checks.test_maths.py"}},manifestSha256}},
+    {...row,requirementCoverage:{...row.requirementCoverage,
+      requirements:[requirements[0],{...requirements[1],attemptSlot:1},requirements[2]]}},
+    {...row,scope:{...row.scope,manifestSha256:"b".repeat(64)}},
+    {...row,criteria:["Keep totals. [selected-test:wrong.py]",row.criteria[1]]},
+    {...row,criteria:["Keep totals. [selected-test:wrong.py] [selected-test:"+selectedTest+"]",row.criteria[1]]},
+    {...row,attempts:[{...row.attempts[0],finished_ms:1008}]},
+  ];
+  for(const broken of corrupt){
+    assert.equal(mounted.show(broken),true);
+    assert.equal((page.body.innerHTML.match(/Not separately tested/g)||[]).length,3);
+    assert.doesNotMatch(page.body.innerHTML,/Selected suite linked/);
+  }
+});
+
+test("optional owner coverage tolerates old receipts and rejects a wrong requirement mapping",()=>{
+  let owner=true;
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>owner}), row=coverageReceipt();
+  const legacy={...row};
+  delete legacy.requirementCoverage;
+  assert.equal(mounted.show(legacy),true);
+  assert.match(page.body.innerHTML,/Reject contradictory updates/);
+  assert.doesNotMatch(page.body.innerHTML,/Not separately tested|Reviewed candidate suite/);
+
+  const evidence=row.requirementCoverage;
+  const invalidRows=[{...evidence,requirements:evidence.requirements.slice(0,2)},
+    {...evidence,requirements:[evidence.requirements[0],evidence.requirements[1],evidence.requirements[1]]},
+    {...evidence,requirements:[{source:"goal",status:"passed"},...evidence.requirements.slice(1)]}];
+  for(const invalid of invalidRows){
+    assert.equal(mounted.show({...row,requirementCoverage:invalid}),true);
+    assert.doesNotMatch(page.body.innerHTML,/Not separately tested|Reviewed candidate suite/);
+  }
+  owner=false;
+  assert.equal(mounted.show(row),false);
+  assert.equal(page.body.innerHTML,"");
+});
+
+test("goal-only receipts and unmatched, absent or syntax-only candidate checks do not claim suite evidence",()=>{
+  const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true}), row=coverageReceipt();
+  const evidence=row.requirementCoverage;
+  for(const check of [null,{...evidence.reviewedCandidateCheck,attemptSlot:1},
+    {...evidence.reviewedCandidateCheck,count:3},{...evidence.reviewedCandidateCheck,observedAtMs:1010},
+    {...evidence.reviewedCandidateCheck,kind:"syntax",count:0}]){
+    assert.equal(mounted.show({...row,criteria:[],requirementCoverage:{
+      requirements:[evidence.requirements[0]],reviewedCandidateCheck:check,
+    }}),true);
+    assert.match(page.body.innerHTML,/Goal · Not separately tested/);
+    assert.doesNotMatch(page.body.innerHTML,/Reviewed candidate suite/);
+  }
+});
+
 test("running owner receipt distinguishes writing from testing and keeps the phase private",()=>{
   const page=surface(), mounted=view.mount(page.root,{isOwner:()=>true});
   const running={
@@ -310,4 +521,33 @@ test("running owner receipt distinguishes writing from testing and keeps the pha
   assert.equal(mounted.show({...stopped,attempts:[{...running.attempts[0],status:"cancelled"}]}),true);
   assert.equal(page.status.textContent,"Stopped");
   assert.doesNotMatch(page.body.innerHTML,/Trial started/);
+});
+
+test("after a dispute only an authoritative equal or newer refresh restores controls",async()=>{
+  const review=receipt();
+  const applying=changed(review,"applying",{state:"pending_readback"},"approval_recorded");
+  const claimed=changed(applying,"applying",applying.publication,"save_claimed");
+  const saved=changed(claimed,"applied",{state:"applied",readback:"verified",
+    method:"initial_readback",observedAtMs:1040},"publication_verified");
+  const stopped=changed(claimed,"stopped",{state:"confirmed_no_write"},"publication_no_write");
+  for(const [first,fresh] of [[saved,saved],[applying,stopped],[applying,saved]]){
+    const page=surface(),copies=[],updates=[];
+    const mounted=view.mount(page.root,{isOwner:()=>true,copySummary:async x=>copies.push(JSON.parse(x)),
+      onPageReceipt:row=>updates.push(row),
+      readPage:async()=>({...review,revision:first.revision,hasMore:true,events:review.events.slice(3)})});
+    assert.ok(mounted.show({...first,events:first.events.slice(0,3),nextCursor:3,hasMore:true}));
+    await page.click("more");
+    assert.deepEqual(updates,[null]);
+    assert.equal(mounted.show(review),false);
+    assert.equal(mounted.show({...review,revision:first.revision,hasMore:true}),false);
+    assert.equal(mounted.show({...fresh,events:fresh.events.slice(3)}),false);
+    await page.click("copy");
+    assert.equal(copies.length,0);
+    assert.equal(page.body.innerHTML,"");
+    assert.ok(mounted.show(fresh));
+    await page.click("copy");
+    assert.equal(copies[0].revision,fresh.revision);
+    assert.equal(page.body.innerHTML.includes("Saved bytes verified"),fresh===saved);
+    if(fresh===stopped)assert.match(page.body.innerHTML,/Save stopped before writing/);
+  }
 });

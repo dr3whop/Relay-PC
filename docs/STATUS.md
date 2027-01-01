@@ -23,6 +23,8 @@ The [README](../README.md) distinguishes published v1.0.0 setup from the v1.1.0 
 
 ### Repository repair journal
 
+The private journal shows the reviewed candidate's suite separately from each requirement. A linked suite records historical evidence. Conflicting save activity hides decisions until a consistent refresh. Synthetic Chrome checks covered narrow and desktop views, denied paired access and stale refreshes. Scripted routing checks covered explicit in-chat delivery and quoted sources.
+
 Code with Relay asks Ora to check every draft against the requested behaviors, including cases outside the selected tests. The journal distinguishes selected test results from syntax checks and explains a decline. Automated fixtures verify the request and display. A passing suite alone cannot establish that every requirement is met.
 
 The opt-in Windows coding journal keeps proposed changes and recovery details scoped to the original PC session in Personal. The Code with Relay form opens a private receipt for review, reconnect and readback. Refresh the receipt to see whether Relay is writing a candidate, checking the original or testing the candidate. Windows fixtures check durable approval claims, reconnect replay after restart, backup and checkpoint evidence, and read-only reconciliation. See [repository repair journal](BUILD.md#repository-repair-journal).
