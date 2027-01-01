@@ -6,9 +6,10 @@ returned text as an unverified OCR transcription.
 """
 import base64
 import binascii
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from concurrent.futures import Future
+from contextlib import ExitStack, contextmanager
 import ctypes as C
+import logging
 import os
 from pathlib import Path
 import re
@@ -282,13 +283,65 @@ def _deadline(end, cancelled):
 
 def _pipe(read_stack, write_stack):
     reader, writer = os.pipe()
-    return (read_stack.enter_context(os.fdopen(reader, "rb")),
-            write_stack.enter_context(os.fdopen(writer, "wb")))
+    read_stack.callback(os.close, reader)
+    write_stack.callback(os.close, writer)
+    return (read_stack.enter_context(os.fdopen(reader, "rb", closefd=False)),
+            write_stack.enter_context(os.fdopen(writer, "wb", closefd=False)))
 
 
-def _write(stream, payload):
-    with stream:
-        stream.write(payload)
+def _pipe_io(resources, call, *args):
+    """Give the I/O thread sole ownership of the pipe until it finishes."""
+    result = Future()
+
+    def run():
+        try:
+            with owned:
+                output = call(*args)
+        except BaseException as exc:
+            result.set_exception(exc)
+        else:
+            result.set_result(output)
+
+    thread = threading.Thread(target=run, name="relay-worker-pipe", daemon=True)
+    owned = resources.pop_all()
+    try:
+        thread.start()
+    except RuntimeError:
+        owned.close()
+        raise
+    return result
+
+
+def _stop_worker(k, wait, process, job=None):
+    """Best-effort termination with at most two bounded waits."""
+    if job is not None:
+        try:
+            if _api(k, "TerminateJobObject", D, P, D)(job, 1) and wait(process, 1000) == 0:
+                return
+        except OSError:
+            pass
+    try:
+        _api(k, "TerminateProcess", D, P, D)(process, 1)
+        if wait(process, 1000) == 0:
+            return
+    except OSError:
+        pass
+    # The caller still closes its kill-on-close Job Object when it unwinds.
+    logging.getLogger(__name__).warning("Could not confirm that an isolated worker stopped. Its output was discarded.")
+
+
+@contextmanager
+def _worker_resources():
+    """Keep a cleanup failure from replacing an existing worker failure."""
+    with ExitStack() as resources:
+        try:
+            yield resources
+        except BaseException:
+            try:
+                resources.close()
+            except OSError:
+                logging.getLogger(__name__).warning("Could not fully clean up an isolated worker.")
+            raise
 
 
 def _identity(resources, k, u, a):
@@ -322,7 +375,7 @@ def _isolated(payload, cancelled):
     u = C.WinDLL("userenv", use_last_error=True)
     a = C.WinDLL("advapi32", use_last_error=True)
     close = _api(k, "CloseHandle", D, P)
-    with ExitStack() as resources:
+    with _worker_resources() as resources:
         # Only this disposable directory is shared with the fresh identity.
         sid, identity = _identity(resources, k, u, a)
         root = Path(resources.enter_context(TemporaryDirectory(prefix="relay-ocr-")))
@@ -348,45 +401,45 @@ def _execute(k, job, sid, root, command, payload, end, cancelled, *, max_output=
         raise ValueError("Invalid worker output limit.")
     close = _api(k, "CloseHandle", D, P)
     wait = _api(k, "WaitForSingleObject", D, P, D)
-    with ExitStack() as resources:
+    with ExitStack() as resources, ExitStack() as send_pipe, ExitStack() as receive_pipe:
         with ExitStack() as child:
-            child_in, writer = _pipe(child, resources)
-            reader, child_out = _pipe(resources, child)
+            child_in, writer = _pipe(child, send_pipe)
+            reader, child_out = _pipe(receive_pipe, child)
             proc = _start(k, child, sid, child_in, child_out, root, command)
             resources.callback(close, proc.handle)
             child.callback(close, proc.thread)
+            assigned = False
             try:
                 _check(_api(k, "AssignProcessToJobObject", D, P, P)(job, proc.handle))
+                assigned = True
                 _check_token(proc.handle, sid, close)
                 _deadline(end, cancelled)
                 _check(_api(k, "ResumeThread", D, P)(proc.thread) != 0xffffffff)
             except BaseException:
-                _api(k, "TerminateProcess", D, P, D)(proc.handle, 1)
-                wait(proc.handle, 2000)
+                _stop_worker(k, wait, proc.handle, job if assigned else None)
                 raise
-        with ThreadPoolExecutor(max_workers=2) as io:
-            try:
-                sent = io.submit(_write, writer, payload)
-                received = io.submit(reader.read, max_output + 1)
-                while True:
-                    _deadline(end, cancelled)
-                    rc = wait(proc.handle, 80)
-                    _check(rc in (0, 258))
-                    if received.done() and len(received.result()) > max_output:
-                        raise ValueError("The OCR result is too long.")
-                    if rc == 0:
-                        if sent.done() and received.done():
-                            break
-                        time.sleep(0.005)
-            except BaseException:
-                # Release even a blocked stdin writer before joining I/O threads.
-                _api(k, "TerminateJobObject", D, P, D)(job, 1)
-                wait(proc.handle, 2000)
-                raise
+        try:
+            sent = _pipe_io(send_pipe, writer.write, payload)
+            received = _pipe_io(receive_pipe, reader.read, max_output + 1)
+            while True:
+                _deadline(end, cancelled)
+                rc = wait(proc.handle, 80)
+                _check(rc in (0, 258))
+                if received.done() and len(received.result()) > max_output:
+                    raise ValueError("The OCR result is too long.")
+                if rc == 0:
+                    if sent.done() and received.done():
+                        break
+                    time.sleep(0.005)
+        except BaseException:
+            # Only the I/O threads may close their streams. Joining here can
+            # hang if the worker or an inherited pipe endpoint survives.
+            _stop_worker(k, wait, proc.handle, job)
+            raise
         code = D()
         _check(_api(k, "GetExitCodeProcess", D, P, P)(proc.handle, ref(code)))
-        if not code.value:
-            sent.result()
+        if not code.value and sent.result() != len(payload):
+            raise OSError("The isolated worker did not receive the full request.")
         _deadline(end, cancelled)
         return code.value, received.result()
 

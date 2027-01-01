@@ -4,7 +4,6 @@ Test code and candidate code share a Python interpreter. A passing result is
 feedback for review, never an authorization decision or proof of safety.
 """
 from collections import Counter
-from contextlib import ExitStack
 from hashlib import sha256
 import ctypes as C
 import json
@@ -242,7 +241,7 @@ def _isolated(sources, payload, cancelled):
     a = C.WinDLL("advapi32", use_last_error=True)
     api, check = sandbox._api, sandbox._check
     P, D = sandbox.P, sandbox.D
-    with ExitStack() as resources:
+    with sandbox._worker_resources() as resources:
         sid, identity = sandbox._identity(resources, k, u, a)
         root = Path(resources.enter_context(TemporaryDirectory(prefix="relay-trial-")))
         job = api(k, "CreateJobObjectW", P, P, sandbox.T)(None, None)

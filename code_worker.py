@@ -5,7 +5,6 @@ the supplied source as Python bytecode. Only the fixed interpreter below can
 run, and only after the job and AppContainer token are checked.
 """
 import ast
-from contextlib import ExitStack
 import ctypes as C
 from difflib import unified_diff
 import os
@@ -209,7 +208,7 @@ def _isolated(payload, cancelled, *, prepare=None):
     a = C.WinDLL("advapi32", use_last_error=True)
     api, check = sandbox._api, sandbox._check
     P, D = sandbox.P, sandbox.D
-    with ExitStack() as resources:
+    with sandbox._worker_resources() as resources:
         sid, identity = sandbox._identity(resources, k, u, a)
         root = Path(resources.enter_context(TemporaryDirectory(prefix="relay-code-")))
         job = api(k, "CreateJobObjectW", P, P, sandbox.T)(None, None)
