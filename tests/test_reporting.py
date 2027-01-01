@@ -140,12 +140,24 @@ class ReportTests(unittest.TestCase):
             ["b"], ["b"], [("b", "PASS")])))
         deps = self.enterContext(patch.object(report, "dependencies", return_value=(True, [])))
         log = self.enterContext(redirect_stdout(StringIO()))
-        self.assertEqual(report.main(), 0)
+        ticks = [n * 1_000_000 for n in (0, 17, 20, 501, 510, 602)]
+        with patch.object(report, "perf_counter_ns", side_effect=ticks):
+            self.assertEqual(report.main(), 0)
         deps.return_value = (False, [])
         self.assertEqual(report.main(), 1)
         self.assertEqual(len(list((self.root / "local-reports").glob("*.md"))), 2)
         with patch.object(report, "write_report", side_effect=PermissionError("private path")):
             self.assertEqual(report.main(), 2)
+        with patch.object(report, "run_python", side_effect=RuntimeError("private path")), \
+                patch.object(report, "run_node") as node:
+            self.assertEqual(report.main(), 2)
+            node.assert_not_called()
+        rows = [json.loads(line) for line in log.getvalue().splitlines() if line.startswith("{")]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0], dict(event="relay_check_phases_v1", dependencies_ms=17,
+                                       python_ms=481, node_ms=92))
+        self.assertIsNone(rows[-1]["node_ms"])
+        self.assertGreaterEqual(rows[-1]["python_ms"], 0)
         self.assertIn("INCOMPLETE", log.getvalue())
         self.assertNotIn("private path", log.getvalue())
 

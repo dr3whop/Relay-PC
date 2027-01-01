@@ -2,6 +2,8 @@
 
 ## Development
 
+- **Checks.** Print dependency, Python and Node durations in milliseconds so slow phases can be identified without changing test requirements or the saved report format.
+
 - **Chat summaries.** Resolve a single quoted summary source in Personal before generation when the request ends with an instruction to reply in chat only. Ask for the named attachment if a different file is selected.
 
 - **Relay Files.** Match a quoted source by its entire filename. Stop if the file is missing, inaccessible or ambiguous so a shorter name cannot supply unintended content.

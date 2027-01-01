@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-from time import perf_counter
+from time import perf_counter, perf_counter_ns
 import unittest
 from uuid import uuid4
 
@@ -236,6 +236,15 @@ def main():
     print("Checking Relay with simulated services and local packages.", flush=True)
     date = datetime.now().astimezone()
     start = perf_counter()
+    phases = dict(dependencies_ms=None, python_ms=None, node_ms=None)
+
+    def timed(key, action, *args):
+        before = perf_counter_ns()
+        try:
+            return action(*args)
+        finally:
+            phases[key] = (perf_counter_ns() - before) // 1_000_000
+
     try:
         with chdir(ROOT):
             required = json.loads((ROOT / "tools/required_tests.json").read_text(encoding="utf-8-sig"))
@@ -247,8 +256,9 @@ def main():
                 raise ValueError("Invalid test manifest")
             template = (ROOT / "docs/PATCH_TEMPLATE.md").read_text(encoding="utf-8-sig")
             fingerprint, commit = revision(), git_revision()
-            deps_ok, packages = dependencies()
-            summary = {"Python": run_python(required["python"]), "Node": run_node(required["node"])}
+            deps_ok, packages = timed("dependencies_ms", dependencies)
+            summary = {"Python": timed("python_ms", run_python, required["python"]),
+                       "Node": timed("node_ms", run_node, required["node"])}
             for suite, group in summary.items():
                 status = "PASS" if group["ok"] else "REVIEW"
                 print(f"{suite} {status} | {group['passed']}/{group['total']} passed | "
@@ -265,6 +275,11 @@ def main():
     except (OSError, ValueError, ImportError, RuntimeError):
         print("INCOMPLETE. Check project files, test imports, local packages and report folder permissions.")
         return 2
+    finally:
+        try:
+            print(json.dumps({"event": "relay_check_phases_v1", **phases}, separators=(",", ":")), flush=True)
+        except (OSError, ValueError):
+            pass  # Diagnostics must not override the check result.
     print("Saved in", path.relative_to(ROOT))
     if deps_ok and all(group["ok"] for group in summary.values()):
         return 0

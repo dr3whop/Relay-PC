@@ -40,6 +40,12 @@ Run `python -E -s -B -m unittest tests.test_model_recovery tests.test_access tes
 
 **Windows implementation · December 23, 2026.** See the [Windows build notes](WINDOWS_BUILD.md) for code paths, recovery and evidence from the first working changes. The original design below uses [a412bf4](https://github.com/dr3whop/Relay-PC/commit/a412bf44704b36ee1d4fd2aae307b272b7f4c9b9) as its reference point. Use the [checkpoint](STATUS.md#implementation-checkpoint) for current progress.
 
+## Check phase timings
+
+Run `Check.cmd --no-pause`. In `tools/patch_report.py`, `main` wraps the existing dependencies, Python and Node calls with `perf_counter_ns` and prints one `relay_check_phases_v1` JSON line. Each field reports elapsed whole milliseconds. A null value means that phase did not start. A failed phase can have a duration. Use the existing results and exit code to decide whether the check passed. Setup, report writing and separate browser checks fall outside these three timings.
+
+Run `python -E -s -B -m unittest tests.test_reporting` to verify the clock values, early failure and unchanged exit codes. The diagnostic contains no raw errors or local paths. Revert the timing wrapper and its test changes together to roll back. No dependency, runner or workflow changes are needed.
+
 ## Chat summaries of a quoted source
 
 A request to write a summary can look like a new writing task and reach Agent without its input. In `orchestrator._decide`, check the existing Agent decision for a single quoted summary or overview input with a final chat-only instruction. `_chat_summary_source` returns a supported filename or no match. Keep linked, research, targeted, profile and draft requests on their existing paths. Share `_other_writing_action` with `_terminal_chat_writing` to exclude additional operations.
