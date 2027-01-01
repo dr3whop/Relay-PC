@@ -21,6 +21,10 @@ _LABELS = {"click": "Clicking", "double_click": "Double-clicking", "scroll": "Sc
            "key": "Pressing a key", "type": "Typing", "point": "Guide"}
 
 
+class _SelectedWindowChanged(ValueError):
+    """The guide lost the selected window identity."""
+
+
 def _cue(action=None, guide=False, *, step=None, label="", bounds=None):
     """Copy a short visible control label and validated geometry into the listener."""
     if step is not None and (type(step) is not int or not 1 <= step <= 999):
@@ -242,8 +246,12 @@ class _Windows:
         user = self.api._user32
         pid = W.DWORD()
         if not (user.IsWindowVisible(hwnd) and not user.IsIconic(hwnd)
-                and user.GetWindowThreadProcessId(hwnd, C.byref(pid)) and pid.value == self.target.pid):
+                and user.GetWindowThreadProcessId(hwnd, C.byref(pid))):
+            if not user.IsWindow(hwnd):
+                raise _SelectedWindowChanged(windows._CHANGED)
             raise OSError(_UNAVAILABLE)
+        if pid.value != self.target.pid:
+            raise _SelectedWindowChanged(windows._CHANGED)
         rect = windows.client_rect(self.api, self.target.handle)
         if cue[1] is not None:
             px, py = windows.point_for(dict(zip(("x", "y"), cue[1])), *rect[2:])
@@ -385,7 +393,9 @@ class _Watch:
                     armed = True
                     drawn.set()
         except Exception as exc:
-            if isinstance(exc, ValueError) and str(exc) in (_COVERED, _GAP):
+            if isinstance(exc, _SelectedWindowChanged):
+                self.reason = windows._CHANGED
+            elif isinstance(exc, ValueError) and str(exc) in (_COVERED, _GAP):
                 self.reason = str(exc)
             self.failed.set()
         finally:
