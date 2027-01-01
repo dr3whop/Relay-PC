@@ -9,8 +9,8 @@ async function openIntegrationStudio(){
   const call=(op,fields={})=>api('integration-studio',{op,...fields});
   const list=root.querySelector('[data-provider-list]'),editor=root.querySelector('[data-provider-editor]');
   const status=root.querySelector('[data-provider-status]');
-  const action=(op,label,id='')=>'<button type="button" class="secondary" data-integration="'+op+
-    '" data-item="'+esc(id)+'">'+esc(label)+'</button>';
+  const action=(op,label,id='',disabled=false)=>'<button type="button" class="secondary" data-integration="'+op+
+    '" data-item="'+esc(id)+'"'+(disabled?' disabled':'')+'>'+esc(label)+'</button>';
   const labels={ready:'Ready',tested:'Test passed',needs_setup:'Needs setup',offline:'Offline / error',
                 changed_schema:'Changed schema',disabled:'Disabled'};
   const categories={local_process:'Local process',loopback:'This PC',lan:'Home network'};
@@ -23,7 +23,9 @@ async function openIntegrationStudio(){
         (provider.state==='offline'?'offline':provider.state==='ready'?'connected':'needs_setup')+'">'+
         esc(labels[provider.state]||provider.state)+'</p>'+
         (provider.checked?'<p class="small">Last tested '+esc(new Date(provider.checked*1000).toLocaleString())+'</p>':'')+'</div>'+
-        (snapshot.manage?'<div class="library-actions">'+action('configure','Setup',provider.id)+action('test','Test',provider.id)+
+        (snapshot.manage&&provider.configured===false?'<p class="small">Save setup before testing this provider.</p>':'')+
+        (snapshot.manage?'<div class="library-actions">'+action('configure','Setup',provider.id)+
+        action('test','Test',provider.id,provider.configured===false)+
         action('contracts','Capabilities',provider.id)+action('edit','Edit manifest',provider.id)+action('export','Export manifest',provider.id)+
         (provider.enabled?action('disable','Disable',provider.id):['tested','disabled'].includes(provider.state)?action('enable','Enable',provider.id):'')+
         (provider.enabled?action('share','Paired status',provider.id):'')+'</div>':'')+'</article>').join('')
@@ -88,7 +90,7 @@ async function openIntegrationStudio(){
   }
   root.onclick=event=>{
     const button=event.target.closest('button[data-integration]');
-    if(!button||!snapshot?.manage)return;
+    if(!button||button.disabled||!snapshot?.manage)return;
     const op=button.dataset.integration;
     const provider=snapshot.providers.find(row=>row.id===button.dataset.item);
     run(async()=>{
