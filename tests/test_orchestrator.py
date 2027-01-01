@@ -4250,6 +4250,65 @@ class Jobs(TestCase):
             with self.assertRaisesRegex(ValueError, "attachment changed"):
                 self.submit(prompt, topic=completed["topic"])
 
+    def test_previous_group_accepts_exact_explicit_copies_with_a_correction(self):
+        from orchestrator import UtilityRouting
+
+        sources = [
+            self.core.upload("queue.csv", b"Id,Priority\nWO-1,P1\n", projects.OWNER),
+            self.core.upload("policy.txt", b"Keep incomplete orders separate.", projects.OWNER),
+        ]
+        completed = self.finish(self.submit("Summarize both files. Reply in chat.", files=sources),
+                                "Both sources checked.")
+        copies = [
+            self.core.upload("correction.txt", b"WO-1 is open.", projects.OWNER),
+            self.core.upload("queue.csv", b"Id,Priority\nWO-1,P1\n", projects.OWNER),
+            self.core.upload("policy.txt", b"Keep incomplete orders separate.", projects.OWNER),
+        ]
+        self.assertNotEqual(copies[1:], sources)
+        prompt = "Apply this correction to your handover and cite the original work orders."
+        routing = UtilityRouting(({"tool": "file", "arguments": {"file": "previous"}},), pass_number=1)
+        with mock.patch("orchestrator._utility_steps", return_value=routing) as select:
+            ticket = self.submit(prompt, files=copies, topic=completed["topic"])
+            select.assert_called_once()
+        queued = self.core.job(ticket["id"])
+        self.assertEqual(queued["files"], copies)
+        self.assertNotIn("chatUtility", queued["context"])
+        result = self.finish(ticket, "The scripted answer uses the correction and both sources.")
+        self.assertEqual(result["topic"], completed["topic"])
+        self.assertIsNone(result["output"])
+        self.assertEqual(result["files"], copies)
+
+    def test_previous_group_declines_incomplete_or_changed_explicit_copies(self):
+        from orchestrator import UtilityRouting
+
+        sources = [
+            self.core.upload("queue.csv", b"Id,Priority\nWO-1,P1\n", projects.OWNER),
+            self.core.upload("policy.txt", b"Keep incomplete orders separate.", projects.OWNER),
+        ]
+        completed = self.finish(self.submit("Summarize both files. Reply in chat.", files=sources),
+                                "Both sources checked.")
+        changed = self.core.upload("policy.txt", b"Different policy bytes.", projects.OWNER)
+        prompt = "Apply this correction to your handover and cite the original work orders."
+        routing = UtilityRouting(({"tool": "file", "arguments": {"file": "previous"}},), pass_number=1)
+        for copies, topic in (([sources[0], changed], completed["topic"]), (sources, "")):
+            with self.subTest(copies=copies, topic=topic):
+                with mock.patch("orchestrator._utility_steps", return_value=routing):
+                    ticket = self.submit(prompt, files=copies, topic=topic)
+                result = self.utility_result(ticket, "route_message")
+                self.assertIn("No group of sources is available", result["answer"])
+                self.assertIsNone(result["output"])
+
+        race_source = self.finish(self.submit("Summarize both files. Reply in chat.", files=sources),
+                                  "Both sources checked.")
+
+        def replace_during_selection(*_args, **_kwargs):
+            (self.core.desk.root / "Files" / sources[1]).write_bytes(b"Changed during selection.")
+            return routing
+
+        with mock.patch("orchestrator._utility_steps", side_effect=replace_during_selection):
+            with self.assertRaisesRegex(ValueError, "An attached source changed"):
+                self.submit(prompt, files=sources, topic=race_source["topic"])
+
     def test_semantic_chat_choice_does_not_force_an_adjacent_file_selection(self):
         from orchestrator import UtilityRouting
 
