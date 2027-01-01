@@ -3878,9 +3878,15 @@ function updateJumpLatest(){
   if(!jump.hidden&&$('dock').offsetHeight)jump.style.setProperty('--jump-bottom',($('dock').offsetHeight+12)+'px');
 }
 $('page').addEventListener('scroll',updateJumpLatest,{passive:true});
-$('jumpLatest').addEventListener('click',()=>{
+$('chatEndFocus').addEventListener('blur',event=>{event.currentTarget.hidden=true});
+$('jumpLatest').addEventListener('click',event=>{
   const page=$('page');
   page.scrollTop=page.scrollHeight;
+  if(document.activeElement===event.currentTarget){
+    const end=$('chatEndFocus');
+    end.hidden=false;
+    end.focus({preventScroll:true});
+  }
   updateJumpLatest();
 });
 function actionDisclosure(label,content){

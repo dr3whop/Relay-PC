@@ -213,16 +213,32 @@ test('Only an eligible text reply can regenerate, with its exact prompt in a new
 });
 
 test('Jump to latest only appears when the chat is scrolled away from the end',async()=>{
-  const {el,click}=await browser();
+  const {el,click,server}=await browser();
   await click('chat','one');
   Object.assign(el('page'),{scrollTop:200,scrollHeight:1800,clientHeight:800});
   el('dock').offsetHeight=105;
   el('page').onscroll();
   assert.equal(el('jumpLatest').hidden,false);
   assert.equal(el('jumpLatest').style['--jump-bottom'],'117px');
-  el('jumpLatest').onclick();
+  const jump=el('jumpLatest'),end=el('chatEndFocus');
+  end.hidden=true;
+  server.document.activeElement=el('prompt');
+  jump.onclick({currentTarget:jump});
   assert.equal(el('page').scrollTop,1800);
   assert.equal(el('jumpLatest').hidden,true);
+  assert.equal(end.hidden,true);
+  assert.notEqual(server.focus,'chatEndFocus');
+
+  el('page').scrollTop=200;
+  el('page').onscroll();
+  server.document.activeElement=jump;
+  jump.onclick({currentTarget:jump});
+  assert.equal(el('page').scrollTop,1800);
+  assert.equal(jump.hidden,true);
+  assert.equal(end.hidden,false);
+  assert.equal(server.focus,'chatEndFocus');
+  end.onblur({currentTarget:end});
+  assert.equal(end.hidden,true);
 });
 
 test('Settings tabs switch by click or keyboard and preserve inactive controls',async()=>{
