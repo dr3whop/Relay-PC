@@ -1,5 +1,6 @@
 """Route requests into Relay capabilities without granting new access."""
 import json
+from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -1380,6 +1381,19 @@ def _previous_diagram_source(core, previous, inputs):
         return ""
 
 
+def _reattached_group(previous, inputs):
+    """A previous-group selection can use exact copies already attached now."""
+    if not inputs or not previous or previous["mode"] != "chat":
+        return ()
+    prior = _previous_office_inputs(previous)
+    if len(prior) < 2 or len({name for name, _ in inputs}) != len(inputs):
+        return ()
+    current = tuple((name, sha256(raw).hexdigest()) for name, raw in inputs)
+    required = Counter((Path(source["name"]).suffix.lower(), source["sha256"]) for source in prior)
+    offered = Counter((Path(name).suffix.lower(), digest) for name, digest in current)
+    return current if required <= offered else ()
+
+
 _READ_ONLY_STATUS = ("mesh_satellite_status", "quick_action_deck", "shadow_eval_status", "device_connection_status")
 
 
@@ -1549,6 +1563,10 @@ def _semantic_utility(core, actor, data, cancelled, *, kind=None, read_only=Fals
     if len(selected.steps) == 1:
         step = selected.steps[0]
         if step["tool"] == "file" and step["arguments"].get("file") == "previous":
+            if files and not pending and (reattached := _reattached_group(previous, inputs)):
+                return Decision("chat", prompt, prior=previous["id"],
+                                parameters={"reattachedSourceHashes": reattached},
+                                route_pass=selected.pass_number)
             if not source_group or pending:
                 return Decision("utility", prompt, utility=_route_message(
                     "No group of sources is available from the preceding reply. Attach the files to continue."))
@@ -4655,6 +4673,11 @@ def _submit(core,session,d,consent,routed_key,anchor,spoken_subject,decision,*,s
                            or decision.inherited_files):
         latest = _previous_turn(core,session["id"],topic,anchor,immediate=True)
         check(latest and latest["id"] == decision.prior, "The conversation changed. Ask again.")
+    if kind == "chat" and (reattached := (decision.parameters or {}).get("reattachedSourceHashes")):
+        current = tuple((name, sha256(projects.read(core, name, projects.OWNER)).hexdigest())
+                        for name in d.get("files", ()))
+        check(current == reattached, "An attached source changed. Reattach the current files.")
+        return core.submit(d, session, routed_key=routed_key)
     if decision.inherited_files and not d.get("files"):
         worksheet_audit = isinstance(decision.utility, dict) and decision.utility.get("tool") == "workbook_cell_audit"
         source_group = kind == "file" and (decision.parameters or {}).get("previousSourceGroup")
